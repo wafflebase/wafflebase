@@ -60,7 +60,9 @@ describe('paragraph spacing in table cells', () => {
     data.rows[1].cells[0].colSpan = 0;
     const layout = lay(data);
     const placed = tops(data, layout);
-    expect(placed[2] + 20 + 10 + 4).toBeLessThanOrEqual(layout.totalHeight);
+    // All three land in the second row: its top (20), padding 4, space 10.
+    expect(placed).toEqual([34, 74, 114]);
+    expect(layout.rowHeights).toEqual([20, 4 + 3 * 40 + 4]);
   });
 
   it('splits a row at a line end below the spacing', () => {

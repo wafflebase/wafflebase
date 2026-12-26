@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect } from 'vitest';
-import { mapRunProperties, mapParagraphProperties, mapTableCellProperties, mapHighlightColor } from '../../src/import/docx-style-map.js';
+import { mapRunProperties, mapParagraphProperties, mapTableCellProperties, verticalCellMargins, mapHighlightColor } from '../../src/import/docx-style-map.js';
 import { MAX_FONT_SIZE, MAX_LINE_HEIGHT } from '../../src/model/numeric-attrs.js';
 
 describe('mapRunProperties', () => {
@@ -257,6 +257,14 @@ describe('mapTableCellProperties', () => {
     const result = mapTableCellProperties(el);
     // 140 twips × 96/1440 ≈ 9.333 px
     expect(result.padding).toBeCloseTo((140 * 96) / 1440, 5);
+  });
+
+  it('should read a w:tcMar side of type nil as no margin', () => {
+    const xml =
+      '<w:tcMar xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+      '<w:top w:w="100" w:type="nil"/><w:bottom w:w="100" w:type="pct"/></w:tcMar>';
+    const el = new DOMParser().parseFromString(xml, 'text/xml').documentElement;
+    expect(verticalCellMargins(el)).toEqual({ top: 0 });
   });
 
   it('should ignore w:tcMar sides whose type is not dxa', () => {

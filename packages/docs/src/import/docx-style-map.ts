@@ -224,6 +224,7 @@ export function mapParagraphProperties(pPr: Element): {
 function marginTwips(margins: Element, side: string): number | undefined {
   const el = getW(margins, side);
   const type = el && getWAttr(el, 'type');
+  if (type === 'nil') return 0;
   if (!el || (type && type !== 'dxa')) return undefined;
   const value = parseInt(getWAttr(el, 'w') ?? '', 10);
   return Number.isFinite(value) && value >= 0 ? value : undefined;

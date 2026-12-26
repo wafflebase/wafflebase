@@ -13,3 +13,6 @@
   test also passed on the old code. Disputed: spacing as a new amplifier, since
   one line at the font and line-height bands is already over 150 times taller.
 - Run a new test against the old code before trusting it.
+- Self-review round 2 overturned the disputed finding and blocked on one: the
+  merged-cell test was an inequality that held without the spacing too. It now
+  pins exact positions. Also fixed: `w:type="nil"` margins read as zero.
