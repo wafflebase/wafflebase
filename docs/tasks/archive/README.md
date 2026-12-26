@@ -6,12 +6,13 @@ Completed task records, grouped by year/month.
 - Move completed tasks from root/active into archive: `pnpm tasks:archive`
 - Back to tasks index: [../README.md](../README.md)
 
-Total archived tasks: 812
+Total archived tasks: 814
 
-## 2026/12 (101 tasks)
+## 2026/12 (103 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
+| slides mobile asset repaint (2026-12-26) | [20261226-slides-mobile-asset-repaint-todo.md](./2026/12/20261226-slides-mobile-asset-repaint-todo.md) | [20261226-slides-mobile-asset-repaint-lessons.md](./2026/12/20261226-slides-mobile-asset-repaint-lessons.md) |
 | chat server gate (2026-12-25) | [20261225-chat-server-gate-todo.md](./2026/12/20261225-chat-server-gate-todo.md) | [20261225-chat-server-gate-lessons.md](./2026/12/20261225-chat-server-gate-lessons.md) |
 | docx import fidelity (2026-12-25) | [20261225-docx-import-fidelity-todo.md](./2026/12/20261225-docx-import-fidelity-todo.md) | [20261225-docx-import-fidelity-lessons.md](./2026/12/20261225-docx-import-fidelity-lessons.md) |
 | docx word compare (2026-12-25) | [20261225-docx-word-compare-todo.md](./2026/12/20261225-docx-word-compare-todo.md) | [20261225-docx-word-compare-lessons.md](./2026/12/20261225-docx-word-compare-lessons.md) |

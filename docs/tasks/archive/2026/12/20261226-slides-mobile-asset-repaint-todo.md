@@ -27,8 +27,13 @@ until the user moved to another slide and back.
 
 ## Known limitations
 
-- A text box open for editing (`docs/src/view/text-box-editor.ts`) still relies
+- A text box open for editing (`packages/docs/src/view/text-box-editor.ts`) still relies
   on `loadingdone` alone, so on WebKit it can keep fallback widths until its
   next layout.
 - A peer's edit during a drag repaints without the drag preview until the finger
   moves again, as on desktop.
+- Not checked on a physical iPhone.
+
+## Review
+
+Shipped in PR #1377.

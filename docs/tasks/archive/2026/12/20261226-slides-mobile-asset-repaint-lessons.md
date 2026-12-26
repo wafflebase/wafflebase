@@ -25,3 +25,5 @@
 - Round 2: two blocked. Correctness: the reused-`ready` handling could settle
   early; removed, since Safari was measured not to reuse it. Test adequacy: no
   test held the strip's debounce once `slideIds` became a dependency; added.
+- Round 3 (the bound): correctness repeated the reused-`ready` finding. Disputed
+  in the PR body, since Safari was measured to replace `ready` for each load.
