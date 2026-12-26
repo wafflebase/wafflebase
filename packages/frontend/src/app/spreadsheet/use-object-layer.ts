@@ -66,6 +66,8 @@ export function isObjectKeyEvent(event: KeyboardEvent): boolean {
 export function isGridEntryKey(event: KeyboardEvent): boolean {
   if (event.defaultPrevented || event.ctrlKey || event.metaKey) return false;
   const target = event.target;
+  // Space presses a button, such as the menu of the object itself.
+  if (target instanceof Element && target.closest("button")) return false;
   const grid = document.querySelector("[data-sheet-container]");
   if (
     target instanceof Element &&

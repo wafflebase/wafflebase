@@ -12,6 +12,9 @@ import type { SheetChart } from './worksheet-document';
  * as slides keep them, so that two people who edit different ones both win.
  */
 
+/** Of a chart: each is a node of the document, with one for each style. */
+export const MAX_SERIES_STYLES = 100;
+
 export const CHART_DASHES = ['solid', 'dot', 'dash', 'lgDash', 'dashDot'] as const;
 export const CHART_MARKERS = [
   'none', 'circle', 'square', 'diamond', 'triangle', 'x', 'plus', 'star',
@@ -225,7 +228,7 @@ export const CHART_OPTION_RULES: { [K in keyof Required<ChartOptions>]: Rule } =
     kind: 'map',
     key: /^(?:[A-Z]{1,3}|[1-9]\d{0,6})$/,
     keyName: 'a column letter or row number',
-    max: 100,
+    max: MAX_SERIES_STYLES,
     fields: {
       color,
       colorIndex: whole(0, 1000),

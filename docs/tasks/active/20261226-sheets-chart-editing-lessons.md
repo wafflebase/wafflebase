@@ -30,3 +30,8 @@
   counted too. Two tests were missing (the limit of a PUT, the deletion of
   pivot tabs). The `color-mix()` dispute was not accepted: a canvas that cannot
   parse it now falls back to the color that was mixed.
+- Round 3 (3 blocking, all fixed): the limit on merged styles counted points but
+  not series, and read a live proxy whose keys can fail to list. Which options
+  apply to which chart was written twice, in the panel and in MCP, and the two
+  already disagreed; both now ask `chart-variants.ts`. When a rule is needed in
+  a second package, move it there instead of writing it again.

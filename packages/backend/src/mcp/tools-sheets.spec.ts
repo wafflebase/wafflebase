@@ -495,6 +495,26 @@ describe('sheets_add_chart', () => {
     [{ type: 'pie', options: { valueAxis: { min: 0 } } }, 'options.valueAxis'],
     [{ type: 'pie', options: { holeSize: 50 } }, 'options.holeSize needs'],
     [{ type: 'line', options: { gapWidth: 50 } }, 'options.gapWidth needs'],
+    [{ type: 'bar', options: { blanks: 'span' } }, 'options.blanks needs'],
+    [
+      { type: 'bar', options: { seriesStyles: { B: { smooth: true } } } },
+      'options.seriesStyles.B.smooth needs',
+    ],
+    [
+      {
+        type: 'bar',
+        stacking: 'stacked',
+        options: { seriesStyles: { B: { trendline: 'linear' } } },
+      },
+      'options.seriesStyles.B.trendline needs',
+    ],
+    [
+      {
+        type: 'bar',
+        options: { seriesStyles: { B: { points: { Q1: { explode: 9 } } } } },
+      },
+      'explode needs',
+    ],
     [
       { type: 'bar', line_columns: ['C'], options: { seriesInRows: true } },
       'without seriesInRows',

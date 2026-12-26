@@ -101,7 +101,8 @@ there says which values are valid; the panel takes its limits from it, REST and
 MCP validate with `parseChartOptions`, the canvas reads with `readChartOptions`
 (what the parser refuses counts as absent), and the XLSX importer's output has to
 pass it. An option is therefore added in one place, then mapped in
-`chart-scene.ts` and given a control.
+`chart-scene.ts` and given a control. Which options apply to which
+chart is in `chart-variants.ts` beside it, for the panel, the canvas and MCP.
 
 - **Absent means automatic.** Nothing stores a default. `applyChartPatch`
   writes a change: `null` removes a field, objects merge, and only what differs

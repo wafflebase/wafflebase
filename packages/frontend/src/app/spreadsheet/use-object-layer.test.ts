@@ -139,6 +139,17 @@ describe("typing with an object selected", () => {
     m.hook.unmount();
   });
 
+  it("keeps the object for Space on a button over the grid", () => {
+    const m = mount();
+    document.body.innerHTML = "<div data-sheet-container><button></button></div>";
+    document
+      .querySelector("button")!
+      .dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
+    expect(m.onDeselect).not.toHaveBeenCalled();
+    document.body.innerHTML = "";
+    m.hook.unmount();
+  });
+
   it("keeps the object for a shortcut", () => {
     const m = mount();
     press("c", MOD);

@@ -4,6 +4,7 @@ import {
   CHART_OPTION_RULES,
   countPointStyles,
   MAX_POINT_STYLES,
+  MAX_SERIES_STYLES,
   parseChartOptions,
   parseRef,
   toPlainValue,
@@ -217,16 +218,25 @@ export function parseChartPatch(body: unknown): ChartPatch {
 
 /**
  * The styles a chart has once `patch` is merged into it. One patch after
- * another could add points without end, though each is within the limit.
+ * another could add styles without end, though each is within the limit.
  */
 export function assertStylesFit(chart: SheetChart, patch: ChartPatch): void {
-  const merged = toPlainValue(chart);
+  // Plain first: the keys of a proxy can fail to list after concurrent edits.
+  const current = toPlainValue(chart);
+  const merged = structuredClone(current);
   applyChartPatch(merged, patch);
-  const count = countPointStyles(merged);
-  // One that has more already can still be changed otherwise, or cleared.
-  if (count > MAX_POINT_STYLES && count > countPointStyles(chart)) {
-    reject(`a chart must style at most ${MAX_POINT_STYLES} points in all`);
-  }
+  const check = (max: number, what: string, count: (c: SheetChart) => number) => {
+    // One that has more already can still be changed otherwise, or cleared.
+    if (count(merged) > max && count(merged) > count(current)) {
+      reject(`a chart must style at most ${max} ${what} in all`);
+    }
+  };
+  check(MAX_POINT_STYLES, 'points', countPointStyles);
+  check(
+    MAX_SERIES_STYLES,
+    'series',
+    (c) => Object.keys(c.seriesStyles ?? {}).length,
+  );
 }
 
 function entryOf(body: unknown, field: string): unknown {

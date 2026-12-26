@@ -1,3 +1,5 @@
+import { safeWorksheetRecordEntries } from './worksheet-record';
+
 /**
  * A deep copy of `value` made of plain objects and arrays. One read from the
  * document is a proxy, and assigning that under another key would store its
@@ -12,7 +14,7 @@ export function toPlainValue<T>(value: T): T {
     return Array.from(value as unknown as Iterable<unknown>, toPlainValue) as T;
   }
   return Object.fromEntries(
-    Object.entries(value)
+    safeWorksheetRecordEntries(value as Record<string, unknown>)
       .filter(([, child]) => child !== undefined)
       .map(([key, child]) => [key, toPlainValue(child)]),
   ) as T;

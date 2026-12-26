@@ -7,6 +7,7 @@ import {
 } from "../../../src/app/spreadsheet/chart-colors.ts";
 import {
   buildPieDataset,
+  chartAfter,
 } from "../../../src/app/spreadsheet/chart-utils.ts";
 import { createWorksheet } from "../../../src/types/worksheet.ts";
 
@@ -137,4 +138,14 @@ test("buildPieDataset returns empty entries for missing source tab", () => {
   });
 
   expect(result).toEqual({ entries: [] });
+});
+
+test("chartAfter goes around the charts and says where each is", () => {
+  const charts = [
+    { id: "a", anchor: "B3" },
+    { id: "b", anchor: "broken" },
+  ];
+  expect(chartAfter(charts, null)).toEqual({ id: "a", cell: { r: 3, c: 2 } });
+  expect(chartAfter(charts, "a")).toEqual({ id: "b", cell: undefined });
+  expect(chartAfter(charts, "b").id).toBe("a");
 });

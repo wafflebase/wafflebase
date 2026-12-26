@@ -3,10 +3,14 @@ import {
   CHART_OPTION_RULES,
   CHART_PALETTES,
   chartPointCategory,
+  chartHasBlanks,
   chartPointKey,
+  chartSeriesStyles,
+  chartVariants,
   parseChartOptions,
   type ChartOptionRules,
   type ChartPatch,
+  type ChartSeriesStyle,
   type SheetChart,
 } from '@wafflebase/sheets';
 
@@ -32,7 +36,7 @@ const HINTS: Partial<Record<OptionName, string>> = {
     'Rows are the series: x_axis_column then names the series and ' +
     'series_columns are the categories',
   excludeHidden: 'Leave out hidden and filtered rows and columns',
-  blanks: 'How empty cells are drawn; not pie',
+  blanks: 'How empty cells are drawn; line, area, or bar with lines',
   text: 'All text of the chart; size in points',
   categoryAxis: 'Not pie. Bounds and steps only for numbers (scatter)',
   valueAxis: 'Not pie',
@@ -292,8 +296,12 @@ function mapPointKeys(
 
 // -------------------------------------------------------------- checks
 
-const isUprightBar = (chart: SheetChart) =>
-  chart.type === 'bar' && !chart.horizontal;
+/** The columns drawn as lines, or whether all are. */
+const linesOf = (chart: SheetChart): true | string[] => {
+  if (chart.type === 'line') return true;
+  if (!chartVariants(chart).canMixLines || chart.seriesInRows) return [];
+  return chart.lineColumns ?? [];
+};
 const notPie = [
   (chart: SheetChart) => chart.type !== 'pie',
   'a type other than "pie"',
@@ -310,7 +318,7 @@ const APPLIES: {
   horizontal: [({ type }) => type === 'bar', 'type "bar"'],
   donut: [({ type }) => type === 'pie', 'type "pie"'],
   lineColumns: [
-    (chart) => isUprightBar(chart) && !chart.seriesInRows,
+    (chart) => chartVariants(chart).canMixLines && !chart.seriesInRows,
     'type "bar" that is not horizontal, without seriesInRows',
   ],
   rightAxisColumns: [
@@ -318,20 +326,69 @@ const APPLIES: {
     'a chart without seriesInRows',
   ],
   rightAxis: [
-    (chart) => chart.type === 'line' || isUprightBar(chart),
+    (chart) => chart.type === 'line' || chartVariants(chart).canMixLines,
     'type "line", or "bar" that is not horizontal',
   ],
   showGridlines: notPie,
   categoryAxis: notPie,
   valueAxis: notPie,
-  blanks: notPie,
+  blanks: [
+    (chart) => {
+      const lines = linesOf(chart);
+      return chartHasBlanks(chart, lines === true || lines.length > 0);
+    },
+    'type "line" or "area", or "bar" with line_columns',
+  ],
   gapWidth: [({ type }) => type === 'bar', 'type "bar"'],
   holeSize: [
-    ({ type, donut }) => type === 'pie' && donut === true,
+    (chart) => chartVariants(chart).donut,
     'type "pie" with donut',
   ],
   firstAngle: [({ type }) => type === 'pie', 'type "pie"'],
 };
+
+/** The part of a series each of its styles is about. */
+const STYLE_PARTS: {
+  [K in keyof ChartSeriesStyle]?: readonly [
+    keyof ReturnType<typeof chartSeriesStyles>,
+    string,
+  ];
+} = {
+  lineWidth: ['line', 'a series drawn as a line, or type "area"'],
+  dash: ['line', 'a series drawn as a line, or type "area"'],
+  smooth: ['smooth', 'a series drawn as a line'],
+  marker: ['markers', 'a series drawn as a line, or type "area" or "scatter"'],
+  markerSize: [
+    'markers',
+    'a series drawn as a line, or type "area" or "scatter"',
+  ],
+  trendline: ['trendline', 'a series that is not stacked, in no pie'],
+  errorBars: ['errorBars', 'a series that is not 100% stacked, in no pie'],
+};
+
+function assertSeriesStylesApply(chart: SheetChart, fields: ChartPatch): void {
+  const lines = linesOf(chart);
+  for (const [series, style] of Object.entries(fields.seriesStyles ?? {})) {
+    if (!style) continue;
+    const name = `options.seriesStyles.${series}`;
+    const parts = chartSeriesStyles(
+      chart,
+      lines === true || lines.includes(series),
+    );
+    for (const key of Object.keys(STYLE_PARTS) as (keyof ChartSeriesStyle)[]) {
+      const [part, needs] = STYLE_PARTS[key]!;
+      if (!isPlain(style[key]) && !parts[part]) {
+        throw new Error(`${name}.${key} needs ${needs}`);
+      }
+    }
+    const isExploded = Object.values(style.points ?? {}).some(
+      (point) => point?.explode,
+    );
+    if (isExploded && chart.type !== 'pie') {
+      throw new Error(`${name}.points: explode needs type "pie"`);
+    }
+  }
+}
 
 const argOf = (field: string): string =>
   Object.entries(LOOK_FIELDS).find(([, name]) => name === field)?.[0] ??
@@ -362,6 +419,7 @@ export function assertFieldsApply(chart: SheetChart, fields: ChartPatch): void {
     }
     if (!applies(chart)) throw new Error(`${argOf(field)} needs ${needs}`);
   }
+  assertSeriesStylesApply(chart, fields);
 
   const { seriesColumns } = chart;
   const notPlotted = fields.lineColumns?.find(
@@ -370,12 +428,8 @@ export function assertFieldsApply(chart: SheetChart, fields: ChartPatch): void {
   if (notPlotted) {
     throw new Error(`line_columns "${notPlotted}" is not in series_columns`);
   }
-  const lines =
-    chart.type === 'line'
-      ? seriesColumns
-      : isUprightBar(chart)
-        ? (chart.lineColumns ?? [])
-        : [];
+  const drawnAsLines = linesOf(chart);
+  const lines = drawnAsLines === true ? seriesColumns : drawnAsLines;
   const notLine = fields.rightAxisColumns?.find(
     (c) => lines && !lines.includes(c),
   );

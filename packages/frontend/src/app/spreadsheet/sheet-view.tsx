@@ -65,6 +65,7 @@ import { sheetSendToChatAnchor } from "./chat-anchor";
 import { FindBar } from "@/components/find-bar";
 import { toast } from "sonner";
 import {
+  chartAfter,
   computeNewChartPlacement,
   detectChartSourceLayout,
   getDefaultChartColumns,
@@ -670,12 +671,10 @@ export function SheetView({
     const root = doc?.getRoot();
     const charts = Object.values(root?.sheets[tabId]?.charts ?? {});
     if (charts.length === 0) return;
-    const at = charts.findIndex((chart) => chart.id === selectedChartId);
-    const next = charts[(at + 1) % charts.length];
+    const next = chartAfter(charts, selectedChartId);
     handleSelectChart(next.id);
     // Brings it into view; the grid keeps the keyboard for the chart.
-    const anchor = parseA1Range(`${next.anchor}:${next.anchor}`)?.[0];
-    if (anchor) void sheetRef.current?.focusCell(anchor);
+    if (next.cell) void sheetRef.current?.focusCell(next.cell);
   }, [doc, handleSelectChart, selectedChartId, tabId]);
 
   const handleSelectImage = useCallback(

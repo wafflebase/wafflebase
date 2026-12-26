@@ -1,5 +1,6 @@
 import {
   chartPointKey,
+  chartVariants,
   type ChartAxisOptions,
   type ChartSeriesStyle,
 } from '@wafflebase/sheets';
@@ -70,27 +71,6 @@ export type ChartColors = {
   /** Any CSS color, such as `var(--chart-1)`. */
   resolve: (css: string) => string;
 };
-
-/** The variants of a type that apply to `chart` as it is now. */
-export function chartVariants(chart: SheetChart): {
-  stacking: NonNullable<SheetChart['stacking']>;
-  horizontal: boolean;
-  donut: boolean;
-  /** Its series can be drawn as lines over the bars. */
-  canMixLines: boolean;
-} {
-  const horizontal = chart.type === 'bar' && chart.horizontal === true;
-  return {
-    stacking:
-      chart.type === 'bar' || chart.type === 'area'
-        ? (chart.stacking ?? 'none')
-        : 'none',
-    horizontal,
-    donut: chart.type === 'pie' && chart.donut === true,
-    // Lines run along an upright category axis only.
-    canMixLines: chart.type === 'bar' && !horizontal,
-  };
-}
 
 /**
  * Which of the plotted columns are lines, and which of those are measured on

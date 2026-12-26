@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import { IconArrowDown, IconArrowUp } from "@tabler/icons-react";
-import { pinSeriesColors, type ChartPatch } from "@wafflebase/sheets";
+import { chartVariants, pinSeriesColors, type ChartPatch } from "@wafflebase/sheets";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
@@ -17,7 +17,6 @@ import {
 } from "../chart-utils";
 import { chartMessages } from "../chart.messages";
 import { getAllChartEntries, getChartEntry } from "../charts/chart-registry";
-import { chartVariants } from "../charts/chart-scene";
 import { chartControls } from "./chart-controls";
 import { CheckField, Hint, SelectField, TextField } from "./fields";
 

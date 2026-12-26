@@ -1,7 +1,13 @@
-import type { CHART_BLANKS, CHART_LABEL_POSITIONS } from "@wafflebase/sheets";
+import {
+  chartHasBlanks,
+  chartSeriesStyles,
+  chartVariants,
+  type CHART_BLANKS,
+  type CHART_LABEL_POSITIONS,
+} from "@wafflebase/sheets";
 import type { SheetChart } from "@/types/worksheet";
 import type { ChartAxisField } from "../charts/chart-target";
-import { chartLines, chartVariants } from "../charts/chart-scene";
+import { chartLines } from "../charts/chart-scene";
 
 type LabelPosition = (typeof CHART_LABEL_POSITIONS)[number];
 
@@ -117,23 +123,19 @@ export function chartControls(chart: SheetChart, plotted: readonly string[]) {
             : !isRight && rightAxis.length + 1 >= plotted.length
               ? "last"
               : "offered",
-      line: isLine || type === "area",
-      // The surface under an area has straight edges.
-      smooth: isLine,
-      markers: isLine || type === "area" || type === "scatter",
-      trendline: !isPie && (isLine || !isStacked),
-      // An amount is no share.
-      errorBars: !isPie && (isLine || stacking !== "percent"),
+      ...chartSeriesStyles(chart, isLine),
     };
   };
 
-  // A missing bar or dot looks like nothing, whatever stands for it.
-  const blanks: (typeof CHART_BLANKS)[number][] =
-    lines.length > 0
+  // An area cannot span what is missing.
+  const blanks: (typeof CHART_BLANKS)[number][] = !chartHasBlanks(
+    chart,
+    lines.length > 0,
+  )
+    ? []
+    : lines.length > 0
       ? ["gap", "zero", "span"]
-      : type === "area"
-        ? ["gap", "zero"]
-        : [];
+      : ["gap", "zero"];
 
   return {
     isPie,

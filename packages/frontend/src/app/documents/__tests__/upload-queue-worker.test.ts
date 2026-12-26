@@ -820,6 +820,7 @@ describe("upload-queue worker", () => {
         fileName: f.name,
         truncated: true,
         rowCount: 20000,
+        skippedCharts: 2,
       })),
       importDocx: vi.fn(),
       importPptxFile: vi.fn(),
@@ -843,7 +844,8 @@ describe("upload-queue worker", () => {
     // runner's locale, so a hardcoded comma fails wherever that is not en-US
     // (measured under LANG=de_DE, which produces "20.000").
     expect(current?.warning).toBe(
-      `Only the first ${(20000).toLocaleString()} rows were imported.`,
+      `Only the first ${(20000).toLocaleString()} rows were imported. ` +
+        "2 chart(s) that sheets can't show skipped",
     );
   });
 

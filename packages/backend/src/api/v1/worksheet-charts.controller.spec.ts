@@ -194,6 +194,24 @@ describe('ApiV1WorksheetChartsController over a real Yorkie document', () => {
     ).resolves.toMatchObject({ chart: { title: 'Still editable' } });
   });
 
+  it('PATCH cannot add series without end', async () => {
+    await controller.setCharts(WS, DOC, 'tab-1', { charts: [CHART] });
+    const patch = (from: number, count: number) => ({
+      chart: {
+        seriesStyles: Object.fromEntries(
+          Array.from({ length: count }, (_, i) => [
+            String(from + i),
+            { smooth: true },
+          ]),
+        ),
+      },
+    });
+    await controller.updateChart(WS, DOC, 'tab-1', 'chart-1', patch(1, 100));
+    await expect(
+      controller.updateChart(WS, DOC, 'tab-1', 'chart-1', patch(101, 1)),
+    ).rejects.toThrow(/at most 100 series/);
+  });
+
   it('an unknown chart leaves no change on the document', async () => {
     await controller.setCharts(WS, DOC, 'tab-1', { charts: [CHART] });
     const size = doc.createChangePack().getChangeSize();

@@ -892,3 +892,14 @@ export function normalizeColumnName(value: unknown): string | null {
 
   return normalized;
 }
+
+/** The chart after the selected one, around the end, and the cell it is at. */
+export function chartAfter(
+  charts: readonly Pick<SheetChart, "id" | "anchor">[],
+  selectedId: string | null,
+): { id: string; cell?: ParsedRange[0] } {
+  const at = charts.findIndex((chart) => chart.id === selectedId);
+  const { id, anchor } = charts[(at + 1) % charts.length];
+  // An anchor that is no cell leaves the view where it is.
+  return { id, cell: parseA1Range(`${anchor}:${anchor}`)?.[0] };
+}
