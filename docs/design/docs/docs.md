@@ -215,9 +215,9 @@ load-bearing:
    *content* height — `fontSize`, a paragraph's `lineHeight` and
    `lineHeightPt` / `minLineHeightPt` (an exact or least pitch in points, used
    by imported files), a cell's
-   `padding`, and an inline image's `width`/`height`. Steps 3–4 of
+   `padding` and `paddingY`, and an inline image's `width`/`height`. Steps 3–4 of
    `computeTableLayout` derive `rowHeights[r]` from
-   `lines.reduce((s, l) => s + l.height, 0) + padding * 2`, so each of
+   `cellLinesHeight(lines) + cellPaddingY(cell) * 2`, so each of
    those reaches the loop exactly as a poisoned `rowHeights` entry does.
    Every band is applied at both read boundaries (`treeNodeToBlock` and
    `YorkieDocStore`'s parsers; `lineHeight` in the block-style codec

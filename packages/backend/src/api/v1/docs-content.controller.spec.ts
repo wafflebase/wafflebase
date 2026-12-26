@@ -2167,7 +2167,7 @@ describe('assertValidSlidesBody bands the numerics that reach docs layout', () =
                 cells: [
                   {
                     rowSpan: Infinity,
-                    style: { padding: 1e9 },
+                    style: { padding: 1e9, paddingY: 1e9 },
                     blocks: [{ id: 'c1', type: 'paragraph', style: {}, inlines: [] }],
                   },
                 ],
@@ -2189,9 +2189,10 @@ describe('assertValidSlidesBody bands the numerics that reach docs layout', () =
     expect(block.listLevel).toBe(MAX_LIST_LEVEL);
     expect(table.columnWidths).toEqual([MAX_COLUMN_RATIO, 0]);
     expect(table.rowHeights).toEqual([MAX_ROW_HEIGHT, undefined]);
-    expect((cell.style as Record<string, unknown>).padding).toBe(
-      MAX_CELL_PADDING,
-    );
+    expect(cell.style).toEqual({
+      padding: MAX_CELL_PADDING,
+      paddingY: MAX_CELL_PADDING,
+    });
     // An `Infinity` span is the bound of `expandCellRangeForMerges`' loop.
     expect(cell.rowSpan).toBeUndefined();
   });

@@ -266,6 +266,7 @@ export type {
   LayoutOptions,
   LayoutRun,
 } from './view/layout.js';
+export { computeCellLineLayouts } from './view/table-geometry.js';
 export { paginateLayout } from './view/pagination.js';
 export { bodyPageSetup } from './view/header-footer-layout.js';
 export type {

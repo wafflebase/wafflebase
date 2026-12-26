@@ -128,6 +128,7 @@ function serializeCellStyle(cell: DocsTableCell): Record<string, string> {
   if (s.backgroundColor) attrs.backgroundColor = s.backgroundColor;
   if (s.verticalAlign) attrs.verticalAlign = s.verticalAlign;
   if (s.padding !== undefined) attrs.padding = String(s.padding);
+  if (s.paddingY !== undefined) attrs.paddingY = String(s.paddingY);
   if (s.borderTop)
     attrs.borderTop = `${s.borderTop.width},${s.borderTop.style},${s.borderTop.color}`;
   if (s.borderBottom)

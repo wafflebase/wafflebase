@@ -1,14 +1,15 @@
-import type { TableData, Block, BlockCellInfo } from '../model/types.js';
+import type { TableCell, TableData, Block, BlockCellInfo } from '../model/types.js';
 import { withTextIndents } from '../model/list-geometry.js';
 import { normalizeCellPadding } from '../model/numeric-attrs.js';
 import { normalizeRowHeight } from '../model/row-height.js';
 import { MAX_TABLE_NESTING_DEPTH } from '../model/table-nesting.js';
+import { effectiveBlockSpacing } from '../model/named-styles.js';
 import type { BlockSpacingContext, DocStyles, StyleSurface } from '../model/named-styles.js';
 import type { ComposingContext, LayoutLine } from './layout.js';
 import { applyAlignment, assignLineHeights, layoutBlock, lineAlignWidth } from './layout.js';
 import { ptToPx, Theme } from './theme.js';
 import type { TextMeasurer } from './measurer.js';
-import { computeCellLineLayouts } from './table-geometry.js';
+import { cellLinesHeight, cellPaddingY, computeCellLineLayouts, getBlockIndexForLine } from './table-geometry.js';
 
 export interface LayoutTableCell {
   lines: LayoutLine[];
@@ -31,6 +32,17 @@ export interface LayoutTable {
 
 const DEFAULT_CELL_PADDING = 4;
 const MIN_ROW_HEIGHT = 20;
+
+/**
+ * Most paragraph spacing (px) a cell honours: Word's own ceiling, 1584 pt.
+ * Spacing is a stored attribute no reader bands, and here it becomes a row
+ * height, which the paginator splits one page at a time.
+ */
+const MAX_CELL_SPACING = ptToPx(1584);
+
+function boundedSpacing(value: number): number | undefined {
+  return Number.isFinite(value) && value > 0 ? Math.min(value, MAX_CELL_SPACING) : undefined;
+}
 
 /**
  * The height one line of default-size text occupies — what an empty cell's
@@ -112,8 +124,8 @@ function bandCellGeometry(cell: LayoutTableCell, padding: number): void {
 function reflowCellLines(lines: LayoutLine[]): number {
   let y = 0;
   for (const line of lines) {
-    line.y = y;
-    y += line.height;
+    line.y = y + (line.spaceBefore ?? 0);
+    y = line.y + line.height + (line.spaceAfter ?? 0);
   }
   return y;
 }
@@ -227,11 +239,23 @@ function layoutCellBlocks(
     for (const line of allLines) placeHangulBaseline(line);
   }
 
-  let y = 0;
-  for (const line of allLines) {
-    line.y = y;
-    y += line.height;
+  // Paragraph spacing counts in a cell as it does in the body, above the first
+  // paragraph and below the last too, as in Word and Google Docs. Not in a
+  // Hangul table (`trimLastLineGap`), whose cells are measured against Hangul,
+  // nor for a host that declines the docs spacing.
+  if (spacingCtx?.namedStyleSpacing && !trimLastLineGap) {
+    blocks.forEach((block, i) => {
+      const spacing = effectiveBlockSpacing(block, docStyles, {
+        ...spacingCtx, prev: blocks[i - 1], next: blocks[i + 1],
+      });
+      const first = allLines[blockBoundaries[i]];
+      const last = allLines[(blockBoundaries[i + 1] ?? allLines.length) - 1];
+      if (first) first.spaceBefore = boundedSpacing(spacing.marginTop);
+      if (last) last.spaceAfter = boundedSpacing(spacing.marginBottom);
+    });
   }
+
+  reflowCellLines(allLines);
 
   return { lines: allLines, blockBoundaries };
 }
@@ -369,7 +393,7 @@ export function computeTableLayout(
         cell?.blocks ?? [], measurer, innerWidth, blockParentMap, composingContext, docStyles, surface,
         spacingCtx, nestingDepth, hwpCells,
       );
-      const cellHeight = lines.reduce((sum, l) => sum + l.height, 0) + padding * 2;
+      const cellHeight = cellLinesHeight(lines) + cellPaddingY(cell) * 2;
 
       cellRow.push({ lines, blockBoundaries, width: cellWidth, height: cellHeight, merged: false });
     }
@@ -451,7 +475,7 @@ export function computeTableLayout(
       // (painted and hit-tested alike), which step 4 already made fit.
       if (hwpCells && (rows[r].cells[c]?.style?.verticalAlign ?? 'top') !== 'top') continue;
 
-      const padding = rows[r].cells[c]?.style?.padding ?? DEFAULT_CELL_PADDING;
+      const padding = cellPaddingY(rows[r].cells[c]);
       const spanEnd = Math.min(r + rowSpan, numRows);
 
       // Simulate the line redistribution (mirrors computeMergedCellLineLayouts)
@@ -459,14 +483,15 @@ export function computeTableLayout(
       let yInRow = padding;
 
       for (const line of cell.lines) {
+        const before = line.spaceBefore ?? 0;
         if (
           curRow + 1 < spanEnd &&
-          yInRow + line.height > rowHeights[curRow] - padding
+          yInRow + before + line.height > rowHeights[curRow] - padding
         ) {
           curRow++;
           yInRow = padding;
         }
-        yInRow += line.height;
+        yInRow += before + line.height + (line.spaceAfter ?? 0);
 
         // Ensure every receiving row has enough height for the content
         // already assigned to it (not just the last row).
@@ -505,10 +530,7 @@ export function computeTableLayout(
   // visible and hit-testable rather than collapsing it to nothing.
   for (let r = 0; r < numRows; r++) {
     for (let c = 0; c < numCols; c++) {
-      bandCellGeometry(
-        cells[r][c],
-        rows[r]?.cells[c]?.style?.padding ?? DEFAULT_CELL_PADDING,
-      );
+      bandCellGeometry(cells[r][c], cellPaddingY(rows[r]?.cells[c]));
     }
     if (Number.isFinite(rowHeights[r]) && rowHeights[r] > 0) continue;
     let derived = MIN_ROW_HEIGHT;
@@ -675,7 +697,7 @@ export function resolveNestedTableLayout(
     const ll = lineLayouts[nestedLineIdx];
 
     xOffset += tl.columnXOffsets[colIndex] + cellPadding;
-    yOffset += ll ? ll.runLineY : (tl.rowYOffsets[rowIndex] + cellPadding + nestedLine.y);
+    yOffset += ll ? ll.runLineY : (tl.rowYOffsets[rowIndex] + cellPaddingY(cellData) + nestedLine.y);
 
     const nextBlock = cellData?.blocks.find((b) => b.id === targetId);
     if (!nextBlock?.tableData) return undefined;
@@ -694,75 +716,82 @@ export function resolveNestedTableLayout(
 }
 
 /**
- * Find the maximum safe split height for a table row given the available space.
- * Returns 0 if no safe split is possible (row stays atomic).
+ * The text lines of one cell as `[top, bottom]` from the row's top, nested
+ * tables included. A nested row's own end is a zero-height entry: a place to
+ * split that no line covers.
+ */
+function cellLineBoxes(
+  cell: LayoutTableCell,
+  cellData: TableCell | undefined,
+  rowTop: number,
+  out: Array<[number, number]>,
+): void {
+  const padding = cellPaddingY(cellData);
+  cell.lines.forEach((line, li) => {
+    const top = rowTop + padding + line.y;
+    const nested = line.nestedTable;
+    if (!nested) {
+      out.push([top, top + line.height]);
+      return;
+    }
+    const rows = cellData?.blocks[getBlockIndexForLine(cell.blockBoundaries, li)]?.tableData?.rows;
+    nested.cells.forEach((cells, r) => {
+      const nestedTop = top + nested.rowYOffsets[r];
+      cells.forEach((inner, c) => {
+        if (!inner.merged) cellLineBoxes(inner, rows?.[r]?.cells[c], nestedTop, out);
+      });
+      const end = nestedTop + nested.rowHeights[r];
+      out.push([end, end]);
+    });
+  });
+}
+
+/**
+ * Find the largest height at or below `availableHeight` where a table row can
+ * split without cutting a line of any cell. Returns 0 if there is none (the
+ * row stays whole), and `availableHeight` if every line ends above it.
  *
- * A split at height H is safe when, for every non-merged cell in the row,
- * H falls exactly at a line boundary (never mid-line). Because different
- * cells have different line heights, the function clamps to each cell's
- * largest breakpoint <= availableHeight and returns the minimum across cells.
+ * Columns whose lines are out of step may share no such height for a long
+ * way. A row no page can hold has to be cut all the same: pass `forceAbove`
+ * and, when no clean height lies above it, the shortest column's last whole
+ * line decides, which can cut a line of another column.
  */
 export function findRowSplitHeight(
   layout: LayoutTable,
   rowIndex: number,
   availableHeight: number,
-  tableData?: import('../model/types.js').TableData,
+  tableData?: TableData,
+  forceAbove?: number,
 ): number {
-  const cells = layout.cells[rowIndex];
-  if (!cells || cells.length === 0) return 0;
-
-  let minSafe = availableHeight;
+  const boxes: Array<[number, number]> = [];
   let hasCells = false;
-
-  for (let c = 0; c < cells.length; c++) {
-    const cell = cells[c];
-    if (cell.merged) continue;
+  let shortest = availableHeight;
+  layout.cells[rowIndex]?.forEach((cell, c) => {
+    if (cell.merged) return;
     hasCells = true;
-
-    const padding = tableData?.rows[rowIndex]?.cells[c]?.style?.padding ?? DEFAULT_CELL_PADDING;
-
-    // Use the layout engine's actual line.y values (which include any
-    // block margins and spacing) instead of re-summing heights manually.
-    // Breakpoints are at padding + line.y + line.height for each line.
-    let bestBp = 0;
+    const own: Array<[number, number]> = [];
+    cellLineBoxes(cell, tableData?.rows[rowIndex]?.cells[c], 0, own);
+    let last = 0;
     let allFit = true;
-    for (const line of cell.lines) {
-      const lineEnd = padding + line.y + line.height;
-      if (line.nestedTable) {
-        // Recurse into nested table: each row boundary is a breakpoint
-        const nt = line.nestedTable;
-        const ntBase = padding + line.y; // Y of nested table top within row
-        for (let nr = 0; nr < nt.rowHeights.length; nr++) {
-          const rowEnd = ntBase + nt.rowYOffsets[nr] + nt.rowHeights[nr];
-          if (rowEnd <= availableHeight) {
-            bestBp = rowEnd;
-          } else {
-            const nestedAvail = availableHeight - ntBase - nt.rowYOffsets[nr];
-            if (nestedAvail > 0) {
-              const innerSplit = findRowSplitHeight(nt, nr, nestedAvail);
-              if (innerSplit > 0) {
-                bestBp = ntBase + nt.rowYOffsets[nr] + innerSplit;
-              }
-            }
-            allFit = false;
-            break;
-          }
-        }
-      } else {
-        if (lineEnd <= availableHeight) {
-          bestBp = lineEnd;
-        } else {
-          allFit = false;
-        }
-      }
-      if (!allFit) break;
+    for (const box of own) {
+      if (box[1] <= availableHeight) last = Math.max(last, box[1]);
+      else allFit = false;
+      boxes.push(box);
     }
-    if (!allFit) {
-      minSafe = Math.min(minSafe, bestBp);
-    }
-    // When allFit, this cell's content ends before availableHeight,
-    // so splitting at any height >= bestBp is safe — no constraint.
-  }
+    if (!allFit) shortest = Math.min(shortest, last);
+  });
+  if (!hasCells) return 0;
+  if (boxes.every(([, bottom]) => bottom <= availableHeight)) return availableHeight;
 
-  return hasCells ? minSafe : 0;
+  // Merge boxes that overlap; a clean height is the end of a merged run.
+  boxes.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const ROUNDING = 0.01;
+  let clean = 0;
+  let end = 0;
+  for (const [top, bottom] of boxes) {
+    if (top >= end - ROUNDING && end <= availableHeight) clean = end;
+    end = Math.max(end, bottom);
+  }
+  if (forceAbove !== undefined && clean <= forceAbove) return shortest;
+  return clean;
 }

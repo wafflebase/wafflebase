@@ -940,6 +940,43 @@ describe('render_preview SVG renderer', () => {
       expect(out.svg).toContain('담당자');
       expect(out.svg).toContain('stroke="#9e9e9e"');
     });
+
+    it('aligns cell text together with its paragraph spacing', () => {
+      const textY = (verticalAlign: string, marginTop: number) => {
+        const style = { padding: 4, verticalAlign };
+        const block = para('Owner');
+        block.style = { ...block.style, marginTop, authoredMarginTop: true };
+        const table = {
+          id: 't1',
+          type: 'table',
+          inlines: [],
+          style: {},
+          tableData: {
+            columnWidths: [1],
+            rowHeights: [80, 100],
+            rows: [
+              { cells: [{ blocks: [para('First')], style: { padding: 4 } }] },
+              { cells: [{ blocks: [block], style }] },
+            ],
+          },
+        } as unknown as Block;
+        const { svg } = renderPreviewSvg(
+          'doc',
+          { blocks: [table] },
+          { format: 'svg' },
+          svgOnly,
+        );
+        const [first, second] = [
+          ...svg!.matchAll(/<text [^>]*\by="([\d.]+)"/g),
+        ].map((m) => Number(m[1]));
+        return second - first;
+      };
+      // The second row's text sits one row (80) below the first's.
+      expect(textY('top', 0)).toBeCloseTo(80, 0);
+      expect(textY('top', 12) - textY('top', 0)).toBeCloseTo(12, 0);
+      expect(textY('middle', 12) - textY('middle', 0)).toBeCloseTo(6, 0);
+      expect(textY('bottom', 12) - textY('bottom', 0)).toBeCloseTo(0, 0);
+    });
   });
 });
 

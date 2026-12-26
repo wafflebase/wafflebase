@@ -310,6 +310,8 @@ function sanitizeCellStyle(value: unknown): CellStyle {
   // then `DEFAULT_CELL_STYLE`'s padding stands.
   const padding = normalizeCellPadding(asNumber(value.padding));
   if (padding !== undefined) style.padding = padding;
+  const paddingY = normalizeCellPadding(asNumber(value.paddingY));
+  if (paddingY !== undefined) style.paddingY = paddingY;
   const borderKeys = ['borderTop', 'borderBottom', 'borderLeft', 'borderRight'] as const;
   for (const key of borderKeys) {
     const border = sanitizeBorder(value[key]);

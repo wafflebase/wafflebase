@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect } from 'vitest';
-import { mapRunProperties, mapParagraphProperties, mapTableCellProperties, mapHighlightColor } from '../../src/import/docx-style-map.js';
+import { mapRunProperties, mapParagraphProperties, mapTableCellProperties, verticalCellMargins, mapHighlightColor } from '../../src/import/docx-style-map.js';
 import { MAX_FONT_SIZE, MAX_LINE_HEIGHT } from '../../src/model/numeric-attrs.js';
 
 describe('mapRunProperties', () => {
@@ -241,22 +241,30 @@ describe('mapTableCellProperties', () => {
     expect(result.borderRight?.style).toBe('solid');
   });
 
-  // Single-number CellStyle.padding can only carry one value, so the loss
-  // direction matters: use the max of specified sides so text never collides
-  // with the cell border, even when the source asymmetrically padded one side.
-  it('should map w:tcMar to padding as max of specified dxa sides', () => {
+  // One value covers left and right, so the loss direction matters: the larger
+  // side, so text never collides with the cell border. Top and bottom do not
+  // count here; `verticalCellMargins` reads them.
+  it('should map w:tcMar to padding as the larger of left and right', () => {
     const xml =
       '<w:tcPr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
       '<w:tcMar>' +
-      '<w:top w:w="100" w:type="dxa"/>' +
-      '<w:bottom w:w="100" w:type="dxa"/>' +
-      '<w:left w:w="140" w:type="dxa"/>' +
+      '<w:top w:w="200" w:type="dxa"/>' +
+      '<w:bottom w:w="200" w:type="dxa"/>' +
+      '<w:left w:w="100" w:type="dxa"/>' +
       '<w:right w:w="140" w:type="dxa"/>' +
       '</w:tcMar></w:tcPr>';
     const el = new DOMParser().parseFromString(xml, 'text/xml').documentElement;
     const result = mapTableCellProperties(el);
     // 140 twips × 96/1440 ≈ 9.333 px
     expect(result.padding).toBeCloseTo((140 * 96) / 1440, 5);
+  });
+
+  it('should read a w:tcMar side of type nil as no margin', () => {
+    const xml =
+      '<w:tcMar xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+      '<w:top w:w="100" w:type="nil"/><w:bottom w:w="100" w:type="pct"/></w:tcMar>';
+    const el = new DOMParser().parseFromString(xml, 'text/xml').documentElement;
+    expect(verticalCellMargins(el)).toEqual({ top: 0 });
   });
 
   it('should ignore w:tcMar sides whose type is not dxa', () => {

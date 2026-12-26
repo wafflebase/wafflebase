@@ -1,6 +1,7 @@
 import JSZip from 'jszip';
 import type { Document, Block, Inline, TableData, PageSetup, HeaderFooter } from '../model/types.js';
-import { DEFAULT_HEADER_MARGIN_FROM_EDGE, getEffectiveDimensions, resolvePageSetup } from '../model/types.js';
+import { DEFAULT_CELL_STYLE, DEFAULT_HEADER_MARGIN_FROM_EDGE, getEffectiveDimensions, resolvePageSetup } from '../model/types.js';
+import { normalizeCellPadding } from '../model/numeric-attrs.js';
 import {
   buildRunPropertiesXml,
   buildParagraphPropertiesXml,
@@ -8,6 +9,7 @@ import {
   buildCellBordersXml,
 } from './docx-style-map.js';
 import { pxToTwips, pxToEmus } from '../import/units.js';
+import { cellPaddingY } from '../view/table-geometry.js';
 import { CONTENT_TYPES, ROOT_RELS, STYLES, DOC_RELS } from './docx-templates.js';
 // The reporter's contract — "supplying it is what opts into dropping a failed
 // image" — is one rule for both exporters, so it has one definition.
@@ -365,7 +367,7 @@ ${bodyXml}
         if (cellTwips > 0) tcPrParts.push(`<w:tcW w:w="${cellTwips}" w:type="dxa"/>`);
         if (cell.colSpan && cell.colSpan > 1) tcPrParts.push(`<w:gridSpan w:val="${cell.colSpan}"/>`);
         if (cell.rowSpan && cell.rowSpan > 1) tcPrParts.push(`<w:vMerge w:val="restart"/>`);
-        // CT_TcPr order: tcW, gridSpan, vMerge, tcBorders, shd.
+        // CT_TcPr order: tcW, gridSpan, vMerge, tcBorders, shd, tcMar.
         const tcBorders = buildCellBordersXml(cell.style);
         if (tcBorders) tcPrParts.push(tcBorders);
         // Same sink as the run-level `<w:shd w:fill>` — a cell background
@@ -378,6 +380,21 @@ ${bodyXml}
         if (cellFill) {
           tcPrParts.push(`<w:shd w:val="clear" w:color="auto" w:fill="${cellFill}"/>`);
         }
+        // Above and below because Word has none by default; beside only when it
+        // is not our own default, which leaves Word's in place.
+        const beside = cell.style.padding;
+        const besideSet = beside !== undefined && beside !== DEFAULT_CELL_STYLE.padding;
+        const margin = (px?: number) => Math.round(pxToTwips(normalizeCellPadding(px) ?? 0));
+        const marginY = margin(cellPaddingY(cell));
+        const sides = [
+          ['top', marginY > 0, marginY],
+          ['left', besideSet, margin(beside)],
+          ['bottom', marginY > 0, marginY],
+          ['right', besideSet, margin(beside)],
+        ] as const;
+        const tcMar = sides.filter(([, set]) => set)
+          .map(([side, , w]) => `<w:${side} w:w="${w}" w:type="dxa"/>`).join('');
+        if (tcMar) tcPrParts.push(`<w:tcMar>${tcMar}</w:tcMar>`);
         const tcPr = tcPrParts.length > 0 ? `<w:tcPr>${tcPrParts.join('')}</w:tcPr>` : '';
 
         const cellContent = cell.blocks

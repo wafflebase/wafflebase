@@ -506,6 +506,8 @@ nested table, long text, or images):
 - `paginateLayout()` gains row-splitting logic: when a table row does not fit
   on the current page, the paginator walks each cell's content lines to find a
   safe split height (between atomic units — text lines or images).
+  No line of any column may straddle it. Only a row taller than a page is
+  cut through a line, when no such height lies in the lower half of the page.
 - `PageLine` gains optional `rowSplitOffset` and `rowSplitHeight` fields. A
   split row produces two or more `PageLine` entries (one per page fragment)
   sharing the same `blockIndex + lineIndex`.

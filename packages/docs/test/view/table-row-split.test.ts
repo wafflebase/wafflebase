@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { computeTableLayout, findRowSplitHeight } from '../../src/view/table-layout.js';
 import { createTableBlock, DEFAULT_PAGE_SETUP, getEffectiveDimensions, DEFAULT_BLOCK_STYLE } from '../../src/model/types.js';
-import { computeLayout } from '../../src/view/layout.js';
+import { computeLayout, DOCS_LAYOUT_OPTIONS } from '../../src/view/layout.js';
 import { paginateLayout } from '../../src/view/pagination.js';
 import { collectTableRenderRanges } from '../../src/view/doc-canvas.js';
 import { stubMeasurer } from './_stub-measurer.js';
@@ -282,5 +282,46 @@ describe('collectTableRenderRanges — split fragment + follow-up rows', () => {
     expect(followUp!.pageStartRow).toBe(1);
     // Sweep should cover row 2 as well.
     expect(followUp!.endRowIndex).toBe(3);
+  });
+
+  // Two fragments can add up to a hair less than the row; the rest is no
+  // third fragment, which would open a page of its own.
+  it('never opens a page for a rounding remainder', () => {
+    const { width } = getEffectiveDimensions(DEFAULT_PAGE_SETUP);
+    const { left, right } = DEFAULT_PAGE_SETUP.margins;
+    for (let i = 0; i < 200; i++) {
+      const table = createTableBlock(2, 1);
+      table.tableData!.rowHeights = [750, 700 + i / 3];
+      // Lines of a fractional height, so the first fragment ends at one.
+      const [line] = table.tableData!.rows[1].cells[0].blocks;
+      line.style = { ...line.style, lineHeightPt: 10 + i / 7 };
+      table.tableData!.rows[1].cells[0].blocks = Array.from({ length: 12 }, (_, n) => ({ ...line, id: `l${n}` }));
+      const { layout } = computeLayout([table], stubMeasurer(7), width - left - right);
+      expect(paginateLayout(layout, DEFAULT_PAGE_SETUP).pages).toHaveLength(2);
+    }
+  });
+
+  // The columns end a line together at 10 only; 40 would cut the second one's
+  // third line. The row fits an empty page, so nothing has to be cut.
+  it('cuts no line of a row that fits an empty page', () => {
+    const { width, height } = getEffectiveDimensions(DEFAULT_PAGE_SETUP);
+    const { top, bottom, left, right } = DEFAULT_PAGE_SETUP.margins;
+    const block = createTableBlock(2, 2);
+    const { rows } = block.tableData!;
+    block.tableData!.rowHeights = [height - top - bottom - 50, undefined];
+    const column = (heights: number[], before: number[]) => heights.map((px, n) => ({
+      ...rows[1].cells[0].blocks[0], id: `${px}-${n}-${before[n]}`,
+      style: { ...DEFAULT_BLOCK_STYLE, lineHeightPt: px * 0.75, marginTop: before[n], marginBottom: 0,
+        authoredMarginTop: true, authoredMarginBottom: true },
+    }));
+    rows[1].cells[0].blocks = column([10, 20, 20], [0, 10, 0]);
+    rows[1].cells[1].blocks = column([10, 20, 20, 20], [0, 0, 0, 0]);
+    for (const cell of rows[1].cells) cell.style.paddingY = 0;
+    const { layout } = computeLayout(
+      [block], stubMeasurer(7), width - left - right, undefined, undefined, undefined, undefined, DOCS_LAYOUT_OPTIONS,
+    );
+    const parts = paginateLayout(layout, DEFAULT_PAGE_SETUP).pages
+      .flatMap((page) => page.lines).filter((pl) => pl.lineIndex === 1);
+    expect(parts.map((pl) => [pl.rowSplitOffset, pl.rowSplitHeight])).toEqual([[0, 10], [10, 60]]);
   });
 });

@@ -1298,9 +1298,11 @@ function bandSlideCellNumerics(cell: Record<string, unknown>): void {
   const style = cell.style;
   if (style && typeof style === 'object' && !Array.isArray(style)) {
     const record = style as Record<string, unknown>;
-    const padding = normalizeCellPadding(asFiniteNumber(record.padding));
-    if (padding === undefined) delete record.padding;
-    else record.padding = padding;
+    for (const key of ['padding', 'paddingY'] as const) {
+      const padding = normalizeCellPadding(asFiniteNumber(record[key]));
+      if (padding === undefined) delete record[key];
+      else record[key] = padding;
+    }
   }
   for (const key of ['colSpan', 'rowSpan'] as const) {
     if (cell[key] === undefined || cell[key] === null) continue;

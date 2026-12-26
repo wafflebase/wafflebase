@@ -277,6 +277,7 @@ function serializeCellStyleKeys(s: Partial<CellStyle>): Record<string, string> {
   if (s.backgroundColor) attrs.backgroundColor = s.backgroundColor;
   if (s.verticalAlign) attrs.verticalAlign = s.verticalAlign;
   if (s.padding !== undefined) attrs.padding = String(s.padding);
+  if (s.paddingY !== undefined) attrs.paddingY = String(s.paddingY);
   if (s.borderTop) attrs.borderTop = `${s.borderTop.width},${s.borderTop.style},${s.borderTop.color}`;
   if (s.borderBottom) attrs.borderBottom = `${s.borderBottom.width},${s.borderBottom.style},${s.borderBottom.color}`;
   if (s.borderLeft) attrs.borderLeft = `${s.borderLeft.width},${s.borderLeft.style},${s.borderLeft.color}`;
@@ -293,7 +294,7 @@ function serializeCellStyleKeys(s: Partial<CellStyle>): Record<string, string> {
  * without this the previous value stays on the Tree node.
  */
 const CELL_STYLE_ATTR_KEYS = [
-  'backgroundColor', 'verticalAlign', 'padding',
+  'backgroundColor', 'verticalAlign', 'padding', 'paddingY',
   'borderTop', 'borderBottom', 'borderLeft', 'borderRight',
 ] as const satisfies readonly (keyof CellStyle)[];
 
@@ -344,6 +345,10 @@ function parseCellStyle(attrs: Record<string, string>): CellStyle {
   if (attrs.padding) {
     const padding = normalizeCellPadding(Number(attrs.padding));
     if (padding !== undefined) style.padding = padding;
+  }
+  if (attrs.paddingY) {
+    const paddingY = normalizeCellPadding(Number(attrs.paddingY));
+    if (paddingY !== undefined) style.paddingY = paddingY;
   }
   if (attrs.borderTop) style.borderTop = parseBorderStyle(attrs.borderTop);
   if (attrs.borderBottom) style.borderBottom = parseBorderStyle(attrs.borderBottom);

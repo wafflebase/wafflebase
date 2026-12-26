@@ -182,7 +182,12 @@ export function paginateLayout(
 
           let fragHeight = remaining;
           if (remaining > pageAvail && pageAvail > 0) {
-            const sh = findRowSplitHeight(tl, ri, consumed + pageAvail, td ?? undefined);
+            // Only a row no page can hold may be cut through a line, and only
+            // when a clean split would leave more than half the page empty.
+            const sh = findRowSplitHeight(
+              tl, ri, consumed + pageAvail, td ?? undefined,
+              rowHeight > contentHeight ? consumed + pageAvail / 2 : undefined,
+            );
             fragHeight = sh > consumed ? sh - consumed : Math.min(remaining, pageAvail);
           }
           if (fragHeight <= 0) fragHeight = Math.min(remaining, contentHeight);
@@ -209,7 +214,9 @@ export function paginateLayout(
             pageIndex: pages.length + 1,
             ...(needsSplit ? { rowSplitOffset: consumed, rowSplitHeight: fragHeight } : {}),
           });
-          consumed += fragHeight;
+          // Not the sum for the last fragment: that can round to just under
+          // `rowHeight` and open a page for the remainder.
+          consumed = fragHeight < remaining ? consumed + fragHeight : rowHeight;
           currentY += fragHeight;
           isPageTop = false;
         }

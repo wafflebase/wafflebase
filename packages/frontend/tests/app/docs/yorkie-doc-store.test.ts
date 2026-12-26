@@ -2775,6 +2775,16 @@ describe('YorkieDocStore', () => {
       expect(cell.style.verticalAlign).toBe('middle');
     });
 
+    it('should store a vertical padding of its own, zero included', () => {
+      const tableBlock = createTableBlock(1, 1);
+      tableBlock.tableData!.rows[0].cells[0].style = { padding: 4, paddingY: 0 };
+      store.setDocument({ blocks: [tableBlock] });
+      const style = () => new YorkieDocStore(doc).getDocument().blocks[0].tableData!.rows[0].cells[0].style;
+      expect(style()).toMatchObject({ padding: 4, paddingY: 0 });
+      store.applyCellStyle(tableBlock.id, 0, 0, { paddingY: undefined });
+      expect(style().paddingY).toBe(undefined);
+    });
+
     it('should not affect other cells', () => {
       const tableBlock = createTableBlock(2, 2);
       store.setDocument({ blocks: [tableBlock] });

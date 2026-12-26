@@ -1,10 +1,12 @@
 import JSZip from 'jszip';
 import type { Document, Block, Inline, TableData, TableRow, TableCell, HeaderFooter, PageSetup } from '../model/types.js';
 import { createBlock, getEffectiveDimensions, generateBlockId, DEFAULT_BLOCK_STYLE, DEFAULT_CELL_STYLE } from '../model/types.js';
+import { normalizeCellPadding } from '../model/numeric-attrs.js';
 import { liveImageIds, parseRelationships, parseHeaderFooterDistance, parseParagraph, parsePageSetup, type OpenField, type RelEntry } from './docx-parser.js';
 import {
   mapTableCellProperties,
   mapTableLevelBorders,
+  verticalCellMargins,
   type TableLevelBorders,
 } from './docx-style-map.js';
 import { emusToPx, twipsToPx } from './units.js';
@@ -484,8 +486,12 @@ export class DocxImporter {
     const tblPr = DocxImporter.findDirectChild(tblEl, 'tblPr');
     const tableStyleId = part.styles.tableStyleId(tblPr);
     const tblBorders: TableLevelBorders = {};
+    // Word's own default is no margin above or below.
+    const tableMargins = { top: 0, bottom: 0 };
     for (const props of [...part.styles.tableProperties(tableStyleId), tblPr]) {
-      if (props) Object.assign(tblBorders, mapTableLevelBorders(props));
+      if (!props) continue;
+      Object.assign(tblBorders, mapTableLevelBorders(props));
+      Object.assign(tableMargins, verticalCellMargins(DocxImporter.findDirectChild(props, 'tblCellMar')));
     }
 
     const colWidthsRaw: number[] = [];
@@ -591,7 +597,9 @@ export class DocxImporter {
         let colSpan = 1;
         let vMerge: 'restart' | 'continue' | undefined;
         let cellProps: ReturnType<typeof mapTableCellProperties> = {};
+        let margins = tableMargins;
         if (tcPr) {
+          margins = { ...tableMargins, ...verticalCellMargins(DocxImporter.findDirectChild(tcPr, 'tcMar')) };
           cellProps = mapTableCellProperties(tcPr);
           if (cellProps.colSpan) colSpan = cellProps.colSpan;
           vMerge = cellProps.vMerge;
@@ -686,7 +694,8 @@ export class DocxImporter {
             borderLeft: cellProps.borderLeft,
             borderRight: cellProps.borderRight,
             verticalAlign: cellProps.verticalAlign,
-            padding: cellProps.padding ?? DEFAULT_CELL_STYLE.padding,
+            padding: normalizeCellPadding(cellProps.padding) ?? DEFAULT_CELL_STYLE.padding,
+            paddingY: normalizeCellPadding(Math.max(margins.top, margins.bottom)),
           },
           colSpan: colSpan > 1 ? colSpan : undefined,
         });
