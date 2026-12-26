@@ -16,6 +16,8 @@ import type { Block, InlineStyle } from '../../src/model/types.js';
 let width = 393;
 let height = 600;
 let resize: (() => void)[] = [];
+/** Every string painted since it was last cleared. */
+let painted: string[] = [];
 const saved = {
   getContext: HTMLCanvasElement.prototype.getContext,
   rect: HTMLElement.prototype.getBoundingClientRect,
@@ -34,6 +36,7 @@ function installShims(): void {
       }
       if (prop === 'font') return '12px sans-serif';
       if (prop === 'canvas') return null;
+      if (prop === 'fillText') return (text: string) => void painted.push(text);
       return () => {};
     },
     set: () => true,
@@ -63,6 +66,7 @@ describe('docs editor on a phone', () => {
     width = 393;
     height = 600;
     resize = [];
+    painted = [];
     installShims();
   });
   afterEach(() => {
@@ -333,6 +337,107 @@ describe('docs editor on a phone', () => {
       for (let i = 0; i < 20; i++) editor.setZoom(1 + (i % 2 ? i : -i) / 100, anchor);
       editor.setZoom(1, anchor);
       expect(Math.abs(caretAt(near.id, 0).y - anchor.clientY)).toBeLessThan(40);
+    });
+  });
+
+  describe('what the reflowed view paints', () => {
+    const paintAt = (container: HTMLElement, editor: EditorAPI, top: number) => {
+      container.scrollTop = top;
+      container.dispatchEvent(new Event('scroll'));
+      painted = [];
+      editor.render();
+      return painted.join('');
+    };
+
+    test('every line on screen, and not the whole document', () => {
+      const blocks = Array.from({ length: 200 }, (_, i) => para(`<${i}>`));
+      const { container, editor, caretAt } = setup(blocks, { viewMode: 'reflow' });
+      for (const top of [0, 1500, 3000]) {
+        const text = paintAt(container, editor, top);
+        const onScreen = blocks.filter((b) => {
+          const { y, height: h } = caretAt(b.id, 0);
+          return y + h / 2 > 0 && y - h / 2 < height;
+        });
+        expect(onScreen.length).toBeGreaterThan(5);
+        for (const b of onScreen) expect(text).toContain(b.inlines[0].text);
+        expect(text).not.toContain('<199>');
+      }
+    });
+
+    test('the rows of a table that starts far above the screen', () => {
+      const table = createTableBlock(120, 1);
+      table.tableData!.rows.forEach((row, i) => {
+        row.cells[0].blocks[0].inlines = [{ text: `<${i}>`, style: {} }];
+      });
+      const { container, editor, caretAt } = setup([table, para('x')], { viewMode: 'reflow' });
+      const text = paintAt(container, editor, 1500);
+      const onScreen = table.tableData!.rows.map((r) => r.cells[0].blocks[0]).filter((b) => {
+        const { y } = caretAt(b.id, 0);
+        return y > 0 && y < height;
+      });
+      expect(onScreen.length).toBeGreaterThan(5);
+      for (const b of onScreen) expect(text).toContain(b.inlines[0].text);
+    });
+  });
+
+  describe('a selected image', () => {
+    const image = (): Block => ({
+      ...para(''),
+      inlines: [{ text: '\uFFFC', style: { image: { src: 'x', width: 722, height: 200 } } }],
+    });
+    const stored = (store: MemDocStore) => {
+      const { width: w, height: h } = store.getDocument().blocks[0].inlines[0].style.image!;
+      return [w, h];
+    };
+    const touch = (target: Element, type: string, ...points: [number, number][]) => {
+      const e = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(e, 'touches', {
+        value: points.map(([clientX, clientY], identifier) => ({ clientX, clientY, identifier })),
+      });
+      target.dispatchEvent(e);
+      return e;
+    };
+    /** Reflowed to half its stored size, and selected. */
+    const select = (options: EditorViewOptions = {}) => {
+      const block = image();
+      const all = setup([block, para('after')], { viewMode: 'reflow', ...options });
+      const { x, y } = all.caretAt(block.id, 0);
+      all.press(x + 100, y);
+      expect(all.editor.getSelectedImage()).not.toBeNull();
+      // The middle of the right edge.
+      return { ...all, grip: [x + 361, y] as [number, number] };
+    };
+
+    test('is resized by a finger, in its stored size rather than the drawn one', () => {
+      const { store, canvas, grip: [x, y] } = select();
+      expect(touch(canvas, 'touchstart', [x, y]).defaultPrevented).toBe(true);
+      touch(canvas, 'touchmove', [x - 61, y]);
+      expect(stored(store)).toEqual([722, 200]);
+      touch(canvas, 'touchend');
+      expect(stored(store)[0]).toBe(600);
+    });
+
+    test.each([
+      ['the system takes the touch', (c: Element) => touch(c, 'touchcancel')],
+      ['a second finger lands', (c: Element, x: number, y: number) => {
+        touch(c, 'touchmove', [x - 90, y], [10, 10]);
+        touch(c, 'touchend', [x - 90, y]);
+        touch(c, 'touchend');
+      }],
+    ])('keeps its size when %s', (_name, interrupt) => {
+      const { store, canvas, grip: [x, y] } = select();
+      touch(canvas, 'touchstart', [x, y]);
+      touch(canvas, 'touchmove', [x - 61, y]);
+      interrupt(canvas, x, y);
+      expect(stored(store)).toEqual([722, 200]);
+    });
+
+    test('is not deleted by a key while reading', () => {
+      const { store, textarea } = select({ reading: true });
+      for (const key of ['Backspace', 'Delete']) {
+        textarea.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+      }
+      expect(stored(store)).toEqual([722, 200]);
     });
   });
 

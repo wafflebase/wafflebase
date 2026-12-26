@@ -123,6 +123,40 @@ describe("MobileEditPanel", () => {
     expect(field.value).toBe("bad");
   });
 
+  it("keeps what was typed ahead of a rejected value", async () => {
+    const { field, type, props, rerender } = mount();
+    const pressReturn = () =>
+      fireEvent(
+        field,
+        new InputEvent("beforeinput", {
+          inputType: "insertLineBreak",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    const open = (session: number) =>
+      rerender(<MobileEditPanel {...props} session={session} />);
+    let settle: (advanced: boolean) => void = () => {};
+    props.onCommitAndNext.mockReturnValueOnce(
+      new Promise<boolean>((resolve) => (settle = resolve)),
+    );
+    type("bad");
+    pressReturn();
+    type("2");
+    pressReturn();
+    type("3");
+    await act(async () => settle(false));
+    expect(field.value).toBe("bad");
+
+    // Corrected, the rest follows it down the column.
+    type("1");
+    pressReturn();
+    open(2);
+    open(3);
+    expect(props.onCommitAndNext.mock.calls).toEqual([["bad"], ["1"], ["2"]]);
+    expect(field.value).toBe("3");
+  });
+
   it("inserts a line break from its own button", () => {
     const { field, type, props } = mount();
     type("ab", 1);

@@ -44,3 +44,10 @@ Paired with [`20261226-mobile-app-experience-todo.md`](20261226-mobile-app-exper
   a refresh that failed silently, Search's slot while loading, a Korean hint.
   Left as known limitations: the docs find bar over the first lines, focus
   after Edit/Done, the list's search row in landscape at 200%.
+- `/self-review` round 1: correctness, test-adequacy and blast-radius blocked.
+  Fixed, each with a test that failed first: values typed ahead of a rejected
+  one were dropped; Delete over a selected image wrote while reading; a
+  cancelled or two-finger touch kept a half-done image resize; the deck stayed
+  zoomed after the keyboard left an open text box. Added the missing paint and
+  touch-resize tests. Not a bug: hidden corner handles on a whole column
+  (`getAutofillSelectionRect` answers only for cells).

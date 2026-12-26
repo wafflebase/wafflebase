@@ -111,8 +111,9 @@ export function attachTypingView({
   };
 
   const update = () => {
-    if (!editor.isTextEditing()) end();
-    else if (getKeyboardInset() > 0) begin();
+    // The keyboard can leave a text box open, and come back to it.
+    if (editor.isTextEditing() && getKeyboardInset() > 0) begin();
+    else end();
   };
   const offs = [
     // A host that relayouts on a zoom runs first: it subscribed before this.
