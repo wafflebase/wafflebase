@@ -61,6 +61,10 @@ import { isInkArmed, type InkTool } from "./board-ink";
 import { BoardDrawTool, BoardDrawTray } from "./board-ink-controls";
 import { useSectionToolArmed, type BoardSections } from "./board-sections";
 import { SectionToolToggle } from "./board-section-toolbar";
+import { BoardStickerTool, BoardStickerTray } from "./stickers/sticker-controls";
+import { stickersMessages } from "./stickers/messages";
+import type { StickerTool } from "./stickers/sticker-tool";
+import { useStickerTool } from "./stickers/use-sticker-tool";
 import { BOARD_LINE_EXCLUDE, boardLineLabels } from "./board-vocabulary";
 import { boardShapes } from "./board-shapes";
 import { BOARD_OVERLAY_ATTR } from "./fit-insets";
@@ -84,7 +88,7 @@ const SHAPE_HINT = SHAPE_TOOL_HINTS.map((c) => formatCombo(c)).join(", ");
 const DEFAULT_SHAPE: InsertKind = "rect";
 
 /** The tray shown above the dock: the live tool's choices. */
-export type DockTray = "draw" | "sticky" | "shape" | "stamp";
+export type DockTray = "draw" | "sticky" | "shape" | "stamp" | "sticker";
 
 /** The three ways to point: select, lasso-select and pan. */
 type PointerTool = "select" | "lasso" | "hand";
@@ -120,6 +124,8 @@ export interface BoardToolDockProps {
   stampTool?: ReactNode;
   /** The stamp kinds, shown in the tray while the Stamp tool is armed. */
   stampTray?: ReactNode;
+  /** The Sticker tool (`stickers/sticker-tool.ts`); no button without it. */
+  stickerTool?: StickerTool | null;
   /** The Comment tool, under `+`. */
   commentTool?: ReactNode;
   /** Which ritual tool is armed, so Select and `+` show the right state. */
@@ -199,7 +205,7 @@ function onStripKeyDown(e: KeyboardEvent<HTMLDivElement>) {
  *
  * ```text
  *                  ┌ tray: the live tool's choices ┐
- * [Select▾] │ [Draw][Sticky][Shape][Text][Section][Stamp] │ [+]
+ * [Select▾] │ [Draw][Sticky][Shape][Text][Section][Stamp][Sticker] │ [+]
  * ```
  *
  * - Select▾: Select (V), Lasso, Hand (H); the button shows whichever is on.
@@ -208,12 +214,13 @@ function onStripKeyDown(e: KeyboardEvent<HTMLDivElement>) {
  *   next click elsewhere, and recolours the sticky just dropped.
  * - Shape: arms the last shape; tray of shapes, More shapes…, and lines.
  * - Stamp: tray of stamp kinds.
+ * - Sticker: arms the last sticker; tray of stickers by category.
  * - `+`: Insert image and Comment.
  *
  * When it does not fit (a phone, a narrowed canvas) it keeps only the
  * create tools a finger reaches for, at 44px each in the ~285px left of
  * the minimap toggle: `[Select][Draw][Sticky][Shape][+]`, no separators.
- * Lasso, Hand, Text, Section and Stamp join `+`.
+ * Lasso, Hand, Text, Section, Stamp and Sticker join `+`.
  *
  * The wrapper (dock and tray) is marked `data-board-overlay` so a fit
  * keeps content out from under it; each strip is `data-canvas-toolbar`
@@ -231,6 +238,7 @@ export function BoardToolDock({
   recolorSelectedStickies,
   stampTool,
   stampTray,
+  stickerTool = null,
   commentTool,
   ritualMode = "none",
   disarmExtraTools,
@@ -242,6 +250,7 @@ export function BoardToolDock({
   const sectionArmed = useSectionToolArmed(sections);
   const laserOn = useToggleOn(drawingTools?.laser);
   const lassoOn = useToggleOn(drawingTools?.lasso);
+  const stickerOn = useStickerTool(stickerTool)?.armed ?? false;
   const [insertMode, setInsertMode] = useState<InsertKind | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const [stickyTrayOpen, setStickyTrayOpen] = useState(false);
@@ -276,7 +285,7 @@ export function BoardToolDock({
   // anywhere outside the dock or Escape.
   const otherToolLive =
     insertMode !== null || handOn || lassoOn || laserOn || sectionArmed ||
-    ritualMode !== "none";
+    stickerOn || ritualMode !== "none";
   useEffect(() => {
     if (otherToolLive) setStickyTrayOpen(false);
   }, [otherToolLive]);
@@ -313,9 +322,11 @@ export function BoardToolDock({
       ? "shape"
       : ritualMode === "stamp" && stampTray
         ? "stamp"
-        : stickyTrayOpen
-          ? "sticky"
-          : null;
+        : stickerOn
+          ? "sticker"
+          : stickyTrayOpen
+            ? "sticky"
+            : null;
 
   const pointer: PointerTool = handOn ? "hand" : lassoOn ? "lasso" : "select";
   // Not while the sticky tray is up: the Sticky button is the live one
@@ -323,7 +334,7 @@ export function BoardToolDock({
   const pointerLive =
     pointer !== "select" ||
     (insertMode === null && !sectionArmed && ritualMode === "none" && !laserOn &&
-      tray !== "sticky");
+      !stickerOn && tray !== "sticky");
   const armPointer = (next: PointerTool) => {
     // Picked inside the dock, so the outside-press rule does not close it.
     setStickyTrayOpen(false);
@@ -331,6 +342,7 @@ export function BoardToolDock({
     drawingTools?.lasso.set(false);
     hand?.set(false);
     sections?.tool.set(false);
+    stickerTool?.set(false);
     editor?.setInsertMode(null);
     disarmExtraTools?.();
     if (next === "hand") hand?.set(true);
@@ -503,6 +515,10 @@ export function BoardToolDock({
 
   const section = <SectionToolToggle sections={sections} disabled={off} />;
 
+  // Not `off`: a share-link mount disables the dock for want of a workspace,
+  // which placing a sticker does not need.
+  const sticker = <BoardStickerTool tool={stickerTool} disabled={!editor} />;
+
   // Opens a file picker; upload + insert is board-view's onInsertImage.
   // The <input> itself stays at the dock root (below), so it outlives the
   // `+` popover closing while the system file dialog is up. A command
@@ -526,7 +542,7 @@ export function BoardToolDock({
   // it on screen.
   const moreLive =
     ritualMode === "comment" ||
-    (layout.compact && (insertMode === "text" || sectionArmed || ritualMode === "stamp"));
+    (layout.compact && (insertMode === "text" || sectionArmed || stickerOn || ritualMode === "stamp"));
 
   const more = (
     <Popover open={moreOpen} onOpenChange={setMoreOpen}>
@@ -570,6 +586,7 @@ export function BoardToolDock({
             {text}
             {section}
             {stampTool}
+            {sticker}
             <ToolbarSeparator className="mx-1" />
           </>
         )}
@@ -626,6 +643,7 @@ export function BoardToolDock({
             />
           )}
           {tray === "stamp" && stampTray}
+          {tray === "sticker" && <BoardStickerTray tool={stickerTool} disabled={!editor} />}
         </Toolbar>
       )}
       <Toolbar
@@ -648,6 +666,7 @@ export function BoardToolDock({
             {text}
             {section}
             {stampTool}
+            {sticker}
             <ToolbarSeparator className="mx-1" />
           </>
         )}
@@ -679,6 +698,8 @@ function trayLabel(tray: DockTray): string {
       return t.shapesAndLines;
     case "stamp":
       return boardRitualsMessages().stamps.label;
+    case "sticker":
+      return stickersMessages().stickers;
   }
 }
 

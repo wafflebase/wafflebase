@@ -39,7 +39,7 @@ export const MINIMAP_CLEARANCE = 224;
 export const COLLAPSED_MINIMAP_CLEARANCE = 96;
 
 export interface DockLayout {
-  /** Fold Hand, Line, Eraser, Section, Image and the rituals into "More". */
+  /** Fold Hand, Line, Eraser, Section, Sticker, Image and the rituals into "More". */
   compact: boolean;
   /** Centred on the host, or pinned to its bottom-left. */
   align: "center" | "start";
@@ -62,7 +62,7 @@ export function dockLayout(
   const clearance = narrow ? COLLAPSED_MINIMAP_CLEARANCE : MINIMAP_CLEARANCE;
   // Fold too when the full dock would not fit beside the minimap, e.g. the
   // comments panel narrowed the canvas: otherwise the trailing tools
-  // (Stamp, Comment) end up clipped past the dock's edge.
+  // (Stamp, Sticker, Comment) end up clipped past the dock's edge.
   const compact = narrow || expandedW > hostW - DOCK_EDGE - clearance;
   if (!narrow && (hostW - dockW) / 2 >= clearance) {
     return { compact, align: "center", maxWidth: `calc(100% - ${2 * clearance}px)` };

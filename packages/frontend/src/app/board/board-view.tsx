@@ -31,6 +31,8 @@ import { holdPastedFonts, trackDeckFonts } from "../slides/deck-fonts";
 import { YorkieBoardStore } from "./yorkie-board-store";
 import { applyWheelToViewport } from "./board-wheel";
 import { attachBoardTouchGestures } from "./board-touch-gestures";
+import { attachStickerPlacement, STICKER_CURSOR_CSS } from "./stickers/sticker-placement";
+import { createStickerTool, type StickerTool } from "./stickers/sticker-tool";
 import {
   attachBoardPresence,
   type BoardPresenceController,
@@ -328,6 +330,10 @@ export function BoardView({
   const drawingToolsRef = useRef<DrawingTools | null>(null);
   if (drawingToolsRef.current === null) drawingToolsRef.current = createDrawingTools();
   const drawingTools = drawingToolsRef.current;
+  // The Sticker tool (`stickers/`), shared by the dock and the placement.
+  const stickerToolRef = useRef<StickerTool | null>(null);
+  if (stickerToolRef.current === null) stickerToolRef.current = createStickerTool();
+  const stickerTool = stickerToolRef.current;
   // Read at mount by the drawing extras, which disarm the ritual tools.
   const ritualToolRef = useRef(collab?.tool ?? null);
   ritualToolRef.current = collab?.tool ?? null;
@@ -456,7 +462,7 @@ export function BoardView({
     const style = document.createElement("style");
     style.textContent =
       "[data-handle] { pointer-events: auto !important; }" + BOARD_PAN_CURSOR_CSS + BOARD_LASER_CURSOR_CSS +
-      SECTION_TOOL_CURSOR_CSS;
+      SECTION_TOOL_CURSOR_CSS + STICKER_CURSOR_CSS;
     document.head.appendChild(style);
 
     const store = new YorkieBoardStore(doc);
@@ -805,6 +811,7 @@ export function BoardView({
     stickyInserterRef.current = (colorValue: string) => {
       hand.set(false);
       sections.tool.set(false);
+      stickerTool.set(false);
       // A sticky is its own tool: it ends a marker / eraser (which stay
       // armed stroke after stroke) or any other armed insert, which in
       // turn disarms the ritual tools.
@@ -1257,6 +1264,28 @@ export function BoardView({
     container.addEventListener("pointerdown", onPointerDown, { capture: true });
     // After the pan claim, so Space / middle-drag still pan with it armed.
     const detachSections = sections.attach();
+    const detachStickers = readOnly
+      ? undefined
+      : attachStickerPlacement({
+          container,
+          canvas,
+          overlay,
+          store,
+          editor,
+          tool: stickerTool,
+          getViewport: () => vp.current,
+          getCanvasRect: () => canvasRect,
+          // On an empty board the first sticker is also the first content,
+          // which the fit-on-open would frame, moving it off the pointer.
+          beforePlace: () => {
+            fitLatch.current.done = true;
+          },
+          hand,
+          sectionTool: sections.tool,
+          laser: drawingTools.laser,
+          lasso: drawingTools.lasso,
+          ritualTool: ritualToolRef.current,
+        });
     canvas.addEventListener("pointermove", onPointerMove);
     canvas.addEventListener("pointerup", onPointerUp);
     canvas.addEventListener("pointercancel", onPointerUp);
@@ -1283,10 +1312,11 @@ export function BoardView({
       // pointer handlers at all, so conceding a press over an element
       // would hand it to nobody and leave a viewer unable to pan off
       // whatever their finger happened to land on.
-      // The hand tool answers the same way: a finger on content pans.
+      // The hand tool answers the same way: a finger on content pans. So
+      // does the sticker tool, whose tap places one there instead.
       hasContentAt: readOnly
         ? () => false
-        : (x, y) => !hand.get() && editor.hasContentAt(x, y),
+        : (x, y) => !hand.get() && !stickerTool.get() && editor.hasContentAt(x, y),
       toCanvasPoint: (x, y) => ({
         x: x - canvasRect.left,
         y: y - canvasRect.top,
@@ -1314,6 +1344,7 @@ export function BoardView({
       onLongPress: readOnly
         ? () => false
         : (x, y) => {
+            stickerTool.set(false);
             editor.openContextMenuAt(x, y);
             return true;
           },
@@ -1361,6 +1392,7 @@ export function BoardView({
       canvas.removeEventListener("pointerup", onPointerUp);
       canvas.removeEventListener("pointercancel", onPointerUp);
       detachTouch();
+      detachStickers?.();
       offHand();
       offInsertMode();
       offSectionTool();
@@ -1407,7 +1439,7 @@ export function BoardView({
     // `zoomValue` is a ref-held singleton with a stable identity for the
     // component's lifetime, so listing it never re-runs this effect — it
     // is here only to satisfy exhaustive-deps.
-  }, [didMount, doc, readOnly, workspaceId, zoomValue, hand, followBridge, ink, drawingTools]);
+  }, [didMount, doc, readOnly, workspaceId, zoomValue, hand, followBridge, ink, drawingTools, stickerTool]);
 
   // Repaint the grid when the MODE changes — the one input that moves
   // without the viewport moving (the plane never follows the app theme,
@@ -1532,6 +1564,7 @@ export function BoardView({
             hand={hand}
             ink={ink}
             drawingTools={drawingTools}
+            stickerTool={stickerTool}
             sections={sections}
             disabled={!workspaceId}
             onInsertSticky={(color) => stickyInserterRef.current?.(color)}

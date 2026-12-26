@@ -17,7 +17,7 @@ Use it to:
 
 ![Retro board with the top toolbar, the tool dock at the bottom, the minimap, and the Download button](/images/board/index-overview.png)
 
-The board has two toolbars. The **tool dock** along the bottom holds everything you add: select, sticky notes, text, shapes, lines, the marker, sections, images, stamps, and comments. The **top toolbar** holds undo and redo, **Zoom ▾**, **Grid ▾**, **Sections** (the list icon), and the session tools: **Timer**, **Start voting…**, **Spotlight me**, and **Laser pointer**. When you select something, the top toolbar also shows controls for it.
+The board has two toolbars. The **tool dock** along the bottom holds everything you add: select, sticky notes, text, shapes, lines, the marker, sections, images, stamps, stickers, and comments. The **top toolbar** holds undo and redo, **Zoom ▾**, **Grid ▾**, **Sections** (the list icon), and the session tools: **Timer**, **Start voting…**, **Spotlight me**, and **Laser pointer**. When you select something, the top toolbar also shows controls for it.
 
 In dark mode, the board's background is dimmed rather than dark, so everyone sees the same colors on the board.
 
