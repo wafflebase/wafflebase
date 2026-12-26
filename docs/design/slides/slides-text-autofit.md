@@ -205,7 +205,7 @@ this autofit feature. They remain authoritative for what `grow` does today:
    // TextBoxEditorOptions
    onContentHeightChange?: (contentHeight: number) => void;
    // TextBoxEditorAPI
-   setContentHeight(contentHeight: number): void;
+   setContentHeight(contentHeight: number, dpr?: number): void;
    ```
 
    `renderNow` fires `onContentHeightChange(totalHeight)` only when the

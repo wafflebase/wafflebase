@@ -6,12 +6,13 @@ Completed task records, grouped by year/month.
 - Move completed tasks from root/active into archive: `pnpm tasks:archive`
 - Back to tasks index: [../README.md](../README.md)
 
-Total archived tasks: 817
+Total archived tasks: 818
 
-## 2026/12 (106 tasks)
+## 2026/12 (107 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
+| board text edit canvas (2026-12-26) | [20261226-board-text-edit-canvas-todo.md](./2026/12/20261226-board-text-edit-canvas-todo.md) | [20261226-board-text-edit-canvas-lessons.md](./2026/12/20261226-board-text-edit-canvas-lessons.md) |
 | docs cell paragraph spacing (2026-12-26) | [20261226-docs-cell-paragraph-spacing-todo.md](./2026/12/20261226-docs-cell-paragraph-spacing-todo.md) | [20261226-docs-cell-paragraph-spacing-lessons.md](./2026/12/20261226-docs-cell-paragraph-spacing-lessons.md) |
 | sheets chart editing (2026-12-26) | [20261226-sheets-chart-editing-todo.md](./2026/12/20261226-sheets-chart-editing-todo.md) | [20261226-sheets-chart-editing-lessons.md](./2026/12/20261226-sheets-chart-editing-lessons.md) |
 | sheets sparse axis (2026-12-26) | [20261226-sheets-sparse-axis-todo.md](./2026/12/20261226-sheets-sparse-axis-todo.md) | [20261226-sheets-sparse-axis-lessons.md](./2026/12/20261226-sheets-sparse-axis-lessons.md) |
