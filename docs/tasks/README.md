@@ -48,7 +48,7 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 ## Archive
 
-- Archived task count: 818
+- Archived task count: 819
 - Archive index: [archive/README.md](./archive/README.md)
 
 Latest active task: gh pages single commit (2026-12-25)

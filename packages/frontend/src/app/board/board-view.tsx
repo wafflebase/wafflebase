@@ -571,7 +571,6 @@ export function BoardView({
               {
                 label: boardMessages().menu.insertSticky,
                 run: () => {
-                  stickerTool.set(false);
                   dropStickyAt({
                     store,
                     editor,
@@ -1345,6 +1344,7 @@ export function BoardView({
       onLongPress: readOnly
         ? () => false
         : (x, y) => {
+            stickerTool.set(false);
             editor.openContextMenuAt(x, y);
             return true;
           },

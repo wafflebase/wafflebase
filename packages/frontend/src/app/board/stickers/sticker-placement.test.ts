@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SYNTHETIC_SLIDE_ID } from "@wafflebase/board";
 import type { SlidesEditor, SlidesStore } from "@wafflebase/slides";
 import { createHandTool } from "../board-hand";
-import { stickerPath, stickerSrc, type BoardSticker } from "./catalog";
+import { stickerPath, type BoardSticker } from "./catalog";
 import { attachStickerPlacement, stickerFrame } from "./sticker-placement";
 import { createStickerTool } from "./sticker-tool";
 
@@ -171,10 +172,10 @@ describe("mouse and pen", () => {
     expect(editorListener).not.toHaveBeenCalled();
     expect(s.store.batch).toHaveBeenCalledTimes(1);
     expect(s.store.addElement).toHaveBeenCalledTimes(1);
-    expect(s.store.addElement).toHaveBeenCalledWith(expect.any(String), {
+    expect(s.store.addElement).toHaveBeenCalledWith(SYNTHETIC_SLIDE_ID, {
       type: "image",
       frame: { x: 40, y: 40, w: 120, h: 120, rotation: 0 },
-      data: { src: stickerSrc("other"), alt: "Other" },
+      data: { src: stickerPath("other"), alt: "Other" },
     });
     expect(s.tool.get()).toBe(true);
     expect(s.editor.setSelection).not.toHaveBeenCalled();
@@ -185,8 +186,47 @@ describe("mouse and pen", () => {
     s.tool.set(true);
     const handle = s.overlay.appendChild(document.createElement("div"));
     fire(handle, "pointerdown");
-    fire(s.canvas, "pointerdown", { pointerType: "pen" });
+    fire(s.canvas, "pointerdown", { pointerType: "pen", clientX: 50 });
     expect(s.store.batch).toHaveBeenCalledTimes(2);
+  });
+
+  it("places one sticker for a double click, two for two slow presses", () => {
+    const s = setup();
+    s.tool.set(true);
+    fire(s.canvas, "pointerdown", { at: 1000 });
+    fire(s.canvas, "pointerdown", { at: 1200 });
+    expect(s.store.batch).toHaveBeenCalledTimes(1);
+    fire(s.canvas, "pointerdown", { at: 2000 });
+    expect(s.store.batch).toHaveBeenCalledTimes(2);
+  });
+
+  it("places two for fast presses apart, one for a double tap", () => {
+    const s = setup();
+    s.tool.set(true);
+    fire(s.canvas, "pointerdown", { at: 1000 });
+    fire(s.canvas, "pointerdown", { at: 1100, clientX: 40 });
+    expect(s.store.batch).toHaveBeenCalledTimes(2);
+    for (const at of [5000, 5200]) {
+      touch(s.canvas, "pointerdown", 90, 90, at);
+      touch(s.canvas, "pointerup", 90, 90, at + 50);
+    }
+    expect(s.store.batch).toHaveBeenCalledTimes(3);
+  });
+
+  it("disarms when the canvas menu opens", () => {
+    const s = setup();
+    s.tool.set(true);
+    fire(s.canvas, "contextmenu", { button: 2 });
+    expect(s.tool.get()).toBe(false);
+  });
+
+  it("does not take a second finger for a tap when the first was down before arming", () => {
+    const s = setup();
+    touch(s.canvas, "pointerdown", 10, 10, 0, 1);
+    s.tool.set(true);
+    touch(s.canvas, "pointerdown", 60, 60, 10, 2);
+    touch(s.canvas, "pointerup", 60, 60, 20, 2);
+    expect(s.store.batch).not.toHaveBeenCalled();
   });
 
   it("claims a double click, so it never enters text edit or crop", () => {

@@ -11,11 +11,19 @@ import type { DrawingAttachDeps } from "../board-drawing-extras";
 import type { HandTool } from "../board-hand";
 import { boardToolForKey, isTextEntryTarget } from "../board-shortcuts";
 import { TAP_MAX_DURATION_MS, TOUCH_PAN_THRESHOLD_PX } from "../board-touch-gestures";
-import { stickerPath, stickerSrc, type BoardSticker } from "./catalog";
+import { stickerPath, type BoardSticker } from "./catalog";
 import type { StickerTool } from "./sticker-tool";
 
 /** A placed sticker's longer side, in world px. */
 export const STICKER_SIZE = 120;
+
+/**
+ * A second press this soon and this close is a double click, not a second
+ * sticker. A finger lands less precisely.
+ */
+const DOUBLE_CLICK_MS = 500;
+const DOUBLE_CLICK_PX = 4;
+const DOUBLE_TAP_PX = 16;
 
 /** The frame of `sticker` centred on `center`, its aspect ratio kept. */
 export function stickerFrame(sticker: Pick<BoardSticker, "w" | "h">, center: Point): Frame {
@@ -88,7 +96,7 @@ export function attachStickerPlacement(deps: StickerPlacementDeps): () => void {
       store.addElement(SYNTHETIC_SLIDE_ID, {
         type: "image",
         frame,
-        data: { src: stickerSrc(sticker.id), alt: sticker.name },
+        data: { src: stickerPath(sticker.id), alt: sticker.name },
       });
     });
   };
@@ -147,6 +155,17 @@ export function attachStickerPlacement(deps: StickerPlacementDeps): () => void {
   // --- touch: a tap places on release, so a finger can still pan and pinch --
   const touches = new Set<number>();
   let tap: { id: number; x: number; y: number; time: number } | null = null;
+  let last: { x: number; y: number; time: number } | null = null;
+  const placeOnce = (e: PointerEvent) => {
+    const near = e.pointerType === "touch" ? DOUBLE_TAP_PX : DOUBLE_CLICK_PX;
+    const repeat =
+      last !== null &&
+      e.timeStamp - last.time < DOUBLE_CLICK_MS &&
+      Math.hypot(e.clientX - last.x, e.clientY - last.y) < near;
+    if (repeat) return;
+    last = { x: e.clientX, y: e.clientY, time: e.timeStamp };
+    place(e);
+  };
   const isStill = (e: PointerEvent) =>
     tap !== null &&
     Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < TOUCH_PAN_THRESHOLD_PX;
@@ -154,9 +173,10 @@ export function attachStickerPlacement(deps: StickerPlacementDeps): () => void {
   container.addEventListener(
     "pointerdown",
     (e) => {
+      // Counted while disarmed too: a finger may already be down on arming.
+      if (e.pointerType === "touch") touches.add(e.pointerId);
       if (!tool.get()) return;
       if (e.pointerType === "touch") {
-        touches.add(e.pointerId);
         tap =
           touches.size === 1 && isScene(e.target)
             ? { id: e.pointerId, x: e.clientX, y: e.clientY, time: e.timeStamp }
@@ -168,7 +188,7 @@ export function attachStickerPlacement(deps: StickerPlacementDeps): () => void {
       e.stopImmediatePropagation();
       // An open canvas menu closes on a `document` press it now never sees.
       dismissContextMenu();
-      place(e);
+      placeOnce(e);
     },
     capture,
   );
@@ -188,7 +208,7 @@ export function attachStickerPlacement(deps: StickerPlacementDeps): () => void {
       if (e.pointerId !== tap?.id) return;
       const isTap = isStill(e) && e.timeStamp - tap.time < TAP_MAX_DURATION_MS;
       tap = null;
-      if (isTap) place(e);
+      if (isTap) placeOnce(e);
     },
     capture,
   );
@@ -212,6 +232,10 @@ export function attachStickerPlacement(deps: StickerPlacementDeps): () => void {
     capture,
   );
 
+  // The canvas menu inserts other things, without arming a tool this could
+  // hear about.
+  container.addEventListener("contextmenu", () => tool.set(false), capture);
+
   // --- one live tool at a time ---------------------------------------------
   const disarm = () => tool.set(false);
   let wasArmed = false;
@@ -227,7 +251,6 @@ export function attachStickerPlacement(deps: StickerPlacementDeps): () => void {
     if (armed === wasArmed) return;
     wasArmed = armed;
     if (!armed) {
-      touches.clear();
       tap = null;
       return;
     }

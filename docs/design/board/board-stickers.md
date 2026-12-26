@@ -55,7 +55,8 @@ to nobody.
 - Each click places one, centred on the pointer, 120 world px on its longer
   side. The tool stays armed and the new sticker is not selected.
 - Esc, or picking another tool, disarms it. Exactly one board tool is live.
-- One click is one undo step.
+- One click is one undo step. A double click places one sticker, not two
+  stacked ones. Opening the canvas menu also disarms the tool.
 - On touch, a tap places a sticker; one-finger pan and pinch still navigate.
 - Hidden for read-only viewers.
 - Enabled for share-link editors, although a mount without a workspace disables
@@ -86,16 +87,16 @@ renamed or removed**; a package upgrade must not be able to do that.
 
 Drawings that resemble a known character or brand are left out.
 
-`data.src` stores an **absolute** URL on the app's own origin
-(`new URL("/stickers/trazo/<id>.svg", location.origin)`):
+`data.src` stores the path alone, `/stickers/trazo/<id>.svg`, which resolves
+against whatever app origin the reader is on. Exports fetch through
+`resolveImageUrl`, which sends other relative paths to the API origin and so
+makes an exception for `/stickers/`. Rejected:
 
-- A relative path renders on the canvas but breaks export: `docsImageFetcher`
-  prefixes relative paths with the API origin, which 404s to a blank image.
+- An absolute URL ties the board to the address its author happened to use: a
+  sticker placed on `localhost` or a second hostname breaks for everyone else.
 - A `data:` URI costs roughly 15 KB of document per placement.
 - A workspace upload needs a request before the first stamp, duplicates the
   files per workspace, and the upload route refuses SVG.
-
-Like uploaded images, a stored URL breaks if a deployment changes domain.
 
 The generator adds a white die-cut border to each drawing, and a faint shadow
 that keeps the border visible on a white board. Both are baked into the file, so

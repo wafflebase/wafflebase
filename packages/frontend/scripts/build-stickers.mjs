@@ -58,6 +58,7 @@ async function readArtwork() {
 /** The values go into markup unescaped, so accept only path data and hex colours. */
 function assertPlain(id, layers) {
   const ok =
+    /^[a-z0-9-]+$/.test(id) &&
     layers?.length > 0 &&
     layers.every(
       ({ d, fill }) =>
@@ -109,10 +110,9 @@ try {
         outline('stroke="#fff"', border) +
         `${group.replace("<g ", '<g id="a" ')}</svg>\n`,
     );
-    catalog = catalog.replace(
-      new RegExp(`(\\{ id: "${id}",.*) w: \\d+, h: \\d+ \\}`),
-      `$1 w: ${w}, h: ${h} }`,
-    );
+    const size = new RegExp(`(\\{ id: "${id}",.*) w: \\d+, h: \\d+ \\}`);
+    if (!size.test(catalog)) throw new Error(`${id}: end its catalogue entry with "w: 0, h: 0 }"`);
+    catalog = catalog.replace(size, `$1 w: ${w}, h: ${h} }`);
   }
 } finally {
   await browser.close();

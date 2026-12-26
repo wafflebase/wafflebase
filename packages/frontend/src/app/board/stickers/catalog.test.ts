@@ -1,8 +1,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
-import { BOARD_STICKERS, STICKER_CATEGORIES, stickerPath, stickerSrc } from "./catalog";
+import { describe, expect, it, vi } from "vitest";
+import { BOARD_STICKERS, STICKER_CATEGORIES, stickerPath } from "./catalog";
 import { stickersMessages } from "./messages";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -31,13 +31,17 @@ describe("sticker catalogue", () => {
     // An allowlist, so scripts, handlers and external references cannot pass.
     const tags = new Set([...svg.matchAll(/<\/?([^\s/>]+)/g)].map((m) => m[1]));
     expect([...tags].sort()).toEqual(["g", "path", "svg", "use"]);
-    const attrs = new Set([...svg.matchAll(/\s([\w:-]+)=/g)].map((m) => m[1]));
+    const attrs = new Set([...svg.matchAll(/\s([\w:-]+)\s*=/g)].map((m) => m[1]));
     expect([...attrs].sort()).toEqual(
       [
         "d", "fill", "fill-rule", "height", "href", "id", "opacity", "stroke",
         "stroke-linejoin", "stroke-width", "viewBox", "width", "xmlns", "y",
       ],
     );
+    // No `url(…)` paint can point elsewhere.
+    for (const [, paint] of svg.matchAll(/\s(?:fill|stroke)="([^"]*)"/g)) {
+      expect(paint).toMatch(/^#([\da-f]{3}|[\da-f]{6})$/);
+    }
     // The border and its shadow both reuse the drawing in the same file.
     expect([...svg.matchAll(/href="([^"]*)"/g)].map((m) => m[1])).toEqual(["#a", "#a"]);
   });
@@ -58,10 +62,13 @@ describe("sticker catalogue", () => {
     expect(new Set(BOARD_STICKERS.map((s) => s.category))).toEqual(new Set(STICKER_CATEGORIES));
   });
 
-  it("stores an absolute URL", () => {
-    expect(stickerSrc("dolphin", "https://example.com")).toBe(
-      "https://example.com/stickers/trazo/dolphin.svg",
-    );
-    expect(stickerSrc("dolphin")).toBe(`${window.location.origin}/stickers/trazo/dolphin.svg`);
+  it("is fetched from the app, not the backend, on export", async () => {
+    // Read once at import.
+    vi.stubEnv("VITE_BACKEND_API_URL", "https://api.example.com");
+    vi.resetModules();
+    const { resolveImageUrl } = await import("@/app/docs/export-utils");
+    expect(resolveImageUrl("/images/x")).toBe("https://api.example.com/images/x");
+    expect(resolveImageUrl(stickerPath("dolphin"))).toBe("/stickers/trazo/dolphin.svg");
+    vi.unstubAllEnvs();
   });
 });

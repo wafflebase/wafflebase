@@ -14,6 +14,8 @@ export function resolveImageUrl(url: string): string {
   // Preserve any absolute URL — http(s):, data:, blob:, file:, etc.
   // Only relative paths get prefixed with the backend base.
   if (/^[a-z][a-z0-9+.-]*:/i.test(url)) return url;
+  // Board stickers are served by the frontend, not the backend.
+  if (url.startsWith("/stickers/")) return url;
   if (!BACKEND_BASE) return url;
   return `${BACKEND_BASE.replace(/\/$/, "")}${url.startsWith("/") ? url : `/${url}`}`;
 }

@@ -6,12 +6,13 @@ Completed task records, grouped by year/month.
 - Move completed tasks from root/active into archive: `pnpm tasks:archive`
 - Back to tasks index: [../README.md](../README.md)
 
-Total archived tasks: 818
+Total archived tasks: 819
 
-## 2026/12 (107 tasks)
+## 2026/12 (108 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
+| board stickers (2026-12-26) | [20261226-board-stickers-todo.md](./2026/12/20261226-board-stickers-todo.md) | [20261226-board-stickers-lessons.md](./2026/12/20261226-board-stickers-lessons.md) |
 | board text edit canvas (2026-12-26) | [20261226-board-text-edit-canvas-todo.md](./2026/12/20261226-board-text-edit-canvas-todo.md) | [20261226-board-text-edit-canvas-lessons.md](./2026/12/20261226-board-text-edit-canvas-lessons.md) |
 | docs cell paragraph spacing (2026-12-26) | [20261226-docs-cell-paragraph-spacing-todo.md](./2026/12/20261226-docs-cell-paragraph-spacing-todo.md) | [20261226-docs-cell-paragraph-spacing-lessons.md](./2026/12/20261226-docs-cell-paragraph-spacing-lessons.md) |
 | sheets chart editing (2026-12-26) | [20261226-sheets-chart-editing-todo.md](./2026/12/20261226-sheets-chart-editing-todo.md) | [20261226-sheets-chart-editing-lessons.md](./2026/12/20261226-sheets-chart-editing-lessons.md) |

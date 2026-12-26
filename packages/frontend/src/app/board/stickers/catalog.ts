@@ -85,15 +85,10 @@ export const BOARD_STICKERS: readonly BoardSticker[] = [
   { id: "torn-masking-tape", category: "school", name: "Masking tape", w: 512, h: 305 },
 ];
 
-/** The sticker's path on the app's own origin, for the app's own UI. */
+/**
+ * Where a sticker is served. Also what a board stores as the image's `src`:
+ * relative, so it resolves against whichever app origin the reader is on.
+ */
 export function stickerPath(id: string): string {
   return `/stickers/trazo/${id}.svg`;
-}
-
-/**
- * The URL stored in the document. Absolute, because the export image fetcher
- * prefixes a relative path with the API origin, where the file is not.
- */
-export function stickerSrc(id: string, origin: string = window.location.origin): string {
-  return new URL(stickerPath(id), origin).href;
 }
