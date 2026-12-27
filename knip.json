@@ -44,6 +44,7 @@
     },
     "packages/core": {
       "entry": [
+        "src/clipboard/index.ts",
         "src/geometry/index.ts",
         "src/tokens/index.ts",
         "scripts/build-css.ts",

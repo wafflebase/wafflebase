@@ -114,7 +114,8 @@ region.
 A build with `VITE_SAME_ORIGIN=true` reads its addresses when the page loads.
 The build replaces `import.meta.env.VITE_BACKEND_API_URL`,
 `VITE_YORKIE_RPC_ADDR` and `VITE_YORKIE_PUBLIC_KEY` with fields of
-`window.__WAFFLEBASE_CONFIG__`, which `/config.js` sets before any module runs.
+`window.__WAFFLEBASE_CONFIG__`, which a script served at the site root
+(`packages/frontend/same-origin/config.js`) sets before any module runs.
 The default file derives everything from `location.origin`, so one image serves
 any domain. An operator who runs Yorkie elsewhere mounts a different
 `config.js`. No call site changes, and a build without the flag is unaffected.
