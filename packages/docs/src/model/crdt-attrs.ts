@@ -55,7 +55,7 @@ export const BLOCK_STYLE_NUMERIC_FIELDS = [
 ] as const;
 
 /** The on/off block-style fields persisted as Tree attributes; absent is off. */
-export const BLOCK_STYLE_FLAGS = ['breakCjk', 'widowControl', 'keepNext', 'keepLines'] as const;
+export const BLOCK_STYLE_FLAGS = ['breakCjk', 'namedFontLines', 'widowControl', 'keepNext', 'keepLines'] as const;
 
 /**
  * The three style-owned spacing fields and the boolean attribute that records

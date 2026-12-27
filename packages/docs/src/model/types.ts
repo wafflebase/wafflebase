@@ -163,6 +163,13 @@ export interface BlockStyle {
    * for Korean documents). Without it only spaces break Korean text.
    */
   breakCjk?: boolean;
+  /**
+   * Lines are as high as in the font the text names, though another face may
+   * be painted for it. Only the DOCX import writes it. Without it lines take
+   * the height stored documents were laid out with; HWP imports solved their
+   * `lineHeight` for that one.
+   */
+  namedFontLines?: boolean;
   marginTop: number;
   marginBottom: number;
   textIndent: number;

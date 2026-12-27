@@ -41,7 +41,7 @@ export function followsGrid(pPr: Element): boolean {
 export function snapToGrid(block: Block, pitchPt: number): void {
   const { style } = block;
   const single = Math.max(...block.inlines.map(({ style: { fontFamily, fontSize } }) => {
-    const { above, below } = docsSingleLineMetrics(fontFamily);
+    const { above, below } = docsSingleLineMetrics(fontFamily, true);
     return (above + below) * (fontSize ?? 11);
   }));
   style.minLineHeightPt = Math.ceil(single / pitchPt - 0.001) * pitchPt * style.lineHeight;

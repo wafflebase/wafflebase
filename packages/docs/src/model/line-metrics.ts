@@ -17,4 +17,8 @@ export interface SingleLineMetrics {
  * multiple of the font size. A host that supplies none keeps the CSS meaning.
  * See `docs-named-styles.md` § Leading is font-relative.
  */
-export type SingleLineMetricsFn = (fontFamily: string | undefined) => SingleLineMetrics;
+export type SingleLineMetricsFn = (
+  fontFamily: string | undefined,
+  /** `BlockStyle.namedFontLines` of the paragraph. */
+  named?: boolean,
+) => SingleLineMetrics;

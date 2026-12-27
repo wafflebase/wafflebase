@@ -202,7 +202,9 @@ the font the file names, whichever face paints it.
   from the substitute. Word gives an East Asian face
   `ascent + descent + max(lineGap, 30 %)`: 1.30 em for 굴림, 바탕 and the other
   Windows and Hanyang faces, 1.73 em for 맑은 고딕. `build-font-metrics.mjs` cites
-  the source of each number. An unlisted Korean-named face takes 바탕's.
+  the source of each number. An unlisted Korean-named face takes 바탕's. The
+  import marks such paragraphs (`namedFontLines`); all others keep the line
+  they were stored with, so no existing document moves.
 - **Width** comes from the closest face we can serve. Carlito and Caladea have
   exactly the widths of Calibri and Cambria. Windows Korean syllables are 1 em
   wide; Gothic A1 (0.961) and Noto Serif KR (0.966) come closest, so such lines

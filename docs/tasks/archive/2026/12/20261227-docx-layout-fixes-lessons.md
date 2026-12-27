@@ -14,3 +14,19 @@
   them twice. Only the merged tree shows this, so test it there.
 - **One pre-commit gate at a time.** Five worktrees running `verify:fast` at
   once took far longer than in turn, and made timing tests fail.
+- **A stored number may be solved against a table you are changing.** HWP
+  imports divide their line height by the font's metrics and store the result,
+  so better metrics made every stored document worse. New values went behind a
+  flag that only new imports set.
+- **Compute the effect before disputing a finding.** I argued that stored lines
+  would move closer to Hangul. Laying out one stored paragraph showed 1.1 em
+  where 1.6 was meant: the finding was right.
+- **Prove "nothing else changed" against the old code.** Running main's metrics
+  next to the new ones over every known font name found one name, HYHeadLine M,
+  that hand-picked test cases had missed.
+
+## Self-review
+
+- Round 1: four blocking findings, three fixed (clipped indented tables, two
+  height estimators, untested column resizing), one disputed.
+- Round 2: the dispute was rejected, rightly; fixed. Other lenses passed.

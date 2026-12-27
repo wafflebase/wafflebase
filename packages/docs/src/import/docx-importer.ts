@@ -17,6 +17,7 @@ import { columnTable, flattened, hasSpanningBox, pageSection, readSections, type
 import type { PageSize } from './docx-drawings.js';
 import { DocxFloats } from './docx-floating.js';
 import { loadDiagrams, type Diagram } from './docx-shapes.js';
+import { hasOwnLine } from '../view/font-metrics.js';
 import { lineGrid, snapToGrid, type LineGrid } from './docx-line-grid.js';
 import { DocxStyles } from './docx-styles.js';
 import { activeHeaderFooterIds, wordPartPath } from './docx-header-footer.js';
@@ -593,6 +594,7 @@ export class DocxImporter {
       inlines: resolvedInlines,
       style: blockStyle,
     };
+    if (block.inlines.some(({ style }) => hasOwnLine(style.fontFamily))) blockStyle.namedFontLines = true;
     if (part.grid && parsed.followsGrid) snapToGrid(block, part.grid.pitchPt);
     if (headingLevel) block.headingLevel = headingLevel as Block['headingLevel'];
     part.contextual.set(block, { styleId: parsed.styleId, on: parsed.contextualSpacing, auto: parsed.autoSpacing });

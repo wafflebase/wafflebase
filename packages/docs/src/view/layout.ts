@@ -1234,7 +1234,7 @@ function assignFontRelativeLineHeights(
     for (const run of line.runs) {
       if (run.imageHeight !== undefined) continue;
       const size = ptToPx(run.inline.style.fontSize ?? Theme.defaultFontSize);
-      const m = metricsFor(run.inline.style.fontFamily ?? Theme.defaultFontFamily);
+      const m = metricsFor(run.inline.style.fontFamily ?? Theme.defaultFontFamily, block.style.namedFontLines);
       above = Math.max(above, m.above * size);
       below = Math.max(below, m.below * size);
       maxFontSize = Math.max(maxFontSize, size);
@@ -1246,7 +1246,7 @@ function assignFontRelativeLineHeights(
       const family = block.inlines[0]?.style.fontFamily
         ?? resolveStyleInline(blockStyleId(block), docStyles).fontFamily
         ?? Theme.defaultFontFamily;
-      const m = metricsFor(family);
+      const m = metricsFor(family, block.style.namedFontLines);
       above = m.above * maxFontSize;
       below = m.below * maxFontSize;
     }

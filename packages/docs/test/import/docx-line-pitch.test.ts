@@ -17,6 +17,15 @@ async function load(body: string, grid = LINES, compat = '') {
 const p = (pPr = '', size = 20) =>
   `<w:p><w:pPr>${pPr}</w:pPr><w:r><w:rPr><w:sz w:val="${size}"/></w:rPr><w:t>Text</w:t></w:r></w:p>`;
 
+describe('DOCX import: lines of the named font', () => {
+  it('marks only paragraphs whose font has a line of its own', async () => {
+    const run = (font: string) => `<w:p><w:r><w:rPr><w:rFonts w:ascii="${font}" w:hAnsi="${font}"/></w:rPr><w:t>Text</w:t></w:r></w:p>`;
+    const [calibri, arial] = await load(run('Calibri') + run('Arial'), '');
+    expect(calibri.style.namedFontLines).toBe(true);
+    expect(arial.style).not.toHaveProperty('namedFontLines');
+  });
+});
+
 describe('DOCX import: document grid', () => {
   it('gives each line whole steps of the pitch, times the line spacing', async () => {
     const [single, half, tall] = await load(

@@ -15,7 +15,7 @@ files are visibly broken, 9 of them outside those 37.
 - [x] D. Page counts: fonts, line pitch, document grid
 - [x] E. Page counts: tables, paragraphs, pagination
 - [x] Merge, re-measure the corpus, look at the pages again
-- [ ] Design docs, verify, self-review, PR
+- [x] Design docs, verify, self-review, PR
 - [x] Found after the merge: a picture's crop (`a:srcRect`) was ignored, so
       cropped pictures came out squeezed (4)
 
