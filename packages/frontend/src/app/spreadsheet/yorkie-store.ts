@@ -69,6 +69,7 @@ import {
   shiftCrossTabDataRanges,
   moveCrossTabDataRanges,
 } from "@wafflebase/sheets";
+import { randomUuid } from "@wafflebase/core/uuid";
 import {
   applyAddThread,
   applyAddReply,
@@ -1598,8 +1599,8 @@ export class YorkieStore implements Store {
       anchor,
       body,
       author,
-      () => crypto.randomUUID(),
-      () => crypto.randomUUID(),
+      () => randomUuid(),
+      () => randomUuid(),
       () => Date.now(),
     );
     const plans = planCommentWrite(notify, () => ({
@@ -1634,7 +1635,7 @@ export class YorkieStore implements Store {
       copyThread(existing as Thread),
       body,
       author,
-      () => crypto.randomUUID(),
+      () => randomUuid(),
       () => Date.now(),
     );
     const reply = next.comments[next.comments.length - 1];

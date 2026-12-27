@@ -94,8 +94,12 @@ RUN pnpm install --frozen-lockfile --prod --ignore-scripts --filter @wafflebase/
 
 # Install Prisma CLI (pinned version) and generate client for target platform.
 # The CLI stays in the image so init containers can run `npx prisma migrate deploy`.
+# npx finds it in the npm cache, which by default is in root's home: a container
+# running as another user could not read it and would download the CLI again on
+# every start. Writable too, because npm logs and locks there.
 WORKDIR /app/packages/backend
-RUN npx prisma@6.6.0 generate
+ENV npm_config_cache=/app/.npm
+RUN npx prisma@6.6.0 generate && chmod -R a+rwX /app/.npm
 
 # Copy built artifacts from builder stage.
 #

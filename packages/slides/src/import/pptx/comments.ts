@@ -1,3 +1,4 @@
+import { randomUuid } from '@wafflebase/core/uuid';
 import {
   MAX_TEXT_RANGE,
   elementPlainText,
@@ -105,11 +106,11 @@ function parseTime(value: string | undefined): number | undefined {
 function comment(author: string | undefined, text: string, createdAt: number): SlideComment | undefined {
   const body = withoutMentions(text).trim();
   if (!body) return undefined;
-  return { id: crypto.randomUUID(), author: importedAuthor(author), body, createdAt };
+  return { id: randomUuid(), author: importedAuthor(author), body, createdAt };
 }
 
 function thread(anchor: SlideCommentAnchor, root: SlideComment, resolved = false): SlideCommentThread {
-  return { id: crypto.randomUUID(), anchor, comments: [root], resolved, createdAt: root.createdAt };
+  return { id: randomUuid(), anchor, comments: [root], resolved, createdAt: root.createdAt };
 }
 
 // --- classic: <p:cmLst><p:cm authorId dt idx><p:pos/><p:text/> ---

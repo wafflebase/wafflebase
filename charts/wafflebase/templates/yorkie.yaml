@@ -1,0 +1,79 @@
+{{- $name := include "wafflebase.fullname" . }}
+{{- if ne (int .Values.yorkie.replicas) 1 }}
+{{- fail "yorkie.replicas must be 1: this chart does not set up a Yorkie cluster" }}
+{{- end }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-yorkie
+  labels:
+    {{- include "wafflebase.labels" (list . "yorkie") | nindent 4 }}
+spec:
+  selector:
+    {{- include "wafflebase.selector" (list . "yorkie") | nindent 4 }}
+  ports:
+    - name: rpc
+      port: 8080
+      targetPort: rpc
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}-yorkie
+  labels:
+    {{- include "wafflebase.labels" (list . "yorkie") | nindent 4 }}
+spec:
+  replicas: 1
+  # An upgrade must not run two servers at once.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "wafflebase.selector" (list . "yorkie") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "wafflebase.selector" (list . "yorkie") | nindent 8 }}
+      annotations:
+        {{- include "wafflebase.checksum" . | nindent 8 }}
+    spec:
+      {{- include "wafflebase.pod" (list . .Values.yorkie) | nindent 6 }}
+      containers:
+        - name: yorkie
+          image: {{ include "wafflebase.image" (list . .Values.yorkie.image) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - server
+            # Kubernetes expands $(...). Yorkie takes this one only as a flag.
+            - --backend-admin-password=$(YORKIE_ADMIN_PASSWORD)
+            # Wait for MongoDB instead of exiting while it starts.
+            - --mongo-connection-timeout=60s
+            - --mongo-ping-timeout=60s
+            {{- with .Values.yorkie.extraArgs }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          securityContext:
+            {{- include "wafflebase.containerSecurityContext" . | nindent 12 }}
+          env:
+            {{- include "wafflebase.secretEnv" (list . "YORKIE_ADMIN_PASSWORD" "yorkie-admin-password") | nindent 12 }}
+            {{- include "wafflebase.secretEnv" (list . "YORKIE_BACKEND_SECRET_KEY" "yorkie-secret-key") | nindent 12 }}
+            {{- include "wafflebase.mongoEnv" . | nindent 12 }}
+            {{- with .Values.yorkie.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          ports:
+            - name: rpc
+              containerPort: 8080
+          startupProbe:
+            grpc: { port: 8080 }
+            periodSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            grpc: { port: 8080 }
+            timeoutSeconds: 5
+            failureThreshold: 6
+          readinessProbe:
+            grpc: { port: 8080 }
+            timeoutSeconds: 5
+          resources:
+            {{- toYaml .Values.yorkie.resources | nindent 12 }}

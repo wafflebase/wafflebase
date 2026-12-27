@@ -165,3 +165,43 @@ describe("ShareDialog share card", () => {
     expect(syncShareCard).not.toHaveBeenCalled();
   });
 });
+
+describe("ShareDialog over plain http", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("copies a link from inside the dialog, or says it could not", async () => {
+    // jsdom, like a page on a LAN address, has no `navigator.clipboard`.
+    expect(navigator.clipboard).toBeUndefined();
+    let copied = "";
+    let allowed = true;
+    Object.defineProperty(document, "execCommand", {
+      configurable: true,
+      value: () => {
+        if (!allowed) return false;
+        const event = new Event("copy", { bubbles: true, cancelable: true });
+        Object.assign(event, {
+          clipboardData: { setData: (_: string, v: string) => (copied = v) },
+        });
+        document.body.dispatchEvent(event);
+        return true;
+      },
+    });
+    try {
+      getShareLinks.mockResolvedValue({ links: [link()], permissions: PERMISSIONS });
+      renderDialog();
+      await openDialog();
+      const copy = await screen.findByRole("button", { name: /copy/i });
+      fireEvent.click(copy);
+      await flush();
+      expect(copied).toBe("https://example.test/s/tok");
+      expect(toastError).not.toHaveBeenCalled();
+
+      allowed = false;
+      fireEvent.click(copy);
+      await flush();
+      expect(toastError).toHaveBeenCalledTimes(1);
+    } finally {
+      Reflect.deleteProperty(document, "execCommand");
+    }
+  });
+});

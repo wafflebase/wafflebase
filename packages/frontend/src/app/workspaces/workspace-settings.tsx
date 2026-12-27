@@ -3,6 +3,7 @@ import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Copy, Key, Plus, Trash2 } from "lucide-react";
+import { copyText } from "@wafflebase/core/clipboard";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -362,11 +363,15 @@ export default function WorkspaceSettings() {
   const people = workspace.members.filter((m) => m.user.kind !== "bot");
   const botCount = workspace.members.length - people.length;
 
-  const copyInviteLink = (token: string) => {
-    const link = `${window.location.origin}/invite/${token}`;
-    navigator.clipboard.writeText(link);
-    toast.success(t.toast.inviteCopied);
+  const copy = (text: string, done: string) => {
+    void copyText(text).then(
+      () => toast.success(done),
+      () => toast.error(t.toast.copyFailed),
+    );
   };
+
+  const copyInviteLink = (token: string) =>
+    copy(`${window.location.origin}/invite/${token}`, t.toast.inviteCopied);
 
   // What Save would send: only the fields that changed, and never a blank.
   const trimmedName = name.trim();
@@ -998,8 +1003,7 @@ export default function WorkspaceSettings() {
               aria-label={t.apiKeys.copy}
               onClick={() => {
                 if (revealedKey) {
-                  navigator.clipboard.writeText(revealedKey.key);
-                  toast.success(t.toast.keyCopied);
+                  copy(revealedKey.key, t.toast.keyCopied);
                 }
               }}
             >
@@ -1023,10 +1027,10 @@ export default function WorkspaceSettings() {
                   size="sm"
                   aria-label={t.apiKeys.cliCopy}
                   onClick={() => {
-                    navigator.clipboard.writeText(
+                    copy(
                       cliSetupLines(revealedKey.key, workspace.id),
+                      t.toast.cliCopied,
                     );
-                    toast.success(t.toast.cliCopied);
                   }}
                 >
                   <Copy className="h-4 w-4" />

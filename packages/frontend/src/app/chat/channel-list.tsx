@@ -22,6 +22,7 @@ import {
 } from "@tabler/icons-react";
 import { toast } from "sonner";
 import { ariaKeyShortcuts, formatCombo } from "@wafflebase/core/keymap";
+import { copyText } from "@wafflebase/core/clipboard";
 
 import type { ChannelSummary } from "@/api/chat";
 import { channelCount } from "@/components/chat/chat-cache";
@@ -596,7 +597,7 @@ function ChannelRow({
   const { onMarkRead, onLeave } = actions;
   const copyLink = async () => {
     try {
-      await navigator.clipboard.writeText(
+      await copyText(
         `${window.location.origin}${routerBasename()}${href}`,
       );
       toast.success(chatPageMessages().toasts.linkCopied);

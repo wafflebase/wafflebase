@@ -542,6 +542,9 @@ describe('Google Sheets parity chords', () => {
   });
 
   it('pastes values only on Mod+Shift+V, a plain paste on Mod+V', async () => {
+    // Without one (plain http) the keys wait for the `paste` event instead;
+    // see insecure-context-clipboard.test.ts.
+    vi.stubGlobal('navigator', { clipboard: {} });
     const ctx = Object.assign(chordCtx(), {
       paste: vi.fn().mockResolvedValue(undefined),
     });
@@ -552,6 +555,7 @@ describe('Google Sheets parity chords', () => {
 
     await gridKey(ctx, 'v', MOD);
     expect(ctx.paste).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
   });
 
   it('toggles strikethrough on Mod+Shift+X and Alt+Shift+5', async () => {

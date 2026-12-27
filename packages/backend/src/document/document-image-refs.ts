@@ -55,7 +55,8 @@ export interface ImageRef {
  *   absolute URL is therefore accepted only when its origin is this
  *   deployment's own — the same rule, for the same reason, that
  *   `isTrustedWorkspaceImageUrl` applies in
- *   `packages/frontend/src/api/share-image-url.ts`. With no configured origin
+ *   `packages/frontend/src/api/share-image-url.ts`. `trustedBase` may carry a
+ *   path, for an API served under a prefix. With no configured base
  *   only root-relative references are accepted, which is the safe direction.
  * - **Whole-string match.** See {@link WORKSPACE_IMAGE_PATH}.
  *
@@ -65,7 +66,7 @@ export interface ImageRef {
  */
 export function parseImageRef(
   value: unknown,
-  trustedOrigin?: string,
+  trustedBase?: string,
 ): ImageRef | null {
   if (typeof value !== 'string' || value.length > 2048) return null;
 
@@ -77,16 +78,19 @@ export function parseImageRef(
     if (/[?#]/.test(value)) return null;
     pathname = value;
   } else {
-    if (!trustedOrigin) return null;
+    if (!trustedBase) return null;
     let url: URL;
     try {
       url = new URL(value);
     } catch {
       return null;
     }
-    if (url.origin !== trustedOrigin) return null;
+    const base = new URL(trustedBase);
+    if (url.origin !== base.origin) return null;
     if (url.search || url.hash) return null;
-    pathname = url.pathname;
+    const prefix = base.pathname.replace(/\/$/, '');
+    if (!url.pathname.startsWith(`${prefix}/`)) return null;
+    pathname = url.pathname.slice(prefix.length);
   }
 
   const match = WORKSPACE_IMAGE_PATH.exec(pathname);
@@ -147,7 +151,7 @@ export interface CollectedRefs {
 export function collectImageRefs(
   value: unknown,
   sourceWorkspaceId: string,
-  trustedOrigin?: string,
+  trustedBase?: string,
 ): CollectedRefs {
   const rehostable = new Map<string, ImageRef>();
   const foreign = new Map<string, ImageRef>();
@@ -158,7 +162,7 @@ export function collectImageRefs(
       truncated = true;
       return;
     }
-    const ref = parseImageRef(node, trustedOrigin);
+    const ref = parseImageRef(node, trustedBase);
     if (ref) {
       const bucket = isRehostable(ref, sourceWorkspaceId)
         ? rehostable

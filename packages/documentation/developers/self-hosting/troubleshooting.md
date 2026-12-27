@@ -18,13 +18,13 @@ Fix the errors operators most often see when running Wafflebase themselves. Find
 1. Set `JWT_SECRET` in `packages/backend/.env` or the container environment.
 2. Restart the backend.
 
-## The backend fails with `OAuth2Strategy requires a clientID option`
+## The backend logs `Nobody can sign in`
 
-**What it means:** GitHub sign-in is always on, and `GITHUB_CLIENT_ID` is missing.
+**What it means:** No sign-in method is configured. In versions before 0.8.0 the backend stopped here with `OAuth2Strategy requires a clientID option`.
 
 **Try this:**
 
-1. Set `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, and `GITHUB_CALLBACK_URL`. See [Set up GitHub sign-in](/developers/self-hosting/sign-in#set-up-github-sign-in).
+1. Turn on [password accounts](/developers/self-hosting/sign-in#sign-in-with-a-password), or [set up GitHub sign-in](/developers/self-hosting/sign-in#set-up-github-sign-in).
 2. Restart the backend.
 
 ## The app loads but sign-in and sync fail for everyone else

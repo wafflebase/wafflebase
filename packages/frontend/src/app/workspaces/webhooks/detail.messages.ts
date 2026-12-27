@@ -52,6 +52,7 @@ export const webhookDetailMessages = defineMessages({
       reveal: "Reveal secret",
       copy: "Copy secret",
       copied: "Secret copied",
+      copyFailed: "Couldn't copy the secret. Reveal it and copy it.",
       revealFailed: "Couldn't reveal the secret",
       rotated: "Secret rotated. Update your receiver with the new one.",
       rotateFailed: "Couldn't rotate the secret",
@@ -103,6 +104,7 @@ export const webhookDetailMessages = defineMessages({
       copyResponse: "Copy response",
       payloadCopied: "Payload copied",
       responseCopied: "Response copied",
+      copyFailed: "Couldn't copy. Select the text and copy it.",
     },
   },
   ko: {
@@ -150,6 +152,7 @@ export const webhookDetailMessages = defineMessages({
       reveal: "시크릿 보기",
       copy: "시크릿 복사",
       copied: "시크릿을 복사했습니다",
+      copyFailed: "시크릿을 복사하지 못했습니다. 표시한 뒤 직접 복사하세요.",
       revealFailed: "시크릿을 표시하지 못했습니다",
       rotated: "시크릿을 교체했습니다. 수신 측을 새 시크릿으로 업데이트하세요.",
       rotateFailed: "시크릿을 교체하지 못했습니다",
@@ -201,6 +204,7 @@ export const webhookDetailMessages = defineMessages({
       copyResponse: "응답 복사",
       payloadCopied: "페이로드를 복사했습니다",
       responseCopied: "응답을 복사했습니다",
+      copyFailed: "복사하지 못했습니다. 텍스트를 선택해 복사하세요.",
     },
   },
 });

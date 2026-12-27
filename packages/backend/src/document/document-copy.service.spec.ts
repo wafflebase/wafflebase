@@ -67,6 +67,7 @@ function makeService(
     imageCopy?: jest.Mock;
     /** Stored size per image, for the byte budget. */
     imageSize?: jest.Mock;
+    env?: Record<string, string>;
   } = {},
 ) {
   const made = makeYorkie(opts.sourceRoot ?? {});
@@ -98,7 +99,7 @@ function makeService(
     size: opts.imageSize ?? jest.fn(async () => 1024),
     delete: jest.fn(async () => undefined),
   };
-  const config = { get: () => undefined };
+  const config = { get: (key: string) => opts.env?.[key] };
   const service = new DocumentCopyService(
     documentService as never,
     fileService as never,
@@ -764,6 +765,15 @@ describe('cross-workspace image re-hosting', () => {
         },
       },
     });
+  });
+
+  it('re-hosts an absolute reference under the public API address', async () => {
+    const { service, imageService } = makeService({
+      sourceRoot: rootWith(`https://office.example.com/backend${own}`),
+      env: { PUBLIC_API_URL: 'https://office.example.com/backend' },
+    });
+    await service.copy(SOURCE as never, 42, { workspaceId: 'ws-2' });
+    expect(imageService.copy).toHaveBeenCalledWith(`ws-1/${IMG}`, 'ws-2');
   });
 
   it('leaves a reference naming another workspace untouched, and copies nothing', async () => {

@@ -1,4 +1,5 @@
 import { isIP } from 'net';
+import { configuredPublicApiUrl } from '../oauth/oauth-config';
 
 /**
  * Configuration and fixed limits for workspace webhooks. Kept free of Nest so
@@ -97,7 +98,7 @@ export interface WebhookConfig {
   quietMs: number;
   /** …or once this long has passed since the window opened. */
   maxWaitMs: number;
-  /** This deployment's public API origin, for `api_url`. */
+  /** This deployment's public API base URL, for `api_url`. */
   apiOrigin?: string;
   /** The frontend origin, for `url`. */
   frontendOrigin?: string;
@@ -121,7 +122,7 @@ export function loadWebhookConfig(env: Env): WebhookConfig {
       env.WAFFLEBASE_WEBHOOK_MAX_WAIT_MS,
       DEFAULT_MAX_WAIT_MS,
     ),
-    apiOrigin: originOf(env.WAFFLEBASE_API_ORIGIN || env.GITHUB_CALLBACK_URL),
+    apiOrigin: configuredPublicApiUrl(env) ?? undefined,
     frontendOrigin: originOf(env.FRONTEND_URL),
   };
 }

@@ -80,6 +80,7 @@ model User {
   shareTokens            ShareToken[]
   oauthCodes             OAuthAuthorizationCode[]
   oauthGrants            OAuthGrant[]
+  localCredential        LocalCredential?
   contentReportsFiled    ContentReport[] @relation("ContentReporter")
   contentReportsAbout    ContentReport[] @relation("ContentReportTargetAuthor")
   blocksMade             UserBlock[]     @relation("UserBlockBlocker")
@@ -347,6 +348,17 @@ model WorkspaceClaim {
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@index([githubId])
+}
+
+/// The password of an account that signs in without an OAuth provider
+/// (docs/design/self-hosting.md). Its own table so that no User query can
+/// return a hash.
+model LocalCredential {
+  userId       Int      @id
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// `scrypt$<salt>$<key>`, see src/auth/password-hash.ts.
+  passwordHash String
+  updatedAt    DateTime @updatedAt
 }
 
 model WorkspaceInvite {

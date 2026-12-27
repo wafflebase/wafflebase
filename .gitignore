@@ -219,3 +219,8 @@ tokens.txt
 **/.impeccable/review/
 **/.impeccable/mocks/
 **/.impeccable/build/
+
+# A self-hosted install run from a checkout: generated secrets and backups.
+docker/selfhost/backend.env
+docker/selfhost/compose.override.yaml
+docker/selfhost/backup/

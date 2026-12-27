@@ -1,20 +1,47 @@
 ---
 title: Sign-in providers
-description: Configure GitHub, GitHub Enterprise, Google, and Apple sign-in for a self-hosted Wafflebase, and make cookies, CLI sign-in, and desktop and iOS app sign-in work over HTTPS.
+description: Configure password accounts, GitHub, GitHub Enterprise, Google, and Apple sign-in for a self-hosted Wafflebase, and make cookies, CLI sign-in, and desktop and iOS app sign-in work over HTTPS.
 type: how-to
 audience: operator
 ---
 
 # Sign-in providers
 
-Configure who can sign in to your Wafflebase instance: GitHub (required), GitHub Enterprise Server, Google (optional), and Apple (optional).
+Configure who can sign in to your Wafflebase instance: password accounts, GitHub, GitHub Enterprise Server, Google, and Apple. Each is optional; turn on at least one.
 
-People sign in with an email address their provider has verified. The first sign-in creates the account and its first workspace. The same email reaches the same account through any provider.
+With a provider, people sign in with an email address the provider has verified. The first sign-in creates the account and its first workspace. The same email reaches the same account through any provider. Password accounts are separate: see below.
 
 ::: info Before you start
 - You need the backend's public URL, for example `https://api.example.com`. Locally it is `http://localhost:3000`.
 - Changes take effect when you restart the backend.
 :::
+
+## Sign in with a password
+
+Use this to run Wafflebase without an OAuth app.
+
+1. Add the first account to the backend configuration:
+
+   ```env
+   LOCAL_LOGIN_ENABLED=true
+   LOCAL_ADMIN_EMAIL=you@example.com
+   LOCAL_ADMIN_PASSWORD=at-least-10-characters
+   ```
+
+2. Restart the backend and sign in.
+3. To add a teammate, create an invite link in your workspace settings and send it to them. They create an account from the link, then join the workspace.
+
+There is no public registration. Anyone who has a working invite link can create an account, so share links privately and revoke the ones you no longer need. Everyone who joins also gets a workspace of their own and can invite people to it.
+
+**Forgotten password.** Run this in the backend container. It prints a new password:
+
+```bash
+node dist/auth/reset-local-password.js teammate@example.com
+```
+
+People who are already signed in stay signed in until their session expires.
+
+**Limits.** A password account and a GitHub, Google, or Apple account with the same email are never merged. The desktop app, the iOS app, and `wafflebase login` cannot sign in with a password; use a browser, and an API key for the CLI.
 
 ## Set up GitHub sign-in
 

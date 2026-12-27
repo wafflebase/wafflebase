@@ -15,6 +15,7 @@ import {
   Req,
   Res,
   UnauthorizedException,
+  UseFilters,
   UseGuards,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -29,7 +30,6 @@ import {
   UserService,
 } from '../user/user.service';
 import { JwtAuthGuard } from './jwt-auth.guard';
-import { AuthGuard } from '@nestjs/passport';
 import {
   AuthenticatedRequest,
   oauthRefusal,
@@ -43,6 +43,7 @@ import {
 import {
   cliLoginAvailable,
   GitHubAuthGuard,
+  GitHubCallbackGuard,
   mobileSignInEnabled,
 } from './github-auth.guard';
 import { GoogleAuthGuard, GoogleCallbackGuard } from './google-auth.guard';
@@ -61,7 +62,13 @@ import {
   appleStateCookieOptions,
   sealAppleRefreshToken,
 } from './apple-signin';
-import { appleAuthConfigured, googleAuthConfigured } from './oauth-providers';
+import {
+  appleAuthConfigured,
+  githubAuthConfigured,
+  googleAuthConfigured,
+} from './oauth-providers';
+import { localLoginEnabled, LocalLoginService } from './local-login.service';
+import { LocalThrottleFilter } from './local-throttle.filter';
 import { consumeWebOAuthState } from './web-oauth-login';
 import {
   cliStateCookieName,
@@ -284,6 +291,7 @@ export class AuthController {
     private readonly configService: ConfigService,
     private readonly cliAuthStore: CliAuthStore,
     private readonly appleSignIn: AppleSignInService,
+    private readonly localLogin: LocalLoginService,
   ) {}
 
   /**
@@ -355,7 +363,7 @@ export class AuthController {
 
   @Get('github/callback')
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  @UseGuards(AuthGuard('github'))
+  @UseGuards(GitHubCallbackGuard)
   async githubAuthCallback(
     @Req() req: AuthenticatedRequest,
     @Res() res: Response,
@@ -752,27 +760,84 @@ export class AuthController {
    * `mobile.apple` are GitHub's answers with Apple's configuration on top.
    *
    * `review` says whether the reviewer email + password form is offered
-   * (`REVIEW_LOGIN_ACCOUNTS`, see `reviewLogin`).
+   * (`REVIEW_LOGIN_ACCOUNTS`, see `reviewLogin`), and `local` whether
+   * accounts with their own password are (`LOCAL_LOGIN_ENABLED`).
    */
   @Get('providers')
   authProviders() {
     const apple = appleAuthConfigured();
+    const github = githubAuthConfigured();
     return {
-      github: true,
+      github,
       google: googleAuthConfigured(),
       apple,
       desktop: {
-        github: cliLoginAvailable(),
+        github: github && cliLoginAvailable(),
         google: false,
         apple: apple && cliLoginAvailable(),
         windowsOrigin: windowsDesktopOriginAllowed(),
       },
       mobile: {
-        github: cliLoginAvailable() && mobileSignInEnabled(),
+        github: github && cliLoginAvailable() && mobileSignInEnabled(),
         apple: apple && cliLoginAvailable() && mobileSignInEnabled(),
       },
       review: reviewLoginConfigured(),
+      local: localLoginEnabled(),
     };
+  }
+
+  /**
+   * Email and password sign-in for local accounts
+   * (`docs/design/self-hosting.md` § Sign-in without OAuth).
+   *
+   * A native form post answered with a `303`, like `reviewLogin`: `404`
+   * while local accounts are off, `403` unless `Origin` is the frontend's
+   * (login CSRF), and one answer for a wrong password, an unknown address
+   * and an address another provider owns.
+   */
+  @Post('local/login')
+  @UseFilters(LocalThrottleFilter)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  async localSignIn(@Req() req: Request, @Res() res: Response) {
+    const { body, returnPath } = this.readLocalForm(req);
+    const user = await this.localLogin.verify(body.email, body.password);
+    if (!user || !canHoldSession(user)) {
+      return res.redirect(
+        303,
+        this.localErrorUrl('local_login_failed', returnPath),
+      );
+    }
+    return this.finishWebLogin(req, res, user, { seeOther: true, returnPath });
+  }
+
+  /**
+   * Create a local account from a workspace invite link. The live invite is
+   * the only thing that opens this route: there is no public registration.
+   * Lands on the invite page, where joining is still a deliberate click.
+   */
+  @Post('local/signup')
+  @UseFilters(LocalThrottleFilter)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  async localSignUp(@Req() req: Request, @Res() res: Response) {
+    const { body } = this.readLocalForm(req);
+    const { inviteToken } = body;
+    const returnPath =
+      typeof inviteToken === 'string' && inviteToken
+        ? safeReturnPath(`/invite/${encodeURIComponent(inviteToken)}`)
+        : null;
+    const result = await this.localLogin.signUp({
+      inviteToken,
+      name: body.name,
+      email: body.email,
+      password: body.password,
+    });
+    if ('error' in result) {
+      return res.redirect(303, this.localErrorUrl(result.error, returnPath));
+    }
+    return this.finishWebLogin(req, res, result.user, {
+      seeOther: true,
+      returnPath,
+    });
   }
 
   /**
@@ -1151,6 +1216,28 @@ export class AuthController {
       ? `&returnTo=${encodeURIComponent(returnPath)}`
       : '';
     return `${this.loginErrorUrl('review_login_failed')}&review=1${returnParam}`;
+  }
+
+  /** The gates both local forms share, then the posted fields. */
+  private readLocalForm(req: Request): {
+    body: Record<string, unknown>;
+    returnPath: string | null;
+  } {
+    if (!localLoginEnabled()) throw new NotFoundException();
+    const expected = frontendOrigin();
+    if (!expected || req.headers?.origin !== expected) {
+      throw new ForbiddenException('Cross-origin sign-in is not allowed');
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    return { body, returnPath: safeReturnPath(body.returnTo) };
+  }
+
+  /** Back to the sign-in page, keeping where the person was going. */
+  private localErrorUrl(code: string, returnPath: string | null): string {
+    const returnParam = returnPath
+      ? `&returnTo=${encodeURIComponent(returnPath)}`
+      : '';
+    return `${this.loginErrorUrl(code)}${returnParam}`;
   }
 
   private setAuthCookies(

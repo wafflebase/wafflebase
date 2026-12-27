@@ -1,3 +1,4 @@
+import { randomUuid } from '@wafflebase/core/uuid';
 import type { EmbeddedObject } from './embedded-object';
 import type { ConnectionSite } from './connection-site';
 import type { SlideMedia } from './media';
@@ -968,7 +969,7 @@ export type ElementInit =
 
 /** Generate a short, URL-safe element/slide ID. */
 export function generateId(): string {
-  return crypto.randomUUID().slice(0, 8);
+  return randomUuid().slice(0, 8);
 }
 
 export function isElementEmpty(el: Element): boolean {

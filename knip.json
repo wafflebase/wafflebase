@@ -23,6 +23,8 @@
     "packages/backend": {
       "entry": [
         "src/main.ts",
+        "src/selfhost/start.ts",
+        "src/auth/reset-local-password.ts",
         "test/**/*.{spec,e2e-spec}.ts",
         "src/template/seed/*-templates.ts"
       ],
@@ -42,6 +44,7 @@
     },
     "packages/core": {
       "entry": [
+        "src/clipboard/index.ts",
         "src/geometry/index.ts",
         "src/tokens/index.ts",
         "scripts/build-css.ts",

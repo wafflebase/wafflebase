@@ -230,6 +230,59 @@ describe('LoginForm', () => {
   });
 });
 
+describe('local accounts', () => {
+  function renderLocal(props: Partial<Parameters<typeof LoginForm>[0]> = {}) {
+    render(
+      <MemoryRouter>
+        <LoginForm localEnabled githubEnabled={false} {...props} />
+      </MemoryRouter>,
+    );
+  }
+  const form = (name: string) => screen.getByRole('form', { name });
+  const hidden = (name: string, field: string) =>
+    form(name).querySelector<HTMLInputElement>(`input[name="${field}"]`)?.value;
+
+  it('is the whole page on an install with no OAuth app', () => {
+    renderLocal({ returnTo: '/w/x' });
+    expect(form('Sign in').getAttribute('action')).toContain(
+      '/auth/local/login',
+    );
+    expect(form('Sign in').getAttribute('method')).toBe('post');
+    expect(hidden('Sign in', 'returnTo')).toBe('/w/x');
+    expect(screen.queryByRole('link')).toBeNull();
+    // No registration without an invite.
+    expect(screen.queryByText('I need an account')).toBeNull();
+  });
+
+  it('sits beside the providers a deployment has', () => {
+    renderLocal({ githubEnabled: true });
+    expect(form('Sign in')).toBeTruthy();
+    expect(
+      screen.getByRole('link', { name: /continue with github/i }),
+    ).toBeTruthy();
+  });
+
+  it('offers an account to somebody holding an invite', () => {
+    renderLocal({ returnTo: '/invite/tok-1' });
+    expect(form('Create account').getAttribute('action')).toContain(
+      '/auth/local/signup',
+    );
+    expect(hidden('Create account', 'inviteToken')).toBe('tok-1');
+
+    fireEvent.click(screen.getByText('I already have an account'));
+    expect(hidden('Sign in', 'returnTo')).toBe('/invite/tok-1');
+  });
+
+  it.each(['local_login_failed', 'local_email_taken'])(
+    'opens an invite on signing in after %s',
+    (error) => {
+      renderLocal({ returnTo: '/invite/tok-1', error });
+      expect(form('Sign in')).toBeTruthy();
+      expect(screen.getByRole('alert')).toBeTruthy();
+    },
+  );
+});
+
 describe('LoginPage', () => {
   // The page asks the backend which providers exist. Stubbed so the test
   // does not depend on a network call — `fetchAuthProviders` swallows a
@@ -274,6 +327,16 @@ describe('LoginPage', () => {
     expect(fetchMock).toHaveBeenCalledWith(
       expect.stringContaining('/auth/providers'),
     );
+  });
+
+  it('swaps GitHub for the password form when that is all there is', async () => {
+    stubProviders({ github: false, local: true });
+    renderPage();
+
+    await screen.findByRole('form', { name: 'Sign in' });
+    expect(
+      screen.queryByRole('link', { name: /continue with github/i }),
+    ).toBeNull();
   });
 
   it('offers Apple once the backend says the deployment has it', async () => {

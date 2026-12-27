@@ -237,7 +237,7 @@ export async function fetchMeOptional(): Promise<User | null> {
   return withAccountLocale(await res.json());
 }
 
-/** Which OAuth providers this deployment can sign somebody in with. */
+/** Which ways this deployment can sign somebody in. */
 export type AuthProviders = {
   github: boolean;
   google: boolean;
@@ -245,12 +245,14 @@ export type AuthProviders = {
   apple: boolean;
   /** Reviewer email + password accounts (`REVIEW_LOGIN_ACCOUNTS`). */
   review: boolean;
+  /** Accounts with their own password (`LOCAL_LOGIN_ENABLED`). */
+  local: boolean;
 };
 
 /**
  * Asks the backend which sign-in buttons to offer.
  *
- * Google and Apple are optional and configured per deployment, so a
+ * Every provider is optional and configured per deployment, so a
  * build-time `VITE_` flag could not answer this — a self-hosted image is
  * built once and configured per install. Unauthenticated, like the login
  * page itself.
@@ -265,6 +267,7 @@ export async function fetchAuthProviders(): Promise<AuthProviders> {
     google: false,
     apple: false,
     review: false,
+    local: false,
   };
   try {
     const res = await fetch(
@@ -279,6 +282,7 @@ export async function fetchAuthProviders(): Promise<AuthProviders> {
       google: body.google === true,
       apple: body.apple === true,
       review: body.review === true,
+      local: body.local === true,
     };
   } catch {
     return fallback;

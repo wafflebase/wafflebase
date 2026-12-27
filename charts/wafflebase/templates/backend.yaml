@@ -1,0 +1,157 @@
+{{- $name := include "wafflebase.fullname" . }}
+{{- $image := include "wafflebase.appImage" (list . .Values.backend.image) }}
+{{- $publicUrl := include "wafflebase.publicUrl" . }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-backend
+  labels:
+    {{- include "wafflebase.labels" (list . "backend") | nindent 4 }}
+spec:
+  selector:
+    {{- include "wafflebase.selector" (list . "backend") | nindent 4 }}
+  ports:
+    - name: http
+      port: 3000
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}-backend
+  labels:
+    {{- include "wafflebase.labels" (list . "backend") | nindent 4 }}
+spec:
+  replicas: {{ .Values.backend.replicas }}
+  selector:
+    matchLabels:
+      {{- include "wafflebase.selector" (list . "backend") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "wafflebase.selector" (list . "backend") | nindent 8 }}
+      annotations:
+        {{- include "wafflebase.checksum" . | nindent 8 }}
+    spec:
+      {{- include "wafflebase.pod" (list . .Values.backend) | nindent 6 }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+      initContainers:
+        - name: migrate
+          image: {{ $image }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          workingDir: /app/packages/backend
+          # Retries because PostgreSQL may still be starting.
+          command:
+            - sh
+            - -c
+            - |
+              for attempt in $(seq 30); do
+                npx --yes prisma@6.6.0 migrate deploy && exit 0
+                sleep 5
+              done
+              exit 1
+          securityContext:
+            {{- include "wafflebase.containerSecurityContext" . | nindent 12 }}
+          env:
+            - name: HOME
+              value: /tmp
+            # The image carries the CLI. Asked first, an unreachable registry
+            # costs a minute of retries.
+            - name: NPM_CONFIG_OFFLINE
+              value: "true"
+            {{- include "wafflebase.postgresEnv" . | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+        {{- if .Values.minio.enabled }}
+        # The backend creates its buckets once, at startup, and does not retry.
+        - name: wait-for-minio
+          image: {{ $image }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command:
+            - node
+            - -e
+            - |
+              (async () => {
+                for (let attempt = 0; attempt < 150; attempt++) {
+                  const res = await fetch(process.argv[1]).catch(() => null);
+                  if (res?.ok) return;
+                  await new Promise((resolve) => setTimeout(resolve, 2000));
+                }
+                process.exit(1);
+              })();
+            - http://{{ $name }}-minio:9000/minio/health/ready
+          securityContext:
+            {{- include "wafflebase.containerSecurityContext" . | nindent 12 }}
+        {{- end }}
+      containers:
+        - name: backend
+          image: {{ $image }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          workingDir: /app/packages/backend
+          command: [node, dist/selfhost/start.js]
+          securityContext:
+            {{- include "wafflebase.containerSecurityContext" . | nindent 12 }}
+          {{- with .Values.backend.extraEnvFrom }}
+          envFrom:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          env:
+            - name: HOME
+              value: /tmp
+            - name: FRONTEND_URL
+              value: {{ $publicUrl | quote }}
+            - name: PUBLIC_API_URL
+              value: {{ printf "%s/backend" $publicUrl | quote }}
+            # The web pod, with or without an ingress: it sends one address, not
+            # a chain. See web.trustedProxies.
+            - name: BACKEND_TRUST_PROXY
+              value: "1"
+            - name: WAFFLEBASE_ADMIN_IDS
+              value: {{ .Values.admin.userIds | toString | quote }}
+            {{- if .Values.localLogin }}
+            - name: LOCAL_LOGIN_ENABLED
+              value: "true"
+            - name: LOCAL_ADMIN_EMAIL
+              value: {{ .Values.admin.email | quote }}
+            {{- include "wafflebase.secretEnv" (list . "LOCAL_ADMIN_PASSWORD" "admin-password") | nindent 12 }}
+            {{- end }}
+            {{- include "wafflebase.secretEnv" (list . "JWT_SECRET" "jwt-secret") | nindent 12 }}
+            {{- include "wafflebase.secretEnv" (list . "JWT_REFRESH_SECRET" "jwt-refresh-secret") | nindent 12 }}
+            {{- include "wafflebase.secretEnv" (list . "DATASOURCE_ENCRYPTION_KEY" "datasource-encryption-key") | nindent 12 }}
+            {{- include "wafflebase.secretEnv" (list . "WAFFLEBASE_SECRETS_ENCRYPTION_KEY" "secrets-encryption-key") | nindent 12 }}
+            - name: YORKIE_RPC_ADDR
+              value: http://{{ $name }}-yorkie:8080
+            - name: YORKIE_WEBHOOK_BASE_URL
+              value: http://{{ $name }}-backend:3000
+            # Enforcing is the default; the public template gallery asks for the word.
+            - name: YORKIE_AUTH_WEBHOOK_ENFORCE
+              value: "true"
+            {{- include "wafflebase.secretEnv" (list . "YORKIE_ADMIN_PASSWORD" "yorkie-admin-password") | nindent 12 }}
+            {{- include "wafflebase.postgresEnv" . | nindent 12 }}
+            {{- include "wafflebase.storageEnv" . | trim | nindent 12 }}
+            {{- with .Values.backend.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: 3000
+          # The backend waits up to about two minutes for Yorkie, then restarts.
+          startupProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+            timeoutSeconds: 5
+            failureThreshold: 6
+          readinessProbe:
+            httpGet: { path: /health/ready, port: http }
+            timeoutSeconds: 5
+          resources:
+            {{- toYaml .Values.backend.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp

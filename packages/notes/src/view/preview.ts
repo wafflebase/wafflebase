@@ -1,3 +1,4 @@
+import { copyText } from '@wafflebase/core/clipboard';
 import MarkdownIt from 'markdown-it';
 // `highlight.js/lib/common` (~35 commonly fenced languages: js/ts, python,
 // bash, go, rust, java/c/c++/c#, ruby, php, sql, yaml, json, markdown, xml,
@@ -401,10 +402,7 @@ export class NotePreview {
 
       const code = button.parentElement?.querySelector('code');
       const text = code?.textContent ?? '';
-      if (!navigator.clipboard?.writeText) return;
-
-      navigator.clipboard
-        .writeText(text)
+      copyText(text)
         .then(() => {
           button.textContent = notesEditorMessages().copied;
           setTimeout(() => {
@@ -414,7 +412,7 @@ export class NotePreview {
           }, COPY_RESET_DELAY_MS);
         })
         .catch(() => {
-          // Clipboard write can fail (permissions, insecure context); the
+          // The browser can refuse the copy (permissions, no gesture); the
           // button simply stays as "Copy" and the user can select manually.
         });
     });

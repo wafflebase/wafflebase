@@ -1,0 +1,21 @@
+{{- $name := include "wafflebase.fullname" . -}}
+{{- $url := include "wafflebase.publicUrl" . -}}
+Wafflebase {{ .Values.image.tag | default .Chart.AppVersion }} is starting. The first start takes a few minutes:
+
+  kubectl -n {{ .Release.Namespace }} rollout status deployment/{{ $name }}-backend --timeout=15m
+{{ if not .Values.ingress.enabled }}
+{{- if eq .Values.web.service.type "ClusterIP" }}
+Open a tunnel to it. Use the port of publicUrl, or sign-in is refused:
+
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ $name }}-web {{ regexFind ":[0-9]+$" $url | trimPrefix ":" | default "8080" }}:{{ .Values.web.service.port }}
+{{ end }}
+{{- end }}
+Then open {{ $url }}
+{{ if .Values.localLogin }}
+Sign in as {{ .Values.admin.email }}. The first password:
+
+  kubectl -n {{ .Release.Namespace }} get secret {{ include "wafflebase.secretName" . }} -o jsonpath='{.data.admin-password}' | base64 -d; echo
+{{ end }}
+{{- if not .Values.existingSecret }}
+Back up the Secret {{ include "wafflebase.secretName" . }}. Without it the database volumes cannot be opened.
+{{ end -}}

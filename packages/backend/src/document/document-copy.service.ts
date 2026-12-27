@@ -27,6 +27,7 @@ import {
   rewriteImageRefs,
   workspaceImageUrl,
 } from './document-image-refs';
+import { configuredPublicApiUrl } from '../oauth/oauth-config';
 import { assertLiveDocument } from './live-document';
 
 /**
@@ -157,7 +158,7 @@ export class DocumentCopyService {
   ) {}
 
   /**
-   * This deployment's own public API origin, or `undefined`.
+   * This deployment's own public API base URL, or `undefined`.
    *
    * A stored image reference is absolute whenever the frontend was built with
    * an API base (`resolveImageUrl` prepends it), so refusing absolute URLs
@@ -166,21 +167,18 @@ export class DocumentCopyService {
    * write `https://attacker.example/api/v1/workspaces/...`, so an absolute URL
    * is trusted only when its origin is ours.
    *
-   * Read from `WAFFLEBASE_API_ORIGIN`, falling back to the origin of
-   * `GITHUB_CALLBACK_URL` — which the README already defines as "where GitHub
-   * redirects the login, and so this server's public scheme", i.e. the same
-   * origin. With neither set, only root-relative references are eligible,
-   * which is the safe direction.
+   * The chain is `configuredPublicApiUrl()`'s. With none of its sources set,
+   * only root-relative references are eligible, which is the safe direction.
    */
-  private get apiOrigin(): string | undefined {
-    const explicit = this.config.get<string>('WAFFLEBASE_API_ORIGIN');
-    const source = explicit || this.config.get<string>('GITHUB_CALLBACK_URL');
-    if (!source) return undefined;
-    try {
-      return new URL(source).origin;
-    } catch {
-      return undefined;
-    }
+  private get apiBase(): string | undefined {
+    const get = (name: string) => this.config.get<string>(name);
+    return (
+      configuredPublicApiUrl({
+        PUBLIC_API_URL: get('PUBLIC_API_URL'),
+        WAFFLEBASE_API_ORIGIN: get('WAFFLEBASE_API_ORIGIN'),
+        GITHUB_CALLBACK_URL: get('GITHUB_CALLBACK_URL'),
+      }) ?? undefined
+    );
   }
 
   async copy(
@@ -394,7 +392,7 @@ export class DocumentCopyService {
     const found = collectImageRefs(
       content,
       opts.sourceWorkspaceId,
-      this.apiOrigin,
+      this.apiBase,
     );
 
     // Reported, not dropped. A document whose images all name another

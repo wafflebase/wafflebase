@@ -14,3 +14,26 @@
 .harness-reports
 *.actual.png
 *.actual.html
+
+# Local configuration. The images are built from the checkout, so a developer's
+# secrets must not enter a layer, and `packages/frontend/.env.production` would
+# compile another deployment's addresses and analytics ID into the web image.
+**/.env
+**/.env.*
+docker/selfhost/*.env
+docker/selfhost/backup
+
+# No image reads these. The user docs are in packages/documentation.
+charts
+/docs
+/*.md
+plugins
+.claude
+.github
+
+# Large local directories.
+.worktrees
+.hunt
+.superpowers
+**/.vitepress/cache
+packages/desktop

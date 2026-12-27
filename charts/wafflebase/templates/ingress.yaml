@@ -1,0 +1,38 @@
+{{- if .Values.ingress.enabled }}
+{{- $host := .Values.ingress.host | default (regexReplaceAll "^https?://([^:]+).*$" (include "wafflebase.publicUrl" .) "${1}") }}
+{{- if eq $host "localhost" }}
+{{- fail "ingress.enabled needs publicUrl set to the address people will use" }}
+{{- end }}
+{{- if not .Values.web.trustedProxies }}
+{{- fail "ingress.enabled needs web.trustedProxies, the pod network of your ingress controller; without it all visitors share one sign-in rate limit" }}
+{{- end }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "wafflebase.fullname" . }}
+  labels:
+    {{- include "wafflebase.labels" (list . "web") | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .Values.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- with .Values.ingress.tls }}
+  tls:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    - host: {{ $host }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "wafflebase.fullname" . }}-web
+                port:
+                  name: http
+{{- end }}

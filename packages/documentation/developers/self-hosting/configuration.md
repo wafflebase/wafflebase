@@ -17,10 +17,20 @@ Every environment variable a Wafflebase deployment reads, grouped by feature.
 |----------|----------|---------|--------------|
 | `DATABASE_URL` | Yes | none | PostgreSQL connection string |
 | `JWT_SECRET` | Yes | none | Signs access tokens and Yorkie auth tokens, and refresh tokens unless `JWT_REFRESH_SECRET` is set. Missing, the backend exits with `JWT_SECRET is required` |
-| `GITHUB_CLIENT_ID` | Yes | none | GitHub OAuth app client ID |
-| `GITHUB_CLIENT_SECRET` | Yes | none | GitHub OAuth app client secret |
-| `GITHUB_CALLBACK_URL` | Yes | none | `https://<backend>/auth/github/callback`. Its scheme also decides whether cookies are `Secure`; see [Serve sign-in over HTTPS](/developers/self-hosting/sign-in#serve-sign-in-over-https) |
+| `GITHUB_CLIENT_ID` | For GitHub sign-in | none | GitHub OAuth app client ID. Without it and the secret, GitHub sign-in is off |
+| `GITHUB_CLIENT_SECRET` | For GitHub sign-in | none | GitHub OAuth app client secret |
+| `GITHUB_CALLBACK_URL` | For GitHub sign-in | none | `https://<backend>/auth/github/callback`. Its scheme also decides whether cookies are `Secure`; see [Serve sign-in over HTTPS](/developers/self-hosting/sign-in#serve-sign-in-over-https) |
 | `FRONTEND_URL` | Yes | none | Frontend public origin. The CORS origin and the post-login redirect target |
+
+## Backend: password accounts
+
+For an instance with no OAuth app. See [Sign in with a password](/developers/self-hosting/sign-in#sign-in-with-a-password).
+
+| Variable | Required | Default | What it does |
+|----------|----------|---------|--------------|
+| `LOCAL_LOGIN_ENABLED` | No | off | `true` turns on email and password accounts |
+| `LOCAL_ADMIN_EMAIL` | No | none | Email of the first account, created at startup if nobody has that address |
+| `LOCAL_ADMIN_PASSWORD` | With `LOCAL_ADMIN_EMAIL` | none | Its first password, 10 characters or more. Changing it later does not change the account's password |
 
 ## Backend: server and runtime
 
@@ -31,7 +41,7 @@ Every environment variable a Wafflebase deployment reads, grouped by feature.
 | `LOG_LEVEL` | No | `info` | Pino log level |
 | `BACKEND_TRUST_PROXY` | No | `0` | Number of proxy hops to trust for the client IP. Set `1` behind one TLS proxy |
 | `BACKEND_JSON_BODY_LIMIT` | No | `25mb` | Request body limit for JSON, form, and text bodies. Raise it if large imports with inline images are rejected |
-| `WAFFLEBASE_API_ORIGIN` | No | origin of `GITHUB_CALLBACK_URL` | The backend's public origin. Used to recognize this deployment's own absolute image URLs when copying a document across workspaces. Set it to the same origin as `VITE_BACKEND_API_URL` |
+| `WAFFLEBASE_API_ORIGIN` | No | origin of `GITHUB_CALLBACK_URL` | The backend's public origin, for a deployment that does not set `PUBLIC_API_URL` |
 | `PUBLIC_API_URL` | No | `WAFFLEBASE_API_ORIGIN` | The backend's public URL, without a trailing slash. Names the [MCP server](/developers/mcp) (`<url>/mcp`) and the OAuth issuer that agents connect to. Set it explicitly in production, to the same origin as `VITE_BACKEND_API_URL` |
 
 ::: danger
@@ -93,6 +103,7 @@ Each Apple sign-in keeps Apple's refresh token, encrypted with `WAFFLEBASE_SECRE
 | `YORKIE_RPC_ADDR` | No | `http://localhost:8080` | Yorkie address the backend uses. Browsers use `VITE_YORKIE_RPC_ADDR` instead |
 | `YORKIE_PUBLIC_KEY` | No | none | Yorkie project public key for the backend's client |
 | `YORKIE_SECRET_KEY` | For production | none | Yorkie project secret key. Verifies the auth and event webhooks, and shows who is editing in the documents list. Without it, both webhooks are refused |
+| `YORKIE_WEBHOOK_SIGNING_KEY` | If your Yorkie project has one | `YORKIE_SECRET_KEY` | The project's webhook signing key. Newer Yorkie versions sign webhooks with it. If it is missing there, every document fails to open |
 | `YORKIE_TOKEN_EXPIRES_IN` | No | `10m` | Lifetime of the token browsers present to the Yorkie auth webhook |
 | `YORKIE_AUTH_WEBHOOK_ENFORCE` | No | unset (enforce) | Only `false` (any case) selects shadow mode, which logs decisions but allows every request. The public template gallery requires the literal `true` |
 
@@ -145,7 +156,7 @@ Webhooks stay off until `WAFFLEBASE_WEBHOOKS_ENABLED` is `true`. See [Webhooks](
 | `WAFFLEBASE_WEBHOOK_QUIET_MS` | No | `60000` | `document.content_updated` is sent once a document has had no edits for this long |
 | `WAFFLEBASE_WEBHOOK_MAX_WAIT_MS` | No | `300000` | …or at most this long after the first edit, while editing continues |
 
-`url` and `api_url` in payloads come from `FRONTEND_URL` and `WAFFLEBASE_API_ORIGIN` (falling back to the origin of `GITHUB_CALLBACK_URL`).
+`url` in payloads comes from `FRONTEND_URL`. `api_url` comes from `PUBLIC_API_URL`, falling back to `WAFFLEBASE_API_ORIGIN` and then to the origin of `GITHUB_CALLBACK_URL`.
 
 ## Backend: templates
 
@@ -207,6 +218,7 @@ Supply these when you run `pnpm frontend build`. See [Build the frontend](/devel
 | `VITE_BACKEND_API_URL` | Yes | `http://localhost:3000` | Public origin of the backend |
 | `VITE_YORKIE_RPC_ADDR` | Yes | `http://localhost:8080` | Address browsers reach Yorkie at |
 | `VITE_YORKIE_PUBLIC_KEY` | If your Yorkie project has one | empty | Yorkie project public key. Not a secret |
+| `VITE_SAME_ORIGIN` | No | off | `true` ignores the three addresses above and reads them from `/config.js` when the page loads. By default that file expects the backend under `/backend` and Yorkie at the root of the site's own origin |
 | `VITE_FRONTEND_URL` | No | none | Public URL the frontend is served at, e.g. `https://office.example.com`. Link previews on Slack, Facebook, X and similar apps need it for an absolute `og:url` and the `<url>/og-image.png` preview image. Unset, previews show only the title and description |
 | `VITE_FRONTEND_BASENAME` | No | `/` | Router base path. Serving from a subpath needs more than this variable |
 | `VITE_SERVICE_WORKER` | No | on | `off` turns off the offline app shell the [desktop app](/start/desktop#use-the-app-offline) uses to start without a connection, and removes one an earlier build installed |
