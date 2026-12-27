@@ -44,7 +44,7 @@ export interface ImageParseContext {
    * duotones. Optional; the context of a part that is not a slide lacks it.
    */
   clrMap?: ClrMap;
-  /** Reads the gradient, pattern or picture that lies over a picture; without it those are counted. */
+  /** Reads the fill that lies over a picture or behind it. Without it the former is counted. */
   readFill?: (host: Element, images: ImageParseContext) => Promise<PaintedColor | undefined>;
   /** Deck palette, to average the paint of a slide background. */
   themeColors?: ColorScheme;
@@ -228,6 +228,7 @@ export async function parsePic(
   // Alt text is on the `<p:nvPicPr><p:cNvPr descr>`, not on the blip itself.
   const alt = readAltText(pic);
   const clip = parseImageClip(spPr);
+  const fill = spPr && (await ctx.readFill?.(spPr, ctx));
   const media = await parseSlideMedia(pic, ctx);
 
   return {
@@ -237,6 +238,7 @@ export async function parsePic(
     data: {
       ...blip,
       ...(clip ? { clip } : {}),
+      ...(fill ? { fill } : {}),
       ...(alt ? { alt } : {}),
       ...(media ? { media } : {}),
     },

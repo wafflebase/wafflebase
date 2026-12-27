@@ -499,6 +499,18 @@ describe('paints, clips and outlines', () => {
     expect(draw(image({ fit: 'contain' }))).toContain('xMidYMid meet');
   });
 
+  it('paints the fill behind a picture along its clip', () => {
+    const fill = solid('#00deb9');
+    expect(draw(image({ fill }))).toMatch(
+      /<path d="M0 0H200V100H0Z" fill="#00deb9"\/><image /,
+    );
+    expect(draw(image({ fill, clip: { kind: 'ellipse' } }))).toMatch(
+      /<path d="M[^"]*A[^"]*" fill="#00deb9"\/><g clip-path/,
+    );
+    // Fading the picture leaves the fill.
+    expect(draw(image({ fill, opacity: 0 }))).toContain('fill="#00deb9"');
+  });
+
   it('shows the cropped part, mirrored with its frame', () => {
     const svg = draw(
       image({ crop: { x: 0.5, y: 0, w: 0.5, h: 1 } }, { flipH: true }),

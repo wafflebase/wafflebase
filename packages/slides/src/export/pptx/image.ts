@@ -2,7 +2,7 @@ import type { Frame, ImageClip, ImageElement } from '../../model/element.js';
 import type { SlideMedia } from '../../model/media.js';
 import { containRect, coverCrop } from '../../model/image-fit.js';
 import { readCrop, readTile } from '../../model/picture.js';
-import { blipFillBody, pictureFillXml, type MediaSize, type PictureResolver } from './picture.js';
+import { areaFillXml, blipFillBody, pictureFillXml, type MediaSize, type PictureResolver } from './picture.js';
 import { freeformToCustGeom } from './freeform.js';
 import { kindToPrst, lineXml, xfrmXml } from './shape.js';
 import { effectsToXml } from './effects.js';
@@ -85,12 +85,13 @@ export function imageToXml(
     mediaXml(data.media, mediaRIds) +
     `</p:nvPicPr>`;
 
-  // Shape properties: transform + clip geometry + outline + effects
+  // Shape properties: transform + clip geometry + fill + outline + effects.
+  // A tiled picture takes the place of the fill behind it.
   const spPr =
     `<p:spPr>` +
     xfrmXml(frame) +
     clipGeomXml(data.clip, frame) +
-    (tiled ? pictureFillXml(data, { rId: embedRId, size: natural! }, resolvePicture) : '') +
+    (tiled ? pictureFillXml(data, { rId: embedRId, size: natural! }, resolvePicture) : data.fill ? areaFillXml(data.fill, resolvePicture) : '') +
     lineXml(data.stroke) +
     effectsToXml(data.effects) +
     `</p:spPr>`;

@@ -191,6 +191,7 @@ export function picturesOf(elements: readonly Element[]): Array<{ src: string }>
     if (!el || el.type === 'connector' || !el.data) continue;
     if (el.type === 'image') {
       if (el.data.src) addPicture(el.data);
+      add(el.data.fill);
     } else if (el.type === 'group') out.push(...picturesOf(el.data.children ?? []));
     else if (el.type === 'shape' || el.type === 'text') {
       add(el.data.fill);

@@ -18,6 +18,7 @@ import type {
   SlideAnimation,
   SlideTrigger,
   SlideTransition,
+  Fill,
   Stroke,
   TextBody,
   Theme,
@@ -182,6 +183,7 @@ export interface YorkieImageElement {
     src: string;
     crop?: { x: number; y: number; w: number; h: number };
     clip?: ImageClip;
+    fill?: Fill;
     stroke?: Stroke;
     alt?: string;
     opacity?: number;

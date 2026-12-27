@@ -179,7 +179,7 @@ function resolveLayers(
       if (readPicture(el.data.fill)) return undefined;
       colors = fillColors(el.data.fill, theme);
     } else if (el.type === 'image') {
-      if ((el.data.opacity ?? 1) <= 0) continue;
+      if ((el.data.opacity ?? 1) <= 0 && !el.data.fill) continue;
       return undefined;
     } else if (el.type === 'table' || el.type === 'chart') return undefined;
     if (!colors) continue;
