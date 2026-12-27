@@ -365,15 +365,18 @@ export function resolveBackgroundFill(
 
 /**
  * Resolve the effective background image for a slide: slide → layout →
- * master. Returns `undefined` when no level sets one.
+ * master. A level with a fill of its own hides the images below it. Returns
+ * `undefined` when no level sets one.
  */
 export function resolveBackgroundImage(
   slide: Slide,
   doc: SlidesDocument,
 ): BackgroundImage | undefined {
-  if (slide.background.image) return slide.background.image;
   const layout = doc.layouts.find((l) => l.id === slide.layoutId);
-  if (layout?.background?.image) return layout.background.image;
+  for (const bg of [slide.background, layout?.background]) {
+    if (bg?.image) return bg.image;
+    if (bg?.fill && !isInheritableFill(bg.fill)) return undefined;
+  }
   return slideMaster(slide, doc)?.background?.image;
 }
 

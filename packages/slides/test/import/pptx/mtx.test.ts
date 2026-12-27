@@ -49,8 +49,8 @@ describe('unpackMtx', () => {
 
   it('repeats a value through the hop codes', () => {
     const glyph = Uint8Array.from(tables);
-    const at = glyph.findIndex((_, i) => [0, 0, 0, 1, 2, 1, 2].every((v, k) => glyph[i + k] === v));
-    glyph[at + 4] = 7; // push seven values
+    const at = glyph.findIndex((_, i) => [0, 44, 188, 2, 1].every((v, k) => glyph[i + k] === v));
+    glyph[at + 3] = 7; // push seven values
     const font = unpackMtx(packMtx(glyph, [9, 1, 252, 2, 3], CODE))!;
     expect([...tablesOf(font).get('glyf')!].slice(14, 22)).toEqual([0xb6, 9, 1, 9, 2, 9, 3, 9]);
   });

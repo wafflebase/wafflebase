@@ -139,9 +139,10 @@ export function buildCompactFont(): { tables: Uint8Array; points: number[][] } {
   const points = [[0, 0], [300, 0], [300, -700]];
   const glyf = [
     [0, 0],
-    // One contour, 2 pushed, 1 of code, ends at point 2; then flags and steps:
-    // (0, +0), (+300, 0) off the curve, (0, -700).
-    [0, 1, 2, 1, 2, 1, 0x80 | 13, 4, 0, 44, 188],
+    // One contour that ends at point 2, flags and steps: (0, +0), (+300, 0) off
+    // the curve, (0, -700). Then the program: 2 pushed, 1 of code. The order is
+    // that of fonts PowerPoint embeds; do not derive it from the reader.
+    [0, 1, 2, 1, 0x80 | 13, 4, 0, 44, 188, 2, 1],
     [0xff, 0xff, 0, 0, 0xfd, 0x44, 1, 44, 0, 0, 0, 2, 0, 1, 5, 6],
   ].flat();
   const parts: Array<[string, Uint8Array]> = [

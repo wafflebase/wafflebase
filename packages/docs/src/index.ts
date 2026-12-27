@@ -317,7 +317,7 @@ export { PdfFonts, scanFontsUsed } from './export/pdf-fonts.js';
 export type { PdfFontKey, PdfFontsOptions, FontUsage } from './export/pdf-fonts.js';
 export { WAFFLEDOCS_MIME, deserializeClipboard } from './view/clipboard.js';
 export { withFontFace } from './model/font-face.js';
-export { authoredMarginLeft, isMarkerCollapsed, listMarkerText, listMarkerX, markerFontSize } from './model/list-geometry.js';
+export { authoredMarginLeft, isEmptyListItem, isMarkerCollapsed, listMarkerText, listMarkerX, markerFontSize } from './model/list-geometry.js';
 export { isListNumbering, normalizeListStart, MAX_LIST_START } from './model/list-numbering.js';
 export { DEFAULT_TAB_PX, readDefaultTab, readTabStops, scaleTabStops } from './model/tab-stops.js';
 export type { TabAlign, TabLeader, TabStop } from './model/tab-stops.js';

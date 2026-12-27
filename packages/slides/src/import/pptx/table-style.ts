@@ -183,8 +183,6 @@ export async function resolveTableStyle(
         if (part.threeD) cell.threeD = part.threeD;
       }
       if (fill) cell.fill = fill;
-      // Unset text already follows the theme's text colour.
-      if (cell.color && isPlainTextRole(cell.color)) delete cell.color;
 
       // Two cells meet at an inner edge and the renderer paints the heavier
       // of their borders, so both must agree on it: an explicit border on
@@ -251,10 +249,6 @@ function ownerGrid(slots: ReadonlyArray<ReadonlyArray<TableStyleSlot>>) {
     }),
   );
   return (r: number, c: number) => grid.get(`${r}:${c}`);
-}
-
-function isPlainTextRole(color: ThemeColor): boolean {
-  return color.kind === 'role' && color.role === 'text' && Object.keys(color).length === 2;
 }
 
 function findStyle(tblPr: Element, ctx: SlideParseContext): Element | undefined {

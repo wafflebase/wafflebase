@@ -446,7 +446,9 @@ function rPrXml(
     const face = own ?? (pieces.some((p) => p.family === slot) ? s.fontFamily : undefined);
     if (face) children.push(`<a:${slot} typeface="${escapeXmlAttr(face)}"/>`);
   }
-  children.push(hlinkClickXml(s.href, resolveHyperlinkRId, 'hlinkClick', s.hrefSound));
+  const color = storedColorToThemeColor(s.color);
+  const ownColor = !!color && !(color.kind === 'role' && color.role === 'hyperlink');
+  children.push(hlinkClickXml(s.href, resolveHyperlinkRId, 'hlinkClick', s.hrefSound, ownColor));
   children.push(hlinkClickXml(s.hoverHref, resolveHyperlinkRId, 'hlinkMouseOver', s.hoverSound));
   const inner = children.join('');
   return attrs.length || inner

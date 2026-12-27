@@ -81,7 +81,8 @@ image backgrounds, and adds **Reset to theme** and **Apply to all slides**.
 - `isInheritableFill(fill: Fill)` (L187-198) reads `.kind === 'role'` and has
   an early `if (fill.kind === 'gradient') return false;` guard so a gradient is
   never treated as an inherit sentinel.
-- `resolveBackgroundImage` touches only `.image` — unaffected.
+- `resolveBackgroundImage` stops at the first level with an image or a fill of
+  its own, so a solid or gradient slide background hides a picture on the master.
 - `DEFAULT_BACKGROUND` stays a solid literal (backward compatible).
 
 `packages/slides/src/model/master.ts`

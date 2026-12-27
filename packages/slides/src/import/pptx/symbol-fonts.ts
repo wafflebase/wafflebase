@@ -117,13 +117,14 @@ export function isSymbolFont(face: string | undefined): boolean {
 /**
  * `text` written in the symbol font `face`, in Unicode. `complete` is false
  * when some character has no equivalent, and stays as it was; `rare` is true
- * when some character needs `SYMBOL_FONT`.
+ * when some character needs `SYMBOL_FONT`. Without `letters` only the private
+ * code points Office keeps for symbols (U+F020 to U+F0FF) are read.
  */
-export function readSymbolText(text: string, face: string): { text: string; complete: boolean; rare: boolean } {
+export function readSymbolText(text: string, face: string, letters = true): { text: string; complete: boolean; rare: boolean } {
   const codes = TABLES.get(face.trim().toLowerCase());
   let [complete, rare] = [true, false];
   const read = Array.from(text, (ch) => {
-    const code = symbolCode(ch);
+    const code = letters || /[\uF020-\uF0FF]/.test(ch) ? symbolCode(ch) : undefined;
     // Whatever is no code of the font at all is ordinary text in the run.
     if (code === undefined || code === 0x20) return ch;
     const own = String.fromCharCode(0xf000 + code);

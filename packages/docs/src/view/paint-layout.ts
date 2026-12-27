@@ -1,6 +1,6 @@
 import { drawCropped } from '../model/image-crop.js';
 import type { Block, InlineStyle } from '../model/types.js';
-import { isMarkerCollapsed, listMarkerText, listMarkerX, markerFontSize } from '../model/list-geometry.js';
+import { isEmptyListItem, isMarkerCollapsed, listMarkerText, listMarkerX, markerFontSize } from '../model/list-geometry.js';
 import type { ColorResolver, StoredColor } from '../model/color.js';
 import { defaultColorResolver, resolveStoredColor, storedColorsEqual } from '../model/color.js';
 import type { DocumentLayout, LayoutBlock, LayoutLine, LayoutRun } from './layout.js';
@@ -44,9 +44,10 @@ export interface PaintLayoutOpts {
    * on top of the painted text. `color` overrides
    * `theme.cursorColor` for this caret only — callers use it to track
    * the resolved text color at the cursor position (so a red run shows
-   * a red caret, a light run on a dark slide stays visible).
+   * a red caret, a light run on a dark slide stays visible). `blockId` is the
+   * paragraph it is in, whose list marker shows even while it is empty.
    */
-  cursor?: { x: number; y: number; height: number; visible: boolean; color?: string };
+  cursor?: { x: number; y: number; height: number; visible: boolean; color?: string; blockId?: string };
 
   /**
    * Optional selection rectangles in layout-local coordinates. Painted
@@ -185,7 +186,9 @@ export function paintLayout(
   }
 
   // 3. Per-block content — runs, list markers, list counters.
-  const listCounters = computeListCounters(layout.blocks.map((b) => b.block));
+  // PowerPoint skips a list item without text, except the one being typed in.
+  const unmarked = (block: Block) => isEmptyListItem(block) && block.id !== opts.cursor?.blockId;
+  const listCounters = computeListCounters(layout.blocks.map((b) => b.block).filter((b) => !unmarked(b)));
   const { silhouette, textPaint } = opts;
   const floats = floatsInRegion(blocks, originX, originY);
   const floatOpts = { requestRender: opts.requestRender };
@@ -199,7 +202,10 @@ export function paintLayout(
     // did, over exactly the same blocks. Letting it repaint per-run
     // rects on top of a coalesced band would re-band a translucent
     // highlight (words painted twice, inter-word gaps once).
-    paintBlock(ctx, lb, originX, originY, listCounters, theme, opts.requestRender, resolveColor, textPaint, opts.getImage, silhouette);
+    paintBlock(
+      ctx, lb, originX, originY, listCounters, theme, opts.requestRender, resolveColor, textPaint, opts.getImage, silhouette,
+      !unmarked(lb.block),
+    );
   }
 
   paintFloats(ctx, floats, false, 0, 0, floatOpts);
@@ -365,6 +371,7 @@ function paintBlock(
   textPaint: TextPaintResolver | undefined,
   getImage: ImageProvider = getOrLoadImage,
   silhouette?: SilhouettePainter,
+  marked = true,
 ): void {
   const block = lb.block;
   if (
@@ -398,7 +405,7 @@ function paintBlock(
 
     // List markers paint on the first line of each list-item block,
     // mirroring DocCanvas's body loop.
-    if (li === 0 && block.type === 'list-item' && !isMarkerCollapsed(block)) {
+    if (li === 0 && marked && block.type === 'list-item' && !isMarkerCollapsed(block)) {
       const right = line.markerRight;
       const markerX = right !== undefined
         ? lineX + right

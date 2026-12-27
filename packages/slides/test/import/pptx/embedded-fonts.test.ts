@@ -167,16 +167,24 @@ describe('importPptx embedded fonts', () => {
   });
 
   it('maps the four style slots to descriptors', async () => {
-    const f = buildEot(buildSfnt());
+    const [f, b] = [400, 700].map((weight) => buildEot(buildSfnt({ weight })));
     const { document } = await importPptx(
       await deckWith(['Brand'], [
-        { family: 'Brand', slots: { regular: f, bold: f, italic: f, boldItalic: f } },
+        { family: 'Brand', slots: { regular: f, bold: b, italic: f, boldItalic: b } },
       ]),
       { uploadFont: uploader() },
     );
     expect(document.meta.fonts?.map(({ weight, style }) => [weight, style])).toEqual([
       [undefined, undefined], ['700', undefined], [undefined, 'italic'], ['700', 'italic'],
     ]);
+  });
+
+  it('leaves out a bold part that is the regular font again, so that bold is drawn bold', async () => {
+    const plain = buildSfnt();
+    const buf = await deckWith(['Twice'], [{ family: 'Twice', slots: { regular: plain, bold: plain } }]);
+    const { document, report } = await importPptx(buf, { uploadFont: uploader() });
+    expect(document.meta.fonts).toEqual([{ family: 'Twice', src: '/fonts/1' }]);
+    expect(report.skippedFonts).toBe(0);
   });
 
   it('reports skipped and failed fonts without aborting', async () => {

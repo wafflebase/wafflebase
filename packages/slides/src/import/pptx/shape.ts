@@ -822,6 +822,26 @@ async function parseSp(
     ];
   }
 
+  // An empty placeholder without even a text body: a picture slot nobody
+  // filled. PowerPoint still paints the band its layout gives it.
+  if (placeholder) {
+    const props = mergeProps([spPr, ...placeholder.sources.map((d) => d.spPr)]);
+    const fill = parseShapeFill(props, ctx, refs);
+    const stroke = parseShapeStroke(props, ctx, refs);
+    if (fill || stroke) {
+      const outline = props && child(props, 'prstGeom');
+      const kind = (outline && prstToShapeKind(attr(outline, 'prst') ?? 'rect')) ?? 'rect';
+      const adjustments = outline && parseAdjustments(outline, kind);
+      return [{
+        id: elementId,
+        type: 'shape',
+        frame,
+        ...(placeholderRef && { placeholderRef }),
+        data: { kind, ...(adjustments && { adjustments }), ...(fill && { fill }), ...(stroke && { stroke }) },
+      }];
+    }
+  }
+
   return [];
 }
 

@@ -459,3 +459,33 @@ describe('renderRun tab leader', () => {
     expect(painted).toEqual([['.....', 115]]);
   });
 });
+
+describe('paintLayout markers of empty paragraphs', () => {
+  const list = (texts: string[]) =>
+    texts.map((text) => ({
+      ...createBlock('list-item'),
+      listKind: 'ordered' as const,
+      listLevel: 0,
+      marker: { numbering: 'arabicPeriod' as const },
+      inlines: [{ text, style: {} }],
+    }));
+  const markers = (texts: string[], caretAt?: number) => {
+    const blocks = list(texts);
+    const { layout } = computeLayout(blocks, stubMeasurer(), 400);
+    const drawn: string[] = [];
+    const { ctx } = makeBaselineCtx();
+    ctx.fillText = (text: string) => void drawn.push(text);
+    paintLayout(ctx, layout, 0, 0, caretAt === undefined ? {} : {
+      cursor: { x: 0, y: 0, height: 10, visible: false, blockId: blocks[caretAt].id },
+    });
+    return drawn.filter((t) => /^\d+\.$/.test(t));
+  };
+
+  it('neither draws nor counts them, as PowerPoint does', () => {
+    expect(markers(['a', '', 'b'])).toEqual(['1.', '2.']);
+  });
+
+  it('shows the one the caret is in', () => {
+    expect(markers(['a', '', 'b'], 1)).toEqual(['1.', '2.', '3.']);
+  });
+});

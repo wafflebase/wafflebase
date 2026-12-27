@@ -369,15 +369,15 @@ function unpackGlyph(glyphs: Reader, pushed: Reader, code: Reader, out: Writer):
   if (boxed) contours = glyphs.i16();
   if (contours < 0) throw new RangeError('broken glyph');
   const box = boxed ? [glyphs.i16(), glyphs.i16(), glyphs.i16(), glyphs.i16()] : undefined;
-  const program = new Writer();
-  writeProgram(glyphs, pushed, code, program);
-
   const ends: number[] = [];
   for (let i = 0; i < contours; i++) ends.push((ends[i - 1] ?? 0) + glyphs.small());
   const count = contours ? ends[contours - 1] + 1 : 0;
   if (count > 0xffff) throw new RangeError('broken glyph');
   const flags = glyphs.take(count);
   const points = Array.from(flags, (flag) => readStep(glyphs, flag & 0x7f));
+  // The compact glyph has its program last, TrueType has it before the points.
+  const program = new Writer();
+  writeProgram(glyphs, pushed, code, program);
 
   let [x, y] = [0, 0];
   const bounds = [Infinity, Infinity, -Infinity, -Infinity];

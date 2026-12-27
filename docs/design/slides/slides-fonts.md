@@ -300,7 +300,8 @@ face that is skipped, or whose upload fails, counts as `skippedFonts` in the
 file's internal name may differ. PowerPoint does not embolden a face that is
 itself a weight ("X Bold", or an OS/2 weight other than 400), but a browser
 would, so such a face is registered for `1 1000`. A plain regular face stays
-normal, so the Bold button still shows bold.
+normal, so the Bold button still shows bold. A bold part with the same bytes as
+the plain one, which Google Slides writes, is left out for the same reason.
 
 **Storage.** `POST /fonts` (session required) and `GET /fonts/:id` (public)
 sit in the image module and share its bucket. The CLI uploads through

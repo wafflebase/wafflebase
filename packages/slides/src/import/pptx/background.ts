@@ -16,7 +16,7 @@ import { child } from './xml';
 
 /**
  * The model reads a bare `background` role as "inherit". Where a part names
- * that color to cover a different master background, spell it with a no-op
+ * that color to cover a different master background or a picture on it, spell it with a no-op
  * modifier so it stays an override.
  */
 export function pinBackground(
@@ -24,7 +24,7 @@ export function pinBackground(
   master: MasterBackground | undefined,
 ): Background {
   if (bg.image || !bg.fill || bg.fill.kind !== 'role' || !isInheritableFill(bg.fill)) return bg;
-  if (!master || isInheritableFill(master.fill)) return bg;
+  if (!master || (!master.image && isInheritableFill(master.fill))) return bg;
   return { fill: { ...bg.fill, lumMod: 1 } };
 }
 

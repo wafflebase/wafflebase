@@ -444,6 +444,24 @@ choice is **reuse existing**.
 A single toast summarizes lossy elements: "Imported with N tables
 flattened, M groups expanded, K shapes simplified."
 
+#### What PowerPoint leaves out or overrides
+
+Rules found by comparing public decks; none is in ECMA-376.
+
+- A link is painted in the theme's `hlink` color even when its run has a fill,
+  unless `<a:hlinkClick>` holds `<ahyp:hlinkClr val="tx"/>`. The export writes
+  that extension for a link in any other color.
+- A list item without text has no bullet and takes no number. `paintLayout`
+  does the same for native decks, except in the paragraph being edited. Docs
+  keeps Word's rule, which marks and counts it.
+- `<a:sym>` applies to symbol code points (U+F020 to U+F0FF) and to the lone
+  letters autocorrect writes, not to the other letters of its run. An automatic
+  number does not use a symbol `buFont`.
+- The space below the last paragraph of a table cell is dropped.
+- A solid background on a slide or layout hides a picture on the master.
+- An empty placeholder still shows the fill and outline its layout gives it.
+- `<dsp:txXfrm rot>` in a SmartArt drawing is relative to the shape.
+
 #### Picture formats
 
 The image store takes PNG, JPEG, GIF and WebP. `import/pptx/picture/` turns the
@@ -459,7 +477,7 @@ are unpacked first.
   write SVG through one GDI device context (`gdi.ts`), which the host's
   `rasterizeSvg` draws at the size the picture is shown. So a metafile needs that
   hook, as an SVG does. EMF+ records are played when the file says its plain
-  ones do not repeat them.
+  ones do not repeat them, or when those draw nothing.
 - **Raster operations** (`rop.ts`): one that depends on the source and the
   destination is `(D AND keep) XOR flip`, which SVG has as a `multiply` layer
   under a `difference` one. That is exact for black and white; other colors under
@@ -1095,8 +1113,9 @@ for visual regression.
 
 `pnpm frontend compare:pptx <corpus> --out <dir>` imports each deck of a local
 corpus, renders its slides with the real canvas code and reports the share of
-pixels that differ from a PDF PowerPoint exported from the same file. The
-corpus holds third-party decks and stays out of the repository, so no CI lane
+pixels that differ from a PDF PowerPoint exported from the same file. A deck
+without PowerPoint pages is only painted, into contact sheets to look through,
+with its import notices in `painted.json`. The corpus holds third-party decks and stays out of the repository, so no CI lane
 runs this; regressions it finds are pinned by synthetic unit fixtures.
 
 ### Integration (frontend, in `packages/frontend/tests/app/slides/`)

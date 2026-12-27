@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import { importPptx } from '../../../src/import/pptx/index';
-import type { ShapeElement, TextElement } from '../../../src/model/element';
+import type { ShapeElement, TableElement, TextElement } from '../../../src/model/element';
 import type { SlidesDocument } from '../../../src/model/presentation';
-import { slideStaticElements } from '../../../src/model/presentation';
+import { resolveBackgroundImage, slideStaticElements } from '../../../src/model/presentation';
 import {
   buildOfficePptx,
   DEFAULT_SLIDE,
@@ -28,6 +28,8 @@ const texts = (doc: SlidesDocument, slide = 0): TextElement[] =>
 const slide = (...shapes: string[]): OfficeParts => ({ slides: [{ shapes: shapes.join('') }] });
 
 const BOX = `${xfrm(0, 0, 3000000, 1000000)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>`;
+
+const DARK = '<p:clrMap bg1="dk1" tx1="lt1" bg2="dk2" tx2="lt2"/>';
 
 describe('placeholder geometry', () => {
   it('falls through a frameless layout placeholder to the master', async () => {
@@ -159,6 +161,31 @@ describe('text cascade', () => {
   });
 });
 
+describe('table text', () => {
+  const cell = (pPr = '') =>
+    `<a:tc><a:txBody><a:bodyPr/><a:p>${pPr}<a:r><a:rPr/><a:t>x</a:t></a:r></a:p></a:txBody><a:tcPr/></a:tc>`;
+  const frame = (tc: string) =>
+    `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="9" name="t"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr>
+      <p:xfrm><a:off x="0" y="0"/><a:ext cx="1000000" cy="400000"/></p:xfrm>
+      <a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl>
+        <a:tblPr><a:tableStyleId>{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}</a:tableStyleId></a:tblPr>
+        <a:tblGrid><a:gridCol w="1000000"/></a:tblGrid><a:tr h="400000">${tc}</a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>`;
+  const block = async (tc: string, parts: OfficeParts = {}) => {
+    const doc = await load({ ...parts, ...slide(frame(tc)) });
+    return (doc.slides[0].elements[0] as TableElement).data.rows[0].cells[0].body.blocks[0];
+  };
+
+  it("takes the table style's dark text over the light default of a dark master", async () => {
+    const run = (await block(cell(), { clrMap: DARK })).inlines[0].style;
+    expect(run.color).toBeUndefined();
+  });
+
+  it('drops the space below the last paragraph of a cell', async () => {
+    const spaced = cell('<a:pPr><a:spcAft><a:spcPts val="1800"/></a:spcAft></a:pPr>');
+    expect((await block(spaced)).style.marginBottom).toBe(0);
+  });
+});
+
 describe('body properties', () => {
   it('inherits anchor, insets and autofit, and spells out the OOXML defaults', async () => {
     const doc = await load({
@@ -194,10 +221,20 @@ describe('body properties', () => {
     });
     expect(texts(doc)[0].data.fill).toEqual({ kind: 'role', role: 'accent2' });
   });
+
+  it("keeps an empty placeholder that its layout fills, and drops one it does not", async () => {
+    const fill = '<a:solidFill><a:schemeClr val="accent2"/></a:solidFill>';
+    const parts = (props: string): OfficeParts => ({
+      layoutPlaceholders: sp('<p:ph type="pic" idx="1"/>', xfrm(0, 0, 635000, 635000) + props),
+      ...slide(sp('<p:ph type="pic" idx="1"/>', '')),
+    });
+    const [band] = (await load(parts(fill))).slides[0].elements as ShapeElement[];
+    expect(band).toMatchObject({ type: 'shape', frame: { w: 100 }, data: { kind: 'rect', fill: { role: 'accent2' } } });
+    expect((await load(parts(''))).slides[0].elements).toEqual([]);
+  });
 });
 
 describe('color map', () => {
-  const DARK = '<p:clrMap bg1="dk1" tx1="lt1" bg2="dk2" tx2="lt2"/>';
 
   it('resolves bgRef and the default text color of a dark master', async () => {
     const doc = await load({
@@ -221,6 +258,15 @@ describe('color map', () => {
       role: 'background',
     });
     expect(doc.slides[1].background.fill).toEqual({ kind: 'role', role: 'background' });
+  });
+
+  it('lets a plain background hide a picture on the master', async () => {
+    const white = '<p:bg><p:bgPr><a:solidFill><a:schemeClr val="bg1"/></a:solidFill></p:bgPr></p:bg>';
+    const doc = await load({
+      masterBg: '<p:bg><p:bgPr><a:blipFill><a:blip r:embed="rImg"/><a:stretch><a:fillRect/></a:stretch></a:blipFill></p:bgPr></p:bg>',
+      slides: [{ shapes: DEFAULT_SLIDE, bg: white }, { shapes: DEFAULT_SLIDE }],
+    });
+    expect(doc.slides.map((s) => resolveBackgroundImage(s, doc)?.src)).toEqual([undefined, 'cdn://logo.png']);
   });
 
   it('lets a light layout background hide a dark master one', async () => {

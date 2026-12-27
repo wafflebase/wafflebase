@@ -3,6 +3,7 @@ import {
   computeListCounters,
   drawnPieces,
   exactUnderline,
+  isEmptyListItem,
   isMarkerCollapsed,
   listMarkerText,
   lineTextX,
@@ -917,8 +918,11 @@ export function paintLayout(
   paint: TextPaint,
 ): string {
   const out: string[] = [];
-  // The editor's own numbering, so labels match what people see.
-  const labels = computeListCounters(layout.blocks.map((b) => b.block));
+  // The editor's own numbering, so labels match what people see. A list item
+  // without text has no marker on a slide.
+  const labels = computeListCounters(
+    layout.blocks.map((b) => b.block).filter((b) => !isEmptyListItem(b)),
+  );
   const noText = ['table', 'page-break', 'horizontal-rule'];
   // All highlights first, as the editor paints them: tight lines overlap, and
   // a highlight must not cover the letters of the line above.
@@ -961,7 +965,7 @@ export function paintLayout(
           distributed ? 'distribute' : alignment,
         ),
       );
-      if (li === 0 && block.type === 'list-item') {
+      if (li === 0 && block.type === 'list-item' && !isEmptyListItem(block)) {
         out.push(
           paintListMarker(
             block,

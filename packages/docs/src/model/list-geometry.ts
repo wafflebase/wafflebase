@@ -111,6 +111,11 @@ export function isMarkerCollapsed(block: Block): boolean {
     && !block.inlines?.some((inline) => inline.text !== '');
 }
 
+/** A list item without any text, which a presentation neither marks nor counts. */
+export function isEmptyListItem(block: Block): boolean {
+  return block.type === 'list-item' && !block.inlines?.some((inline) => inline.text !== '');
+}
+
 /**
  * Bullets authored in a symbol font are code points of that font, not of
  * Unicode: `§` in Wingdings is a small square. The common ones, mapped to the

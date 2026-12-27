@@ -95,19 +95,25 @@ export async function importEmbeddedFonts(opts: {
     if (!family || !used.has(family.toLowerCase())) continue;
     // The app already loads the families this refuses; the deck uses those.
     if (!isDeckFontFamily(family)) continue;
-    const parts = SLOTS.flatMap((slot) => {
+    const paths = new Map<Slot, string | undefined>();
+    for (const slot of SLOTS) {
       const ref = child(entry, slot);
-      return ref ? [{ slot, ref }] : [];
-    });
-    const slots = new Set(parts.map((p) => p.slot));
-    for (const { slot, ref } of parts) {
+      if (!ref) continue;
       const rel = presRels.get(ref.getAttributeNS(NS.R, 'id') || ref.getAttribute('r:id') || '');
-      const path =
+      paths.set(
+        slot,
         rel?.type === 'font' && !rel.external
           ? resolveRelsTarget('ppt/presentation.xml', rel.target)
-          : undefined;
-      faces.push({ family, slot, slots, path });
+          : undefined,
+      );
     }
+    // Google Slides writes the plain font again where it has no bold one.
+    // Loaded as bold, it would keep the browser from emboldening the text.
+    for (const [plain, bold] of [['regular', 'bold'], ['italic', 'boldItalic']] as const) {
+      if (await sameFile(archive, paths.get(plain), paths.get(bold))) paths.delete(bold);
+    }
+    const slots = new Set(paths.keys());
+    for (const [slot, path] of paths) faces.push({ family, slot, slots, path });
   }
 
   const stored = new Map<string, Promise<{ src: string; info: SfntInfo }>>();
@@ -139,6 +145,13 @@ export async function importEmbeddedFonts(opts: {
   const fonts = results.filter((f): f is DeckFont => f !== undefined);
   report.skippedFonts += results.length - fonts.length;
   return fonts;
+}
+
+async function sameFile(archive: PptxArchive, a?: string, b?: string): Promise<boolean> {
+  if (!a || !b) return false;
+  if (a === b) return true;
+  const [x, y] = await Promise.all([archive.readBytes(a), archive.readBytes(b)]);
+  return !!x && x.length === y?.length && x.every((v, i) => v === y[i]);
 }
 
 /**

@@ -18,7 +18,7 @@ import { parseColorFromContainer, type ClrMap } from './color';
 import { parsePrimaryTypeface, resolveScriptFace, resolveTypeface, type ThemeScriptFonts } from './font';
 import { levelProps, mergeProps } from './inherit';
 import { linkSound } from './sounds';
-import { parseLink } from './link';
+import { keepsTextColor, parseLink } from './link';
 import { ImportReport } from './report';
 import type { PptxRel } from './rels';
 import { parseRunFill, parseTextEffects } from './run-effects';
@@ -530,6 +530,9 @@ function parseBulletStyle(
   const char = buChar && attr(buChar, 'char');
   if (char) {
     marker = { ...marker, char };
+    // Google Slides' bullets, such as its arrow, are now in the second of
+    // the two families the font has been split into.
+    if (marker.fontFamily === 'Noto Sans Symbols') marker.fontFamily = SYMBOL_FONT;
     const face = marker.fontFamily;
     // The docs engine knows the usual bullets of Wingdings and Symbol, which
     // stay as they are for the export.
@@ -545,6 +548,8 @@ function parseBulletStyle(
   if (numbering) {
     const type = attr(numbering, 'type');
     const startAt = normalizeListStart(attrInt(numbering, 'startAt'));
+    // A symbol font has no numbers, so they are written in the text's font.
+    if (isSymbolFont(marker?.fontFamily)) delete marker!.fontFamily;
     marker = {
       ...marker,
       numbering: isListNumbering(type) ? type : 'arabicPeriod',
@@ -577,6 +582,9 @@ function parseBulletStyle(
   return marker;
 }
 
+/** The arrows and smileys autocorrect writes as a letter of Wingdings, alone in their run. */
+const AUTOCORRECTED = /^\s*[JKLàßóè]\s*$/;
+
 function parseRun(
   r: Element,
   runStyle: (rPr: Element | undefined, text: string) => InlineStyle,
@@ -592,7 +600,9 @@ function parseRun(
   const symFace = sym && attr(sym, 'typeface');
   const face = isSymbolFont(symFace) ? symFace : style.fontFamily;
   if (!face || !isSymbolFont(face)) return { text: raw, style };
-  const { text, complete, rare } = readSymbolText(raw, face);
+  // The symbol face is for the run's symbols: its letters stay letters.
+  const lettersToo = isSymbolFont(style.fontFamily) || AUTOCORRECTED.test(raw);
+  const { text, complete, rare } = readSymbolText(raw, face, lettersToo);
   if (!complete) ctx.report.textApproximated += 1;
   if (isSymbolFont(style.fontFamily)) {
     delete style.fontFamily;
@@ -628,7 +638,7 @@ function parseRunStyle(
     style.fontSize = ctx.defaultFontSize * fontScale;
   }
   const baseColor = ctx.tableText?.color ?? ctx.defaultColor;
-  if (baseColor) style.color = baseColor;
+  if (baseColor && !(ctx.tableText?.color && isThemeText(baseColor))) style.color = baseColor;
   const flag = (name: 'b' | 'i', fromTable: boolean | undefined) =>
     (own && attrBool(own, name)) ?? fromTable ?? (rPr && attrBool(rPr, name));
   if (flag('b', ctx.tableText?.bold)) style.bold = true;
@@ -705,7 +715,8 @@ function parseRunStyle(
       if (blipFill && text.trim()) ctx.pictures?.push({ blipFill, place: (color) => (style.color = color) });
     }
     if (ctx.tableText?.color && !(own && hasOwnFill(own))) {
-      style.color = ctx.tableText.color;
+      if (isThemeText(ctx.tableText.color)) delete style.color;
+      else style.color = ctx.tableText.color;
     }
     // Nothing shows on a break or an empty paragraph.
     const effects = text.trim() ? parseTextEffects(rPr, ctx) : undefined;
@@ -726,8 +737,11 @@ function parseRunStyle(
     const href = parseLink(child(rPr, 'hlinkClick'), ctx);
     if (href) {
       style.href = href;
-      // A link shows the theme's link color, not the inherited text color.
-      if (!(own && hasOwnFill(own))) style.color = { kind: 'role', role: 'hyperlink' };
+      // PowerPoint paints a link in the theme's link color whatever fill the
+      // run has, unless the link says to keep the text's. That one is spelled
+      // out, as a link without a color is painted blue.
+      if (!keepsTextColor(child(rPr, 'hlinkClick'))) style.color = { kind: 'role', role: 'hyperlink' };
+      else style.color ??= { kind: 'role', role: 'text' };
     }
     const hoverHref = parseLink(child(rPr, 'hlinkMouseOver'), ctx);
     if (hoverHref) style.hoverHref = hoverHref;

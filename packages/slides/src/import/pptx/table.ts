@@ -217,6 +217,10 @@ async function parseCell(
         }),
       }
     : { blocks: [] };
+  // PowerPoint leaves out the space below the last paragraph of a cell, which
+  // would make its row taller.
+  const last = body.blocks[body.blocks.length - 1];
+  if (last) last.style.marginBottom = 0;
   await placeTextPictures(pictures, imageContext(ctx));
 
   // Fold bodyPr's anchor into `style.verticalAlign` when tcPr's anchor

@@ -182,9 +182,9 @@ describe('SlideRenderer.render', () => {
           },
         ],
       };
-      renderer.render(blankSlide(), docWithMasterImage);
+      renderer.render({ ...blankSlide(), background: {} }, docWithMasterImage);
       await flushMicrotasks();
-      renderer.render(blankSlide(), docWithMasterImage);
+      renderer.render({ ...blankSlide(), background: {} }, docWithMasterImage);
       expect(ctx.drawImage).toHaveBeenCalledTimes(1);
     });
 
