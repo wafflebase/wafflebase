@@ -18,6 +18,7 @@
  *     bootstrap link, so a second per-family request would be redundant.
  */
 import { describe, test, expect, afterEach } from 'vitest';
+import { resolveFontFamily } from '@wafflebase/docs';
 import {
   ensureFontLink,
   ensureGoogleFontsLink,
@@ -402,5 +403,16 @@ describe('ensurePreviewFontLink', () => {
     expect(previewLinks()[0].getAttribute('href')).toContain(
       `text=${encodeURIComponent('가짜 손글씨체')}`,
     );
+  });
+});
+
+describe('substitute fonts', () => {
+  test('Carlito loads once a document names Calibri, and only then', () => {
+    const asked = () => fontLinks().map((l) => l.getAttribute('href')).filter((h) => h?.includes('family=Carlito'));
+    resolveFontFamily('Arial');
+    expect(asked()).toHaveLength(0);
+    resolveFontFamily('Calibri');
+    resolveFontFamily('Calibri Light');
+    expect(asked()).toHaveLength(1);
   });
 });

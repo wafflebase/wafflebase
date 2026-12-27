@@ -4,6 +4,7 @@ import {
   buildParagraphPropertiesXml,
   toDocxHexColor,
 } from '../../src/export/docx-style-map.js';
+import { DEFAULT_BLOCK_STYLE } from '../../src/model/types.js';
 import { LIST_PARAGRAPH_STYLE_ID, STYLES } from '../../src/export/docx-templates.js';
 
 describe('buildRunPropertiesXml', () => {
@@ -196,6 +197,12 @@ describe('buildParagraphPropertiesXml', () => {
     expect(at({ lineHeightPt: 20, minLineHeightPt: 12 })).toContain('w:line="400" w:lineRule="exact"');
     expect(at({ lineHeight: 2, lineHeightPt: 0, minLineHeightPt: 0 })).toContain('w:line="480" w:lineRule="auto"');
     expect(at({ minLineHeightPt: 'x"/>' })).not.toContain('w:line');
+  });
+
+  it('writes breaking inside Korean words as w:wordWrap off', () => {
+    const at = (style: object) => buildParagraphPropertiesXml({ ...DEFAULT_BLOCK_STYLE, ...style });
+    expect(at({ breakCjk: true })).toContain('<w:wordWrap w:val="0"/>');
+    expect(at({})).not.toContain('w:wordWrap');
   });
 
   it('round-trips an authored value that equals the default', () => {

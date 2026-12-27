@@ -1,24 +1,26 @@
 import JSZip from 'jszip';
 import type { Document, Block, Inline, TableData, TableRow, TableCell, HeaderFooter, PageSetup } from '../model/types.js';
-import { createBlock, getEffectiveDimensions, generateBlockId, DEFAULT_BLOCK_STYLE, DEFAULT_CELL_STYLE } from '../model/types.js';
+import { createBlock, getEffectiveDimensions, generateBlockId, resolvePageSetup, DEFAULT_BLOCK_STYLE, DEFAULT_CELL_STYLE } from '../model/types.js';
 import { normalizeCellPadding } from '../model/numeric-attrs.js';
 import { liveImageIds, parseRelationships, parseHeaderFooterDistance, parseParagraph, parsePageSetup, type OpenField, type RelEntry } from './docx-parser.js';
 import {
   mapTableCellProperties,
   mapTableLevelBorders,
-  verticalCellMargins,
+  cellMargins,
   type TableLevelBorders,
 } from './docx-style-map.js';
 import { emusToPx, twipsToPx } from './units.js';
 import { DocxNumbering, applyListLabels, type ListLabel } from './docx-numbering.js';
 import { DocxNotes, NOTE_KINDS, type NoteKind } from './docx-notes.js';
-import { pageBreakBlock, sectionEndedBy, sectionsEndingPage, splitAtPageBreaks } from './docx-page-breaks.js';
+import { columnBreakBlock, isColumnBreak, pageBreakBlock, sectionEndedBy, sectionsEndingPage, splitAtPageBreaks } from './docx-page-breaks.js';
+import { columnTable, flattened, hasSpanningBox, pageSection, readSections, type DocxSection } from './docx-columns.js';
 import type { PageSize } from './docx-drawings.js';
 import { DocxFloats } from './docx-floating.js';
 import { loadDiagrams, type Diagram } from './docx-shapes.js';
+import { lineGrid, snapToGrid, type LineGrid } from './docx-line-grid.js';
 import { DocxStyles } from './docx-styles.js';
 import { activeHeaderFooterIds, wordPartPath } from './docx-header-footer.js';
-import { childNamed, isOn } from './docx-xml.js';
+import { childElements, childNamed, isOn, wAttr } from './docx-xml.js';
 import type { ImageConverter } from './hwp/hwp-to-document.js';
 import { DISPLAYABLE_MIME, sniffImage, toDisplayable } from './hwp/images.js';
 import { MAX_TABLE_NESTING_DEPTH } from '../model/table-nesting.js';
@@ -60,6 +62,18 @@ interface SharedParts {
   styles: DocxStyles;
   numberingXml: string | undefined;
   page: PageSize | undefined;
+  grid: LineGrid | undefined;
+  addSpacing: boolean;
+  /** Where tables go across the page; unknown without a page. */
+  span?: PageSpan;
+}
+
+/** The text column of a page, in px. */
+interface PageSpan {
+  width: number;
+  marginRight: number;
+  /** Whether a table's edge, not its first cell's text, is what lines up (Word 2013 on). */
+  edgeAligned: boolean;
 }
 
 /** The notes parts of a file. `upload` takes the pictures of one note: not every note is shown. */
@@ -71,13 +85,17 @@ interface PartContext {
   rels: Map<string, RelEntry>;
   styles: DocxStyles;
   page: PageSize | undefined;
+  grid: LineGrid | undefined;
+  /** `w:doNotUseHTMLParagraphAutoSpacing`: gaps between paragraphs add up. */
+  addSpacing: boolean;
+  span?: PageSpan;
   numbering: DocxNumbering;
   /** A field may span paragraphs; see `ParagraphContext`. */
   fields: OpenField[];
   livePageNumbers?: boolean;
   /** Per block: what only its neighbours can settle; see `finishBlocks`. */
   labels: Map<Block, ListLabel>;
-  contextual: Map<Block, { styleId?: string; on: boolean }>;
+  contextual: Map<Block, { styleId?: string; on: boolean; auto: { before: boolean; after: boolean } }>;
   /** Paragraphs Word does not show at all; `finishBlocks` takes them out. */
   hidden: Set<Block>;
   pageBreakBefore: Set<Block>;
@@ -89,6 +107,73 @@ interface PartContext {
   notes?: DocxNotes;
   /** Number of the note being converted. */
   noteLabel?: string;
+}
+
+/**
+ * Word leaves the larger of the space after a paragraph and the space before
+ * the next one between them, where the model adds the two up. Dropping the
+ * smaller one says the same in both, so the document exports as it came.
+ */
+function collapseSpacing(blocks: Block[]): void {
+  for (let i = 1; i < blocks.length; i++) {
+    const above = blocks[i - 1].style;
+    const below = blocks[i].style;
+    if (!above.authoredMarginBottom || !below.authoredMarginTop) continue;
+    if (below.marginTop > above.marginBottom) above.marginBottom = 0;
+    else below.marginTop = 0;
+  }
+}
+
+/**
+ * Give the sides Word spaces itself the 14 pt an HTML page has: none between
+ * the items of a list, nor against the edge of a cell. Any length stored next
+ * to the flag is ignored (ECMA-376 §17.3.1.33).
+ */
+function applyAutoSpacing(
+  block: Block, above: Block | undefined, below: Block | undefined, part: PartContext, inCell: boolean,
+): void {
+  const auto = part.contextual.get(block)?.auto;
+  const space = (other: Block | undefined) => {
+    if (!other ? inCell : part.labels.has(block) && part.labels.has(other)) return 0;
+    return twipsToPx(part.addSpacing ? 100 : 280);
+  };
+  if (auto?.before) {
+    block.style.marginTop = space(above);
+    block.style.authoredMarginTop = true;
+  }
+  if (auto?.after) {
+    block.style.marginBottom = space(below);
+    block.style.authoredMarginBottom = true;
+  }
+}
+
+/**
+ * Width of a table as a share of the text width, and how far right of the text
+ * edge it starts. `gridTwips` is the width Word last laid the table out with.
+ * `undefined` leaves the table as wide as the text: where the page is not
+ * known, and where the table would run off it, which means the page it was
+ * made for is another section's.
+ */
+function tablePlacement(
+  props: (Element | null)[], gridTwips: number, cellMargin: number, { span, styles }: PartContext,
+): { ratio: number; indent: number } | undefined {
+  const last = (name: string) => props.map((el) => childNamed(el, name)).filter(Boolean).pop();
+  // This package used to export a nominal width, without a `w:tblW`.
+  if (!span || (!styles.hasDefaults && wAttr(last('tblW'), 'type') !== 'dxa')) return undefined;
+  const width = twipsToPx(gridTwips);
+  const spare = span.width - width;
+  const jc = wAttr(last('jc'), 'val');
+  let indent = 0;
+  if (jc === 'center') indent = spare / 2;
+  else if (jc === 'right' || jc === 'end') indent = spare;
+  else if (!last('tblpPr')) {
+    const ind = last('tblInd');
+    const own = wAttr(ind, 'type') === 'pct' ? NaN : parseInt(wAttr(ind, 'w') ?? '', 10);
+    indent = Number.isFinite(own) ? twipsToPx(own) : 0;
+    if (!span.edgeAligned && styles.hasDefaults) indent -= cellMargin;
+  }
+  if (!(span.width > 0) || indent + width > span.width + span.marginRight) return undefined;
+  return { ratio: width / span.width, indent };
 }
 
 /**
@@ -184,14 +269,19 @@ export class DocxImporter {
     const body = xmlDoc.getElementsByTagNameNS(W, 'body')[0];
     if (!body) throw new Error('Invalid .docx: missing w:body');
 
-    const sectPrs = [...DocxImporter.blockChildElements(body)].filter((el) => el.localName === 'sectPr');
-    const page = sectPrs.length > 0 ? getEffectiveDimensions(parsePageSetup(sectPrs[sectPrs.length - 1])) : undefined;
+    const sections = readSections([...DocxImporter.blockChildElements(body)]);
+    const sectPrEl = pageSection(sections)?.sectPr;
+    const pageSetup = sectPrEl && parsePageSetup(sectPrEl);
+    const page = pageSetup && getEffectiveDimensions(pageSetup);
 
     const read = async (path: string) => zip.file(path)?.async('string');
     const themePath = [...rels.values()].find((rel) => rel.type === 'theme')?.target ?? 'theme/theme1.xml';
     const settings = await read('word/settings.xml');
     const theme = await read(wordPartPath(themePath));
-    const shared = {
+    const settingsEl = settings ? new DOMParser().parseFromString(settings, 'text/xml').documentElement : null;
+    const compat = childNamed(settingsEl, 'compat');
+    const compatMode = childElements(compat).find((el) => wAttr(el, 'name') === 'compatibilityMode');
+    const shared: SharedParts = {
       styles: new DocxStyles({
         styles: await read('word/styles.xml'),
         theme,
@@ -199,6 +289,13 @@ export class DocxImporter {
       }),
       numberingXml: await read('word/numbering.xml'),
       page,
+      grid: lineGrid(sectPrEl, settingsEl),
+      addSpacing: isOn(childNamed(compat, 'doNotUseHTMLParagraphAutoSpacing')),
+      span: pageSetup && page && {
+        width: page.width - pageSetup.margins.left - pageSetup.margins.right,
+        marginRight: pageSetup.margins.right,
+        edgeAligned: Number(wAttr(compatMode, 'val')) >= 15,
+      },
     };
     // Upload images referenced from the document part. Image rIds are
     // scoped per rels file, so header/footer parts keep their own maps.
@@ -208,7 +305,6 @@ export class DocxImporter {
     }
 
     const noteParts = await DocxImporter.loadNoteParts(zip, rels, uploader, shared, options);
-    const settingsEl = settings ? new DOMParser().parseFromString(settings, 'text/xml').documentElement : null;
     const notes = new DocxNotes(
       { footnote: noteParts.footnote?.root, endnote: noteParts.endnote?.root },
       [
@@ -229,16 +325,18 @@ export class DocxImporter {
 
     // Walk body children
     const blocks: Block[] = [];
-    let pageSetup: PageSetup | undefined;
-    let sectPrEl: Element | undefined;
     const pageEnds = sectionsEndingPage(body);
+    let sectionAt = 0;
+    let sectionStart = 0;
+    const spanning = new Set<Block>();
+    const startsPage = () => {
+      let last = blocks.length - 1;
+      while (last >= 0 && part.hidden.has(blocks[last])) last--;
+      return last < 0 || blocks[last].type === 'page-break';
+    };
     for (const el of DocxImporter.blockChildElements(body)) {
+      const current = sections.at(sectionAt);
       if (el.localName === 'p') {
-        const startsPage = () => {
-          let last = blocks.length - 1;
-          while (last >= 0 && part.hidden.has(blocks[last])) last--;
-          return last < 0 || blocks[last].type === 'page-break';
-        };
         const [block, ...boxes] = DocxImporter.convertParagraph(el, part, undefined, 0, true);
         if (part.pageBreakBefore.has(block) && !startsPage()) blocks.push(pageBreakBlock());
         for (const piece of splitAtPageBreaks(block, part.labels.has(block))) {
@@ -246,20 +344,29 @@ export class DocxImporter {
           blocks.push(piece);
         }
         blocks.push(...boxes);
-        const section = sectionEndedBy(el);
-        if (section && pageEnds.has(section) && !startsPage()) blocks.push(pageBreakBlock());
+        if (current?.columns && boxes.length > 0 && hasSpanningBox(el, current.columns)) boxes.forEach((box) => spanning.add(box));
       } else if (el.localName === 'tbl') {
         blocks.push(DocxImporter.convertTable(el, part));
-      } else if (el.localName === 'sectPr') {
-        pageSetup = parsePageSetup(el);
-        sectPrEl = el;
       }
+      if (current?.columnEnds.has(el)) blocks.push(columnBreakBlock());
+      if (current && el === current.elements[current.elements.length - 1]) {
+        DocxImporter.layOutSection(blocks, sectionStart, current, part, pageSetup, spanning);
+        sectionAt++;
+      }
+      if (el.localName === 'p') {
+        const section = sectionEndedBy(el);
+        if (section && pageEnds.has(section) && !startsPage()) blocks.push(pageBreakBlock());
+      }
+      if (sections.at(sectionAt) !== current) sectionStart = blocks.length;
     }
+    // Without a `w:sectPr` the end of the body belongs to no section.
+    DocxImporter.layOutSection(blocks, sectionStart, undefined, part, pageSetup, spanning);
     DocxImporter.finishBlocks(blocks, part, false);
     part.floats.place(blocks);
     blocks.push(...await DocxImporter.convertNotes(notes, noteParts));
-    // Leave the caret somewhere to land after a trailing break.
-    if (blocks[blocks.length - 1]?.type === 'page-break') blocks.push(createBlock());
+    // Leave the caret somewhere to land after a trailing break, or columns.
+    const last = blocks[blocks.length - 1]?.type;
+    if (last === 'page-break' || (last === 'table' && sections.some((section) => section.columns))) blocks.push(createBlock());
 
     // Go by the section references, not the first matching relationship:
     // Word files often carry header and footer parts nothing shows.
@@ -277,6 +384,34 @@ export class DocxImporter {
 
     finish();
     return { blocks, pageSetup, header, footer };
+  }
+
+  /** Give the blocks from `start` on, all of one section, its columns if it can have them. */
+  private static layOutSection(
+    blocks: Block[],
+    start: number,
+    section: DocxSection | undefined,
+    part: PartContext,
+    pageSetup: PageSetup | undefined,
+    spanning: ReadonlySet<Block>,
+  ): void {
+    // A page break the first paragraph asked for stays in front of the columns.
+    if (blocks[start]?.type === 'page-break' && !isColumnBreak(blocks[start])) start++;
+    const atPageTop = start === 0 || blocks[start - 1].type === 'page-break';
+    const own = blocks.splice(start);
+    const { margins } = resolvePageSetup(pageSetup);
+    const width = getEffectiveDimensions(resolvePageSetup(pageSetup)).width - margins.left - margins.right;
+    const laidOut = section && columnTable(
+      own, section, width, spanning, (block) => part.labels.has(block),
+      (cell, isFirst) => {
+        DocxImporter.finishBlocks(cell, part, true);
+        part.floats?.place(cell, atPageTop && isFirst);
+      },
+    );
+    // Word joins two tables with nothing between them.
+    if (laidOut?.[0].type === 'table' && blocks[start - 1]?.type === 'table') blocks.push(createBlock());
+    // Not by spreading: a long section has more blocks than a call takes arguments.
+    for (const block of laidOut ?? flattened(own, section)) blocks.push(block);
   }
 
   /** Zip path of a referenced header or footer part, if it is one. */
@@ -298,6 +433,9 @@ export class DocxImporter {
     return {
       styles: shared.styles,
       page: shared.page,
+      grid: shared.grid,
+      addSpacing: shared.addSpacing,
+      span: shared.span,
       numbering: new DocxNumbering(shared.numberingXml),
       images,
       rels,
@@ -361,8 +499,9 @@ export class DocxImporter {
 
   /**
    * Settle what depends on neighbouring paragraphs, once a container's blocks
-   * are all known: list labels, and `w:contextualSpacing`, which drops the
-   * gap between two paragraphs of the same style. Hidden paragraphs go first,
+   * are all known: list labels, automatic spacing, `w:contextualSpacing`, which drops the gap
+   * between two paragraphs of the same style, and what is left of the gap
+   * (`collapseSpacing`). Hidden paragraphs go first,
    * as neighbours are what a reader sees.
    */
   private static finishBlocks(blocks: Block[], part: PartContext, inCell: boolean): void {
@@ -370,6 +509,7 @@ export class DocxImporter {
     // Not by spreading: a long document has more blocks than a call takes arguments.
     shown.forEach((block, i) => { blocks[i] = block; });
     blocks.length = shown.length;
+    blocks.forEach((block, i) => applyAutoSpacing(block, blocks[i - 1], blocks[i + 1], part, inCell));
     blocks.forEach((block, i) => {
       const own = part.contextual.get(block);
       if (!own?.on) return;
@@ -386,6 +526,9 @@ export class DocxImporter {
         block.style.authoredMarginBottom = true;
       }
     });
+    // Rows have keep rules of their own (`cantSplit`, `keepTogether`).
+    if (inCell) for (const block of blocks) delete block.style.keepNext;
+    if (!part.addSpacing) collapseSpacing(blocks);
     applyListLabels(blocks, part.labels, inCell);
   }
 
@@ -450,8 +593,9 @@ export class DocxImporter {
       inlines: resolvedInlines,
       style: blockStyle,
     };
+    if (part.grid && parsed.followsGrid) snapToGrid(block, part.grid.pitchPt);
     if (headingLevel) block.headingLevel = headingLevel as Block['headingLevel'];
-    part.contextual.set(block, { styleId: parsed.styleId, on: parsed.contextualSpacing });
+    part.contextual.set(block, { styleId: parsed.styleId, on: parsed.contextualSpacing, auto: parsed.autoSpacing });
     if (parsed.hidden) {
       // Word does not number it either.
       part.hidden.add(block);
@@ -499,6 +643,7 @@ export class DocxImporter {
     part: PartContext,
     depth = 0,
   ): Block {
+    if (part.grid && !part.grid.inTables) part = { ...part, grid: undefined };
     // Parse grid columns for widths. The walk is direct-child only:
     // getElementsByTagNameNS recurses into nested tables, which used to
     // inflate the outer column count with the nested grids (a 1-col
@@ -509,15 +654,19 @@ export class DocxImporter {
     const tblPr = DocxImporter.findDirectChild(tblEl, 'tblPr');
     const tableStyleId = part.styles.tableStyleId(tblPr);
     const tblBorders: TableLevelBorders = {};
-    // Word's own default is no margin above or below.
-    const tableMargins = { top: 0, bottom: 0 };
-    for (const props of [...part.styles.tableProperties(tableStyleId), tblPr]) {
+    // Word's own default: none above or below, 108 twips beside. A file of
+    // this package's own export leaves out what is our default instead.
+    const beside = part.styles.hasDefaults ? twipsToPx(108) : DEFAULT_CELL_STYLE.padding ?? 0;
+    const tableMargins = { top: 0, bottom: 0, left: beside, right: beside };
+    const tableProps = part.styles.tableProperties(tableStyleId);
+    for (const props of [...tableProps, tblPr]) {
       if (!props) continue;
       Object.assign(tblBorders, mapTableLevelBorders(props));
-      Object.assign(tableMargins, verticalCellMargins(DocxImporter.findDirectChild(props, 'tblCellMar')));
+      Object.assign(tableMargins, cellMargins(DocxImporter.findDirectChild(props, 'tblCellMar')));
     }
 
     const colWidthsRaw: number[] = [];
+    let validGrid = true;
     const tblGrid = DocxImporter.findDirectChild(tblEl, 'tblGrid');
     if (tblGrid) {
       for (let i = 0; i < tblGrid.childNodes.length; i++) {
@@ -530,10 +679,21 @@ export class DocxImporter {
         // collapse the layout). Fall back to a unit weight so the column still
         // renders at the even share and malformed input degrades gracefully.
         const parsed = w ? parseInt(w, 10) : NaN;
-        colWidthsRaw.push(Number.isFinite(parsed) && parsed > 0 ? parsed : 1);
+        const valid = Number.isFinite(parsed) && parsed > 0;
+        validGrid &&= valid;
+        colWidthsRaw.push(valid ? parsed : 1);
       }
     }
-    const totalWidth = colWidthsRaw.reduce((a, b) => a + b, 0) || 1;
+    if (!validGrid) {
+      // A grid without widths still says how many columns there are.
+      const derived: number[] = [];
+      DocxImporter.deriveColWidthsFromCells(tblEl, derived);
+      if (derived.length === colWidthsRaw.length && derived.every((w) => w > 1)) {
+        colWidthsRaw.splice(0, derived.length, ...derived);
+        validGrid = true;
+      }
+    }
+    let totalWidth = colWidthsRaw.reduce((a, b) => a + b, 0) || 1;
     let columnWidths = colWidthsRaw.map((w) => w / totalWidth);
     // Row-cell clamp target. When tblGrid is missing we cannot clamp
     // (we do not yet know how many columns exist), so numCols stays 0
@@ -622,7 +782,7 @@ export class DocxImporter {
         let cellProps: ReturnType<typeof mapTableCellProperties> = {};
         let margins = tableMargins;
         if (tcPr) {
-          margins = { ...tableMargins, ...verticalCellMargins(DocxImporter.findDirectChild(tcPr, 'tcMar')) };
+          margins = { ...tableMargins, ...cellMargins(DocxImporter.findDirectChild(tcPr, 'tcMar')) };
           cellProps = mapTableCellProperties(tcPr);
           if (cellProps.colSpan) colSpan = cellProps.colSpan;
           vMerge = cellProps.vMerge;
@@ -717,7 +877,9 @@ export class DocxImporter {
             borderLeft: cellProps.borderLeft,
             borderRight: cellProps.borderRight,
             verticalAlign: cellProps.verticalAlign,
-            padding: normalizeCellPadding(cellProps.padding) ?? DEFAULT_CELL_STYLE.padding,
+            // One value for both sides, so the larger: too small a one would
+            // let text collide with the border.
+            padding: normalizeCellPadding(Math.max(margins.left, margins.right)),
             paddingY: normalizeCellPadding(Math.max(margins.top, margins.bottom)),
           },
           colSpan: colSpan > 1 ? colSpan : undefined,
@@ -780,21 +942,24 @@ export class DocxImporter {
     if (columnWidths.length === 0) {
       const derived: number[] = [];
       DocxImporter.deriveColWidthsFromCells(tblEl, derived);
-      const dTotal = derived.reduce((a, b) => a + b, 0) || 1;
-      columnWidths = derived.map((w) => w / dTotal);
+      totalWidth = derived.reduce((a, b) => a + b, 0) || 1;
+      columnWidths = derived.map((w) => w / totalWidth);
+      validGrid = derived.every((w) => w > 1);
     }
 
     const tableData: TableData = { rows, columnWidths };
     if (hasRowHeight) tableData.rowHeights = rowHeights;
     if (keepTogether) tableData.keepTogether = true;
 
-    const block: Block = {
-      id: generateBlockId(),
-      type: 'table',
-      inlines: [],
-      style: { ...DEFAULT_BLOCK_STYLE },
-      tableData,
-    };
+    const style = { ...DEFAULT_BLOCK_STYLE };
+    const place = depth === 0 && validGrid
+      ? tablePlacement([...tableProps, tblPr], totalWidth, tableMargins.left, part) : undefined;
+    if (place) {
+      tableData.columnWidths = columnWidths.map((ratio) => ratio * place.ratio);
+      style.marginLeft = place.indent;
+    }
+
+    const block: Block = { id: generateBlockId(), type: 'table', inlines: [], style, tableData };
     part.floats?.add(tblEl, block);
     return block;
   }

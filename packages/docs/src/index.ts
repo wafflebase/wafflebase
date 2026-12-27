@@ -61,6 +61,7 @@ export {
 export {
   BLOCK_ALIGNMENTS,
   BLOCK_STYLE_NUMERIC_FIELDS,
+  BLOCK_STYLE_FLAGS,
   AUTHORED_SPACING_ATTRS,
   AUTHORED_SPACING_FIELDS,
   isBlockAlignment,
@@ -263,7 +264,7 @@ export type { SpellChecker, Lang, Script } from './spell/spell-checker.js';
 export { isSafeUrl, normalizeLinkUrl } from './view/url-detect.js';
 export { computeScaleFactor, MOBILE_PADDING, type DocZoom } from './view/scale.js';
 export type { LayoutTable, LayoutTableCell } from './view/table-layout.js';
-export { resolveFontFamily, isKoreanCapableFamily, setSymbolFontLoader, FontRegistry } from './view/fonts.js';
+export { resolveFontFamily, isKoreanCapableFamily, setSymbolFontLoader, setSubstituteFontLoader, metricTwin, SUBSTITUTE_FONTS, FontRegistry } from './view/fonts.js';
 // Lets a shared-link mount append its `?token=` to workspace image URLs at
 // render time (see `setImageUrlResolver`'s comment in `view/image-cache.ts`).
 export { getOrLoadImage, setImageUrlResolver } from './view/image-cache.js';

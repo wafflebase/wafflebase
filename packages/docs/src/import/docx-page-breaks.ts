@@ -11,21 +11,45 @@ import { childNamed, childVal } from './docx-xml.js';
  */
 export const PAGE_BREAK_CHAR = '\f';
 
+/** The same for `w:br w:type="column"`. */
+export const COLUMN_BREAK_CHAR = '\v';
+
+const columnBreaks = new WeakSet<Block>();
+
+/** Stands for a column break until its section is laid out. */
+export function columnBreakBlock(): Block {
+  const block = pageBreakBlock();
+  columnBreaks.add(block);
+  return block;
+}
+
+export function isColumnBreak(block: Block): boolean {
+  return columnBreaks.has(block);
+}
+
 export function pageBreakBlock(): Block {
   return { id: generateBlockId(), type: 'page-break', inlines: [], style: { ...DEFAULT_BLOCK_STYLE } };
 }
 
+const BREAKS = new RegExp(`([${PAGE_BREAK_CHAR}${COLUMN_BREAK_CHAR}])`);
+
 /**
- * `block` split at its page breaks. An end left empty gives no block: Word
- * ends the paragraph on the page the break is on. The first part with text
- * stays `block` itself, so what is recorded about it (its list label) holds.
+ * `block` split at its page and column breaks. An end left empty gives no
+ * block: Word ends the paragraph on the page the break is on. The first part
+ * with text (or else with anything) stays `block` itself, so what is recorded
+ * about it (its list label) holds.
  * With no text at all, a label still shows, on the line of the first break.
  */
 export function splitAtPageBreaks(block: Block, labelled: boolean): Block[] {
   const parts: Inline[][] = [[]];
+  const breaks: string[] = [];
   for (const inline of block.inlines) {
-    inline.text.split(PAGE_BREAK_CHAR).forEach((text, i) => {
-      if (i > 0) parts.push([]);
+    inline.text.split(BREAKS).forEach((text) => {
+      if (text === PAGE_BREAK_CHAR || text === COLUMN_BREAK_CHAR) {
+        breaks.push(text);
+        parts.push([]);
+        return;
+      }
       if (text) parts[parts.length - 1].push({ text, style: { ...inline.style } });
     });
   }
@@ -36,20 +60,20 @@ export function splitAtPageBreaks(block: Block, labelled: boolean): Block[] {
   const type = block.type;
   const style = { ...block.style };
   const out: Block[] = [];
-  let own = false;
+  const withText = parts.findIndex((part) => part.some((inline) => !inline.style.image));
+  const own = withText >= 0 ? withText : parts.findIndex((part) => part.length > 0);
   parts.forEach((inlines, i) => {
-    if (i > 0) out.push(pageBreakBlock());
+    if (i > 0) out.push(breaks[i - 1] === PAGE_BREAK_CHAR ? pageBreakBlock() : columnBreakBlock());
     if (inlines.length === 0) return;
-    const part: Block = own
-      ? { id: generateBlockId(), type, inlines, style: { ...style }, ...(headingLevel && { headingLevel }) }
-      : Object.assign(block, { inlines });
+    const part: Block = i === own
+      ? Object.assign(block, { inlines })
+      : { id: generateBlockId(), type, inlines, style: { ...style }, ...(headingLevel && { headingLevel }) };
     if (i > 0) {
       // Not a new paragraph, only its next line.
       part.style.marginTop = 0;
       part.style.authoredMarginTop = true;
-      if (own || !labelled) part.style.textIndent = 0;
+      if (i !== own || !labelled) part.style.textIndent = 0;
     }
-    own = true;
     out.push(part);
   });
   return out;
@@ -68,7 +92,7 @@ export function sectionsEndingPage(body: Element): Set<Element> {
   }
   return new Set(sections.filter((_, i) => {
     const next = sections[i + 1];
-    // `nextColumn` stays in place: columns are flattened into one.
+    // `nextColumn` starts a column, which `docx-columns.ts` sees to.
     return next && !['continuous', 'nextColumn'].includes(childVal(next, 'type') ?? '');
   }));
 }

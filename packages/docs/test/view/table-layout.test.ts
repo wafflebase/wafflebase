@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { computeTableLayout } from '../../src/view/table-layout.js';
-import { DOCS_LAYOUT_OPTIONS } from '../../src/view/layout.js';
+import { computeLayout, DOCS_LAYOUT_OPTIONS } from '../../src/view/layout.js';
+import { capIndents } from '../../src/view/reflow.js';
 import { computeMergedCellLineLayouts } from '../../src/view/table-renderer.js';
 import { createTableBlock, DEFAULT_BLOCK_STYLE } from '../../src/model/types.js';
 import type { Block } from '../../src/model/types.js';
@@ -45,6 +46,24 @@ describe('computeTableLayout', () => {
     expect(result.columnXOffsets[1]).toBeCloseTo(40);
     expect(result.rowYOffsets[0]).toBe(0);
     expect(result.rowYOffsets[1]).toBeGreaterThan(0);
+  });
+
+  it('offsets every column by the indent of the table block', () => {
+    const block = createTableBlock(1, 2);
+    block.tableData!.columnWidths = [0.2, 0.3];
+    block.style.marginLeft = 25;
+    const lay = (blocks: Block[]) => computeLayout(
+      blocks, stubCtx(), 100, undefined, undefined, undefined, undefined, DOCS_LAYOUT_OPTIONS,
+    ).layout.blocks[0].layoutTable!;
+    expect(lay([block]).columnXOffsets).toEqual([25, 45]);
+    expect(lay([block]).totalWidth).toBeCloseTo(50);
+    // The reflowed column has no page to place a table on.
+    const [filled] = capIndents([block], 100);
+    expect(lay([filled]).columnXOffsets).toEqual([0, 40]);
+    expect(lay([filled]).totalWidth).toBeCloseTo(100);
+    expect(block.tableData!.columnWidths).toEqual([0.2, 0.3]);
+    const plain = createTableBlock(1, 3);
+    expect(capIndents([plain], 100)[0]).toBe(plain);
   });
 
   it('should apply user-specified rowHeights as minimum', () => {

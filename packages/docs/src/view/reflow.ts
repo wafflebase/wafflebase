@@ -34,6 +34,18 @@ export function reflowPageSetup(
   };
 }
 
+/** A table with a width or a place of its own on the page, as wide as the column. */
+function fillColumn(block: Block): Block {
+  const { columnWidths } = block.tableData!;
+  const sum = columnWidths.reduce((total, ratio) => total + ratio, 0);
+  if (!block.style.marginLeft && (Math.abs(sum - 1) < 0.001 || !(sum > 0))) return block;
+  return {
+    ...block,
+    style: { ...block.style, marginLeft: 0 },
+    tableData: { ...block.tableData!, columnWidths: columnWidths.map((ratio) => ratio / (sum || 1)) },
+  };
+}
+
 /**
  * `blocks` with indents a page has room for, but the column does not, cut
  * down. Copies the few blocks it changes and shares the rest; the document
@@ -42,8 +54,10 @@ export function reflowPageSetup(
 export function capIndents(blocks: Block[], contentWidth: number): Block[] {
   const max = contentWidth * MAX_INDENT_SHARE;
   return blocks.map((block) => {
+    if (block.tableData) return fillColumn(block);
     const { marginLeft, textIndent } = blockTextIndents(block);
-    if (marginLeft <= max && textIndent <= max) return block;
+    const marginRight = block.style.marginRight ?? 0;
+    if (marginLeft <= max && textIndent <= max && marginRight >= 0 && marginRight <= max) return block;
     const own = block.style.marginLeft ?? 0;
     return {
       ...block,
@@ -51,6 +65,7 @@ export function capIndents(blocks: Block[], contentWidth: number): Block[] {
         ...block.style,
         marginLeft: Math.max(0, own - Math.max(0, marginLeft - max)),
         textIndent: Math.min(block.style.textIndent ?? 0, max),
+        marginRight: Math.min(max, Math.max(0, marginRight)),
       },
     };
   });

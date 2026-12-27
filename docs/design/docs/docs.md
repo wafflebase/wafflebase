@@ -511,8 +511,8 @@ word whose formatting changes half way moves as one unit. Lines break after
 whitespace and after a hyphen between letters. Whitespace at the end of a line
 hangs: it counts neither for wrapping nor for centre / right / justify
 alignment. Pieces of a word that stay on one line are rejoined into one run.
-Breaking between CJK characters is a slides-only option
-(`LayoutOptions.breakCjkBySyllable`).
+Only slides (`LayoutOptions.breakCjkBySyllable`) and paragraphs with
+`BlockStyle.breakCjk` (imported from Word) break between CJK characters.
 
 `LayoutRun.text` is always the stored text. Where another text is drawn
 (`InlineStyle.caps`, upright glyphs in vertical slides text), measuring and

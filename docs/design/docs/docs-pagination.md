@@ -174,7 +174,9 @@ a phone". Otherwise:
 3. Walk all lines across all blocks sequentially:
    - Apply block `marginTop` before first line of a block (skip if at page top).
    - If `currentY + line.height > contentHeight`, start a new page and reset
-     `currentY = 0`.
+     `currentY = 0`. `BlockStyle.widowControl`, `keepLines` and `keepNext` move
+     this break up so that lines kept together share a page. Only the DOCX
+     import sets them; without them a page may end after any line.
    - Assign `PageLine.y = margins.top + currentY`.
    - Advance `currentY += line.height`.
    - Apply block `marginBottom` after last line of a block.
@@ -446,6 +448,9 @@ When `paginateLayout()` encounters a `page-break` block:
    visual indicator on the page where the break was inserted).
 2. Call `startNewPage()` immediately after — the next block starts on a fresh
    page.
+
+The marker line never opens a page itself: on a full page it hangs into the
+bottom margin.
 
 If the page-break is at the very top of a page (nothing before it), it still
 occupies one line on that page and the next block goes to the following page.

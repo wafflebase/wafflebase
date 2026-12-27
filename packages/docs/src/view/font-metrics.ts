@@ -1,6 +1,6 @@
 import type { SingleLineMetrics, SingleLineMetricsFn } from '../model/line-metrics.js';
 import { FONT_LINE_METRICS } from './font-metrics.data.js';
-import { fontFamilyCandidates } from './fonts.js';
+import { fontFamilyCandidates, isKoreanFaceName } from './fonts.js';
 
 /**
  * Arial's line, for a family the table does not know. Arial is the default
@@ -8,6 +8,9 @@ import { fontFamilyCandidates } from './fonts.js';
  * family's line in Google Docs (measured), not its fallback glyph's.
  */
 const FALLBACK: SingleLineMetrics = toMetrics(FONT_LINE_METRICS.arial);
+
+/** Hanyang's and Hancom's faces all have the frame of the Windows ones. */
+const KOREAN_FALLBACK: SingleLineMetrics = toMetrics(FONT_LINE_METRICS.batang);
 
 /**
  * A `Map`, not the generated object, because the key is a peer-written
@@ -51,8 +54,9 @@ export const docsSingleLineMetrics: SingleLineMetricsFn = (fontFamily) => {
   // The same alias and suffix resolution the painter's font stack goes
   // through, so a stored `'Gothic A1 Bold'` or `'맑은 고딕'` sizes from the
   // face that is drawn rather than from Arial.
-  let found = FALLBACK;
-  for (const name of fontFamilyCandidates(primaryFamily(fontFamily))) {
+  const family = primaryFamily(fontFamily);
+  let found = isKoreanFaceName(family) ? KOREAN_FALLBACK : FALLBACK;
+  for (const name of fontFamilyCandidates(family)) {
     const m = METRICS.get(name.toLowerCase());
     if (m) {
       found = m;

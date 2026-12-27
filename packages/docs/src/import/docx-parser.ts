@@ -8,12 +8,13 @@ import {
 } from '../model/types.js';
 import { mapParagraphProperties } from './docx-style-map.js';
 import type { DocxNumbering } from './docx-numbering.js';
+import { followsGrid } from './docx-line-grid.js';
 import { DocxStyles, type NumberingRef } from './docx-styles.js';
 import { childElements, childNamed, isOn, wAttr } from './docx-xml.js';
 import { externalHref, hyperlinkFieldTarget, isPageField } from './docx-links.js';
 import { drawingsIn, isInactiveBranch, type ImageRef, type PageSize } from './docx-drawings.js';
 import type { DocxNotes } from './docx-notes.js';
-import { PAGE_BREAK_CHAR } from './docx-page-breaks.js';
+import { COLUMN_BREAK_CHAR, PAGE_BREAK_CHAR } from './docx-page-breaks.js';
 import { mapSymbolChars, symbolTableOf } from './hwp/symbol-chars.js';
 import { twipsToPx } from './units.js';
 
@@ -224,7 +225,7 @@ export interface ParagraphContext {
   livePageNumbers?: boolean;
   /** Style of the innermost table around the paragraph. */
   tableStyleId?: string;
-  /** Mark page breaks with `PAGE_BREAK_CHAR`; without it they are line breaks. */
+  /** Mark page and column breaks with their characters; else they are line breaks. */
   pageBreaks?: boolean;
   notes?: DocxNotes;
   /** Number of the note the paragraph is in. */
@@ -249,6 +250,11 @@ function symbolChar(el: Element): { text: string; font?: string } {
   return text === stored ? { text, font } : { text };
 }
 
+function autoSpacingOf(spacing: Element | null): { before: boolean; after: boolean } {
+  const on = (side: string) => ['1', 'true', 'on'].includes(wAttr(spacing, `${side}Autospacing`) ?? '');
+  return { before: on('before'), after: on('after') };
+}
+
 /**
  * Parse a <w:p> element into inlines and block metadata.
  */
@@ -259,6 +265,8 @@ export function parseParagraph(
   inlines: Inline[];
   styleId?: string;
   contextualSpacing: boolean;
+  /** Sides whose space Word sets itself (`w:beforeAutospacing`). */
+  autoSpacing: { before: boolean; after: boolean };
   numberingRef?: NumberingRef;
   blockStyle: BlockStyle;
   blockType: string;
@@ -267,6 +275,7 @@ export function parseParagraph(
   /** Nothing of the paragraph shows, its mark included. */
   hidden: boolean;
   pageBreakBefore: boolean;
+  followsGrid: boolean;
   /** `w:txbxContent` of the text boxes anchored in the paragraph. */
   textBoxes: Element[];
 } {
@@ -380,7 +389,8 @@ export function parseParagraph(
       } else if (local === 'tab') {
         text += '\t';
       } else if (local === 'br') {
-        text += ctx.pageBreaks && wAttr(childEl, 'type') === 'page' ? PAGE_BREAK_CHAR : '\n';
+        const type = ctx.pageBreaks ? wAttr(childEl, 'type') : null;
+        text += type === 'page' ? PAGE_BREAK_CHAR : type === 'column' ? COLUMN_BREAK_CHAR : '\n';
       } else if (local === 'cr') {
         text += '\n';
       } else if (local === 'noBreakHyphen') {
@@ -431,9 +441,11 @@ export function parseParagraph(
     imageRefs,
     hidden,
     pageBreakBefore: isOn(childNamed(resolved.pPr, 'pageBreakBefore')),
+    followsGrid: followsGrid(resolved.pPr),
     textBoxes,
     styleId: resolved.styleId,
     contextualSpacing: isOn(childNamed(resolved.pPr, 'contextualSpacing')),
+    autoSpacing: autoSpacingOf(childNamed(resolved.pPr, 'spacing')),
     numberingRef: resolved.numbering,
   };
 }

@@ -154,7 +154,7 @@ describe('DOCX import: placing floating pictures', () => {
     const logo = picture({ x: 0, y: 0, w: 100, h: 200 });
     const left = '<w:ind w:left="1800"/>';
     expect(await outline(p(logo + t('a'), left) + p('<w:r><w:br w:type="column"/></w:r>' + t('b'), left) + p('', cols), `<w:type w:val="continuous"/>${SECT}`))
-      .toEqual([[[['[pic]'], ['a']]], '\nb', '']);
+      .toEqual([[[[[[['[pic]'], ['a']]], ''], [''], ['b', '']]], '']);
   });
 });
 

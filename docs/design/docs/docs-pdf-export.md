@@ -226,7 +226,7 @@ function resolveFontKey(
   if (!needsCustomFont && embeddable?.has(family)) {
     return customFontKey(family, !!style.bold);     // custom:<family>:regular|bold
   }
-  const isSerif = SERIF_FONTS.has(family);
+  const isSerif = isSerifFamily(family);
   if (needsCustomFont) {
     return isSerif
       ? (style.bold ? 'kr-serif-bold' : 'kr-serif-regular')

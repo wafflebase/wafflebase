@@ -23,6 +23,9 @@ const NO_LINE_START = new RegExp(
   'u',
 );
 
+/** What Word also keeps off a line start in Korean text. */
+const NO_LINE_START_WORD = /[!%,.:;?¢°]/;
+
 /** Characters that never end a line: opening punctuation and joiners. */
 const NO_LINE_END = /[([{‘“（〔［｛〈《「『【〝\u200D\u2060\u00A0]/u;
 
@@ -44,9 +47,10 @@ function codePointAt(text: string, index: number): string {
  * Whether a line may break between `text[index - 1]` and `text[index]`: after
  * whitespace, after a hyphen between letters, around a `\n`, and — with
  * `breakCjk` — between CJK characters (see
- * `LayoutOptions.breakCjkBySyllable`).
+ * `LayoutOptions.breakCjkBySyllable`); `'word'` does so by Word's rules
+ * (`BlockStyle.breakCjk`).
  */
-export function canBreakBefore(text: string, index: number, breakCjk = false): boolean {
+export function canBreakBefore(text: string, index: number, breakCjk: boolean | 'word' = false): boolean {
   const prev = text[index - 1];
   const next = text[index];
   if (prev === undefined || next === undefined) return true;
@@ -66,5 +70,6 @@ export function canBreakBefore(text: string, index: number, breakCjk = false): b
   if (!breakCjk) return false;
   const a = codePointBefore(text, index);
   const b = codePointAt(text, index);
+  if (breakCjk === 'word' && NO_LINE_START_WORD.test(b)) return false;
   return (CJK.test(a) || CJK.test(b)) && !NO_LINE_END.test(a) && !NO_LINE_START.test(b);
 }

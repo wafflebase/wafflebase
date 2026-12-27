@@ -1923,7 +1923,8 @@ export class TextEditor {
       const tl = lb.layoutTable;
       const blockIndex = layout.blocks.indexOf(lb);
 
-      if (mouseX < tableOriginX || mouseX > tableOriginX + tl.totalWidth) continue;
+      const left = tableOriginX + (tl.columnXOffsets[0] ?? 0);
+      if (mouseX < left || mouseX > left + tl.totalWidth) continue;
 
       for (const page of paginatedLayout.pages) {
         const pageY = getPageYOffset(paginatedLayout, page.pageIndex);
@@ -2645,7 +2646,10 @@ export class TextEditor {
       const lb = layout.blocks.find((b) => b.block.id === drag.tableBlockId);
       if (!lb?.layoutTable) return;
       const tl = lb.layoutTable;
-      const contentWidth = tl.totalWidth;
+      // What a ratio of 1 is in px: the columns need not add up to the text
+      // width, and a reflowed document lays them out narrower.
+      const ratios = this.doc.getBlock(drag.tableBlockId).tableData?.columnWidths ?? [];
+      const contentWidth = tl.totalWidth / (ratios.reduce((sum, r) => sum + r, 0) || 1);
       const oldLeftWidth = tl.columnPixelWidths[drag.index];
       const oldRightWidth = tl.columnPixelWidths[drag.index + 1];
       const newLeftWidth = oldLeftWidth + deltaPx;

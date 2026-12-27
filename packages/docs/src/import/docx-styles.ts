@@ -35,6 +35,7 @@ const SUPERSEDES: Record<string, string> = {
   eastAsia: 'eastAsiaTheme', eastAsiaTheme: 'eastAsia',
   firstLine: 'hanging', hanging: 'firstLine',
   left: 'start', start: 'left',
+  right: 'end', end: 'right',
 };
 
 /** Children that are not formatting of the element they sit in. */
@@ -116,6 +117,11 @@ export class DocxStyles {
     this.eastAsianScript = THEME_SCRIPTS.find(([re]) => re.test(lang))?.[1];
   }
 
+  /** Whether the file says what applies where nothing else does, as Word's do. */
+  get hasDefaults(): boolean {
+    return this.docDefaults !== null;
+  }
+
   /** A style and its ancestors, nearest first. */
   private chain(id: string | null | undefined): Element[] {
     const out: Element[] = [];
@@ -149,7 +155,7 @@ export class DocxStyles {
     // docDefaults, which Word and Google Docs always write: a file without
     // them (this package's own export) leaves its gaps to the named styles.
     const pPr = this.element('pPr', this.docDefaults
-      ? { spacing: { before: '0', after: '0', line: '240', lineRule: 'auto' } } : {});
+      ? { spacing: { before: '0', after: '0', line: '240', lineRule: 'auto' }, widowControl: {} } : {});
     const rPr = this.element('rPr', this.docDefaults
       ? { rFonts: { ascii: 'Times New Roman' }, sz: { val: '20' } } : {});
     overlay(pPr, childNamed(childNamed(this.docDefaults, 'pPrDefault'), 'pPr'));

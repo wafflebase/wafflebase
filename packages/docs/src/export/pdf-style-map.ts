@@ -2,6 +2,7 @@ import type { InlineStyle } from '../model/types.js';
 import type { StoredColor } from '../model/color.js';
 import { automaticColor, defaultColorResolver, resolveStoredColor, toRgbHexColor } from '../model/color.js';
 import { customFontKey, type PdfFontKey } from './pdf-fonts.js';
+import { isSerifFamily } from '../view/fonts.js';
 
 // "Latin-safe" character class: code points pdf-lib's WinAnsi-encoded
 // StandardFonts (Helvetica, Times, Courier) can encode without throwing.
@@ -23,11 +24,6 @@ const SCRIPT_SPLIT = new RegExp(
   `[^${LATIN_SAFE_CHARS}]+|[${LATIN_SAFE_CHARS}]+`,
   'g',
 );
-const SERIF_FAMILIES = new Set([
-  '바탕', 'Batang', 'Noto Serif KR',
-  'Times New Roman', 'Times', 'Georgia',
-]);
-
 export interface ScriptSegment {
   text: string;
   /**
@@ -99,7 +95,7 @@ export function resolveFontKey(
   embeddable?: ReadonlySet<string>,
 ): PdfFontKey {
   const family = style.fontFamily ?? 'Arial';
-  const isSerif = SERIF_FAMILIES.has(family);
+  const isSerif = isSerifFamily(family);
   const isBold = !!style.bold;
   const isItalic = !!style.italic;
   // Latin segments of a curated, successfully-embedded Google Font use the

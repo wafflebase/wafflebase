@@ -15,6 +15,7 @@ import {
   type SearchOptions,
   type SearchMatch,
   type TableCell,
+  type TableData,
   createEmptyBlock,
   createTableBlock,
   createTableCell,
@@ -141,6 +142,15 @@ function walkCellsForNestingDepth(
     }
   }
   return undefined;
+}
+
+/**
+ * Width of a table as a share of the text width. Only an imported table is
+ * other than 1, which the ratios of a full-width one only round to.
+ */
+function tableWidthRatio(td: TableData): number {
+  const sum = td.columnWidths.reduce((total, ratio) => total + ratio, 0);
+  return Math.abs(sum - 1) < 0.001 || !(sum > 0) ? 1 : sum;
 }
 
 /**
@@ -1142,12 +1152,10 @@ export class Doc {
     if (this.tableNestingDepth(blockId) >= MAX_TABLE_NESTING_DEPTH) return;
     const block = this.getBlock(blockId);
     const td = block.tableData!;
+    const width = tableWidthRatio(td);
     td.columnWidths.splice(atIndex, 0, 0);
     // Renormalize to equal widths
-    const count = td.columnWidths.length;
-    for (let i = 0; i < count; i++) {
-      td.columnWidths[i] = 1 / count;
-    }
+    td.columnWidths.fill(width / td.columnWidths.length);
     for (const row of td.rows) {
       row.cells.splice(atIndex, 0, createTableCell());
     }
@@ -1178,11 +1186,9 @@ export class Doc {
       }
     }
 
+    const width = tableWidthRatio(td);
     td.columnWidths.splice(colIndex, 1);
-    const count = td.columnWidths.length;
-    for (let i = 0; i < count; i++) {
-      td.columnWidths[i] = 1 / count;
-    }
+    td.columnWidths.fill(width / td.columnWidths.length);
     for (const row of td.rows) {
       row.cells.splice(colIndex, 1);
     }
@@ -1296,13 +1302,13 @@ export class Doc {
 
   /**
    * Set a column's width ratio and renormalize the remaining columns
-   * so all widths sum to 1.0.
+   * so the table keeps its width.
    */
   setColumnWidth(blockId: string, colIndex: number, ratio: number): void {
     const block = this.getBlock(blockId);
     const td = block.tableData!;
     const count = td.columnWidths.length;
-    const remaining = 1.0 - ratio;
+    const remaining = Math.max(0, tableWidthRatio(td) - ratio);
     const otherCount = count - 1;
     td.columnWidths[colIndex] = ratio;
     if (otherCount > 0) {

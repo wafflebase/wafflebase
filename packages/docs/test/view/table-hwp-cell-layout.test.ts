@@ -73,12 +73,11 @@ describe("cellLayout 'hwp'", () => {
   });
 
   it('trims to the font size, not the squeezed CJK glyph box', () => {
-    // An imported Hangul paragraph: 13 pt Malgun Gothic (Noto Sans KR
-    // metrics, single line 1.8824 em) at 160 %, stored as 1.6 / 1.8824 =
-    // 0.85. The glyph box is squeezed to the whole 1.6 em pitch, so it holds
+    // An imported Hangul paragraph: 13 pt Malgun Gothic (single line
+    // 1.7291 em) at 160 %, stored as 1.6 / 1.7291. The glyph box is squeezed to the whole 1.6 em pitch, so it holds
     // Hangul's line gap; the last line keeps only the 13 pt font height.
     const hangul = (): Block => ({
-      ...para('현행', 13, 0.85),
+      ...para('현행', 13, 1.6 / 1.7291),
       inlines: [{ text: '현행', style: { fontSize: 13, fontFamily: '맑은 고딕' } }],
     });
     const block = createTableBlock(1, 1);
@@ -92,7 +91,7 @@ describe("cellLayout 'hwp'", () => {
     expect(plain.textHeight).toBeCloseTo(plain.height, 5);
     expect(plain.height).toBeCloseTo(size * 1.6, 1);
     expect(hwp.height).toBeCloseTo(size, 5);
-    // The font-relative baseline (`above` 1.3772 × 0.85 = 1.17 em) would
+    // The font-relative baseline (`above` 1.2879 × 0.925 = 1.19 em) would
     // not even fit the trimmed line; Hangul's sits at 0.85 em.
     expect(plain.baseline!).toBeGreaterThan(size);
     expect(hwp.baseline).toBeCloseTo(size * 0.85, 5);
@@ -101,11 +100,11 @@ describe("cellLayout 'hwp'", () => {
 
   it("hangs every line's glyphs at Hangul's 0.85 em baseline", () => {
     // The sample's title cell: 16 pt then 22 pt Hangul lines at 140 %
-    // (stored 1.4 / 1.8824). rhwp's SVG puts their baselines 18.13 px and
+    // (stored 1.4 / 1.7291). rhwp's SVG puts their baselines 18.13 px and
     // 24.93 px below each line top (0.85 × the font size), not where the
-    // font-relative rule hangs them (`above` × squeeze ≈ 1.02 em).
+    // font-relative rule hangs them (`above` × squeeze ≈ 1.04 em).
     const hangul = (text: string, pt: number): Block => ({
-      ...para(text, pt, 1.4 / 1.8824),
+      ...para(text, pt, 1.4 / 1.7291),
       inlines: [{ text, style: { fontSize: pt, fontFamily: '맑은 고딕' } }],
     });
     const block = createTableBlock(1, 1);

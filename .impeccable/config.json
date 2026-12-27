@@ -364,6 +364,30 @@
         ],
         "createdAt": "2026-12-25T17:00:37.676Z",
         "reason": "Claude: font name in a unit-test fixture, not UI typography"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "맑은 고딕",
+        "createdAt": "2026-12-27T01:22:28.481Z",
+        "reason": "agent decided: font names used as docs engine test fixtures, not UI typography"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "tall",
+        "createdAt": "2026-12-27T01:22:28.526Z",
+        "reason": "agent decided: font names used as docs engine test fixtures, not UI typography"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "deep",
+        "createdAt": "2026-12-27T01:22:28.587Z",
+        "reason": "agent decided: font names used as docs engine test fixtures, not UI typography"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "constructor",
+        "createdAt": "2026-12-27T01:22:28.661Z",
+        "reason": "agent decided: font names used as docs engine test fixtures, not UI typography"
       }
     ]
   },

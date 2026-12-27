@@ -228,13 +228,21 @@ describe('YorkieDocStore', () => {
     });
   });
 
+  it('stores a right indent and the flags that keep a paragraph together', () => {
+    const style = { marginRight: 12, breakCjk: true, widowControl: true, keepNext: true, keepLines: true };
+    store.setDocument({ blocks: [makeBlock('Hello', style)] });
+    expect(store.getDocument().blocks[0].style).toMatchObject(style);
+  });
+
   it('keeps direct line pitches when styles are reset', () => {
-    const block = makeBlock('Hello', { minLineHeightPt: 20 });
+    const block = makeBlock('Hello', { minLineHeightPt: 20, breakCjk: true });
     const exact = makeBlock('World', { lineHeightPt: 18 });
     store.setDocument({ blocks: [block, exact] });
     store.resetAllStyles();
     const { blocks } = store.getDocument();
     expect(blocks[0].style.minLineHeightPt).toBe(20);
+    expect(blocks[0].style.breakCjk).toBe(true);
+    expect(blocks[1].style.breakCjk).toBeUndefined();
     expect(blocks[1].style.lineHeightPt).toBe(18);
   });
 

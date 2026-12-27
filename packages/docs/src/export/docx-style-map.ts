@@ -244,7 +244,10 @@ export function buildParagraphPropertiesXml(
   }
 
   // Right after `<w:pStyle>`: `CT_PPr`'s sequence is pStyle, keepNext, ….
-  if (opts?.keepNext) parts.push('<w:keepNext/>');
+  if (opts?.keepNext || style.keepNext) parts.push('<w:keepNext/>');
+  if (style.keepLines) parts.push('<w:keepLines/>');
+  if (style.widowControl) parts.push('<w:widowControl/>');
+  if (style.breakCjk) parts.push('<w:wordWrap w:val="0"/>');
 
   // `BlockStyle.alignment` is typed, but the value reaching an exporter is
   // whatever string was persisted into the CRDT (DOCX/PPTX import, the
@@ -313,6 +316,8 @@ export function buildParagraphPropertiesXml(
   const indParts: string[] = [];
   if (style.textIndent > 0) indParts.push(`w:firstLine="${pxToTwips(style.textIndent)}"`);
   if (style.marginLeft > 0) indParts.push(`w:left="${pxToTwips(style.marginLeft)}"`);
+  const right = pxToTwips(style.marginRight ?? 0);
+  if (Number.isFinite(right) && right !== 0) indParts.push(`w:right="${right}"`);
   if (indParts.length > 0) parts.push(`<w:ind ${indParts.join(' ')}/>`);
 
   // After `<w:ind>`, which is where `CT_PPr`'s element sequence puts it

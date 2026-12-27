@@ -109,9 +109,9 @@ describe('DocxExporter', () => {
     const JSZip = (await import('jszip')).default;
     const zip = await JSZip.loadAsync(await blob.arrayBuffer());
     const docXml = await zip.file('word/document.xml')!.async('string');
-    // totalTwips = 9000 → 0.25×9000 = 2250, 0.75×9000 = 6750.
-    expect(docXml).toContain('<w:tcW w:w="2250" w:type="dxa"/>');
-    expect(docXml).toContain('<w:tcW w:w="6750" w:type="dxa"/>');
+    // Letter paper with 1 inch margins leaves 9360 twips for the text.
+    expect(docXml).toContain('<w:tcW w:w="2340" w:type="dxa"/>');
+    expect(docXml).toContain('<w:tcW w:w="7020" w:type="dxa"/>');
   });
 
   it('normalizes a table cell background into w:shd and drops a hostile one', async () => {
@@ -316,6 +316,17 @@ describe('DocxExporter', () => {
     const back = await DocxImporter.import(await blob.arrayBuffer());
     expect(back.blocks[0].tableData!.rows[0].cells.map((c) => [c.style.padding, c.style.paddingY]))
       .toEqual([[4, 4], [4, 0], [4, 10], [20, 20], [0, 0]]);
+  });
+
+  it('should round-trip the width and the indent of a table', async () => {
+    const block = createTableBlock(1, 2);
+    block.tableData!.columnWidths = [0.25, 0.5];
+    block.style.marginLeft = 40;
+    const back = await DocxImporter.import(await (await DocxExporter.export({ blocks: [block, createTableBlock(1, 2)] })).arrayBuffer());
+    expect(back.blocks[0].tableData!.columnWidths).toEqual([0.25, 0.5]);
+    expect(back.blocks[0].style.marginLeft).toBe(40);
+    expect(back.blocks[1].tableData!.columnWidths).toEqual([0.5, 0.5]);
+    expect(back.blocks[1].style.marginLeft).toBe(0);
   });
 
   it('should round-trip row cantSplit through <w:cantSplit/>', async () => {

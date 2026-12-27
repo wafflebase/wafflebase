@@ -1,4 +1,5 @@
 import type { Document, Block, Inline } from '../model/types.js';
+import { isSerifFamily } from '../view/fonts.js';
 
 // Match `splitMixedScript`'s definition in pdf-style-map.ts: any character
 // pdf-lib's WinAnsi-encoded StandardFonts cannot encode. Detecting these
@@ -23,11 +24,6 @@ const NEEDS_CJK_FONT = new RegExp(`[^${LATIN_SAFE_CHARS}]`);
 // embedding: a family used only on all-CJK text routes to the Noto path,
 // so embedding (and fetching) it would be wasted.
 const HAS_LATIN_GLYPH = new RegExp(`[\\u0021-\\u00FF${LATIN_SPECIAL_CHARS}]`);
-const SERIF_FAMILIES = new Set([
-  '바탕', 'Batang', 'Noto Serif KR',
-  'Times New Roman', 'Times', 'Georgia',
-]);
-
 /**
  * Files a custom Google Font resolves to for PDF embedding. Italic is
  * synthesized via the painter's oblique shim, so no italic file is needed.
@@ -107,7 +103,7 @@ function visitInline(inline: Inline, u: FontUsage, resolver?: PdfFontResolver): 
   const text = inline.style.caps ? inline.text.toUpperCase() + inline.text : inline.text;
   const hasNonLatin = NEEDS_CJK_FONT.test(text);
   const family = inline.style.fontFamily ?? '';
-  const isSerif = SERIF_FAMILIES.has(family);
+  const isSerif = isSerifFamily(family);
   if (hasNonLatin) {
     u.needsKR = true;
     if (isSerif) u.needsKRSerif = true;

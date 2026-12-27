@@ -112,6 +112,15 @@ export class DocxExporter {
       }
     }
 
+    // Through the resolver, not raw — same argument as the PDF exporter.
+    // A stored page setup reaches export without ever passing the validated
+    // write path (`.docx` import via `setDocument`, or a collaborator's CRDT
+    // write, which `YorkieDocStore.readPageSetup` renders as `NaN` for any
+    // missing field). Read raw, that NaN is written straight into
+    // `<w:pgSz w:w="NaN"/>` — not a smaller page, but a file Word refuses.
+    const setup = resolvePageSetup(doc.pageSetup);
+    const textTwips = pxToTwips(getEffectiveDimensions(setup).width - setup.margins.left - setup.margins.right);
+
     // Build header/footer. Each part's rels file uses rIds for the
     // header/footer parts as well as any image relationships referenced
     // from within that part.
@@ -126,7 +135,7 @@ export class DocxExporter {
           await DocxExporter.collectImages(block, fetcher, zip, headerImageEntries, nextHeaderRId, nextMediaName, onImageError);
         }
       }
-      const headerXml = DocxExporter.buildHeaderFooterXml(doc.header, 'header', headerImageEntries);
+      const headerXml = DocxExporter.buildHeaderFooterXml(doc.header, 'header', headerImageEntries, textTwips);
       zip.file('word/header1.xml', headerXml);
       zip.file('word/_rels/header1.xml.rels', DocxExporter.buildPartRelsXml(headerImageEntries));
       hfContentTypes.push(`  <Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>`);
@@ -138,7 +147,7 @@ export class DocxExporter {
           await DocxExporter.collectImages(block, fetcher, zip, footerImageEntries, nextFooterRId, nextMediaName, onImageError);
         }
       }
-      const footerXml = DocxExporter.buildHeaderFooterXml(doc.footer, 'footer', footerImageEntries);
+      const footerXml = DocxExporter.buildHeaderFooterXml(doc.footer, 'footer', footerImageEntries, textTwips);
       zip.file('word/footer1.xml', footerXml);
       zip.file('word/_rels/footer1.xml.rels', DocxExporter.buildPartRelsXml(footerImageEntries));
       hfContentTypes.push(`  <Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>`);
@@ -161,15 +170,9 @@ export class DocxExporter {
     }
 
     // Build document.xml
-    const bodyXml = doc.blocks.map((b) => DocxExporter.blockToXml(b, docImageEntries)).join('\n');
-    // Through the resolver, not raw — same argument as the PDF exporter.
-    // A stored page setup reaches export without ever passing the validated
-    // write path (`.docx` import via `setDocument`, or a collaborator's CRDT
-    // write, which `YorkieDocStore.readPageSetup` renders as `NaN` for any
-    // missing field). Read raw, that NaN is written straight into
-    // `<w:pgSz w:w="NaN"/>` — not a smaller page, but a file Word refuses.
+    const bodyXml = doc.blocks.map((b) => DocxExporter.blockToXml(b, docImageEntries, textTwips)).join('\n');
     const sectPr = DocxExporter.buildSectPrXml(
-      resolvePageSetup(doc.pageSetup), headerRId, footerRId, doc.header?.marginFromEdge, doc.footer?.marginFromEdge,
+      setup, headerRId, footerRId, doc.header?.marginFromEdge, doc.footer?.marginFromEdge,
     );
     const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
@@ -202,10 +205,12 @@ ${bodyXml}
   private static blockToXml(
     block: Block,
     imageEntries: ImageEntry[],
+    /** Width of the text column the block sits in. */
+    textTwips: number,
     keepNext = false,
   ): string {
     if (block.type === 'table' && block.tableData) {
-      return DocxExporter.tableToXml(block.tableData, imageEntries);
+      return DocxExporter.tableToXml(block.tableData, imageEntries, textTwips, block.style.marginLeft);
     }
     // `keepNext` reaches every paragraph a block writes, these two included:
     // the importer reads a keep-together row as one whose paragraphs all
@@ -277,9 +282,9 @@ ${bodyXml}
   private static tableToXml(
     tableData: TableData,
     imageEntries: ImageEntry[],
+    totalTwips: number,
+    indentPx: number | undefined,
   ): string {
-    // Compute grid col widths in twips (assume total page width ~9000 twips)
-    const totalTwips = 9000;
     const gridCols = tableData.columnWidths
       .map((w) => `<w:gridCol w:w="${Math.round(w * totalTwips)}"/>`)
       .join('');
@@ -397,10 +402,13 @@ ${bodyXml}
         if (tcMar) tcPrParts.push(`<w:tcMar>${tcMar}</w:tcMar>`);
         const tcPr = tcPrParts.length > 0 ? `<w:tcPr>${tcPrParts.join('')}</w:tcPr>` : '';
 
+        const cellTextTwips = Math.max(0, cellTwips - 2 * margin(beside)) || totalTwips;
         const cellContent = cell.blocks
-          .map((b) => DocxExporter.blockToXml(b, imageEntries, keepNext))
+          .map((b) => DocxExporter.blockToXml(b, imageEntries, cellTextTwips, keepNext))
           .join('');
-        cells.push(`<w:tc>${tcPr}${cellContent || emptyPara}</w:tc>`);
+        // Word calls a file broken where a cell ends in a table.
+        const closing = !cellContent || cell.blocks[cell.blocks.length - 1].type === 'table' ? emptyPara : '';
+        cells.push(`<w:tc>${tcPr}${cellContent}${closing}</w:tc>`);
       }
 
       const trPrParts: string[] = [];
@@ -412,7 +420,10 @@ ${bodyXml}
       return `<w:tr>${trPr}${cells.join('')}</w:tr>`;
     }).join('');
 
-    return `    <w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid>${gridCols}</w:tblGrid>${rows}</w:tbl>`;
+    const width = Math.round(tableData.columnWidths.reduce((sum, w) => sum + w, 0) * totalTwips);
+    const indent = pxToTwips(indentPx ?? 0);
+    const tblInd = indent ? `<w:tblInd w:w="${indent}" w:type="dxa"/>` : '';
+    return `    <w:tbl><w:tblPr><w:tblW w:w="${width}" w:type="dxa"/>${tblInd}</w:tblPr><w:tblGrid>${gridCols}</w:tblGrid>${rows}</w:tbl>`;
   }
 
   private static buildSectPrXml(
@@ -443,9 +454,10 @@ ${bodyXml}
     hf: HeaderFooter,
     type: 'header' | 'footer',
     imageEntries: ImageEntry[],
+    textTwips: number,
   ): string {
     const tag = type === 'header' ? 'hdr' : 'ftr';
-    let blocks = hf.blocks.map((b) => DocxExporter.blockToXml(b, imageEntries)).join('\n');
+    let blocks = hf.blocks.map((b) => DocxExporter.blockToXml(b, imageEntries, textTwips)).join('\n');
     // OOXML requires that a header/footer part not end with a table — Word
     // repairs the file otherwise. Append a trailing empty paragraph when the
     // last block is a table, mirroring Word's own output.

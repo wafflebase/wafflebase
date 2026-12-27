@@ -213,6 +213,49 @@ describe('DOCX import: styles.xml', () => {
     expect(doc.blocks[1].style.marginBottom).toBeCloseTo(160 / 15);
   });
 
+  describe('the gap between two paragraphs', () => {
+    const gap = (before: number, after: number) => `<w:spacing w:before="${before}" w:after="${after}"/>`;
+    const margins = (blocks: Block[]) => blocks.map(({ style: s }) => [s.marginTop, s.marginBottom]);
+
+    it('is the larger of the two spaces, not their sum', async () => {
+      const body = p('a', gap(150, 300)) + p('b', gap(150, 150)) + p('c', gap(300, 150));
+      const doc = await load(body, { styles: DEFAULTS });
+      expect(margins(doc.blocks)).toEqual([[10, 20], [0, 0], [20, 10]]);
+      const summed = await load(body, {
+        styles: DEFAULTS, settings: '<w:compat><w:doNotUseHTMLParagraphAutoSpacing/></w:compat>',
+      });
+      expect(margins(summed.blocks)).toEqual([[10, 20], [10, 10], [20, 10]]);
+    });
+
+    it('is 14 pt where Word sets it, and none inside a list or a cell', async () => {
+      const auto = '<w:spacing w:before="100" w:beforeAutospacing="1" w:after="100" w:afterAutospacing="1"/>';
+      const num = `<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>${auto}`;
+      const parts = {
+        styles: DEFAULTS,
+        numbering: '<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/><w:lvlText w:val="-"/></w:lvl></w:abstractNum>'
+          + '<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>',
+      };
+      const gaps = (blocks: Block[]) => blocks.slice(1)
+        .map((b, i) => Math.round(blocks[i].style.marginBottom + b.style.marginTop));
+      const doc = await load(p('a', auto) + p('b', num) + p('c', num) + p('d', auto), parts);
+      expect(gaps(doc.blocks)).toEqual([19, 0, 19]);
+      const cell = await load(
+        `<w:tbl><w:tblGrid><w:gridCol w:w="100"/></w:tblGrid><w:tr><w:tc>${p('a', auto)}${p('b', auto)}</w:tc></w:tr></w:tbl>`, parts,
+      );
+      const { blocks } = cell.blocks[0].tableData!.rows[0].cells[0];
+      expect([blocks[0].style.marginTop, ...gaps(blocks), blocks[1].style.marginBottom]).toEqual([0, 19, 0]);
+      // Off is off: the plain values count again.
+      const off = await load(p('a', '<w:spacing w:before="150" w:beforeAutospacing="0"/>'), parts);
+      expect(off.blocks[0].style.marginTop).toBe(10);
+    });
+
+    it('leaves a file without defaults to the named styles', async () => {
+      const doc = await load(p('a') + p('b', '<w:spacing w:before="150"/>'));
+      expect(doc.blocks[0].style.authoredMarginBottom).toBeUndefined();
+      expect(doc.blocks[1].style.marginTop).toBe(10);
+    });
+  });
+
   it('takes borders and cell paragraph spacing from the table style', async () => {
     const doc = await load(
       `<w:tbl><w:tblPr><w:tblStyle w:val="G"/></w:tblPr><w:tblGrid><w:gridCol w:w="100"/></w:tblGrid><w:tr><w:tc>${p('c')}</w:tc></w:tr></w:tbl>`,
@@ -226,7 +269,70 @@ describe('DOCX import: styles.xml', () => {
     expect(cell.blocks[0].style).toMatchObject({ marginBottom: 0, lineHeight: 1 });
   });
 
-  it('takes vertical cell margins from the cell, the table, then its style', async () => {
+  it('reads the right indent and what keeps a paragraph together', async () => {
+    const doc = await load(
+      p('a', '<w:keepNext/><w:keepLines/><w:wordWrap w:val="0"/><w:ind w:right="150"/>')
+        + p('b', '<w:widowControl w:val="0"/><w:ind w:end="-150"/>'),
+      { styles: DEFAULTS },
+    );
+    expect(doc.blocks[0].style)
+      .toMatchObject({ marginRight: 10, breakCjk: true, widowControl: true, keepNext: true, keepLines: true });
+    expect(doc.blocks[1].style.marginRight).toBe(-10);
+    for (const key of ['breakCjk', 'widowControl', 'keepNext', 'keepLines']) {
+      expect(doc.blocks[1].style).not.toHaveProperty(key);
+    }
+    // Off where the file does not say: this package's own export.
+    expect((await load(p('a'))).blocks[0].style).not.toHaveProperty('widowControl');
+  });
+
+  describe('width and place of a table', () => {
+    // A page with 600 px for the text and 100 px beside it.
+    const sect = '<w:sectPr><w:pgSz w:w="12000" w:h="15000"/><w:pgMar w:left="1500" w:right="1500" w:top="0" w:bottom="0"/></w:sectPr>';
+    const mode = (val: number) => ({
+      styles: DEFAULTS, settings: `<w:compat><w:compatSetting w:name="compatibilityMode" w:val="${val}"/></w:compat>`,
+    });
+    const table = async (tblPr: string, cols: number[], parts = mode(15), tail = sect) => {
+      const grid = cols.map((w) => `<w:gridCol w:w="${w}"/>`).join('');
+      const doc = await load(
+        `<w:tbl><w:tblPr>${tblPr}</w:tblPr><w:tblGrid>${grid}</w:tblGrid><w:tr>${cols.map(() => `<w:tc>${p('c')}</w:tc>`).join('')}</w:tr></w:tbl>${tail}`,
+        parts,
+      );
+      const { style: s, tableData } = doc.blocks[0];
+      return [s.marginLeft, ...tableData!.columnWidths];
+    };
+
+    it('keeps them, where every table used to be as wide as the text', async () => {
+      expect(await table('', [1800, 2700])).toEqual([0, 0.2, 0.3]);
+      expect(await table('<w:tblInd w:w="300" w:type="dxa"/>', [4500])).toEqual([20, 0.5]);
+      expect(await table('<w:jc w:val="center"/><w:tblInd w:w="300" w:type="dxa"/>', [4500])).toEqual([150, 0.5]);
+      expect(await table('<w:jc w:val="right"/>', [4500])).toEqual([300, 0.5]);
+      expect(await table('<w:jc w:val="center"/>', [9900])).toEqual([-30, 1.1]);
+    });
+
+    it('lines the text up, not the edge, before Word 2013', async () => {
+      const [indent] = await table('', [4500], mode(14));
+      expect(indent).toBeCloseTo(-7.2);
+    });
+
+    it('fills the text width where the page is another one, or unknown', async () => {
+      expect(await table('', [12000])).toEqual([0, 1]);
+      expect(await table('', [4500], mode(15), '')).toEqual([0, 1]);
+      expect(await table('', [4500, 0])).toEqual([0, 4500 / 4501, 1 / 4501]);
+    });
+
+    it.each([
+      ['has no widths', '<w:tblGrid><w:gridCol/><w:gridCol/></w:tblGrid>'],
+      ['is missing', ''],
+    ])('goes by the cells where the grid %s', async (_, grid) => {
+      const tc = (w: number) => `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/></w:tcPr>${p('c')}</w:tc>`;
+      const doc = await load(
+        `<w:tbl>${grid}<w:tr>${tc(900)}${tc(2700)}</w:tr></w:tbl>${sect}`, mode(15),
+      );
+      expect(doc.blocks[0].tableData!.columnWidths.map((w) => +w.toFixed(6))).toEqual([0.1, 0.3]);
+    });
+  });
+
+  it('takes cell margins from the cell, the table, then its style', async () => {
     const mar = (name: string, sides: Record<string, number>) => `<w:${name}>${Object.entries(sides)
       .map(([side, w]) => `<w:${side} w:w="${w}" w:type="dxa"/>`).join('')}</w:${name}>`;
     const cellStyle = async (tblPr: string, tcPr: string, styleMar = '') => {
@@ -238,14 +344,16 @@ describe('DOCX import: styles.xml', () => {
       );
       return doc.blocks[0].tableData!.rows[0].cells[0].style;
     };
-    // Word's own default is none, and beside the text nothing changes.
-    expect(await cellStyle('', '')).toMatchObject({ padding: 4, paddingY: 0 });
-    const fromStyle = mar('tblCellMar', { top: 30, left: 108, bottom: 60, right: 108 });
-    expect(await cellStyle('', '', fromStyle)).toMatchObject({ padding: 4, paddingY: 4 });
+    // Word's own default is none above and below, 108 twips beside.
+    expect(await cellStyle('', '')).toMatchObject({ padding: 7.2, paddingY: 0 });
+    const fromStyle = mar('tblCellMar', { top: 30, left: 90, bottom: 60, right: 90 });
+    expect(await cellStyle('', '', fromStyle)).toMatchObject({ padding: 6, paddingY: 4 });
+    expect((await cellStyle(mar('tblCellMar', { left: 0, right: 15 }), '', fromStyle)).padding).toBe(1);
+    expect((await cellStyle('', mar('tcMar', { start: 0, end: 0 }), fromStyle)).padding).toBe(0);
     expect((await cellStyle(mar('tblCellMar', { bottom: 90 }), '', fromStyle)).paddingY).toBe(6);
     // One side of a cell leaves the other to the table.
     expect((await cellStyle(mar('tblCellMar', { top: 15, bottom: 90 }), mar('tcMar', { bottom: 0 }))).paddingY).toBe(1);
-    expect(await cellStyle('', mar('tcMar', { top: 150 }))).toMatchObject({ padding: 4, paddingY: 10 });
+    expect(await cellStyle('', mar('tcMar', { top: 150 }))).toMatchObject({ padding: 7.2, paddingY: 10 });
   });
 });
 

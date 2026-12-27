@@ -6,6 +6,7 @@
  * in the file and an estimate of how tall the paragraphs around it are; where
  * either says too little, the object stays at its anchor.
  */
+import { nestTables } from './docx-nested-tables.js';
 import {
   DEFAULT_BLOCK_STYLE, createBlock, generateBlockId, getEffectiveDimensions, resolvePageSetup,
   type Block, type BlockStyle, type BorderStyle, type ImageData, type Inline, type PageSetup,
@@ -201,8 +202,9 @@ function placeOf(anchor: Element, area: Area): Place | undefined {
 
 const NO_BORDER: BorderStyle = { width: 0, color: '#000000', style: 'none' };
 
-/** `columns` side by side, as a table without lines or padding. */
-function sideBySide(columns: { width: number; blocks: Block[] }[]): Block {
+/** `columns` side by side, as a table without lines or padding. Tables in them were sized for text `textWidth` px wide. */
+function sideBySide(columns: { width: number; blocks: Block[] }[], textWidth: number): Block {
+  for (const { blocks, width } of columns) nestTables(blocks, textWidth, width);
   const total = columns.reduce((sum, column) => sum + column.width, 0);
   return {
     id: generateBlockId(),
@@ -256,6 +258,7 @@ export class DocxFloats {
   private readonly pictures = new Map<ImageData, Element | Place>();
   private readonly boxes = new Map<Block, { anchor: Element | undefined; blocks: Block[] }[]>();
   private readonly tables = new Map<Block, Element>();
+  private atPageTop = true;
 
   /** `body` lists the block elements of the body, `w:sectPr` last. */
   constructor(body: Iterable<Element>, setupOf: (sectPr: Element) => PageSetup) {
@@ -301,8 +304,9 @@ export class DocxFloats {
     if (anchor) this.pictures.set(image, anchor);
   }
 
-  /** Move everything that floats to its place in `blocks`. */
-  place(blocks: Block[]): void {
+  /** Move everything that floats to its place in `blocks`, which start a page if `atPageTop`. */
+  place(blocks: Block[], atPageTop = true): void {
+    this.atPageTop = atPageTop;
     this.placeTables(blocks);
     this.placeDrawings(blocks);
   }
@@ -320,7 +324,7 @@ export class DocxFloats {
       if (index - i > MAX_REACH || !isParagraph(blocks[i]) || this.areaOf.get(blocks[i]) !== area) return undefined;
       top += estimateHeight(blocks[i], area.width);
     }
-    return top;
+    return this.atPageTop ? top : undefined;
   }
 
   private placeTables(blocks: Block[]): void {
@@ -485,7 +489,7 @@ export class DocxFloats {
       });
       // A picture always took the place of its empty paragraph.
       if (!boxes && lines[at].blank) gone.add(at);
-      insert(index, row.length > 1 ? [sideBySide(columnsFor(row, top, area.width))] : row[0].blocks);
+      insert(index, row.length > 1 ? [sideBySide(columnsFor(row, top, area.width), area.marginWidth)] : row[0].blocks);
     }
 
     const out: Block[] = [];
@@ -580,5 +584,5 @@ function beside(row: Item[], covered: Line[], top: number, area: Area): { block:
   const cells = onLeft
     ? [...columnsFor(row, base, right), { width: room, blocks: text }]
     : [{ width: room, blocks: text }, ...columnsFor(row, base, area.width, left)];
-  return { block: sideBySide(cells), lines: lines.length };
+  return { block: sideBySide(cells, area.marginWidth), lines: lines.length };
 }

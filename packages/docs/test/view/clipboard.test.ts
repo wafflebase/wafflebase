@@ -202,12 +202,14 @@ describe('clipboard JSON serialization', () => {
   it('keeps an exact pitch and list marker, and bands what a page could forge', () => {
     const item = (style: object, marker: object) =>
       serializeBlocks([{ id: 'b', type: 'list-item', listKind: 'unordered', listLevel: 1, inlines: [{ text: 'x', style: {} }], style, marker } as unknown as Block]);
-    const [good] = deserializeBlocks(item({ lineHeightPt: 18, minLineHeightPt: 1e9 }, { char: '→', marginLevel: 1 }));
+    const [good] = deserializeBlocks(item({ lineHeightPt: 18, minLineHeightPt: 1e9, breakCjk: true }, { char: '→', marginLevel: 1 }));
     expect(good.style.lineHeightPt).toBe(18);
+    expect(good.style.breakCjk).toBe(true);
     expect(good.style.minLineHeightPt).toBe(MAX_LINE_HEIGHT_PT);
     expect(good.marker).toEqual({ char: '→', marginLevel: 1 });
-    const [bad] = deserializeBlocks(item({ lineHeightPt: 'x', minLineHeightPt: -1 }, { char: 7, marginLevel: 1e9 }));
+    const [bad] = deserializeBlocks(item({ lineHeightPt: 'x', minLineHeightPt: -1, breakCjk: 'x' }, { char: 7, marginLevel: 1e9 }));
     expect(bad.style.lineHeightPt).toBeUndefined();
+    expect(bad.style.breakCjk).toBeUndefined();
     expect(bad.style.minLineHeightPt).toBeUndefined();
     expect(bad.marker).toEqual({ marginLevel: normalizeListLevel(1e9) });
   });

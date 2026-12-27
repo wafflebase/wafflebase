@@ -23,6 +23,8 @@ export const FONT_FILES: Readonly<Record<string, FontFiles>> = {
   "Bebas Neue": { license: "OFL", regular: "https://fonts.gstatic.com/s/bebasneue/v16/JTUSjIg69CK48gW7PXooxW4.ttf" },
   "Bitter": { license: "OFL", regular: "https://fonts.gstatic.com/s/bitter/v40/raxhHiqOu8IVPmnRc6SY1KXhnF_Y8fbfCL8.ttf", bold: "https://fonts.gstatic.com/s/bitter/v40/raxhHiqOu8IVPmnRc6SY1KXhnF_Y8RHYCL8.ttf" },
   "Bungee": { license: "OFL", regular: "https://fonts.gstatic.com/s/bungee/v17/N0bU2SZBIuF2PU_ECg.ttf" },
+  "Caladea": { license: "OFL", regular: "https://fonts.gstatic.com/s/caladea/v8/kJEzBugZ7AAjhybUjR8.ttf", bold: "https://fonts.gstatic.com/s/caladea/v8/kJE2BugZ7AAjhybUtaNY39o.ttf" },
+  "Carlito": { license: "OFL", regular: "https://fonts.gstatic.com/s/carlito/v4/3Jn9SDPw3m-pk039PDA.ttf", bold: "https://fonts.gstatic.com/s/carlito/v4/3Jn4SDPw3m-pk039BIykaX0.ttf" },
   "Caveat": { license: "OFL", regular: "https://fonts.gstatic.com/s/caveat/v23/WnznHAc5bAfYB2QRah7pcpNvOx-pjfJ9SII.ttf", bold: "https://fonts.gstatic.com/s/caveat/v23/WnznHAc5bAfYB2QRah7pcpNvOx-pjRV6SII.ttf" },
   "Comfortaa": { license: "OFL", regular: "https://fonts.gstatic.com/s/comfortaa/v47/1Pt_g8LJRfWJmhDAuUsSQamb1W0lwk4S4WjMPrQ.ttf", bold: "https://fonts.gstatic.com/s/comfortaa/v47/1Pt_g8LJRfWJmhDAuUsSQamb1W0lwk4S4Y_LPrQ.ttf" },
   "Cookie": { license: "OFL", regular: "https://fonts.gstatic.com/s/cookie/v23/syky-y18lb0tSbfNlQ.ttf" },

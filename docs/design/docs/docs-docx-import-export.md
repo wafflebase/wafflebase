@@ -184,11 +184,32 @@ Korean typefaces on demand.
 
 | DOCX Font Name | Web Font | Fallback Chain |
 |----------------|----------|----------------|
-| 맑은 고딕 | Malgun Gothic | `'Malgun Gothic', 'Noto Sans KR', sans-serif` |
+| 맑은 고딕 | Malgun Gothic | `'Malgun Gothic', 'Gothic A1', 'Noto Sans KR', sans-serif` |
 | 바탕 | Batang | `'Batang', 'Noto Serif KR', serif` |
-| HY헤드라인M | (no web equivalent) | `'Noto Sans KR', sans-serif` |
+| HY헤드라인M | (no web equivalent) | `'HYHeadLine M', 'Gothic A1', 'Noto Sans KR', sans-serif` |
+| Calibri | Carlito | `'Calibri', 'Carlito', 'Arial', sans-serif` |
+| Cambria | Caladea | `'Cambria', 'Caladea', 'Georgia', serif` |
 | Arial | Arial | `'Arial', sans-serif` |
 | Tahoma | Tahoma | `'Tahoma', sans-serif` |
+
+#### Fonts the reader lacks
+
+A page breaks where Word breaks it only if a line is as tall and as wide as in
+the font the file names, whichever face paints it.
+
+- **Height** comes from the font's own metrics in `font-metrics.data.ts`, never
+  from the substitute. Word gives an East Asian face
+  `ascent + descent + max(lineGap, 30 %)`: 1.30 em for 굴림, 바탕 and the other
+  Windows and Hanyang faces, 1.73 em for 맑은 고딕. `build-font-metrics.mjs` cites
+  the source of each number. An unlisted Korean-named face takes 바탕's.
+- **Width** comes from the closest face we can serve. Carlito and Caladea have
+  exactly the widths of Calibri and Cambria. Windows Korean syllables are 1 em
+  wide; Gothic A1 (0.961) and Noto Serif KR (0.966) come closest, so such lines
+  still hold about 4 % more text than in Word. Fixed-pitch 굴림체 and 돋움체 match
+  Nanum Gothic Coding.
+- Faces that only stand in for others (`SUBSTITUTE_FONTS`) load when a document
+  first uses them (`setSubstituteFontLoader`). PDF export embeds the twin
+  (`metricTwin`), or falls back to Helvetica or Times as before.
 
 #### Implementation
 
@@ -329,10 +350,24 @@ inherited values as if they were direct.
 - `w:lineRule="atLeast"` is `minLineHeightPt`: each line is single-spaced but
   never shorter than that. `lineHeight` keeps an approximate multiple for
   clients that do not know the field, and for slides and boards.
+- Between two paragraphs Word leaves the larger of the space after and the
+  space before, unless `w:doNotUseHTMLParagraphAutoSpacing` is set; the layout
+  adds them up, so the import drops the smaller. Automatic spacing
+  (`w:beforeAutospacing`) is 14 pt, and none between list items or against the
+  edge of a cell.
 - A `w:trHeight` without `w:hRule` is a minimum: that is how Word writes "At
   least". `exact` is a minimum too, as nothing clips a row.
-- Not read: conditional table formatting (`w:tblStylePr`) and the document
-  grid (`w:docGrid`), which makes Word widen the line pitch.
+- A document grid (`w:docGrid` of type `lines` or `linesAndChars`) makes a line
+  whole steps of `w:linePitch`, times the line spacing; it is stored as
+  `minLineHeightPt` (`import/docx-line-grid.ts`). Without a type there is no
+  grid, though Word still writes a pitch. `w:snapToGrid` off, `exact` and
+  `atLeast` opt out, and so do tables unless the file has
+  `w:adjustLineHeightInTable`. The character pitch is not read.
+- `w:wordWrap` off, the default style of Korean Word, is `breakCjk`: lines may
+  break inside a Korean word. Otherwise Korean breaks at spaces.
+- Not read: conditional table formatting (`w:tblStylePr`), and the font of the
+  paragraph mark of a paragraph with text, which Word counts in the height of
+  the last line.
 
 #### Lists
 
@@ -363,9 +398,25 @@ retried.
 into a `page-break` block, splitting the paragraph around it; what follows is
 the same paragraph going on, so it takes no space before, first-line indent or
 list label. `w:pageBreakBefore` and a section break also start a page, unless
-the next section is `continuous` or `nextColumn` (columns are flattened). In a
-table cell, header or footer, where the model holds no page break, it stays a
-line break. Only the last section's page size and margins are kept.
+the next section is `continuous` or `nextColumn`. In a table cell, header or
+footer, where the model holds no page break, it stays a line break. Only one
+page size and set of margins is kept: the last section's, or, when that is just
+a line or two (a page number) under a continuous break, those of the section
+its page began with.
+
+#### Columns
+
+The model has no columns. `import/docx-columns.ts` turns a multi-column section
+that fits a page into a borderless one-row table: a cell per column, and an
+empty one per gap. Content splits at column breaks and `nextColumn` sections,
+else where an estimate of the heights evens the columns out (or fills them in
+turn, when no continuous break follows). A text box wider than a column goes
+above or below the table. The section is flattened into one column, as before,
+when a page break or `w:lastRenderedPageBreak` lies inside it or the estimate
+goes over the page; the estimate has less room (90% of the page) where the file
+gives neither column breaks nor stored page positions. A column break outside
+columns starts a page, as in Word. Not covered: columns that run over several
+pages, which need a column layout in pagination.
 
 #### Footnotes, endnotes and hidden text
 
@@ -430,6 +481,9 @@ not know, a picture or a table in the diagram leaves the paragraph as it was.
 | `<w:ind w:firstLine="720">` | `textIndent` (twips → px) |
 | `<w:ind w:hanging="360">` | negative `textIndent` (twips → px) |
 | `<w:ind w:left="720">` | `marginLeft` (twips → px) |
+| `<w:ind w:right="720">` | `marginRight` (twips → px, may be negative) |
+| `<w:wordWrap w:val="0">` | `breakCjk`: Hangul words may break at any syllable |
+| `<w:widowControl>`, `<w:keepNext>`, `<w:keepLines>` | the flag of that name; widow control is on unless the file, or a style, turns it off |
 | `<w:spacing w:line="400" w:lineRule="exact">` | `lineHeightPt: 20` |
 | `<w:spacing w:line="400" w:lineRule="atLeast">` | `minLineHeightPt: 20` |
 | `<w:pStyle w:val="1">` | `type: 'heading'`, map style ID to heading level |
@@ -456,13 +510,14 @@ not know, a picture or a table in the diagram leaves the paragraph as it was.
 
 | OOXML Property | Docs Table Field |
 |----------------|------------------|
-| `<w:tblGrid><w:gridCol w:w="N"/>` | `columnWidths` (normalize to proportions) |
+| `<w:tblGrid><w:gridCol w:w="N"/>` | `columnWidths` (shares of the text width of the last section) |
+| `<w:jc>`, `<w:tblInd>` | the table block's `marginLeft`; before Word 2013 mode the first cell's text, not the edge, lines up |
 | `<w:gridSpan w:val="2"/>` | `colSpan: 2` |
 | `<w:vMerge w:val="restart"/>` | `rowSpan` (count consecutive vMerge cells) |
 | `<w:vMerge/>` (continue) | `colSpan: 0` (covered cell) |
 | `<w:shd w:fill="E7E6E6"/>` | `style.backgroundColor: '#E7E6E6'` |
 | `<w:tcBorders>` | `style.borderTop/Right/Bottom/Left` |
-| `<w:tcMar>` left/right | `style.padding` (the larger; 4 px when absent) |
+| `<w:tcMar>`, `<w:tblCellMar>`, table style: left/right | `style.padding` (the larger; 108 twips when absent, as in Word) |
 | `<w:tcMar>`, `<w:tblCellMar>`, table style: top/bottom | `style.paddingY` (the larger; cell over table over style; 0 when absent, as in Word) |
 
 Row heights depend on the last line and on paragraph spacing inside cells: see
@@ -674,6 +729,7 @@ packages/docs/src/
     docx-header-footer.ts       # Which header and footer parts to show
     docx-notes.ts               # Footnotes and endnotes
     docx-page-breaks.ts         # Page breaks and sections
+    docx-columns.ts             # Multi-column sections as layout tables
     docx-style-map.ts           # OOXML → Docs style conversion
     units.ts                    # OOXML unit conversions (twips/EMUs/half-points → px/pt)
   export/

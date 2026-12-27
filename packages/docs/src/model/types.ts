@@ -158,10 +158,23 @@ export interface BlockStyle {
    * so their 0.9 means 1.08 em and must not get tighter.
    */
   tightLines?: boolean;
+  /**
+   * Lines may break inside a Korean word (Word's `w:wordWrap` off, its default
+   * for Korean documents). Without it only spaces break Korean text.
+   */
+  breakCjk?: boolean;
   marginTop: number;
   marginBottom: number;
   textIndent: number;
   marginLeft: number;
+  /** Space kept free right of the text, in px; negative lets it run wider. */
+  marginRight?: number;
+  /** At least two lines of the paragraph stay together at either end of a page. */
+  widowControl?: boolean;
+  /** The paragraph stays on the page of what follows it. */
+  keepNext?: boolean;
+  /** The paragraph is not split between pages. */
+  keepLines?: boolean;
 
   // ── Direct-formatting markers for the three style-owned spacing fields ────
   //

@@ -239,11 +239,12 @@ lookup into `font-metrics.data.ts`, which `packages/docs/scripts/build-font-metr
 generates from the font files — the browser's normal line height (`OS/2` typo
 metrics under `USE_TYPO_METRICS`, else `hhea`), 1.3× for CJK fonts, measured
 values for the fonts the rule misses (Roboto) — so the browser, Node pagination
-and PDF export agree regardless of web-font load timing. Unknown families take
-Arial's line. The lookup goes through `fontFamilyCandidates` (`fonts.ts`),
+and PDF export agree regardless of web-font load timing. Windows, Hangul and
+Office faces are listed there too, by Word's rule (`docs-docx-import-export.md`,
+"Fonts the reader lacks"). Unknown families take Arial's line, or 바탕's when
+the name is Korean. The lookup goes through `fontFamilyCandidates` (`fonts.ts`),
 the same alias and weight-suffix resolution the painter's font stack uses,
-so a stored `'Gothic A1 Bold'` or `'맑은 고딕'` sizes from the face that is
-drawn. The injected Korean glyph fallback is left out, so an unknown Latin
+so a stored `'Gothic A1 Bold'` sizes from the face that is drawn. The injected Korean glyph fallback is left out, so an unknown Latin
 family still takes Arial's line.
 
 Because the spacing sits below the content, a line also records

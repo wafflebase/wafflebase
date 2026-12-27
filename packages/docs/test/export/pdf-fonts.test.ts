@@ -23,6 +23,13 @@ const para = (text: string, style: any = {}, fontFamily?: string): Document => (
 });
 
 describe('scanFontsUsed', () => {
+  it('takes the serif Korean file for every serif Korean face', () => {
+    for (const family of ['바탕체', '함초롬바탕', '한양신명조', '바탕', 'Times']) {
+      expect(scanFontsUsed(para('한글', {}, family)).needsKRSerif, family).toBe(true);
+    }
+    expect(scanFontsUsed(para('한글', {}, '굴림')).needsKRSerif).toBe(false);
+  });
+
   it('detects no Korean for ASCII-only document', () => {
     const result = scanFontsUsed(para('Hello World'));
     expect(result.needsKR).toBe(false);

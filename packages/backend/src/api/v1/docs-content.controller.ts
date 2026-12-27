@@ -45,6 +45,7 @@ import {
   AUTHORED_SPACING_FIELDS,
   BLOCK_ALIGNMENTS,
   BLOCK_STYLE_NUMERIC_FIELDS,
+  BLOCK_STYLE_FLAGS,
   MAX_TABLE_COLUMNS,
   MAX_TABLE_NESTING_DEPTH,
   isBlockAlignment,
@@ -451,7 +452,7 @@ function assertValidBlockStyle(
   // than defaulted, which is what keeps older bodies falling back to the value
   // sentinel. Note this same function validates slides text-body blocks, where
   // the markers are inert but equally harmless.
-  for (const field of AUTHORED_SPACING_FIELDS) {
+  for (const field of [...AUTHORED_SPACING_FIELDS, ...BLOCK_STYLE_FLAGS]) {
     const value = style[field as string];
     if (value === undefined || value === null) continue;
     if (typeof value !== 'boolean') {

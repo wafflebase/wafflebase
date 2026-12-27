@@ -51,7 +51,11 @@ export const BLOCK_STYLE_NUMERIC_FIELDS = [
   'marginBottom',
   'textIndent',
   'marginLeft',
+  'marginRight',
 ] as const;
+
+/** The on/off block-style fields persisted as Tree attributes; absent is off. */
+export const BLOCK_STYLE_FLAGS = ['breakCjk', 'widowControl', 'keepNext', 'keepLines'] as const;
 
 /**
  * The three style-owned spacing fields and the boolean attribute that records
@@ -115,7 +119,8 @@ export function serializeBlockStyleAttrs(
   // the marker. Riding this serializer, which every writer already calls, makes
   // the clear impossible to forget. Cost: a materialized block carries three
   // redundant `"0"` attributes.
-  for (const field of AUTHORED_SPACING_FIELDS) {
+  // The flags share the encoding, and so the way to clear one.
+  for (const field of [...AUTHORED_SPACING_FIELDS, ...BLOCK_STYLE_FLAGS]) {
     const raw = style?.[field];
     if (raw === undefined || raw === null) continue;
     attrs[field] = raw ? '1' : '0';
@@ -192,6 +197,9 @@ export function parseBlockStyleAttrs(
   for (const field of AUTHORED_SPACING_FIELDS) {
     if (!(field in attrs)) continue;
     partial[field] = attrs[field] === '1';
+  }
+  for (const field of BLOCK_STYLE_FLAGS) {
+    if (attrs[field] === '1') partial[field] = true;
   }
   return normalizeBlockStyle(partial);
 }

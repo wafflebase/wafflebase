@@ -708,6 +708,8 @@ export function computeLayout(
           breakCjkBySyllable: opts?.breakCjkBySyllable,
           descentShare,
         },
+        0,
+        block.style.marginLeft,
       );
       // Merge per-table blockParentMap into document-level map
       for (const [k, v] of tableLayout.blockParentMap) {
@@ -885,7 +887,9 @@ export function layoutBlock(
   }
   // Measure all segments (word-level)
   const ruler = tabRuler(block);
-  const segments = measureSegments(inlines, measurer, breakCjkBySyllable, vertical, ruler !== undefined);
+  const segments = measureSegments(
+    inlines, measurer, breakCjkBySyllable || (block.style.breakCjk ? 'word' : false), vertical, ruler !== undefined,
+  );
 
   if (segments.length === 0) {
     // Empty block — one empty line
@@ -894,13 +898,14 @@ export function layoutBlock(
 
   const marginLeft = block.style.marginLeft ?? 0;
   const textIndent = block.style.textIndent ?? 0;
+  const textEnd = maxWidth - (block.style.marginRight ?? 0);
 
   // Word-wrap into lines
   const lines: LayoutLine[] = [];
   let currentRuns: LayoutRun[] = [];
   let lineWidth = 0;
   let lineStartX = marginLeft + textIndent;
-  let effectiveWidth = maxWidth - marginLeft - textIndent;
+  let effectiveWidth = textEnd - marginLeft - textIndent;
 
   const pushLine = () => {
     let width = joinSplitWords(currentRuns, lineStartX, measurer) ?? lineWidth;
@@ -913,7 +918,7 @@ export function layoutBlock(
     currentRuns = [];
     lineWidth = 0;
     lineStartX = marginLeft;
-    effectiveWidth = maxWidth - marginLeft;
+    effectiveWidth = textEnd - marginLeft;
   };
 
   const pushText = (seg: MeasuredSegment, breakAnywhere: boolean) => {
@@ -1279,7 +1284,7 @@ function assignFontRelativeLineHeights(
 function measureSegments(
   inlines: Inline[],
   measurer: TextMeasurer,
-  breakCjk: boolean,
+  breakCjk: boolean | 'word',
   vertical: VerticalGlyphs | undefined,
   tabs: boolean,
 ): MeasuredSegment[] {
@@ -1391,7 +1396,7 @@ function trimmedLength(text: string): number {
  * (`canBreakBefore`). Trailing spaces stay with their word, and each `\n` is
  * its own piece so `measureSegments` can tag it as a soft line break.
  */
-function splitWords(text: string, from: number, to: number, breakCjk: boolean): string[] {
+function splitWords(text: string, from: number, to: number, breakCjk: boolean | 'word'): string[] {
   const words: string[] = [];
   let start = from;
   for (let i = from + 1; i <= to; i++) {
@@ -1414,11 +1419,11 @@ function splitWords(text: string, from: number, to: number, breakCjk: boolean): 
  */
 export function lineAlignWidth(
   maxWidth: number,
-  style: { marginLeft?: number; textIndent?: number },
+  style: { marginLeft?: number; marginRight?: number; textIndent?: number },
   lineIndex: number,
 ): number {
   const indent = lineIndex === 0 ? (style.textIndent ?? 0) : 0;
-  return maxWidth - (style.marginLeft ?? 0) - indent;
+  return maxWidth - (style.marginLeft ?? 0) - (style.marginRight ?? 0) - indent;
 }
 
 /**

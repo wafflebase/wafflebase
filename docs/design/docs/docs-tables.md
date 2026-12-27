@@ -131,8 +131,11 @@ still renders. DOCX maps `w:val` both ways (`single`/`dotted`/`dashed`/
   "inside cell" vs "top-level".
 - **Proportional column widths.** `columnWidths` stores ratios (e.g.,
   `[0.3, 0.7]`). Pixel widths are computed at layout time as
-  `ratio × (contentWidth - totalBorderWidth)`, so tables scale with page
-  width and orientation.
+  `ratio × contentWidth`, so tables scale with page width and orientation.
+  They add up to 1 except in a table imported from DOCX, which keeps its
+  width and, as the table block's `marginLeft`, its place. That indent is part
+  of `columnXOffsets`; adding, removing and resizing columns keep the sum. A
+  reflowed document lays every table out as wide as the column.
 - **Independent cell borders.** Each cell has 4 sides. Adjacent shared
   edges pick the thicker/darker border (CSS `border-collapse`).
 - **Merged cell representation.** The top-left cell of a merged region
@@ -338,7 +341,10 @@ Hangul's, whose stored row heights are its own layout results:
 - A merged cell that is not top-aligned is painted centred across its
   span, so step 5c no longer grows its spanned rows line by line.
 
-Editor-authored and DOCX tables keep the editor's rules.
+Editor-authored and DOCX tables keep the editor's rules, but for a table with
+a stored `paddingY`, which only the DOCX import writes: its rows are as low as
+their content, and stored heights count before merged cells spread theirs, as
+in Word.
 
 ### Line placement
 

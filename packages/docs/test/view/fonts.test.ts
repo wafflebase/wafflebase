@@ -1,5 +1,5 @@
 import { describe, it, test, expect } from 'vitest';
-import { FontRegistry, isKoreanCapableFamily, resolveFontFamily, setSymbolFontLoader } from '../../src/view/fonts.js';
+import { FontRegistry, isKoreanCapableFamily, metricTwin, resolveFontFamily, setSubstituteFontLoader, setSymbolFontLoader } from '../../src/view/fonts.js';
 import { SYMBOL_FONT } from '../../src/model/symbol-font.js';
 
 describe('symbol fonts', () => {
@@ -18,13 +18,37 @@ describe('symbol fonts', () => {
   });
 });
 
-describe('FontRegistry', () => {
-  it('should resolve known Korean font to fallback chain', () => {
-    expect(resolveFontFamily('맑은 고딕')).toBe("'Malgun Gothic', 'Noto Sans KR', sans-serif");
+describe('fonts the reader lacks', () => {
+  it('paints Calibri and Cambria in open faces of the same widths, asked for once', () => {
+    const asked: string[] = [];
+    setSubstituteFontLoader((family) => asked.push(family));
+    expect(resolveFontFamily('Calibri')).toBe("'Calibri', 'Carlito', 'Arial', 'Noto Sans KR', sans-serif");
+    expect(resolveFontFamily('Calibri Light')).toContain("'Calibri Light', 'Calibri', 'Carlito'");
+    resolveFontFamily('Calibri');
+    expect(resolveFontFamily('Cambria')).toContain("'Cambria', 'Caladea'");
+    resolveFontFamily('Arial');
+    expect(asked).toEqual(['Carlito', 'Carlito', 'Caladea']);
+    expect(['Calibri Light', 'Cambria', 'Arial'].map(metricTwin)).toEqual(['Carlito', 'Caladea', undefined]);
+    setSubstituteFontLoader(() => {});
   });
 
-  it('should resolve HY헤드라인M to Noto Sans KR fallback', () => {
-    expect(resolveFontFamily('HY헤드라인M')).toBe("'Noto Sans KR', sans-serif");
+  it('paints Korean faces in the closest class and width', () => {
+    expect(resolveFontFamily('굴림')).toBe("'Gulim', 'Gothic A1', 'Noto Sans KR', sans-serif");
+    expect(resolveFontFamily('돋움체')).toContain("'DotumChe', 'Nanum Gothic Coding'");
+    expect(resolveFontFamily('바탕체')).toBe("'BatangChe', 'Noto Serif KR', serif");
+    // Not listed: told apart by name.
+    expect(resolveFontFamily('한양신명조')).toBe("'한양신명조', 'Noto Serif KR', serif");
+    expect(resolveFontFamily('HY중고딕')).toBe("'HY중고딕', 'Gothic A1', 'Noto Sans KR', sans-serif");
+  });
+});
+
+describe('FontRegistry', () => {
+  it('should resolve known Korean font to fallback chain', () => {
+    expect(resolveFontFamily('맑은 고딕')).toBe("'Malgun Gothic', 'Gothic A1', 'Noto Sans KR', sans-serif");
+  });
+
+  it('should resolve HY헤드라인M to a sans chain', () => {
+    expect(resolveFontFamily('HY헤드라인M')).toBe("'HYHeadLine M', 'Gothic A1', 'Noto Sans KR', sans-serif");
   });
 
   it('Latin sans family gets Korean fallback spliced before generic', () => {
@@ -63,7 +87,7 @@ describe('FontRegistry', () => {
     // 'Malgun Gothic' (which maps to a stack that already names Noto Sans KR).
     expect(resolveFontFamily('Noto Sans KR')).toBe("'Noto Sans KR', sans-serif");
     expect(resolveFontFamily('맑은 고딕')).toBe(
-      "'Malgun Gothic', 'Noto Sans KR', sans-serif",
+      "'Malgun Gothic', 'Gothic A1', 'Noto Sans KR', sans-serif",
     );
     // Sanity: Noto Sans KR appears exactly once.
     expect(
@@ -256,7 +280,7 @@ describe('isKoreanCapableFamily', () => {
     // a direct catalog hit. "Cambria" without a weight suffix resolves
     // through FONT_MAP['Cambria'] verbatim, not through the normalizer.
     expect(resolveFontFamily('Cambria')).toBe(
-      "'Cambria', 'Georgia', 'Noto Serif KR', serif",
+      "'Cambria', 'Caladea', 'Georgia', 'Noto Serif KR', serif",
     );
   });
 });

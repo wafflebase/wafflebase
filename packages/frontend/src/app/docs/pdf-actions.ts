@@ -17,7 +17,7 @@ export async function exportPdfAndDownload(
   metadata?: { title?: string; author?: string },
 ): Promise<void> {
   // Dynamic import keeps pdf-lib + fontkit out of the initial bundle.
-  const { PdfExporter, CanvasTextMeasurer } = await import("@wafflebase/docs");
+  const { PdfExporter, CanvasTextMeasurer, metricTwin } = await import("@wafflebase/docs");
   // Curated-font TTF URL map (small) — loaded alongside the exporter so the
   // resolver lets the PDF embed the real face for any curated Google Font.
   const { FONT_FILES } = await import(
@@ -31,7 +31,7 @@ export async function exportPdfAndDownload(
     imageFetcher: docsImageFetcher,
     metadata: { title: metadata?.title ?? title, author: metadata?.author },
     measurer: new CanvasTextMeasurer(),
-    fontResolver: (family) => FONT_FILES[family],
+    fontResolver: (family) => FONT_FILES[family] ?? FONT_FILES[metricTwin(family) ?? ""],
     onProgress,
   });
   downloadBlob(blob, safeFilename(title, "pdf"));

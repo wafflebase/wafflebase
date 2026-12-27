@@ -1,8 +1,8 @@
 import type { PageSetup } from '../model/types.js';
 import { getEffectiveDimensions } from '../model/types.js';
 import type { EditContext } from '../model/document.js';
-import type { DocumentLayout, LayoutLine, LayoutRun } from './layout.js';
-import { findRowSplitHeight } from './table-layout.js';
+import type { DocumentLayout, LayoutBlock, LayoutLine, LayoutRun } from './layout.js';
+import { canSplitAfter, findRowSplitHeight } from './table-layout.js';
 import { findPositionAtPixel } from './find-position-at-pixel.js';
 import { columnAt } from './flow-lines.js';
 import { Theme } from './theme.js';
@@ -76,6 +76,52 @@ export interface PaginatedLayout {
  */
 const MAX_ROW_PAGE_SPAN = 200;
 
+/** Most lines a `keepNext` paragraph moves whole; a longer one splits instead. */
+const MAX_KEPT_LINES = 3;
+
+/**
+ * Height from the top of block `index` that has to share a page: the lines its
+ * paragraph may not split after and, for `keepNext`, the start of what follows.
+ * 0 when nothing is asked for, or when no page could hold it.
+ */
+function heightKeptWith(blocks: LayoutBlock[], index: number, pageHeight: number): number {
+  /** Least height of a block's start. */
+  const start = ({ block, lines, layoutTable }: LayoutBlock): number => {
+    if (layoutTable) {
+      const height = layoutTable.rowHeights[0] ?? 0;
+      if (block.tableData?.rows[0]?.cantSplit) return height;
+      const firstLine = Math.max(0, ...(layoutTable.cells[0] ?? []).map((cell) => {
+        const [line] = cell.lines;
+        return line ? line.y + line.height : 0;
+      }));
+      return Math.min(height, firstLine);
+    }
+    let count = 1;
+    while (count < lines.length && !canSplitAfter(block, count, lines.length)) count++;
+    return lines.slice(0, count).reduce((sum, line) => sum + line.height, 0);
+  };
+  const { style, type } = blocks[index].block;
+  if (type === 'page-break' || !(style.keepNext || style.keepLines || style.widowControl)) return 0;
+
+  let height = 0;
+  for (let i = index; i < blocks.length && height <= pageHeight; i++) {
+    const { block, lines, spacing } = blocks[i];
+    const next = blocks[i + 1];
+    const whole = block.style.keepNext && lines.length <= MAX_KEPT_LINES
+      && next && next.block.type !== 'page-break' && block.type !== 'table';
+    if (!whole) {
+      height += start(blocks[i]);
+      break;
+    }
+    height += lines.reduce((sum, line) => sum + line.height, 0)
+      + (spacing?.marginBottom ?? block.style.marginBottom)
+      + (next.spacing?.marginTop ?? next.block.style.marginTop);
+  }
+  if (height <= pageHeight) return height;
+  const own = start(blocks[index]);
+  return own <= pageHeight ? own : 0;
+}
+
 export function paginateLayout(
   layout: DocumentLayout,
   pageSetup: PageSetup,
@@ -121,6 +167,9 @@ export function paginateLayout(
     // publishes `spacing`.
     const marginTop = lb.spacing?.marginTop ?? block.style.marginTop;
     const marginBottom = lb.spacing?.marginBottom ?? block.style.marginBottom;
+
+    const kept = isPageTop ? 0 : heightKeptWith(layout.blocks, bi, contentHeight);
+    if (kept > 0 && currentY + marginTop + kept > contentHeight) startNewPage();
 
     // Apply marginTop (skip at page top)
     if (!isPageTop) {
@@ -236,10 +285,25 @@ export function paginateLayout(
       }
     } else {
       for (let li = 0; li < lb.lines.length; li++) {
-        const line = lb.lines[li];
+        let line = lb.lines[li];
 
-        // Check if line fits on current page
-        if (currentY + line.height > contentHeight && !isPageTop) {
+        // Check if line fits on current page. A page break is a marker with
+        // no content of its own, so it never opens a page: that one would
+        // hold nothing but the marker.
+        if (
+          currentY + line.height > contentHeight && !isPageTop
+          && block.type !== 'page-break'
+        ) {
+          // Take along the lines this one may not be parted from. The first
+          // line of the block never moves: `heightKeptWith` saw to it.
+          let from = li;
+          while (from > 1 && !canSplitAfter(block, from, lb.lines.length)) from--;
+          const own = currentLines.length - (li - from);
+          if (from < li && canSplitAfter(block, from, lb.lines.length) && currentLines[own - 1]?.blockIndex === bi) {
+            currentLines.length = own;
+            li = from;
+            line = lb.lines[li];
+          }
           startNewPage();
         }
 

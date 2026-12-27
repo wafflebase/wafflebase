@@ -8,6 +8,7 @@ import { readRunExtras, RUN_EXTRAS } from '../model/run-extras.js';
 // keeps a payload from inventing a level.
 import { normalizeListLevel } from '../model/list-level.js';
 import { isListNumbering, normalizeListStart } from '../model/list-numbering.js';
+import { BLOCK_STYLE_FLAGS } from '../model/crdt-attrs.js';
 import { readDefaultTab, readTabStops } from '../model/tab-stops.js';
 // The bands the CRDT read boundaries apply to the same fields. This
 // sanitizer is the other *producer* of them, so it has to agree: a value it
@@ -219,7 +220,7 @@ function sanitizeBlockStyle(value: unknown): BlockStyle {
   const alignment = asOneOf(value.alignment, ALIGNMENTS);
   if (alignment !== undefined) style.alignment = alignment;
   const numericKeys = [
-    'marginTop', 'marginBottom', 'textIndent', 'marginLeft',
+    'marginTop', 'marginBottom', 'textIndent', 'marginLeft', 'marginRight',
   ] as const;
   for (const key of numericKeys) {
     const n = asNumber(value[key]);
@@ -242,6 +243,9 @@ function sanitizeBlockStyle(value: unknown): BlockStyle {
   const minLineHeightPt = normalizeLineHeightPt(asNumber(value.minLineHeightPt));
   if (minLineHeightPt !== undefined) style.minLineHeightPt = minLineHeightPt;
   if (value.tightLines === true) style.tightLines = true;
+  for (const flag of BLOCK_STYLE_FLAGS) {
+    if (value[flag] === true) style[flag] = true;
+  }
   // Authored-spacing markers ride the internal docs→docs payload too. Without
   // them, copying a paragraph whose leading was deliberately set to 1.5 (or a
   // Word-imported heading with `w:before="0"`) and pasting it elsewhere would
