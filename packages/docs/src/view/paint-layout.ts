@@ -1,6 +1,6 @@
 import { drawCropped } from '../model/image-crop.js';
 import type { Block, InlineStyle } from '../model/types.js';
-import { isMarkerCollapsed, listMarkerText, listMarkerX, markerFontSize } from '../model/list-geometry.js';
+import { isEmptyListItem, isMarkerCollapsed, listMarkerText, listMarkerX, markerFontSize } from '../model/list-geometry.js';
 import type { ColorResolver, StoredColor } from '../model/color.js';
 import { defaultColorResolver, resolveStoredColor, storedColorsEqual } from '../model/color.js';
 import type { DocumentLayout, LayoutBlock, LayoutLine, LayoutRun } from './layout.js';
@@ -10,11 +10,12 @@ import { Theme as DefaultTheme, type DocTheme, buildFont, ptToPx, lineBaselineY,
 import { lineTextX } from './bidi-line.js';
 import { tabLeaderText } from './tab-leader.js';
 import { bulletPictureBox } from './bullet-picture.js';
+import { listMarkerFont, type ListMarkerFont } from './list-marker.js';
 import { getOrLoadImage } from './image-cache.js';
 import { floatsInRegion, type PlacedFloat } from './floats.js';
 import { drawnPieces, uprightAdvance, uprightPlacement, type VerticalGlyphs } from './drawn-text.js';
-import { advanceWidth } from './measurer.js';
-import type { TextEffects } from '../model/run-extras.js';
+import { advanceWidth, setKerning } from './measurer.js';
+import { kerningOf, type TextEffects } from '../model/run-extras.js';
 import {
   exactUnderline, scriptShift, underlineSpans, underlineStrokes, wavePoints, type UnderlineKind,
 } from '../model/underline.js';
@@ -44,9 +45,10 @@ export interface PaintLayoutOpts {
    * on top of the painted text. `color` overrides
    * `theme.cursorColor` for this caret only — callers use it to track
    * the resolved text color at the cursor position (so a red run shows
-   * a red caret, a light run on a dark slide stays visible).
+   * a red caret, a light run on a dark slide stays visible). `blockId` is the
+   * paragraph it is in, whose list marker shows even while it is empty.
    */
-  cursor?: { x: number; y: number; height: number; visible: boolean; color?: string };
+  cursor?: { x: number; y: number; height: number; visible: boolean; color?: string; blockId?: string };
 
   /**
    * Optional selection rectangles in layout-local coordinates. Painted
@@ -185,7 +187,10 @@ export function paintLayout(
   }
 
   // 3. Per-block content — runs, list markers, list counters.
-  const listCounters = computeListCounters(layout.blocks.map((b) => b.block));
+  // The one being typed in is marked all the same.
+  const unmarked = (block: Block) =>
+    layout.skipsEmptyItems === true && isEmptyListItem(block) && block.id !== opts.cursor?.blockId;
+  const listCounters = computeListCounters(layout.blocks.map((b) => b.block).filter((b) => !unmarked(b)));
   const { silhouette, textPaint } = opts;
   const floats = floatsInRegion(blocks, originX, originY);
   const floatOpts = { requestRender: opts.requestRender };
@@ -199,7 +204,10 @@ export function paintLayout(
     // did, over exactly the same blocks. Letting it repaint per-run
     // rects on top of a coalesced band would re-band a translucent
     // highlight (words painted twice, inter-word gaps once).
-    paintBlock(ctx, lb, originX, originY, listCounters, theme, opts.requestRender, resolveColor, textPaint, opts.getImage, silhouette);
+    paintBlock(
+      ctx, lb, originX, originY, listCounters, theme, opts.requestRender, resolveColor, textPaint, opts.getImage, silhouette,
+      !unmarked(lb.block),
+    );
   }
 
   paintFloats(ctx, floats, false, 0, 0, floatOpts);
@@ -365,6 +373,7 @@ function paintBlock(
   textPaint: TextPaintResolver | undefined,
   getImage: ImageProvider = getOrLoadImage,
   silhouette?: SilhouettePainter,
+  marked = true,
 ): void {
   const block = lb.block;
   if (
@@ -398,15 +407,16 @@ function paintBlock(
 
     // List markers paint on the first line of each list-item block,
     // mirroring DocCanvas's body loop.
-    if (li === 0 && block.type === 'list-item' && !isMarkerCollapsed(block)) {
+    if (li === 0 && marked && block.type === 'list-item' && !isMarkerCollapsed(block)) {
       const right = line.markerRight;
       const markerX = right !== undefined
         ? lineX + right
-        : lineX + listMarkerX(block, lineTextX(line));
+        : lineX + listMarkerX(block, lineTextX(line), line.markerShift);
       const marker = listMarkerText(block, listCounters.get(block.id));
       const src = block.listKind === 'unordered' ? block.marker?.image?.src : undefined;
       renderListMarker(ctx, block, lineY, line.height, line.maxFontSizePx, markerX, marker, theme, resolveColor, line.baseline, {
         fromRight: right !== undefined,
+        font: listMarkerFont(block, theme.defaultFontSize),
         ...(typeof src === 'string' && src !== '' && {
           image: getImage(src, () => requestRender?.()) ?? null,
         }),
@@ -695,9 +705,10 @@ export function fillSpacedText(
   const letterPx = style.letterSpacing ? ptToPx(style.letterSpacing * scale) : 0;
   const wordPx = style.wordSpacing ? ptToPx(style.wordSpacing * scale) : 0;
   const charScale = style.charScale ?? 1;
+  const kerning = kerningOf(style);
   const pieces = drawnPieces(text, style, vertical);
   if (!pieces) {
-    fillTextSpaced(ctx, text, x, y, letterPx, wordPx, charScale, mode);
+    fillTextSpaced(ctx, text, x, y, letterPx, wordPx, charScale, mode, kerning);
     return;
   }
   const fontPt = (style.fontSize ?? DefaultTheme.defaultFontSize) * scale;
@@ -718,8 +729,9 @@ export function fillSpacedText(
     } else {
       // Measured before drawing: the spacings are not on the context here.
       const last = i === pieces.length - 1;
+      if (kerning) setKerning(ctx, kerning);
       const advance = last ? 0 : advanceWidth(ctx.measureText(piece.text).width, piece.text, spacing);
-      fillTextSpaced(ctx, piece.text, penX, y, letterPx, wordPx, charScale, mode);
+      fillTextSpaced(ctx, piece.text, penX, y, letterPx, wordPx, charScale, mode, kerning);
       penX += advance;
     }
     if (ownFont) setFont(1);
@@ -755,7 +767,9 @@ function fillTextSpaced(
   wordPx: number,
   charScale: number,
   mode: 'fill' | 'stroke',
+  kerning: ReturnType<typeof kerningOf>,
 ): void {
+  if (kerning) setKerning(ctx, kerning);
   const spaced = ctx as CanvasRenderingContext2D & { letterSpacing: string; wordSpacing: string };
   // The transform scales the spacings too; they are absolute, so undo it.
   if (letterPx) spaced.letterSpacing = `${letterPx / charScale}px`;
@@ -769,7 +783,8 @@ function fillTextSpaced(
     ctx[`${mode}Text`](text, 0, 0);
     ctx.restore();
   }
-  if (letterPx) spaced.letterSpacing = '0px';
+  if (kerning) setKerning(ctx, undefined);
+  else if (letterPx) spaced.letterSpacing = '0px';
   if (wordPx) spaced.wordSpacing = '0px';
 }
 
@@ -1014,6 +1029,8 @@ export function renderListMarker(
     fromRight?: boolean;
     /** The bullet picture, `null` while it loads. */
     image?: ReturnType<ImageProvider>;
+    /** Drawn in instead of the marker's own font. */
+    font?: ListMarkerFont;
   } = {},
 ): void {
   // `block.marker` carries authored marker style (PPTX `<a:buFont>` /
@@ -1041,7 +1058,7 @@ export function renderListMarker(
     ctx.drawImage(opts.image, left, baselineY - box.height, box.width, box.height);
     return;
   }
-  ctx.font = buildFont(fontSize, fontFamily, false, false);
+  ctx.font = buildFont(opts.font?.sizePt ?? fontSize, opts.font?.family ?? fontFamily, opts.font?.bold, opts.font?.italic);
   ctx.fillStyle = resolveStoredColor(resolveColor, colorSource) ?? theme.defaultColor;
   if (!opts.fromRight) {
     ctx.fillText(markerText, markerX, baselineY);

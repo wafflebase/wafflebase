@@ -75,6 +75,7 @@ editors; Slides is the driving surface.
 | Full library | ~1,900-family `FONT_CATALOG_FULL`, dynamic-imported for the dialog | `font-catalog.full.ts`, `font-catalog-full-loader.ts` |
 | Bootstrap load | One Google Fonts CSS `<link>` built from the **`eager`** entries only | `buildGoogleFontsHref()` `font-catalog.ts:102` |
 | Lazy load | `ensureFontLink(family, weights)` injects a per-family CSS `<link>` on demand | `font-catalog.ts:142` |
+| Fonts of an open document | `setUsedFontLoader`: the first use of a family in `resolveFontFamily` loads it if the catalog serves it, then the editors repaint | `fonts.ts`, `font-catalog.ts` |
 | Runtime load | `FontRegistry.ensureFont()` → `document.fonts.load()` → re-layout | `fonts.ts` |
 | Fallback chain | `resolveFontFamily()` maps family → CSS stack, injects Noto KR for Hangul | `fonts.ts` |
 | Prefetch | Picker item `onPointerEnter` → `onPrefetch` → `ensureFontLink` | `font-family-picker.tsx` |
@@ -85,6 +86,61 @@ The two original structural limits — a **closed hardcoded catalog** and a
 been removed: the catalog is generated data, and the bootstrap link now
 covers only the small `eager` set while the long tail lazy-loads via
 `ensureFontLink`.
+
+### Fonts the reader lacks
+
+`FONT_MAP` (`packages/docs/src/view/fonts.ts`) paints a font the reader lacks
+in one of the same width, so lines break where PowerPoint broke them. The
+stored name never changes, and an installed font always comes first.
+
+Ratio of the painted width to the saved one, from 11 strings per font set in
+the font file a deck embeds or, where marked, from `wrap="none"` boxes, whose
+saved width is that of the text in PowerPoint:
+
+| Named | Painted | Ratio | Before |
+| --- | --- | --- | --- |
+| Corbel | Carlito | 1.00 | 1.11 (Noto Sans KR) |
+| Consolas | Anonymous Pro | 1.00 | 1.09 (0.60 em against 0.55) |
+| Arial Black (9 boxes) | Archivo Black | 1.00 | 0.83 |
+| Helvetica Neue | Arial | 1.00 | 1.03 |
+| 나눔바른고딕 | IBM Plex Sans KR | 1.00 | 1.02, Light 1.08 (19 boxes) |
+| 나눔고딕, 나눔명조, 배달의민족 주아 and 도현 | Nanum Gothic, Nanum Myeongjo, Jua, Do Hyeon | same design | |
+
+Some stand-ins are **faces of our own** (`derivedFace`). CSS cannot ask for one
+weight or one scale of a family inside a list of families, so the frontend takes
+the rules of an open family from its Google stylesheet and registers them under
+a private name with `size-adjust`, or for one weight only
+(`derived-face-css.ts`). The files are the same ones, so nothing is fetched
+twice, and nothing at all until a document names such a font. For the weights in
+the bootstrap stylesheet that one is read again from the browser's cache.
+
+| Named | Painted | Widths |
+| --- | --- | --- |
+| 굴림, 돋움, 함초롬돋움, unlisted HY…, 한양…, 휴먼…, 한컴… | Gothic A1, syllables scaled to 1 em, space to 0.333 em | those of the font in PowerPoint's PDFs |
+| 맑은 고딕 | the same Hangul; Latin, digits and signs of Open Sans at 96 %, space 0.352 em | " ; 2 to 3 % a letter |
+| HY견고딕, HY헤드라인M, other 견고딕 and headline names | Gothic A1 ExtraBold, as above | " |
+| HY견명조 | Noto Serif KR Black | by name only: no deck with it |
+| Calibri Light | Open Sans Light at 89.8 % | 2 % a letter, 0.6 % a line |
+
+Calibri Light: Carlito fits its widths better (0.3 % a letter at 98.8 %) but has no
+light weight; Lato Light, which Carlito comes from, is off by 3.3 % a letter and
+12 % in capitals. Of 691 sans families in Google Fonts none with a light weight
+is much closer than Open Sans.
+
+An unlisted Korean sans of another maker is painted in Noto Sans KR (0.92 em a
+syllable). PowerPoint puts 맑은 고딕, 1 em, in place of a font it lacks itself, so
+a deck saved without its font comes out narrow here.
+
+**A weight in the name** ("Poppins SemiBold", "Roboto Light", "나눔고딕
+ExtraBold"): the chain is the name as it is, that weight of the family from the
+catalog, then the plain family. If the family has no such weight ("Bebas Neue
+Bold"), the plain one is loaded. Bold text in such a face is emboldened by the
+browser up to Medium and painted as it is from SemiBold on, as PowerPoint does.
+
+Line height stays that of before (`font-metrics.ts`), or stored documents would
+move. Docs PDF export embeds the Latin stand-ins (`metricTwin`; Carlito for Calibri
+Light); Hangul there is always Noto KR, so it is narrower than its line. The backend preview has its own fonts and estimated widths.
+Not covered, for lack of known widths: Tw Cen MT, Gill Sans MT, Yu Gothic UI.
 
 ### License model (why "everything in Google Fonts is usable")
 
@@ -290,7 +346,10 @@ other widths, so lines wrap differently than in PowerPoint.
 `italic`, `boldItalic`). A part is an EOT container whose last `FontDataSize`
 bytes are the font; a bare TrueType/OpenType file is accepted too. The bytes
 are untrusted, so every offset is checked. XOR-encrypted and MTX-compressed EOTs
-are unpacked (`mtx.ts`, after the W3C MicroType Express submission). A font whose
+are unpacked (`mtx.ts`, after the W3C MicroType Express submission). A font that
+does not add up that way is read once more, taking a composite glyph that flags
+a program and is followed by another glyph as having none; it is used only when
+every pushed value and byte of code is then accounted for. A font whose
 OS/2 table is missing or forbids embedding is skipped. Only typefaces the deck uses are uploaded, once per part. A
 face that is skipped, or whose upload fails, counts as `skippedFonts` in the
 `ImportReport` and never aborts the import.
@@ -298,9 +357,12 @@ face that is skipped, or whose upload fails, counts as `skippedFonts` in the
 **Model.** `meta.fonts?: { family, src, weight?, style? }[]`, capped at 64.
 `family` is the declared typeface, which is what text runs reference; the
 file's internal name may differ. PowerPoint does not embolden a face that is
-itself a weight ("X Bold", or an OS/2 weight other than 400), but a browser
-would, so such a face is registered for `1 1000`. A plain regular face stays
-normal, so the Bold button still shows bold.
+bold by itself ("X Bold", or an OS/2 weight of 600 or more), but a browser
+would, so such a face is registered for `1 1000`. A lighter face stays normal:
+PowerPoint emboldens it, "X Light" too, by a stroke of 1/35 em, about what
+browsers do. On macOS the difference looks smaller, because the system thickens
+regular text and not emboldened text. A bold part with the same bytes as
+the plain one, which Google Slides writes, is left out for the same reason.
 
 **Storage.** `POST /fonts` (session required) and `GET /fonts/:id` (public)
 sit in the image module and share its bucket. The CLI uploads through

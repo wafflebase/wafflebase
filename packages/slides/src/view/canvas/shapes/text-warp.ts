@@ -16,7 +16,8 @@ import { drawTextWarp, textWarpAdjustments, type Pen } from './preset';
  * - two paths: the ink of the whole block goes between them, across by arc
  *   length, down along the line that joins them;
  * - an even number: pairs of paths, a line of text to each;
- * - one, and the three of `textButton`: glyphs stand on the path, unbent.
+ * - one, and the three of `textButton`: glyphs stand on the path, unbent. Here
+ *   PowerPoint differs from Word, and this follows PowerPoint: see `followTrack`.
  */
 
 /** A stored warp, checked. `undefined` ⇒ plain text. */
@@ -25,6 +26,10 @@ export function readTextWarp(value: unknown): TextWarp | undefined {
   if (typeof preset !== 'string' || !textWarpAdjustments(preset)) return undefined;
   return { preset, ...(Array.isArray(adjustments) ? { adjustments } : {}) };
 }
+
+/** Warps with a single path per line, on which text goes on as far as it is long: it does not wrap at the box. */
+const ON_A_PATH: ReadonlySet<string> = new Set(['textArchUp', 'textArchDown', 'textCircle', 'textButton']);
+export const warpWraps = ({ preset }: TextWarp): boolean => !ON_A_PATH.has(preset);
 
 /** What a run's glyphs cover, in the coordinates of its line; see docs' `runInk`. */
 export type RunInk = { left: number; right: number; top: number; bottom: number };
@@ -78,10 +83,6 @@ class Track {
     const [p, q] = [points[lo], points[lo + 1]];
     const t = (s - at0[lo]) / (at0[lo + 1] - at0[lo] || 1);
     return { x: p.x + t * (q.x - p.x), y: p.y + t * (q.y - p.y), angle: Math.atan2(q.y - p.y, q.x - p.x) };
-  }
-
-  scaled(k: number, c: Point): Track {
-    return new Track(this.points.map(({ x, y }) => ({ x: c.x + k * (x - c.x), y: c.y + k * (y - c.y) })));
   }
 }
 
@@ -256,21 +257,23 @@ function triangleMap([a, b, c]: [Point, Point, Point], [p, q, r]: [Point, Point,
   return { a: ma, b: mb, c: mc, d: md, e: me, f: mf };
 }
 
-/** How far inside the path a baseline runs, in ems; docx4j's fit to Word. */
-const PATH_ABOVE_BASELINE = 0.145;
+/** How far under the path a baseline runs, in ems: measured in PowerPoint, on six paths and at two sizes. */
+const PATH_ABOVE_BASELINE = 0.186;
 
 /**
- * Glyphs on a path, whole and turned to it, as docx4j measured of Word: the
- * path is drawn in about the box's middle to make room for the text, which
- * shrinks with it, or more when it is longer than its share of the curve. On
- * the arc of an ellipse it may go on past the ends: around all of a `circle`,
- * half of an `arch`.
+ * Glyphs on a path, whole and turned to it. In PowerPoint they keep their size
+ * and the path is where the preset has it, so that text stands out of the box.
+ * (Word draws the path in and shrinks the text with it.) Text longer than its
+ * share of the curve shrinks to it, as docx4j measured of Word. On the arc of
+ * an ellipse it may go on past the ends: around all of a `circle`, half of an
+ * `arch`.
  */
 function followTrack(lines: InkedLine[], track: Track, { w, h }: FrameSize, arc?: 'arch' | 'circle'): WarpGlyph[] {
   const texts = lines.map(({ block, line, y, ink }) => {
     const glyphs = lineGlyphs(line);
-    const lead = glyphs[0]?.x ?? 0;
-    const last = glyphs[glyphs.length - 1];
+    // Spaces at the ends count as well.
+    const lead = line.runs[0]?.x ?? 0;
+    const last = line.runs[line.runs.length - 1];
     const size = line.maxFontSizePx ?? 0;
     const baseline = line.baseline ?? (line.height + size * 0.8) / 2;
     const { alignment } = block.block.style ?? {};
@@ -285,19 +288,17 @@ function followTrack(lines: InkedLine[], track: Track, { w, h }: FrameSize, arc?
   const widest = Math.max(0, ...texts.map((t) => t.width));
   if (!(track.length > 0 && widest > 0)) return [];
   const center = { x: w / 2, y: h / 2 };
-  const side = Math.max(w, h);
-  const k = side / (side + 2 * texts.reduce((sum, t) => sum + t.bottom - t.top, 0));
-  const reach = k * track.length;
-  let curve = track.scaled(k, center);
+  const reach = track.length;
+  let curve = track;
   let room = curve.length;
   if (arc) {
     const [start, middle] = [track.at(0), track.at(0.5)];
     const turn = Math.atan2(middle.y - center.y, middle.x - center.x) - Math.atan2(start.y - center.y, start.x - center.x);
-    curve = wholeEllipse(center, (k * w) / 2, (k * h) / 2, track);
+    curve = wholeEllipse(center, w / 2, h / 2, track);
     const half = Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn)));
-    room = arc === 'circle' ? curve.length : Math.min(curve.length / 2, half * k * w);
+    room = arc === 'circle' ? curve.length : Math.min(curve.length / 2, half * w);
   }
-  const s = Math.min(k, room / widest);
+  const s = Math.min(1, room / widest);
   const total = curve.length;
   const middle = curve.at(0.5);
   // Lines stack away from the ellipse's middle: the last is the innermost, but where the glyphs' tops point there.

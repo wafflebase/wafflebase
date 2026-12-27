@@ -281,6 +281,12 @@ describe('EMF+ records', () => {
     const { svg } = await play([both, rect]);
     expect(svg).toContain('M0 0L9 0');
   });
+
+  it('plays them after all when the plain records draw nothing', async () => {
+    const records = join([plus(0x4001, 1, V2, i32(0, 96, 96)), plus(0x400a, 0x8000, RED_BRUSH, i32(1), box)]);
+    const { svg } = await play([emr(70, i32(4 + records.length, 0x2b464d45), records)]);
+    expect(svg).toContain('fill="#ff0000"');
+  });
 });
 
 describe('WMF records', () => {

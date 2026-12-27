@@ -20,9 +20,19 @@ const SILENT = new Set([
 /**
  * Play an enhanced metafile ([MS-EMF]) into an SVG. `undefined` when it draws
  * nothing we can. EMF+ records are played when there are no plain ones beside
- * them that say the same.
+ * them that say the same, or when those draw nothing.
  */
 export async function playEmf(file: Uint8Array, nesting = 0): Promise<Drawing | undefined> {
+  const seen = { dual: false };
+  return (await playRecords(file, nesting, seen, false)) ?? (seen.dual ? playRecords(file, nesting, seen, true) : undefined);
+}
+
+async function playRecords(
+  file: Uint8Array,
+  nesting: number,
+  seen: { dual: boolean },
+  preferPlus: boolean,
+): Promise<Drawing | undefined> {
   const view = new DataView(file.buffer, file.byteOffset, file.byteLength);
   const i32 = (at: number): number => view.getInt32(at, true);
   const [device, mm] = [[i32(72), i32(76)], [i32(80), i32(84)]];
@@ -33,7 +43,7 @@ export async function playEmf(file: Uint8Array, nesting = 0): Promise<Drawing | 
   const [l, t, r, b] = frame[2] > frame[0] && frame[3] > frame[1] ? frame : [bounds[0], bounds[1], bounds[2] + 1, bounds[3] + 1];
   if (!(r > l && b > t)) return undefined;
 
-  const player = new EmfPlayer(new Gdi({ l, t, r, b }, perMm), nesting);
+  const player = new EmfPlayer(new Gdi({ l, t, r, b }, perMm), nesting, seen, preferPlus);
   for (let at = 0, count = 0; at + 8 <= file.length; count++) {
     const size = view.getUint32(at + 4, true);
     if (count >= MAX_RECORDS || player.gdi.full) {
@@ -62,7 +72,12 @@ class EmfPlayer {
   private record!: DataView;
   /** Plays the EMF+ records of a file that has only those. */
   plus?: EmfPlusPlayer;
-  constructor(readonly gdi: Gdi, private readonly nesting: number) {}
+  constructor(
+    readonly gdi: Gdi,
+    private readonly nesting: number,
+    private readonly seen: { dual: boolean },
+    private readonly preferPlus: boolean,
+  ) {}
 
   private i32 = (at: number): number => this.record.getInt32(at, true);
   private u32 = (at: number): number => this.record.getUint32(at, true);
@@ -324,7 +339,9 @@ class EmfPlayer {
     if (record.byteLength < 20 || record.getUint32(12, true) !== 0x2b464d45) return;
     if (!this.plus) {
       // EmfPlusHeader, whose flag says whether plain records follow too.
-      if (record.getUint16(16, true) !== 0x4001 || record.getUint16(18, true) & 1) return;
+      if (record.getUint16(16, true) !== 0x4001) return;
+      if (record.getUint16(18, true) & 1) this.seen.dual = true;
+      if (this.seen.dual && !this.preferPlus) return;
       this.plus = new EmfPlusPlayer(this.gdi, this.nesting);
     }
     const size = Math.min(record.getUint32(8, true) - 4, record.byteLength - 16);

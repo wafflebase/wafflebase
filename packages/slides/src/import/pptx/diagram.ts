@@ -129,9 +129,9 @@ function prepare(
 const INSETS = { lIns: 91440, tIns: 45720, rIns: 91440, bIns: 45720 } as const;
 
 /**
- * `<dsp:txXfrm>` gives the text a box of its own. One turned like the shape is
- * the shape's text box with other insets; for any other the text becomes a
- * shape of its own.
+ * `<dsp:txXfrm>` gives the text a box of its own, turned relative to the
+ * shape. One not turned is the shape's text box with other insets; for any
+ * other the text becomes a shape of its own.
  */
 function placeText(sp: Element, idOffset: number): void {
   const box = child(sp, 'txXfrm');
@@ -143,7 +143,7 @@ function placeText(sp: Element, idOffset: number): void {
   const emu = { sx: 1, sy: 1 };
   const [shape, text] = [parseXfrm(xfrm, emu), parseXfrm(box, emu)];
   const doc = sp.ownerDocument;
-  const turned = Math.abs(shape.rotation - text.rotation) > 1e-3;
+  const turned = Math.abs(text.rotation) > 1e-3;
   const bodyPr = child(txBody, 'bodyPr');
   if (!turned && !shape.flipH && !shape.flipV && bodyPr) {
     const geometry = child(spPr, 'prstGeom');
@@ -172,7 +172,9 @@ function placeText(sp: Element, idOffset: number): void {
   clone.removeChild(child(clone, 'spPr')!);
   const props = doc.createElementNS(NS.A, 'a:spPr');
   const own = doc.createElementNS(NS.A, 'a:xfrm');
-  for (const name of ['rot', 'flipH', 'flipV']) {
+  const rot = (attrInt(xfrm, 'rot') ?? 0) + (attrInt(box, 'rot') ?? 0);
+  if (rot) own.setAttribute('rot', String(rot));
+  for (const name of ['flipH', 'flipV']) {
     const value = attr(box, name);
     if (value !== undefined) own.setAttribute(name, value);
   }

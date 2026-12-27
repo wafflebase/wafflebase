@@ -98,6 +98,20 @@ describe('drawImageElement', () => {
     expect(ctx.drawImage.mock.invocationCallOrder[0]).toBeLessThan(ctx.stroke.mock.invocationCallOrder[0]);
   });
 
+  it('keeps a line around the picture off it', () => {
+    const { seen } = draw({ stroke: { ...stroke, align: 'outside' } });
+    expect(seen).toEqual([expect.objectContaining({ width: 6 })]);
+    expect(rects).toContainEqual([-3, -3, 46, 26]);
+  });
+
+  it('draws nothing in a frame without area', () => {
+    const ctx = createCtxSpy();
+    const seen = recordStrokes(ctx);
+    expect(drawImageElement(asCtx(ctx), { w: 0, h: 0 }, { src: 'ready', stroke }, defaultLight, () => {})).toBe(true);
+    expect(seen).toEqual([]);
+    expect(ctx.drawImage).not.toHaveBeenCalled();
+  });
+
   it('outlines the clip, outside the clip region so its outer half shows', () => {
     const { ctx, seen } = draw({ clip: { kind: 'ellipse' } });
     expect(seen).toHaveLength(1);

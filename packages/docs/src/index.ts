@@ -271,7 +271,7 @@ export type { SpellChecker, Lang, Script } from './spell/spell-checker.js';
 export { isSafeUrl, normalizeLinkUrl } from './view/url-detect.js';
 export { computeScaleFactor, MOBILE_PADDING, type DocZoom } from './view/scale.js';
 export type { LayoutTable, LayoutTableCell } from './view/table-layout.js';
-export { resolveFontFamily, isKoreanCapableFamily, setSymbolFontLoader, setSubstituteFontLoader, metricTwin, SUBSTITUTE_FONTS, FontRegistry } from './view/fonts.js';
+export { resolveFontFamily, isKoreanCapableFamily, setSymbolFontLoader, setUsedFontLoader, metricTwin, derivedFace, type DerivedFace, SUBSTITUTE_FONTS, FontRegistry } from './view/fonts.js';
 // Lets a shared-link mount append its `?token=` to workspace image URLs at
 // render time (see `setImageUrlResolver`'s comment in `view/image-cache.ts`).
 export { getOrLoadImage, setImageUrlResolver } from './view/image-cache.js';
@@ -317,7 +317,8 @@ export { PdfFonts, scanFontsUsed } from './export/pdf-fonts.js';
 export type { PdfFontKey, PdfFontsOptions, FontUsage } from './export/pdf-fonts.js';
 export { WAFFLEDOCS_MIME, deserializeClipboard } from './view/clipboard.js';
 export { withFontFace } from './model/font-face.js';
-export { authoredMarginLeft, isMarkerCollapsed, listMarkerText, listMarkerX, markerFontSize } from './model/list-geometry.js';
+export { authoredMarginLeft, isEmptyListItem, isMarkerCollapsed, listMarkerText, listMarkerX, markerFontSize } from './model/list-geometry.js';
+export { listMarkerFont } from './view/list-marker.js';
 export { isListNumbering, normalizeListStart, MAX_LIST_START } from './model/list-numbering.js';
 export { DEFAULT_TAB_PX, readDefaultTab, readTabStops, scaleTabStops } from './model/tab-stops.js';
 export type { TabAlign, TabLeader, TabStop } from './model/tab-stops.js';

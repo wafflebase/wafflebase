@@ -634,7 +634,7 @@ export function initializeTextBox(opts: TextBoxEditorOptions): TextBoxEditorAPI 
     // Caret color follows the resolved text color at the cursor position
     // so the caret stays readable on deck themes where `Theme.cursorColor`
     // (docs light/dark mode) does not match the slide background.
-    let cursorOpt: { x: number; y: number; height: number; visible: boolean; color?: string } | undefined;
+    let cursorOpt: { x: number; y: number; height: number; visible: boolean; color?: string; blockId?: string } | undefined;
     const cursorPixel = cursor.getPixelPosition(paginatedLayout, layout, measurer, contentWidth);
     if (cursorPixel) {
       const cursorBlock = doc.findBlock(cursor.position.blockId);
@@ -650,6 +650,7 @@ export function initializeTextBox(opts: TextBoxEditorOptions): TextBoxEditorAPI 
         height: cursorPixel.height,
         visible: cursorPixel.visible && focused,
         color: cursorColor,
+        blockId: cursor.position.blockId,
       };
     }
 

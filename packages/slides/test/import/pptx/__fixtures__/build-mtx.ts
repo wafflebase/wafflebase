@@ -129,19 +129,23 @@ export function packMtx(tables: Uint8Array, pushed: number[], code: number[], ru
 
 /**
  * The first stream of a font with an empty glyph, a triangle whose program
- * pushes two values, and a composite of it. `sound` is the glyphs as TrueType.
+ * pushes two values, and a composite of it. With `bare`, two composites come
+ * first that flag a program and have none: another composite follows one, and
+ * the triangle the other.
  */
-export function buildCompactFont(): { tables: Uint8Array; points: number[][] } {
+export function buildCompactFont(bare = false): { tables: Uint8Array; points: number[][] } {
   const head = new Uint8Array(54);
-  const maxp = Uint8Array.from([0, 1, 0, 0, 0, 3]);
+  const maxp = Uint8Array.from([0, 1, 0, 0, 0, bare ? 5 : 3]);
   const os2 = buildSfnt().subarray(28);
   const cvt = [0, 4, 10, 238, 0xff, 0x00, 249, 5, 240, 1];
   const points = [[0, 0], [300, 0], [300, -700]];
   const glyf = [
     [0, 0],
-    // One contour, 2 pushed, 1 of code, ends at point 2; then flags and steps:
-    // (0, +0), (+300, 0) off the curve, (0, -700).
-    [0, 1, 2, 1, 2, 1, 0x80 | 13, 4, 0, 44, 188],
+    ...(bare ? [1, 2].map(() => [0xff, 0xff, 0, 0, 0xfd, 0x44, 1, 44, 0, 0, 1, 2, 0, 3, 5, 6]) : []),
+    // One contour that ends at point 2, flags and steps: (0, +0), (+300, 0) off
+    // the curve, (0, -700). Then the program: 2 pushed, 1 of code. The order is
+    // that of fonts PowerPoint embeds; do not derive it from the reader.
+    [0, 1, 2, 1, 0x80 | 13, 4, 0, 44, 188, 2, 1],
     [0xff, 0xff, 0, 0, 0xfd, 0x44, 1, 44, 0, 0, 0, 2, 0, 1, 5, 6],
   ].flat();
   const parts: Array<[string, Uint8Array]> = [

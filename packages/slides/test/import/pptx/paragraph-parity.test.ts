@@ -255,7 +255,7 @@ it('stores a right-to-left table as the mirrored one', async () => {
     `<a:tc ${attrs}><a:txBody><a:bodyPr/><a:p><a:r><a:t>${text}</a:t></a:r></a:p></a:txBody><a:tcPr>${tcPr}</a:tcPr></a:tc>`;
   const line = '<a:lnL w="12700"><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:lnL>';
   const [table] = (await parseTable(
-    el(`<p:graphicFrame><a:graphic><a:graphicData><a:tbl><a:tblPr rtl="1"/>
+    el(`<p:graphicFrame><a:graphic><a:graphicData><a:tbl><a:tblPr rtl="1"><a:tableStyleId>{2D5ABB26-0587-4C30-8999-92F81FD0307C}</a:tableStyleId></a:tblPr>
       <a:tblGrid><a:gridCol w="100"/><a:gridCol w="200"/><a:gridCol w="300"/></a:tblGrid>
       <a:tr h="100">${cell('A', '', line)}${cell('B')}${cell('C')}</a:tr>
       <a:tr h="100">${cell('AB', 'gridSpan="2"')}${cell('', 'hMerge="1"')}${cell('C')}</a:tr>

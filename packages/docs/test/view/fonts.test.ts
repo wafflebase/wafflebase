@@ -1,5 +1,6 @@
 import { describe, it, test, expect } from 'vitest';
-import { FontRegistry, isKoreanCapableFamily, isSerifFamily, metricTwin, resolveFontFamily, setSubstituteFontLoader, setSymbolFontLoader } from '../../src/view/fonts.js';
+import { derivedFace, FontRegistry, isKoreanCapableFamily, isSerifFamily, metricTwin, resolveFontFamily, setUsedFontLoader, setSymbolFontLoader } from '../../src/view/fonts.js';
+import { withFontFace } from '../../src/model/font-face.js';
 import { SYMBOL_FONT } from '../../src/model/symbol-font.js';
 
 describe('symbol fonts', () => {
@@ -21,34 +22,115 @@ describe('symbol fonts', () => {
 describe('fonts the reader lacks', () => {
   it('paints Calibri and Cambria in open faces of the same widths, asked for once', () => {
     const asked: string[] = [];
-    setSubstituteFontLoader((family) => asked.push(family));
+    setUsedFontLoader((family) => {
+      if (/^(?:Carlito|Caladea|Wafflebase .*)$/.test(family)) asked.push(family);
+    });
     expect(resolveFontFamily('Calibri')).toBe("'Calibri', 'Carlito', 'Arial', 'Noto Sans KR', sans-serif");
-    expect(resolveFontFamily('Calibri Light')).toContain("'Calibri Light', 'Calibri', 'Carlito'");
+    expect(resolveFontFamily('Calibri Light')).toContain("'Calibri Light', 'Wafflebase Calibri Light', 'Calibri', 'Carlito'");
     resolveFontFamily('Calibri');
     expect(resolveFontFamily('Cambria')).toContain("'Cambria', 'Caladea'");
     resolveFontFamily('Arial');
-    expect(asked).toEqual(['Carlito', 'Carlito', 'Caladea']);
+    expect(asked).toEqual([
+      'Carlito', 'Wafflebase Calibri Light', 'Carlito', 'Caladea',
+    ]);
     expect(['Calibri Light', 'Cambria', 'Arial'].map(metricTwin)).toEqual(['Carlito', 'Caladea', undefined]);
-    setSubstituteFontLoader(() => {});
+    setUsedFontLoader(() => {});
+  });
+
+  it('keep a stand-in when a document names a font like it', () => {
+    resolveFontFamily('Malgun Gothic Bold');
+    const before = derivedFace('Wafflebase Gothic 700');
+    expect(before).toBeDefined();
+    resolveFontFamily('Gothic Bold');
+    expect(derivedFace('Wafflebase Gothic 700')).toEqual(before);
+  });
+
+  it('are not asked for a weight the document embeds', () => {
+    const asked: string[] = [];
+    setUsedFontLoader((family) => asked.push(family));
+    resolveFontFamily(withFontFace('Montserrat SemiBold', 'Deck face'));
+    expect(asked.filter((family) => family.includes('Montserrat'))).toEqual([]);
+    setUsedFontLoader(() => {});
   });
 
   it('paints Korean faces in the closest class and width', () => {
-    expect(resolveFontFamily('굴림')).toBe("'Gulim', 'Gothic A1', 'Noto Sans KR', sans-serif");
+    expect(resolveFontFamily('굴림')).toBe("'Gulim', 'Wafflebase Gothic', 'Gothic A1', 'Noto Sans KR', sans-serif");
     expect(resolveFontFamily('돋움체')).toContain("'DotumChe', 'Nanum Gothic Coding'");
     expect(resolveFontFamily('바탕체')).toBe("'BatangChe', 'Noto Serif KR', serif");
     // Not listed: told apart by name.
     expect(resolveFontFamily('한양신명조')).toBe("'한양신명조', 'Noto Serif KR', serif");
-    expect(resolveFontFamily('HY중고딕')).toBe("'HY중고딕', 'Gothic A1', 'Noto Sans KR', sans-serif");
+    expect(resolveFontFamily('HY중고딕')).toBe("'HY중고딕', 'Wafflebase Gothic', 'Gothic A1', 'Noto Sans KR', sans-serif");
+  });
+
+  it('paints the narrower sans faces of other Korean makers in Noto Sans KR', () => {
+    for (const name of ['나눔스퀘어', 'a고딕14', '경기천년제목']) {
+      expect(resolveFontFamily(name)).toBe(`'${name}', 'Noto Sans KR', sans-serif`);
+    }
+    for (const name of ['한양중고딕', '휴먼고딕', '한컴돋움', '견고딕']) expect(resolveFontFamily(name), name).toContain("'Gothic A1'");
+  });
+
+  // Widths measured in PowerPoint's own files, see slides-fonts.md.
+  it.each([
+    ['Corbel', "'Corbel', 'Carlito'"],
+    ['Consolas', "'Consolas', 'Anonymous Pro', monospace"],
+    ['Arial Black', "'Arial Black', 'Archivo Black'"],
+    ['Helvetica Neue Light', "'Helvetica Neue Light', 'Wafflebase Helvetica Neue 300', 'Helvetica Neue', 'Helvetica', 'Arial'"],
+    ['나눔고딕', "'NanumGothic', 'Nanum Gothic'"],
+    ['나눔명조', "'NanumMyeongjo', 'Nanum Myeongjo', 'Noto Serif KR', serif"],
+    ['나눔바른고딕 Light', "'NanumBarunGothic', 'IBM Plex Sans KR'"],
+    ['배달의민족 주아', "'BM JUA', 'Jua'"],
+    ['BM DoHyeon OTF', "'BM DoHyeon', 'Do Hyeon'"],
+    ['DoHyeon Bold', "'BM DoHyeon', 'Do Hyeon'"],
+  ])('paints %s in a face as wide', (family, chain) => {
+    expect(resolveFontFamily(family)).toContain(chain);
+  });
+
+  it('names the faces a PDF embeds for them', () => {
+    expect(['Corbel', 'Consolas', 'Arial Black', 'Courier New'].map(metricTwin))
+      .toEqual(['Carlito', 'Anonymous Pro', 'Archivo Black', undefined]);
+  });
+});
+
+describe('faces of our own', () => {
+  it('serve the weight a family is named with, then the plain family', () => {
+    expect(resolveFontFamily('Poppins SemiBold')).toBe(
+      "'Poppins SemiBold', 'Wafflebase Poppins 600', 'Poppins', 'Noto Sans KR', sans-serif",
+    );
+    // Bold text in a light cut is emboldened, in a bold cut it is not.
+    expect(derivedFace('Wafflebase Poppins 600')).toEqual({ sources: ['Poppins'], weight: 600, bold: true });
+    expect(resolveFontFamily('Roboto Light')).toContain("'Wafflebase Roboto 300', 'Roboto'");
+    expect(derivedFace('Wafflebase Roboto 300')).toEqual({ sources: ['Roboto'], weight: 300 });
+    expect(resolveFontFamily('나눔고딕 ExtraBold')).toContain("'Wafflebase NanumGothic 800'");
+    expect(derivedFace('Wafflebase NanumGothic 800')?.sources).toContain('Nanum Gothic');
+  });
+
+  it('are not made for a name that is a family of its own, or for Regular', () => {
+    for (const name of ['Arial Black', 'Poppins Regular', 'Poppins']) {
+      expect(resolveFontFamily(name), name).not.toContain('Wafflebase');
+    }
+  });
+
+  it('keep the widths of a stand-in in another weight', () => {
+    expect(resolveFontFamily('Malgun Gothic Bold')).toContain("'Wafflebase Malgun Latin 700', 'Wafflebase Gothic 700', 'Malgun Gothic'");
+    expect(derivedFace('Wafflebase Gothic 700')).toMatchObject({ weight: 700, scale: derivedFace('Wafflebase Gothic')?.scale });
+  });
+
+  it('are heavy for the extra weights of Hanyang', () => {
+    for (const name of ['HY견고딕', 'HY헤드라인M', 'HYGothic-Extra']) {
+      expect(resolveFontFamily(name), name).toContain("'Wafflebase Heavy Gothic', 'Gothic A1'");
+    }
+    expect(resolveFontFamily('HY견명조')).toBe("'HY견명조', 'Wafflebase Heavy Myeongjo', 'Noto Serif KR', serif");
+    expect(resolveFontFamily('HY중고딕')).not.toContain('Heavy');
   });
 });
 
 describe('FontRegistry', () => {
   it('should resolve known Korean font to fallback chain', () => {
-    expect(resolveFontFamily('맑은 고딕')).toBe("'Malgun Gothic', 'Gothic A1', 'Noto Sans KR', sans-serif");
+    expect(resolveFontFamily('맑은 고딕')).toBe("'Malgun Gothic', 'Wafflebase Malgun Latin', 'Wafflebase Gothic', 'Gothic A1', 'Noto Sans KR', sans-serif");
   });
 
   it('should resolve HY헤드라인M to a sans chain', () => {
-    expect(resolveFontFamily('HY헤드라인M')).toBe("'HYHeadLine M', 'Gothic A1', 'Noto Sans KR', sans-serif");
+    expect(resolveFontFamily('HY헤드라인M')).toBe("'HYHeadLine M', 'Wafflebase Heavy Gothic', 'Gothic A1', 'Noto Sans KR', sans-serif");
   });
 
   it('Latin sans family gets Korean fallback spliced before generic', () => {
@@ -66,7 +148,7 @@ describe('FontRegistry', () => {
       "'SomeRandomFont', 'Noto Sans KR', sans-serif",
     );
     expect(resolveFontFamily('NanumSquare Neo OTF Bold')).toBe(
-      "'NanumSquare Neo OTF Bold', 'Noto Sans KR', sans-serif",
+      "'NanumSquare Neo OTF Bold', 'Wafflebase NanumSquare Neo 700', 'NanumSquare Neo', 'Noto Sans KR', sans-serif",
     );
   });
 
@@ -87,7 +169,7 @@ describe('FontRegistry', () => {
     // 'Malgun Gothic' (which maps to a stack that already names Noto Sans KR).
     expect(resolveFontFamily('Noto Sans KR')).toBe("'Noto Sans KR', sans-serif");
     expect(resolveFontFamily('맑은 고딕')).toBe(
-      "'Malgun Gothic', 'Gothic A1', 'Noto Sans KR', sans-serif",
+      "'Malgun Gothic', 'Wafflebase Malgun Latin', 'Wafflebase Gothic', 'Gothic A1', 'Noto Sans KR', sans-serif",
     );
     // Sanity: Noto Sans KR appears exactly once.
     expect(
@@ -166,10 +248,10 @@ describe('resolveFontFamily — PPTX typeface normalization', () => {
     // own face) still gets the real glyph rather than CSS-synthesized
     // bold off the regular weight.
     expect(resolveFontFamily('Gothic A1 Bold')).toBe(
-      "'Gothic A1 Bold', 'Gothic A1', 'Noto Sans KR', sans-serif",
+      "'Gothic A1 Bold', 'Wafflebase Gothic A1 700', 'Gothic A1', 'Noto Sans KR', sans-serif",
     );
     expect(resolveFontFamily('Nanum Gothic ExtraBold')).toBe(
-      "'Nanum Gothic ExtraBold', 'Nanum Gothic', 'Noto Sans KR', sans-serif",
+      "'Nanum Gothic ExtraBold', 'Wafflebase Nanum Gothic 800', 'Nanum Gothic', 'Noto Sans KR', sans-serif",
     );
   });
 
@@ -182,16 +264,16 @@ describe('resolveFontFamily — PPTX typeface normalization', () => {
     // name stays on the chain in case the user's machine has the
     // brand font installed locally.
     expect(resolveFontFamily('NanumSquare Neo OTF Bold')).toBe(
-      "'NanumSquare Neo OTF Bold', 'Noto Sans KR', sans-serif",
+      "'NanumSquare Neo OTF Bold', 'Wafflebase NanumSquare Neo 700', 'NanumSquare Neo', 'Noto Sans KR', sans-serif",
     );
     expect(resolveFontFamily('NanumSquare Neo OTF Regular')).toBe(
-      "'NanumSquare Neo OTF Regular', 'Noto Sans KR', sans-serif",
+      "'NanumSquare Neo OTF Regular', 'NanumSquare Neo', 'Noto Sans KR', sans-serif",
     );
     // When the normalized base IS in the catalog, the verbatim form
     // is prepended to the canonical mapping so installed-Bold faces
     // are tried first.
     expect(resolveFontFamily('Gothic A1 OTF Bold')).toBe(
-      "'Gothic A1 OTF Bold', 'Gothic A1', 'Noto Sans KR', sans-serif",
+      "'Gothic A1 OTF Bold', 'Wafflebase Gothic A1 700', 'Gothic A1', 'Noto Sans KR', sans-serif",
     );
   });
 
@@ -200,13 +282,13 @@ describe('resolveFontFamily — PPTX typeface normalization', () => {
     // Google Slides sometimes lowercases the whole word. Stripping
     // must hit the catalog either way.
     expect(resolveFontFamily('Gothic A1 bold')).toBe(
-      "'Gothic A1 bold', 'Gothic A1', 'Noto Sans KR', sans-serif",
+      "'Gothic A1 bold', 'Wafflebase Gothic A1 700', 'Gothic A1', 'Noto Sans KR', sans-serif",
     );
     expect(resolveFontFamily('Gothic A1 BOLD')).toBe(
-      "'Gothic A1 BOLD', 'Gothic A1', 'Noto Sans KR', sans-serif",
+      "'Gothic A1 BOLD', 'Wafflebase Gothic A1 700', 'Gothic A1', 'Noto Sans KR', sans-serif",
     );
     expect(resolveFontFamily('Nanum Gothic semibold')).toBe(
-      "'Nanum Gothic semibold', 'Nanum Gothic', 'Noto Sans KR', sans-serif",
+      "'Nanum Gothic semibold', 'Wafflebase Nanum Gothic 600', 'Nanum Gothic', 'Noto Sans KR', sans-serif",
     );
   });
 
@@ -240,7 +322,7 @@ describe('resolveFontFamily — PPTX typeface normalization', () => {
     // lowercase SERIF_FONTS_INDEX. The verbatim is prepended only when it
     // differs in lowercase (case-only mismatch is not a prepend trigger).
     expect(resolveFontFamily('gothic a1 bold')).toBe(
-      "'gothic a1 bold', 'Gothic A1', 'Noto Sans KR', sans-serif",
+      "'gothic a1 bold', 'Wafflebase Gothic A1 700', 'Gothic A1', 'Noto Sans KR', sans-serif",
     );
     expect(resolveFontFamily('GOTHIC A1')).toBe(
       "'Gothic A1', 'Noto Sans KR', sans-serif",

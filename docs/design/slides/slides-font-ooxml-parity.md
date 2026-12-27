@@ -233,10 +233,13 @@ codec ignores them, and `readRunExtras` bounds what peers and
 - **WordArt warps** (`TextBody.warp`, `<a:prstTxWarp>`) take their paths from
   the ECMA-376 definitions (`shapes/preset-text-warps.generated.ts`). How text
   lies between or on them is not in the standard; `shapes/text-warp.ts` ports
-  what docx4j measured of Word. Canvas text exposes no glyph outlines, so
+  what docx4j measured of Word for text between two paths. On a single path
+  PowerPoint differs from Word and we follow it: glyphs keep their size, their
+  baseline is 0.186 em under the preset's own path, so text stands out of the
+  box, and lines do not wrap (`warpWraps`). Canvas text exposes no glyph outlines, so
   text between two paths is painted flat and its bitmap laid over a mesh of
   triangles, once, and kept (`warped-text.ts`). On a single path whole glyphs are
-  turned. Effects that all runs share are applied to the bent text; an
+  only turned. Effects that all runs share are applied to the bent text; an
   outline is bent with the glyphs. In-place editing and link areas stay flat.
 - **Soft edges** go through the same silhouette painter. **Slanted, scaled and
   blurred reflections** store what differs from a plain one (`ReflectionCopy`),

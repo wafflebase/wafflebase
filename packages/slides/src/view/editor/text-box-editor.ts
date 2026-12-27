@@ -170,6 +170,8 @@ export interface MountSlidesTextBoxOptions {
    * - 'none' → fixed box, no scaling, text overflows.
    */
   autofit?: AutofitMode;
+  /** `autofitLimit` of the body, for the blocks being edited. */
+  autofitLimit?: (blocks: Block[]) => number | undefined;
   /**
    * Override `autofit`'s default canvas-grow behavior. The docs
    * text-box normally grows its canvas to fit content for both `'grow'`
@@ -202,6 +204,8 @@ export interface MountSlidesTextBoxOptions {
   columns?: TextBody['columns'];
   /** `TextBody.anchorCenter`. */
   anchorCenter?: boolean;
+  /** `TextBody.fontBaseline`. */
+  fontBaseline?: boolean;
   /**
    * Theme-aware color resolver built from the deck's active theme (see
    * `makeColorResolver` in the canvas text-renderer). Forwarded to the
@@ -378,30 +382,35 @@ export interface SlidesTextBoxEditor {
 /** Baseline offset and descent the text painter centres in a line, in em. */
 const ASCENT_EM = 0.8;
 const DESCENT_EM = 0.25;
+/** Height of accented capitals over the baseline, in em. */
+const TALL_ASCENT_EM = 1;
 
 /**
- * Px by which descenders can leave the last line of text with tight lines
- * (`BlockStyle.tightLines`). A growing box is exactly as tall as its lines, so
- * its canvas needs this much more or the letters are cut off during an edit.
+ * Px by which letters can leave the text when its lines are tight: under the
+ * last one (`BlockStyle.tightLines`), or with `fontBaseline` over the first.
+ * A growing box is exactly as tall as its lines, so its canvas needs this much
+ * more or the letters are cut off during an edit.
  */
-function tightDescenderRoom(blocks: readonly Block[], fontScale: number): number {
+function tightLineRoom(blocks: readonly Block[], fontScale: number, fontBaseline: boolean): number {
   let room = 0;
   for (const block of blocks) {
     const { style, inlines } = block;
-    if (style?.tightLines !== true || style.lineHeightPt) continue;
+    if ((style?.tightLines !== true && !fontBaseline) || style?.lineHeightPt) continue;
     // Resolved as layout does: a stored block may lack a usable `lineHeight`.
-    const line = laidOutLineHeight(effectiveBlockSpacing(block).lineHeight, true);
-    const below = (line + ASCENT_EM) / 2 + DESCENT_EM - line;
+    const line = laidOutLineHeight(effectiveBlockSpacing(block).lineHeight, style?.tightLines);
+    const outside = fontBaseline
+      ? TALL_ASCENT_EM - (line - DESCENT_EM)
+      : (line + ASCENT_EM) / 2 + DESCENT_EM - line;
     for (const inline of inlines ?? []) {
       const pt = inline.style?.fontSize ?? DEFAULT_INLINE_STYLE.fontSize ?? 11;
-      room = Math.max(room, below * pt * fontScale * (96 / 72));
+      room = Math.max(room, outside * pt * fontScale * (96 / 72));
     }
   }
   return room;
 }
 
 export function mountSlidesTextBox(opts: MountSlidesTextBoxOptions): SlidesTextBoxEditor {
-  const { overlay, frame, blocks, onCommit, onCancel, onLinkRequest, onContentHeightChange, colorResolver, autofit, verticalAnchor, growMode, initialText, overflowBounds } = opts;
+  const { overlay, frame, blocks, onCommit, onCancel, onLinkRequest, onContentHeightChange, colorResolver, autofit, autofitLimit, verticalAnchor, growMode, initialText, overflowBounds } = opts;
   let scale = opts.scale;
   // Board infinite-canvas pan (host px), added on top of `frame * scale`.
   // Absent for plain slides, where the overlay itself isn't panned.
@@ -464,11 +473,17 @@ export function mountSlidesTextBox(opts: MountSlidesTextBoxOptions): SlidesTextB
   // unchanged; `left`/`top` become the docs editor's `paintOriginX/Y`.
   const canvasLogicalW = overflowBounds ? overflowBounds.width : frame.w;
   // Kept current by `transformLayoutBlocks`, as edits change the font sizes.
-  let descenderRoom = allowEditorGrow ? tightDescenderRoom(blocks, fontScale) : 0;
+  let descenderRoom = 0;
+  // The origin of the paint is fixed at mount, so this one is not.
+  let ascenderRoom = 0;
+  if (allowEditorGrow) {
+    if (!opts.fontBaseline) descenderRoom = tightLineRoom(blocks, fontScale, false);
+    else if (!overflowBounds) ascenderRoom = Math.ceil(tightLineRoom(blocks.slice(0, 1), fontScale, true));
+  }
   const paintH = overflowBounds ? overflowBounds.height : frame.h;
-  const canvasLogicalH = paintH + descenderRoom;
+  const canvasLogicalH = paintH + ascenderRoom + descenderRoom;
   const padLeft = overflowBounds ? overflowBounds.left : 0;
-  const padTop = overflowBounds ? overflowBounds.top : 0;
+  const padTop = overflowBounds ? overflowBounds.top : ascenderRoom;
   const overflowing =
     canvasLogicalW > frame.w || canvasLogicalH > frame.h || padLeft > 0 || padTop > 0;
 
@@ -530,7 +545,7 @@ export function mountSlidesTextBox(opts: MountSlidesTextBoxOptions): SlidesTextB
    */
   const sizeCanvas = (): void => {
     const cssW = Math.max(1, Math.round(canvasLogicalW * scale));
-    const cssH = Math.max(1, Math.round(((grownH ?? paintH) + descenderRoom) * scale));
+    const cssH = Math.max(1, Math.round(((grownH ?? paintH) + ascenderRoom + descenderRoom) * scale));
     const raster = regionRasterSize(
       { w: cssW, h: cssH },
       browserDpr,
@@ -661,7 +676,7 @@ export function mountSlidesTextBox(opts: MountSlidesTextBoxOptions): SlidesTextB
     // Embedded fonts are pointed at the deck's own faces first, so both
     // steps measure with them.
     transformLayoutBlocks: (bs): Block[] => {
-      if (allowEditorGrow) descenderRoom = tightDescenderRoom(bs, fontScale);
+      if (allowEditorGrow && !opts.fontBaseline) descenderRoom = tightLineRoom(bs, fontScale, false);
       const deckScaled = scaleBlocks(aliasBlockFonts(bs, deckFontAliases(deckFonts)), fontScale);
       if (!isShrink) return deckScaled;
       try {
@@ -672,6 +687,7 @@ export function mountSlidesTextBox(opts: MountSlidesTextBoxOptions): SlidesTextB
           frame.h,
           0,
           layoutOptions,
+          autofitLimit?.(bs),
         );
         return s === 1 ? deckScaled : scaleBlocks(deckScaled, s);
       } catch {

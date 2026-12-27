@@ -87,6 +87,28 @@ describe('symbol fonts', () => {
     expect(report.textApproximated).toBe(0);
   });
 
+  it('leaves the letters of a run that only names a symbol face for its symbols', () => {
+    const sym = '<a:latin typeface="Arial"/><a:sym typeface="Wingdings"/>';
+    expect(['the', ',', '(', '1 = Yes', '다수'].map((t) => one(t, sym).text)).toEqual(['the', ',', '(', '1 = Yes', '다수']);
+    expect(one('\uF0E0 Dummy', sym).text).toBe('→ Dummy');
+    expect(['J', 'à '].map((t) => one(t, sym).text)).toEqual(['☺', '→ ']);
+    expect(one('nl', '<a:latin typeface="Wingdings"/><a:sym typeface="Wingdings"/>').text).toBe('■●');
+  });
+
+  it("draws a bullet of Google Slides' symbol font in the one that has it", () => {
+    const { marker } = read(
+      `<p:txBody><a:bodyPr/><a:p><a:pPr><a:buFont typeface="Noto Sans Symbols"/><a:buChar char="⮚"/></a:pPr>${run('x')}</a:p></p:txBody>`,
+    ).block;
+    expect(marker).toMatchObject({ char: '⮚', fontFamily: 'Noto Sans Symbols 2' });
+  });
+
+  it('writes an automatic number in the font of the text, not in a symbol font', () => {
+    const marker = (props: string) =>
+      read(`<p:txBody><a:bodyPr/><a:p><a:pPr>${props}</a:pPr>${run('x')}</a:p></p:txBody>`).block.marker;
+    expect(marker('<a:buFont typeface="Wingdings"/><a:buAutoNum type="arabicPeriod"/>')).not.toHaveProperty('fontFamily');
+    expect(marker('<a:buFont typeface="Arial"/><a:buAutoNum type="arabicPeriod"/>')).toHaveProperty('fontFamily', 'Arial');
+  });
+
   it('drops the family of text set in a symbol font, or names one that has it', () => {
     const { text, style } = one('nl', '<a:latin typeface="Wingdings"/>');
     expect([text, style.fontFamily]).toEqual(['■●', undefined]);
@@ -240,6 +262,24 @@ describe('links', () => {
       expect(style.href).toBe(`#slide:${jump}`);
       expect(again({ text: 'x', style }).inline.style.href).toBe(style.href);
     }
+  });
+
+  it("paints a link in the theme's link color unless the file says to keep the text's", () => {
+    const red = '<a:solidFill><a:srgbClr val="FF0000"/></a:solidFill>';
+    const keep = '<a:extLst><a:ext uri="{A12FA001-AC4F-418D-AE19-62706E023703}">'
+      + '<ahyp:hlinkClr xmlns:ahyp="http://schemas.microsoft.com/office/drawing/2018/hyperlinkcolor" val="tx"/></a:ext></a:extLst>';
+    const plain = one('go', `${red}<a:hlinkClick r:id="rId2"/>`);
+    expect(plain.style.color).toEqual({ kind: 'role', role: 'hyperlink' });
+    expect(again(plain).xml).not.toContain('hlinkClr');
+
+    const kept = one('go', `${red}<a:hlinkClick r:id="rId2">${keep}</a:hlinkClick>`);
+    expect(kept.style.color).toEqual({ kind: 'srgb', value: '#FF0000' });
+    expect(again(kept).xml).toContain('<ahyp:hlinkClr');
+    expect(again(kept).inline.style.color).toEqual(kept.style.color);
+
+    // The text color has to be spelled out: a link without one is painted blue.
+    const inherited = one('go', `<a:hlinkClick r:id="rId2">${keep}</a:hlinkClick>`);
+    expect(inherited.style.color).toEqual({ kind: 'role', role: 'text' });
   });
 
   it('counts the ones it cannot follow, but not a switched-off one', () => {

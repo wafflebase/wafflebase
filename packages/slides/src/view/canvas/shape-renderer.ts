@@ -8,11 +8,11 @@ import { readPicture } from '../../model/picture';
 import type { Theme } from '../../model/theme';
 import { paintFill } from './picture-renderer';
 import { drawLineWithHeads } from './arrowhead-renderer';
-import { applyStroke, resetStroke, resolveFillStyle, type Outline } from './render-context';
+import { applyStroke, resetStroke, strokePaint, type Outline } from './render-context';
 import { strokeShapePath } from './stroke-renderer';
 import type { FrameSize } from './shapes/builder';
 import { buildFreeformPath } from './shapes/freeform';
-import { presetDefinition, presetLayers, presetPath, presetTextInset } from './shapes/preset';
+import { gradientPathOf, presetDefinition, presetLayers, presetPath, presetTextInset } from './shapes/preset';
 import { paintTextBody } from './text-renderer';
 
 export type { FrameSize } from './shapes/builder';
@@ -138,7 +138,7 @@ export function drawShape(
   if (ends && stroke && arrowheads) {
     drawLineWithHeads(
       ctx, ends(size, data.adjustments), arrowheads, stroke.width,
-      () => resolveFillStyle(ctx, stroke.color, theme, size.w, size.h, 0, 0, outline), draw,
+      () => strokePaint(ctx, stroke, theme, { ...size, outline }), draw,
     );
   } else {
     draw();
@@ -186,7 +186,7 @@ function drawFreeform(
     if (data.arrowheads && stroke) {
       drawLineWithHeads(
         ctx, freeformEnds({ commands }, size), data.arrowheads, stroke.width,
-        () => resolveFillStyle(ctx, stroke.color, theme, size.w, size.h, 0, 0, outline), draw,
+        () => strokePaint(ctx, stroke, theme, { ...size, outline }), draw,
       );
     } else {
       draw();
@@ -196,10 +196,13 @@ function drawFreeform(
 
 /** What a `shape` gradient on this geometry follows; nothing for a rectangle. */
 export function shapeOutline(geom: Pick<ImageClip, 'kind' | 'adjustments' | 'path'>, path: Path2D): Outline | undefined {
-  if (geom.kind === 'rect') return undefined;
+  const as = gradientPathOf(geom.kind);
+  if (as === 'rect') return undefined;
+  if (as === 'other') return { as };
   return {
+    as,
     path,
-    key: () => JSON.stringify([geom.kind, geom.adjustments, geom.kind === 'freeform' && geom.path]),
+    key: () => JSON.stringify([geom.kind, geom.adjustments]),
   };
 }
 

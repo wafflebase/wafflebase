@@ -1,7 +1,9 @@
 import { scaleReflection } from './effects';
+import type { SavedAutofit } from './element';
 import {
   computeLayout,
   DEFAULT_INLINE_STYLE,
+  normalizeBlockStyle,
   scaleTabStops,
   SLIDES_LAYOUT_OPTIONS,
   type Block,
@@ -28,6 +30,8 @@ export function layoutSlideText(
     options,
   ).layout;
 }
+
+type Size = { w: number; h: number };
 
 /** Lowest font scale shrink will ever apply (matches the box-protect intent). */
 const SHRINK_FLOOR = 0.1;
@@ -65,6 +69,7 @@ export function scaleBlocks(blocks: Block[], scale: number): Block[] {
     style: {
       ...b.style,
       ...(b.style.lineHeightPt ? { lineHeightPt: b.style.lineHeightPt * scale } : {}),
+      ...(b.style.markFontSize ? { markFontSize: b.style.markFontSize * scale } : {}),
       marginTop: b.style.marginTop * scale,
       marginBottom: b.style.marginBottom * scale,
       marginLeft: b.style.marginLeft * scale,
@@ -76,6 +81,8 @@ export function scaleBlocks(blocks: Block[], scale: number): Block[] {
       style: {
         ...inl.style,
         fontSize: (inl.style?.fontSize ?? DEFAULT_INLINE_STYLE.fontSize ?? 11) * scale,
+        // A size too: the text keeps its kerning however large it is painted.
+        ...(typeof inl.style?.kerning === 'number' ? { kerning: inl.style.kerning * scale } : {}),
         ...(inl.style?.letterSpacing ? { letterSpacing: inl.style.letterSpacing * scale } : {}),
         ...(inl.style?.underlineWidth ? { underlineWidth: inl.style.underlineWidth * scale } : {}),
         ...(inl.style?.textEffects ? { textEffects: scaleTextEffects(inl.style.textEffects, scale) } : {}),
@@ -113,10 +120,78 @@ export function scaleTextEffects(effects: TextEffects, scale: number): TextEffec
   };
 }
 
+/** `min` as a usable floor; it may come from stored content. */
+function shrinkFloor(min: number | undefined): number {
+  return min !== undefined && min > 0 ? Math.min(1, Math.max(SHRINK_FLOOR, min)) : SHRINK_FLOOR;
+}
+
+/** Rounded, as a stored number may lose digits. */
+const near = (v: number | undefined): string => (v ? v.toFixed(2) : '');
+
 /**
- * Largest font scale in [FLOOR, 1] whose laid-out height fits the box.
- * (FLOOR is inclusive: it is returned when even the smallest probe
- * overflows, or when the box has no usable height.)
+ * Hash of the text and of the styles that decide its width and height, which
+ * autofit fits. Styles are read as layout reads them, so that a default that
+ * is spelled out changes nothing. Fields are left out: their text is not stored.
+ */
+function fitKey(blocks: readonly Block[]): string {
+  let text = '';
+  for (const block of blocks) {
+    const b = normalizeBlockStyle(block.style ?? {});
+    text += `\0${[b.lineHeight, b.lineHeightPt, b.marginTop, b.marginBottom, b.marginLeft, b.textIndent].map(near).join()}${b.tightLines ? 't' : ''}`;
+    text += `${block.type === 'list-item' ? `${block.listKind}${block.listLevel ?? 0}` : ''}\0`;
+    let look: string | undefined;
+    for (const { text: run, style: s } of block.inlines ?? []) {
+      if (!run || s?.field) continue;
+      const own = [
+        near(s?.fontSize), s?.fontFamily, s?.bold ? 'b' : '', s?.italic ? 'i' : '', near(s?.letterSpacing), s?.caps,
+        s?.superscript || s?.subscript ? 's' : '', near(s?.charScale),
+      ].join();
+      if (own !== look) text += `\0${(look = own)}\0`;
+      text += run;
+    }
+    text += '\n';
+  }
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+  return (h >>> 0).toString(36);
+}
+
+/** Records that `blocks` are at the size PowerPoint fitted into a `size` box. */
+export function savedAutofit(blocks: readonly Block[], size: Size, min: number): SavedAutofit {
+  return { key: fitKey(blocks), w: size.w, h: size.h, min };
+}
+
+/**
+ * The `min` for `computeAutofitScale`: 1 while the text is the one PowerPoint
+ * fitted and its box is no smaller, the saved limit once it is not, and
+ * `undefined` for text with no saved fit.
+ */
+export function autofitLimit(
+  saved: SavedAutofit | undefined,
+  blocks: readonly Block[],
+  size: Size,
+): number | undefined {
+  if (!saved) return undefined;
+  const untouched = size.w >= saved.w - 0.5 && size.h >= saved.h - 0.5 && fitKey(blocks) === saved.key;
+  return untouched ? 1 : saved.min;
+}
+
+/**
+ * The blocks a shrinking body has to fit. PowerPoint leaves blank paragraphs at
+ * the end out of it, so imported text (`min` set) does too.
+ */
+export function blocksToFit(blocks: Block[], min: number | undefined): Block[] {
+  if (min === undefined) return blocks;
+  let end = blocks.length;
+  while (end > 1 && !blocks[end - 1].inlines?.some((i) => i.text?.trim())) end--;
+  return end === blocks.length ? blocks : blocks.slice(0, end);
+}
+
+/**
+ * Largest font scale in [floor, 1] whose laid-out height fits the box. The
+ * floor is `min` (`autofitLimit`), else `SHRINK_FLOOR`. It is
+ * inclusive: it is returned when even the smallest probe overflows, or when
+ * the box has no usable height.
  * Height is non-linear in scale (smaller fonts wrap differently), so this
  * binary-searches, re-laying-out per probe. Returns 1 when the content
  * already fits — shrink never enlarges past authored size.
@@ -128,16 +203,20 @@ export function computeAutofitScale(
   frameH: number,
   padding: number,
   layoutOptions?: LayoutOptions,
+  min?: number,
 ): number {
+  const floor = shrinkFloor(min);
+  if (floor === 1) return 1;
   const avail = frameH - 2 * padding;
-  if (avail <= 0) return SHRINK_FLOOR;
-  if (layoutHeight(blocks, measurer, frameW, layoutOptions) <= avail) return 1;
+  if (avail <= 0) return floor;
+  const fitted = blocksToFit(blocks, min);
+  if (layoutHeight(fitted, measurer, frameW, layoutOptions) <= avail) return 1;
 
-  let lo = SHRINK_FLOOR;
+  let lo = floor;
   let hi = 1;
   for (let i = 0; i < SEARCH_STEPS; i++) {
     const mid = (lo + hi) / 2;
-    const h = layoutHeight(scaleBlocks(blocks, mid), measurer, frameW, layoutOptions);
+    const h = layoutHeight(scaleBlocks(fitted, mid), measurer, frameW, layoutOptions);
     if (h <= avail) lo = mid;
     else hi = mid;
   }

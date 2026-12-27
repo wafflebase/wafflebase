@@ -1,9 +1,12 @@
 import {
   automaticColor,
+  bulletPictureBox,
   computeListCounters,
   drawnPieces,
   exactUnderline,
+  isEmptyListItem,
   isMarkerCollapsed,
+  listMarkerFont,
   listMarkerText,
   lineTextX,
   listMarkerX,
@@ -38,6 +41,8 @@ import { attrs, esc, fontStack, n } from './svg';
 /** Pixels per point (docs font sizes are stored in points at 96 DPI). */
 export const PX_PER_PT = 96 / 72;
 const DEFAULT_FONT_PT = 11;
+/** Size of `●` in a Latin font over that in the preview's own. */
+const LATIN_BULLET_SCALE = 0.6;
 
 export interface TextPaint {
   /** Resolve a stored colour (hex string or `{kind}` object) to `#rrggbb`. */
@@ -871,7 +876,10 @@ function bidiLineRun(
   );
 }
 
-/** The bullet or number of a list item's first line. */
+/**
+ * The bullet or number of a list item's first line. Only a presentation
+ * passes the `font` it draws the marker in.
+ */
 export function paintListMarker(
   block: Block,
   line: LayoutLine,
@@ -879,19 +887,23 @@ export function paintListMarker(
   lineY: number,
   label: string | undefined,
   paint: TextPaint,
+  font?: ReturnType<typeof listMarkerFont>,
 ): string {
   if (isMarkerCollapsed(block)) return '';
   const first = block.inlines?.[0]?.style ?? {};
   const fontPx = markerFontSize(block, DEFAULT_FONT_PT) * PX_PER_PT;
   const marker = listMarkerText(block, label);
   const right = line.markerRight;
-  const x = blockX + (right ?? listMarkerX(block, lineTextX(line)));
+  const x =
+    blockX + (right ?? listMarkerX(block, lineTextX(line), line.markerShift));
   const y = baselineY(line, lineY, fontPx);
   const src = block.listKind === 'unordered' && block.marker?.image?.src;
   if (src && typeof src === 'string') {
-    const left = right === undefined ? x : x - fontPx;
+    // Its own proportions are unknown here.
+    const { width: side } = bulletPictureBox({ width: 1, height: 1 }, fontPx);
+    const left = right === undefined ? x : x - side;
     return paint.image(
-      { x: left, y: y - fontPx, w: fontPx, h: fontPx },
+      { x: left, y: y - side, w: side, h: side },
       src,
       undefined,
     );
@@ -900,7 +912,11 @@ export function paintListMarker(
     x,
     y,
     'text-anchor': right === undefined ? undefined : 'end',
-    'font-size': fontPx,
+    'font-size': font
+      ? font.sizePt * PX_PER_PT * (font.latin ? LATIN_BULLET_SCALE : 1)
+      : fontPx,
+    'font-weight': font?.bold ? 700 : undefined,
+    'font-style': font?.italic ? 'italic' : undefined,
     'font-family': fontStack(paint.defaultFont),
     fill: paint.color(block.marker?.color ?? first.color) ?? paint.defaultColor,
   })}>${esc(marker)}</text>`;
@@ -918,7 +934,10 @@ export function paintLayout(
 ): string {
   const out: string[] = [];
   // The editor's own numbering, so labels match what people see.
-  const labels = computeListCounters(layout.blocks.map((b) => b.block));
+  const marked = (b: Block) => !(layout.skipsEmptyItems && isEmptyListItem(b));
+  const labels = computeListCounters(
+    layout.blocks.map((b) => b.block).filter(marked),
+  );
   const noText = ['table', 'page-break', 'horizontal-rule'];
   // All highlights first, as the editor paints them: tight lines overlap, and
   // a highlight must not cover the letters of the line above.
@@ -961,7 +980,7 @@ export function paintLayout(
           distributed ? 'distribute' : alignment,
         ),
       );
-      if (li === 0 && block.type === 'list-item') {
+      if (li === 0 && block.type === 'list-item' && marked(block)) {
         out.push(
           paintListMarker(
             block,
@@ -970,6 +989,7 @@ export function paintLayout(
             lineY,
             labels.get(block.id),
             paint,
+            listMarkerFont(block, DEFAULT_FONT_PT),
           ),
         );
       }

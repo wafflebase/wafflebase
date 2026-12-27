@@ -220,8 +220,8 @@ export async function loadDeckFonts(
   // Embedded families need neither a stylesheet nor a face by their own name.
   const families = collectFontFamilies(doc).filter((f) => !aliases.has(f.toLowerCase()));
   const links = new Set(families);
-  for (const { family } of usage) {
-    for (const name of stackFamilies(buildFont(12, family))) {
+  for (const use of usage) {
+    for (const name of stackFamilies(buildFont(12, aliasFontFamily(use.family ?? familyOf(use), aliases)))) {
       if (isCatalogWebFont(name) && !aliases.has(name.toLowerCase())) links.add(name);
     }
   }

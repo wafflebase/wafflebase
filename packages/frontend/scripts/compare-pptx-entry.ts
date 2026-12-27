@@ -1,5 +1,5 @@
 /** Browser half of `compare-pptx.mjs`: import a deck, paint it, diff it. */
-import { importPptx, type SlidesDocument } from "@wafflebase/slides";
+import { deckSlideHeight, importPptx, SLIDE_WIDTH, type SlidesDocument } from "@wafflebase/slides";
 import { createSlideRenderHook } from "../src/app/slides/slide-render-hook";
 import { loadDeckFonts } from "../src/app/slides/deck-fonts";
 import { rasterizeSvg } from "../src/app/slides/svg-rasterizer";
@@ -9,6 +9,7 @@ declare global {
   interface Window {
     __openPptx?: (url: string) => Promise<{ slides: number; notices: string[] }>;
     __comparePptxSlide?: (index: number, refUrl: string) => Promise<Comparison>;
+    __paintPptxSheet?: (from: number, to: number) => Promise<{ dataUrl: string; failed: number[] }>;
   }
 }
 
@@ -56,4 +57,33 @@ window.__comparePptxSlide = async (index, refUrl) => {
     GRID_W,
     Math.round((GRID_W * ref.naturalHeight) / ref.naturalWidth),
   );
+};
+
+/** Slides `from` to `to` (exclusive) on one numbered sheet, and those that did not render. */
+window.__paintPptxSheet = async (from, to) => {
+  const doc = current!;
+  const columns = 3;
+  const w = 520;
+  const label = 16;
+  const h = Math.round((w * deckSlideHeight(doc.meta)) / SLIDE_WIDTH) + label;
+  const sheet = document.createElement("canvas");
+  sheet.width = columns * (w + 4);
+  sheet.height = Math.ceil((to - from) / columns) * (h + 4);
+  const ctx = sheet.getContext("2d")!;
+  ctx.fillStyle = "#808080";
+  ctx.fillRect(0, 0, sheet.width, sheet.height);
+  ctx.imageSmoothingQuality = "high";
+  ctx.font = "12px sans-serif";
+  const failed: number[] = [];
+  const hook = createSlideRenderHook(() => doc);
+  for (let i = from; i < to; i++) {
+    const x = ((i - from) % columns) * (w + 4);
+    const y = Math.floor((i - from) / columns) * (h + 4);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText(String(i + 1), x + 4, y + 12);
+    const url = await hook.render(i);
+    if (url) ctx.drawImage(await loadImage(url), x, y + label, w, h - label);
+    else failed.push(i + 1);
+  }
+  return { dataUrl: sheet.toDataURL("image/png"), failed };
 };

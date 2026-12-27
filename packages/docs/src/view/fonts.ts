@@ -6,6 +6,45 @@
 import { splitFontFace } from '../model/font-face.js';
 import { SYMBOL_FONT, SYMBOL_FONTS } from '../model/symbol-font.js';
 
+/**
+ * A web face registered under a name of ours, because CSS cannot ask for one
+ * weight or one scale of a family inside a list of families. The host makes it
+ * from the stylesheet of the first of `sources` it serves.
+ */
+export interface DerivedFace {
+  sources: readonly string[];
+  /** The one weight to serve; both regular and bold when absent. */
+  weight?: number;
+  /** The face is bold by itself: bold text is painted in it as it is. */
+  bold?: boolean;
+  /** Percent of the drawn size: by weight of all characters or of Hangul, and of the space. */
+  scale?: { all?: Readonly<Record<number, number>>; hangul?: Readonly<Record<number, number>>; space?: number };
+}
+
+// Scales bring the source to the widths of the named font, as PowerPoint's PDF
+// files give them: syllables 1 em, spaces 0.352 em (Malgun) or 0.333 em.
+const MALGUN_LATIN = 'Wafflebase Malgun Latin';
+const GOTHIC = 'Wafflebase Gothic';
+const HEAVY_GOTHIC = 'Wafflebase Heavy Gothic';
+const HEAVY_MYEONGJO = 'Wafflebase Heavy Myeongjo';
+const CALIBRI_LIGHT = 'Wafflebase Calibri Light';
+/** Syllables of Gothic A1 are 0.94 to 1.02 em wide, growing with the weight. */
+const GOTHIC_A1_EM = {
+  100: 106.6, 200: 105.8, 300: 104.9, 400: 104.1, 500: 102.8, 600: 101.6, 700: 100.4, 800: 99.2, 900: 98.1,
+};
+const DERIVED = new Map<string, DerivedFace>([
+  [MALGUN_LATIN, { sources: ['Open Sans'], scale: { all: { 400: 96.3, 700: 95.1 }, space: 135.5 } }],
+  [GOTHIC, { sources: ['Gothic A1'], scale: { hangul: GOTHIC_A1_EM, space: 136.5 } }],
+  [HEAVY_GOTHIC, { sources: ['Gothic A1'], weight: 800, scale: { hangul: GOTHIC_A1_EM, space: 136.5 } }],
+  [HEAVY_MYEONGJO, { sources: ['Noto Serif KR'], weight: 900, scale: { hangul: { 900: 103.5 } } }],
+  [CALIBRI_LIGHT, { sources: ['Open Sans'], weight: 300, scale: { all: { 300: 89.8 } } }],
+]);
+
+/** What the host has to register under `name`, if it is a name of ours. */
+export function derivedFace(name: string): DerivedFace | undefined {
+  return DERIVED.get(name);
+}
+
 const FONT_MAP: Record<string, string> = {
   // Korean families — every chain ends with a Noto KR safety net before
   // the generic so missing-glyph coverage is uniform (some catalog
@@ -16,15 +55,15 @@ const FONT_MAP: Record<string, string> = {
   // consistent here makes the capability set self-deriving.
   //
   // Windows and Hangul faces have syllables 1 em wide. Where they are missing
-  // Gothic A1 (0.961 em) and Noto Serif KR (0.966 em) are the closest the
-  // editor loads; the fixed-pitch ones match Nanum Gothic Coding exactly. See
+  // Gothic A1 (0.961 em, scaled to 1 em) and Noto Serif KR (0.966 em) are the
+  // closest the editor loads; the fixed-pitch ones match Nanum Gothic Coding exactly. See
   // "Fonts the reader lacks" in docs-docx-import-export.md.
-  '맑은 고딕': "'Malgun Gothic', 'Gothic A1', 'Noto Sans KR', sans-serif",
-  'Malgun Gothic': "'Malgun Gothic', 'Gothic A1', 'Noto Sans KR', sans-serif",
-  '굴림': "'Gulim', 'Gothic A1', 'Noto Sans KR', sans-serif",
-  'Gulim': "'Gulim', 'Gothic A1', 'Noto Sans KR', sans-serif",
-  '돋움': "'Dotum', 'Gothic A1', 'Noto Sans KR', sans-serif",
-  'Dotum': "'Dotum', 'Gothic A1', 'Noto Sans KR', sans-serif",
+  '맑은 고딕': "'Malgun Gothic', 'Wafflebase Malgun Latin', 'Wafflebase Gothic', 'Gothic A1', 'Noto Sans KR', sans-serif",
+  'Malgun Gothic': "'Malgun Gothic', 'Wafflebase Malgun Latin', 'Wafflebase Gothic', 'Gothic A1', 'Noto Sans KR', sans-serif",
+  '굴림': "'Gulim', 'Wafflebase Gothic', 'Gothic A1', 'Noto Sans KR', sans-serif",
+  'Gulim': "'Gulim', 'Wafflebase Gothic', 'Gothic A1', 'Noto Sans KR', sans-serif",
+  '돋움': "'Dotum', 'Wafflebase Gothic', 'Gothic A1', 'Noto Sans KR', sans-serif",
+  'Dotum': "'Dotum', 'Wafflebase Gothic', 'Gothic A1', 'Noto Sans KR', sans-serif",
   '굴림체': "'GulimChe', 'Nanum Gothic Coding', 'Noto Sans KR', sans-serif",
   'GulimChe': "'GulimChe', 'Nanum Gothic Coding', 'Noto Sans KR', sans-serif",
   '돋움체': "'DotumChe', 'Nanum Gothic Coding', 'Noto Sans KR', sans-serif",
@@ -37,8 +76,8 @@ const FONT_MAP: Record<string, string> = {
   'GungsuhChe': "'GungsuhChe', 'Noto Serif KR', serif",
   '함초롬바탕': "'HCR Batang', 'Noto Serif KR', serif",
   'HCR Batang': "'HCR Batang', 'Noto Serif KR', serif",
-  '함초롬돋움': "'HCR Dotum', 'Gothic A1', 'Noto Sans KR', sans-serif",
-  'HCR Dotum': "'HCR Dotum', 'Gothic A1', 'Noto Sans KR', sans-serif",
+  '함초롬돋움': "'HCR Dotum', 'Wafflebase Gothic', 'Gothic A1', 'Noto Sans KR', sans-serif",
+  'HCR Dotum': "'HCR Dotum', 'Wafflebase Gothic', 'Gothic A1', 'Noto Sans KR', sans-serif",
   '바탕': "'Batang', 'Noto Serif KR', serif",
   'Batang': "'Batang', 'Noto Serif KR', serif",
   'Noto Sans KR': "'Noto Sans KR', sans-serif",
@@ -50,9 +89,22 @@ const FONT_MAP: Record<string, string> = {
   'Gowun Batang': "'Gowun Batang', 'Noto Serif KR', serif",
   'NanumGothic': "'NanumGothic', 'Nanum Gothic', 'Noto Sans KR', sans-serif",
   'NanumMyeongjo': "'NanumMyeongjo', 'Nanum Myeongjo', 'Noto Serif KR', serif",
-  'HY헤드라인M': "'HYHeadLine M', 'Gothic A1', 'Noto Sans KR', sans-serif",
+  '나눔고딕': "'NanumGothic', 'Nanum Gothic', 'Noto Sans KR', sans-serif",
+  '나눔명조': "'NanumMyeongjo', 'Nanum Myeongjo', 'Noto Serif KR', serif",
+  // Open faces within 1 % of the widths: see "Fonts the reader lacks" in slides-fonts.md.
+  '나눔바른고딕': "'NanumBarunGothic', 'IBM Plex Sans KR', 'Noto Sans KR', sans-serif",
+  'NanumBarunGothic': "'NanumBarunGothic', 'IBM Plex Sans KR', 'Noto Sans KR', sans-serif",
+  // The same designs under the names their own installers give them.
+  '배달의민족 주아': "'BM JUA', 'Jua', 'Noto Sans KR', sans-serif",
+  'BM JUA': "'BM JUA', 'Jua', 'Noto Sans KR', sans-serif",
+  '배달의민족 도현': "'BM DoHyeon', 'Do Hyeon', 'Noto Sans KR', sans-serif",
+  'BM DoHyeon': "'BM DoHyeon', 'Do Hyeon', 'Noto Sans KR', sans-serif",
+  'DoHyeon': "'BM DoHyeon', 'Do Hyeon', 'Noto Sans KR', sans-serif",
+  'HY헤드라인M': "'HYHeadLine M', 'Wafflebase Heavy Gothic', 'Gothic A1', 'Noto Sans KR', sans-serif",
   'Arial': "'Arial', sans-serif",
+  'Arial Black': "'Arial Black', 'Archivo Black', 'Arial', sans-serif",
   'Helvetica': "'Helvetica', 'Arial', sans-serif",
+  'Helvetica Neue': "'Helvetica Neue', 'Helvetica', 'Arial', sans-serif",
   'Roboto': "'Roboto', sans-serif",
   'Tahoma': "'Tahoma', sans-serif",
   'Verdana': "'Verdana', sans-serif",
@@ -60,8 +112,11 @@ const FONT_MAP: Record<string, string> = {
   'Georgia': "'Georgia', serif",
   // Open faces drawn to the same widths and line height.
   'Calibri': "'Calibri', 'Carlito', 'Arial', sans-serif",
+  'Calibri Light': "'Calibri Light', 'Wafflebase Calibri Light', 'Calibri', 'Carlito', 'Arial', sans-serif",
   'Cambria': "'Cambria', 'Caladea', 'Georgia', serif",
+  'Corbel': "'Corbel', 'Carlito', sans-serif",
   'Courier New': "'Courier New', 'Courier', monospace",
+  'Consolas': "'Consolas', 'Anonymous Pro', monospace",
 };
 
 /** Microsoft's symbol fonts, which few systems have. */
@@ -79,20 +134,25 @@ export function setSymbolFontLoader(load: () => void): void {
   RESOLVE_CACHE.clear();
 }
 
-/** Web fonts that only stand in for others, so no menu pick loads them. */
-export const SUBSTITUTE_FONTS = ['Carlito', 'Caladea', 'Nanum Gothic Coding'] as const;
+/** Web fonts that stand in for others, so a document can need one that no menu pick loaded. */
+export const SUBSTITUTE_FONTS = [
+  'Carlito', 'Caladea', 'Nanum Gothic Coding', 'Anonymous Pro', 'Archivo Black', 'IBM Plex Sans KR', 'Jua', 'Do Hyeon',
+] as const;
 
-let onSubstituteFont: ((family: string) => void) | undefined;
-/** `load` runs when a chain with one of {@link SUBSTITUTE_FONTS} is first used. */
-export function setSubstituteFontLoader(load: (family: string) => void): void {
-  onSubstituteFont = load;
+let onFontUsed: ((family: string) => void) | undefined;
+/**
+ * `load` runs for every family of a chain when it is first used, so that a
+ * document opens in its own fonts. The host picks those it serves.
+ */
+export function setUsedFontLoader(load: (family: string) => void): void {
+  onFontUsed = load;
   RESOLVE_CACHE.clear();
 }
 
 /** The open face with the widths of `family`, for hosts that embed files. */
 export function metricTwin(family: string): string | undefined {
   const chain = fontFamilyCandidates(family);
-  return ['Carlito', 'Caladea'].find((twin) => chain.includes(twin));
+  return ['Carlito', 'Caladea', 'Anonymous Pro', 'Archivo Black'].find((twin) => chain.includes(twin));
 }
 
 /** A Korean face by name: these ship under names in Hangul, or `HY…`. */
@@ -106,6 +166,11 @@ export function isKoreanFaceName(family: string): boolean {
 /** Korean faces of Windows and Hancom under their English names. */
 const EM_WIDE_NAME = /^(?:(?:batang|gulim|dotum|gungsuh)(?:che)?|malgun gothic|(?:hcr|haansoft) (?:batang|dotum))$/i;
 const NARROW_NAME = /나눔|nanum/i;
+/** Korean sans names of Windows, Hanyang and Hancom; those of other makers are about 0.9 em wide. */
+const EM_WIDE_SANS_NAME = /^(?:HY|한양|휴먼|한컴|함초롬|신명|#|맑은|새?굴림|돋움|[중견태]?고딕$)/;
+
+/** Hanyang's 견 ("extra") weights and headline faces, which are heavy as they are. */
+const HEAVY_NAME = /견고딕|견명조|태고딕|태명조|헤드라인|^HY(?:Gothic|MyeongJo)-Extra$/i;
 
 /**
  * How wide Hangul is in a Korean face: `'em'` for those of Windows, Hanyang
@@ -190,12 +255,13 @@ const KOREAN_CAPABLE_INDEX: ReadonlySet<string> = (() => {
  * style axes, not weights, and are excluded — many real families ship
  * with `Italic` in the canonical family name (`Lucida Sans Italic`).
  */
-const WEIGHT_SUFFIXES = [
-  'ExtraBold', 'ExtraLight', 'UltraBold', 'UltraLight',
-  'SemiBold', 'DemiBold',
-  'Medium', 'Regular', 'Light', 'Heavy', 'Black', 'Thin',
-  'Bold',
-];
+const WEIGHTS: Record<string, number> = {
+  ExtraBold: 800, ExtraLight: 200, UltraBold: 800, UltraLight: 200,
+  SemiBold: 600, DemiBold: 600,
+  Medium: 500, Regular: 400, Light: 300, Heavy: 900, Black: 900, Thin: 100,
+  Bold: 700,
+};
+const WEIGHT_SUFFIXES = Object.keys(WEIGHTS);
 
 const FORMAT_SUFFIXES = ['OTF', 'TTF'];
 
@@ -231,6 +297,33 @@ function stripTypefaceSuffixes(face: string): string {
     break;
   }
   return trimmed;
+}
+
+/** The weight a family name ends in: 300 for "Roboto Light". */
+function namedWeight(face: string): number | undefined {
+  const name = face.trim().replace(/(?: (?:OTF|TTF|Regular))+$/i, '').toLowerCase();
+  const suffix = WEIGHT_SUFFIXES.find((s) => name.endsWith(` ${s.toLowerCase()}`));
+  return suffix && WEIGHTS[suffix] !== 400 ? WEIGHTS[suffix] : undefined;
+}
+
+/**
+ * The names of the faces for "X Light", "X SemiBold": X in that weight, or the
+ * stand-ins that have its widths. Bold text in one is emboldened unless the
+ * weight is a bold one, as in PowerPoint.
+ */
+function weightFaces(families: readonly string[], weight: number): string[] {
+  const standIns = families.filter((f) => DERIVED.has(f));
+  // A document's font of the bare name of a stand-in would take over its faces.
+  const own = families.slice(0, 1).filter((f) => !DERIVED.has(`Wafflebase ${f}`));
+  return (standIns.length > 0 ? standIns : own).map((source) => {
+    const name = `Wafflebase ${source.replace(/^Wafflebase /, '')} ${weight}`;
+    DERIVED.set(name, {
+      ...(DERIVED.get(source) ?? { sources: families }),
+      weight,
+      ...(weight >= 600 && { bold: true }),
+    });
+    return name;
+  });
 }
 
 /**
@@ -310,6 +403,11 @@ const RESOLVE_CACHE = new Map<string, string>();
  * worrying about double-wrap escaping the inner quotes.
  */
 export function resolveFontFamily(family: string): string {
+  return resolveChain(family, false);
+}
+
+/** `embedded`: the document brings `family` itself, so only its fallbacks are asked for. */
+function resolveChain(family: string, embedded: boolean): string {
   // Idempotency guard: a CSS chain contains commas; a raw family never
   // does (CSS doesn't permit unescaped commas in identifiers). If the
   // caller already passed a resolved chain, return it verbatim so the
@@ -321,7 +419,7 @@ export function resolveFontFamily(family: string): string {
 
   const split = splitFontFace(family);
   if (split.face !== undefined) {
-    const stack = `'${escapeFontFamily(split.face)}', ${resolveFontFamily(split.family)}`;
+    const stack = `'${escapeFontFamily(split.face)}', ${resolveChain(split.family, true)}`;
     RESOLVE_CACHE.set(family, stack);
     return stack;
   }
@@ -359,27 +457,40 @@ export function resolveFontFamily(family: string): string {
       ? 'serif'
       : 'sans-serif';
 
-  // When the normalized form hits the catalog AND it differs from the
-  // verbatim, prepend the verbatim face: a user who has the weight-
-  // specific cut installed locally ("Roboto Bold" as its own PostScript
-  // face) still gets the real glyph rather than CSS-synthesized bold
-  // off the regular weight. Compare lowercase so a pure case difference
-  // ('gothic a1' vs canonical 'Gothic A1') doesn't trigger a redundant
-  // prepend.
+  // The verbatim face comes first when it is not the canonical one: a user who
+  // has the weight-specific cut installed ("Roboto Bold" as its own face)
+  // still gets it. Then the cut from the web, then the plain family. Compared
+  // in lowercase so a pure case difference adds nothing.
+  const quote = (name: string) => `'${escapeFontFamily(name)}', `;
+  const weight = direct ? undefined : namedWeight(family);
+  const cuts = weight === undefined ? [] :
+    weightFaces(mapped ? stackFamilies(mapped.stack) : [normalized], weight);
+  const cut = cuts.map(quote).join('');
   let base: string;
   if (mapped) {
-    base =
-      family.toLowerCase() !== mapped.canonical.toLowerCase()
-        ? `'${escapeFontFamily(family)}', ${mapped.stack}`
-        : mapped.stack;
+    base = family.toLowerCase() !== mapped.canonical.toLowerCase()
+      ? quote(family) + cut + mapped.stack
+      : mapped.stack;
   } else {
-    const korean = isKoreanFaceName(family) && generic === 'sans-serif' ? "'Gothic A1', 'Noto Sans KR', " : '';
-    base = `'${escapeFontFamily(family)}', ${korean}${generic}`;
+    const heavy = HEAVY_NAME.test(family);
+    const korean = generic === 'serif'
+      ? heavy ? `'${HEAVY_MYEONGJO}', ` : ''
+      : EM_WIDE_SANS_NAME.test(family) || heavy
+        ? `'${heavy ? HEAVY_GOTHIC : GOTHIC}', 'Gothic A1', 'Noto Sans KR', `
+        : '';
+    const plain = normalized.toLowerCase() === family.trim().toLowerCase() ? '' : quote(normalized);
+    base = `${quote(family)}${cut}${plain}${korean}${generic}`;
   }
 
   const result = generic === 'monospace' ? base : injectKoreanFallback(base, generic);
-  RESOLVE_CACHE.set(family, result);
-  for (const name of SUBSTITUTE_FONTS) if (result.includes(`'${name}'`)) onSubstituteFont?.(name);
+  const names = stackFamilies(result);
+  // The host makes a derived face from its sources, or loads one in its place.
+  const covered = new Set(names.flatMap((name) => DERIVED.get(name)?.sources ?? []));
+  for (const name of names) {
+    if (covered.has(name) || (embedded && (name === family || cuts.includes(name)))) continue;
+    onFontUsed?.(name);
+  }
+  if (!embedded) RESOLVE_CACHE.set(family, result);
   return result;
 }
 
@@ -398,13 +509,15 @@ export function fontFamilyCandidates(stored: string): string[] {
   const normalized = direct ? family : stripTypefaceSuffixes(family);
   const mapped = direct ?? FONT_MAP_INDEX.get(normalized.toLowerCase());
   const out = [family, normalized];
-  if (mapped) {
-    for (const part of mapped.stack.split(',')) {
-      const name = part.trim().replace(/^["']|["']$/g, '');
-      if (name && !GENERIC_FAMILIES.has(name)) out.push(name);
-    }
-  }
+  if (mapped) out.push(...stackFamilies(mapped.stack));
   return out;
+}
+
+/** The families of a chain, without quotes and generics. */
+function stackFamilies(stack: string): string[] {
+  return stack.split(',')
+    .map((part) => part.trim().replace(/^["']|["']$/g, ''))
+    .filter((name) => name && !GENERIC_FAMILIES.has(name));
 }
 
 const GENERIC_FAMILIES: ReadonlySet<string> = new Set([

@@ -24,7 +24,7 @@ function scheme(val: string, mods = '') {
 const tc = (text = 'x', tcPr = '<a:tcPr/>', rPr = '', attrs = '') =>
   `<a:tc ${attrs}><a:txBody><a:bodyPr/><a:p><a:r>${rPr}<a:t>${text}</a:t></a:r></a:p></a:txBody>${tcPr}</a:tc>`;
 
-async function table(tblPr: string, rows: string[][], styles?: string): Promise<TableCell[][]> {
+async function table(tblPr: string, rows: string[][], styles?: string, extra?: Partial<SlideParseContext>): Promise<TableCell[][]> {
   const xml = `<p:graphicFrame ${NS}>
     <p:xfrm><a:off x="0" y="0"/><a:ext cx="1" cy="1"/></p:xfrm>
     <a:graphic><a:graphicData><a:tbl>${tblPr}
@@ -39,6 +39,7 @@ async function table(tblPr: string, rows: string[][], styles?: string): Promise<
     report: new ImportReport(),
     clrMap: new Map(),
     ...(styles ? { tableStyles: parseTableStyleList(`<a:tblStyleLst ${NS}>${styles}</a:tblStyleLst>`) } : {}),
+    ...extra,
   };
   const [el] = (await parseTable(parseXml(xml).documentElement, ctx)) as TableElement[];
   return el.data.rows.map((r) => r.cells);
@@ -92,6 +93,50 @@ describe('built-in table styles', () => {
     expect(Object.keys(g.style.border ?? {}).sort()).toEqual(['bottom', 'left', 'right', 'top']);
     const [[n]] = await table(tblPr('{2D5ABB26-0587-4C30-8999-92F81FD0307C}'), grid(1, 1));
     expect(Object.keys(n.style)).toEqual(['padding']);
+  });
+
+  it.each([
+    ['names no style', '<a:tblPr firstRow="1" bandRow="1"><a:noFill/></a:tblPr>'],
+    ['has no properties', ''],
+  ])('draws the Table Grid style on a table that %s', async (_, pr) => {
+    const cells = await table(pr, [
+      [tc('a', `<a:tcPr>${solid('FF0000')}</a:tcPr>`), tc('b', '<a:tcPr><a:lnR><a:noFill/></a:lnR></a:tcPr>')],
+    ]);
+    const line = { color: scheme('tx1'), width: 12700 * SCALE.sx };
+    expect(cells[0][0].style.border).toEqual({ left: line, right: line, top: line, bottom: line });
+    expect(cells[0][0].style.fill).toEqual(srgb('FF0000'));
+    expect(cells[0][1].style.border).toEqual({ left: line, top: line, bottom: line });
+    expect(run(cells[0][0]).bold).toBeUndefined();
+  });
+
+  it('leaves the tables of our older exports, which name no style, without a grid', async () => {
+    const [[cell]] = await table('<a:tblPr></a:tblPr>', grid(1, 1), undefined, { ownExport: true });
+    expect(cell.style.border).toBeUndefined();
+  });
+
+  it('knows the newer built-in families too', async () => {
+    const style = async (id: string) => table(tblPr(id, 'firstRow="1" bandRow="1"'), grid(3, 1));
+    const light3 = await style('{BC89EF96-8CEA-46FF-86C4-4CE0E7609802}');
+    expect(light3[0][0].style.border?.bottom).toEqual({ color: scheme('accent1'), width: 25400 * SCALE.sx });
+    expect(light3[1][0].style.fill).toEqual(scheme('accent1', '<a:alpha val="20000"/>'));
+    const medium3 = await style('{EB344D84-9AFB-497E-A393-DC336BA19D2E}');
+    expect(medium3[0][0].style.fill).toEqual(scheme('accent3'));
+    expect(medium3[1][0].style.border?.left).toBeUndefined();
+    const medium4 = await style('{D7AC3CCA-C797-4891-BE02-D94E43425B78}');
+    expect(medium4[0][0].style.border?.left).toEqual({ color: scheme('dk1'), width: 12700 * SCALE.sx });
+    const dark2 = await style('{0660B408-B3CF-4A94-85FC-2B1E0A45F4A2}');
+    expect(dark2[0][0].style.fill).toEqual(scheme('accent2'));
+    expect(dark2[2][0].style.fill).toEqual(scheme('accent1', '<a:tint val="20000"/>'));
+    const themed1 = await style('{08FB837D-C827-4EFA-A057-4D05807E0F7C}');
+    expect(themed1[0][0].style.fill).toEqual(scheme('accent6'));
+    const themed2 = await style('{D113A9D2-9D6B-4929-AA2D-F23B5EE8CBE7}');
+    expect(run(themed2[2][0]).color).toEqual(scheme('lt1'));
+    expect(themed2[2][0].style.fill).toEqual(scheme('accent1'));
+  });
+
+  it('rules off a medium total row with a double line', async () => {
+    const cells = await table(tblPr('{793D81CF-94F2-401A-BA57-92F5A7B2D0C5}', 'lastRow="1"'), grid(2, 1));
+    expect(cells[1][0].style.border?.top).toMatchObject({ width: 50800 * SCALE.sx, compound: 'double' });
   });
 
   it('ignores an unknown style id', async () => {

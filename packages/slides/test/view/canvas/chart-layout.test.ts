@@ -17,7 +17,7 @@ const RED = srgb('#FF0000');
 const BLUE = srgb('#0000FF');
 
 /** Lays out two plain series, red and blue, as `plot` and `axes` say. */
-function lay(plot: Partial<ChartPlot>, over: Partial<ChartFormat> = {}, data: Partial<ChartElement['data']> = {}): ChartMark[] {
+function lay(plot: Partial<ChartPlot>, over: Partial<ChartFormat> = {}, data: Partial<ChartElement['data']> = {}, office = false): ChartMark[] {
   const full: ChartElement['data'] = {
     kind: 'column', categories: ['A', 'B'], legend: 'none',
     series: [{ name: 'r', values: [1, 2], color: RED }, { name: 'b', values: [3, 4], color: BLUE }],
@@ -28,7 +28,7 @@ function lay(plot: Partial<ChartPlot>, over: Partial<ChartFormat> = {}, data: Pa
     axes: [{ category: { type: 'category' }, value: { type: 'value' } }],
     ...over,
   };
-  return layoutChart(readChartData(full), readChartFormat(writeChartFormat(format))!, SIZE, env);
+  return layoutChart(readChartData(full), readChartFormat(writeChartFormat(format))!, SIZE, { ...env, office });
 }
 const filled = (marks: ChartMark[], value: string): Path[] =>
   marks.filter((m): m is Path => m.kind === 'path' && !!m.fill && 'value' in m.fill && m.fill.value === value);
@@ -161,7 +161,84 @@ describe('layoutChart other plots', () => {
 
   it('labels pie slices with their share', () => {
     const marks = lay({ type: 'pie', labels: { percent: true, category: true }, series: [{ index: 0 }] }, { axes: [] }, { series: [{ values: [1, 3] }] });
-    expect(texts(marks)).toEqual(['A, 25%', 'B, 75%']);
+    expect(texts(marks)).toEqual(['A', '25%', 'B', '75%']);
+    const comma = lay({ type: 'pie', labels: { percent: true, category: true, separator: ', ' }, series: [{ index: 0 }] }, { axes: [] }, { series: [{ values: [1, 3] }] });
+    expect(texts(comma)).toEqual(['A, 25%', 'B, 75%']);
+  });
+
+  describe('labels of slices', () => {
+    const at = (plot: Partial<ChartPlot>, values: number[], categories = values.map((_, i) => `c${i}`), office = false) =>
+      lay({ varyColors: true, series: [{ index: 0 }], ...plot }, { axes: [] }, { categories, series: [{ values }] }, office);
+    const all = (marks: ChartMark[]) => marks.filter((m): m is Text => m.kind === 'text');
+    const circle = (marks: ChartMark[]) => marks.find((m): m is Path => m.kind === 'path' && m.path.some((c) => c.c === 'A'))!.box;
+
+    it('moves those outside the pie apart', () => {
+      for (const extra of [{}, { solid: true }, { firstAngle: 180 }, { second: { kind: 'bar' as const, split: 'pos' as const, at: 4 } }]) {
+        const labels = all(at({ type: 'pie', labels: { category: true }, ...extra }, [900, 5, 5, 5, 5, 5, 5, 5, 5]));
+        const boxes = labels.map((l) => ({ x: l.x, y: l.y, w: l.text.length * l.style.px * 0.5, h: l.style.px * 1.1 }));
+        expect(boxes.length).toBeGreaterThanOrEqual(9);
+        boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => {
+          expect(Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.y - b.y) < (a.h + b.h) / 2).toBe(false);
+        }));
+      }
+    });
+
+    it('rounds shares to whole percents that add up to 100', () => {
+      const percents = (values: number[], type: 'pie' | 'doughnut' = 'pie', office = true) =>
+        texts(at({ type, labels: { percent: true } }, values, undefined, office));
+      expect(percents([1421, 621, 624, 89, 298, 164])).toEqual(['44%', '19%', '20%', '3%', '9%', '5%']);
+      expect(percents([1, 1, 1], 'doughnut')).toEqual(['34%', '33%', '33%']);
+      expect(percents([0, 0])).toEqual([]);
+      // Each by itself in a chart that is not from Office.
+      expect(percents([1, 1, 1], 'doughnut', false)).toEqual(['33%', '33%', '33%']);
+    });
+
+    it('keeps one outside the pie in the chart', () => {
+      const labels = all(at({ type: 'pie', labels: { value: true, category: true, position: 'outEnd' } }, [1, 1, 1, 1], ['a', 'b', 'c', 'd'].map((c) => c.repeat(40))));
+      for (const l of labels) expect(Math.abs(l.x - 300) + (l.text.length * l.style.px) / 4).toBeLessThanOrEqual(Math.max(300, (l.text.length * l.style.px) / 4) + 0.01);
+    });
+
+    it('leaves room for one that does not fit its slice', () => {
+      const marks = at({ type: 'pie', labels: { percent: true } }, [1, 9, 90]);
+      const [label] = all(marks);
+      expect(label.text).toBe('1%');
+      expect(label.y - label.style.px / 2).toBeGreaterThanOrEqual(0);
+      expect(circle(marks).y).toBeGreaterThan(label.y);
+      // Nothing stands out, nothing is taken.
+      expect(circle(at({ type: 'pie', labels: { percent: true } }, [1, 1])).w).toBeGreaterThan(circle(marks).w);
+    });
+
+    it('counts a move by hand from outside the pie, whatever would fit', () => {
+      const moved = (offset: { x: number; y: number }) =>
+        textOf(at({ type: 'pie', series: [{ index: 0, labels: { value: true }, points: [{ index: 0, labels: { value: true, offset } }] }] }, [6, 4]), '6');
+      const marks = at({ type: 'pie', labels: { value: true, position: 'outEnd' } }, [6, 4]);
+      expect(moved({ x: -0.1, y: 0 }).x).toBeGreaterThan(circle(marks).x + circle(marks).w - 60);
+      expect(moved({ x: 0, y: 0 }).x - moved({ x: -0.1, y: 0 }).x).toBeCloseTo(60);
+    });
+
+    it('wraps a long one at a fifth of the chart, never through a word', () => {
+      const names = ['one two three four', 'Unbreakablelongwordindeed yes'];
+      const of = (office: boolean) => texts(at({ type: 'pie', labels: { category: true } }, [1, 1], names, office));
+      expect(of(false)).toEqual(names);
+      const words = of(true);
+      expect(words.length).toBeGreaterThan(3);
+      expect(words.join(' ')).toBe('one two three four Unbreakablelongwordindeed yes');
+      expect(words).toContain('Unbreakablelongwordindeed');
+    });
+
+    it('draws a line to one far outside, if the chart has them', () => {
+      const lines = (leaderLines: typeof LEADER | undefined, x: number) =>
+        at({ type: 'pie', labels: { value: true, leaderLines }, series: [{ index: 0, points: [{ index: 0, labels: { value: true, offset: { x, y: 0 } } }] }] }, [1, 3])
+          .filter((m) => m.kind === 'path' && JSON.stringify(m.line?.color ?? null).includes('#FF0000')).length;
+      const LEADER = { color: RED, width: 1 };
+      expect([lines(LEADER, 0.2), lines(LEADER, 0), lines(LEADER, -0.2), lines(undefined, 0.2)]).toEqual([1, 0, 0, 0]);
+    });
+
+    it('keeps those of a doughnut in the ring', () => {
+      const marks = at({ type: 'doughnut', holeSize: 50, labels: { value: true, position: 'bestFit' } }, [1, 2, 3]);
+      const { x, y, w } = circle(marks);
+      for (const l of all(marks)) expect(Math.hypot(l.x - x - w / 2, l.y - y - w / 2)).toBeCloseTo(w * 0.375);
+    });
   });
 
   it('places scatter points by both values and sizes bubbles by area', () => {

@@ -24,6 +24,13 @@ export interface RunExtras {
    * the editor's own shift.
    */
   baselineShift?: number;
+  /**
+   * Smallest font size, in points, at which letter pairs are kerned (`@kern`; 0
+   * = always), or `'none'` for never. Its presence also rules out ligatures,
+   * which PowerPoint does not draw. Absent = whatever the font does by default.
+   * Read it with `kerningOf`.
+   */
+  kerning?: number | 'none';
   /** The run's text is computed (`<a:fld>`); `text` is what it last said. */
   field?: TextField;
   /** Followed when the pointer comes over the run (`<a:hlinkMouseOver>`), stored like `href`. */
@@ -92,8 +99,18 @@ export const CLEAR_RUN_EXTRAS = {
   baselineShift: undefined,
 } as const;
 
+/**
+ * How a run's letter pairs are set: `'pairs'` kerns them and `'none'` does not,
+ * both without ligatures; `undefined` leaves the font to do both.
+ */
+export function kerningOf(style: { kerning?: number | 'none'; fontSize?: number }): 'pairs' | 'none' | undefined {
+  const { kerning, fontSize } = style;
+  if (kerning === undefined) return undefined;
+  return kerning === 'none' || (fontSize ?? 0) < kerning ? 'none' : 'pairs';
+}
+
 /** Every key of {@link RunExtras}. */
-export const RUN_EXTRAS = [...(Object.keys(CLEAR_RUN_EXTRAS) as Array<keyof typeof CLEAR_RUN_EXTRAS>), 'field', 'hoverHref', 'hrefSound', 'hoverSound'] as const;
+export const RUN_EXTRAS = [...(Object.keys(CLEAR_RUN_EXTRAS) as Array<keyof typeof CLEAR_RUN_EXTRAS>), 'kerning', 'field', 'hoverHref', 'hrefSound', 'hoverSound'] as const;
 
 /** What takes a link off a run. */
 export const NO_LINK = { href: undefined, hoverHref: undefined, hrefSound: undefined, hoverSound: undefined } as const;
@@ -205,7 +222,7 @@ export function readRunExtras(style: Readonly<Record<string, unknown>>): RunExtr
   const csFontFamily = name(style.csFontFamily);
   const textEffects = normalizeTextEffects(style.textEffects);
   const field = normalizeField(style.field);
-  const { underlineKind, baselineShift } = style;
+  const { underlineKind, baselineShift, kerning } = style;
   const link = (key: 'hoverHref' | 'hrefSound' | 'hoverSound') => {
     const v = style[key];
     return typeof v === 'string' && v && v.length <= MAX_HREF ? { [key]: v } : {};
@@ -219,6 +236,7 @@ export function readRunExtras(style: Readonly<Record<string, unknown>>): RunExtr
     ...(isUnderlineKind(underlineKind) && { underlineKind }),
     ...(underlineWidth && { underlineWidth }),
     ...(shifted && { baselineShift: Math.max(-MAX_SHIFT, Math.min(MAX_SHIFT, baselineShift)) }),
+    ...((kerning === 'none' || (typeof kerning === 'number' && kerning >= 0 && Number.isFinite(kerning))) && { kerning }),
     ...(field && { field }),
     ...link('hoverHref'),
     ...link('hrefSound'),
@@ -227,7 +245,7 @@ export function readRunExtras(style: Readonly<Record<string, unknown>>): RunExtr
 }
 
 const KEYS = [
-  'eaFontFamily', 'csFontFamily', 'textEffects', 'underlineKind', 'underlineWidth', 'baselineShift', 'field', 'hoverHref',
+  'eaFontFamily', 'csFontFamily', 'textEffects', 'underlineKind', 'underlineWidth', 'baselineShift', 'kerning', 'field', 'hoverHref',
   'hrefSound', 'hoverSound',
 ] as const;
 
@@ -248,6 +266,7 @@ export function runExtrasEqual(a: RunExtras, b: RunExtras): boolean {
     a.underlineKind === b.underlineKind &&
     a.underlineWidth === b.underlineWidth &&
     a.baselineShift === b.baselineShift &&
+    a.kerning === b.kerning &&
     a.field?.type === b.field?.type &&
     a.field?.lang === b.field?.lang &&
     a.hoverHref === b.hoverHref &&

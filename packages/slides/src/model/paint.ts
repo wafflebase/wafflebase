@@ -99,7 +99,8 @@ export function readPaint(color: unknown): GradientFill | PatternFill | undefine
     if (raw.type === 'radial' || raw.type === 'rect' || raw.type === 'shape') {
       return { kind: 'gradient', type: raw.type, angle: 0, ...readFocus(raw), stops };
     }
-    return { kind: 'gradient', type: 'linear', angle: Number.isFinite(raw.angle) ? raw.angle! : 0, stops };
+    const blend = raw.blend === 'bell' ? { blend: raw.blend } : {};
+    return { kind: 'gradient', type: 'linear', angle: Number.isFinite(raw.angle) ? raw.angle! : 0, stops, ...blend };
   }
   if (raw?.kind === 'pattern') {
     const { preset, fg, bg } = raw;
@@ -109,6 +110,53 @@ export function readPaint(color: unknown): GradientFill | PatternFill | undefine
   }
   return undefined;
 }
+
+/**
+ * Whether PowerPoint would blend these along a bell curve: two opaque colors at
+ * the ends, or one there and the other exactly in the middle. An odd position,
+ * a third color or an opacity makes it blend evenly.
+ */
+export function isTwoColorGradient({ type, stops }: Pick<GradientFill, 'type' | 'stops'>): boolean {
+  const s = [...stops].sort((a, b) => a.pos - b.pos);
+  if (type !== 'linear' || s[0]?.pos !== 0 || s[s.length - 1].pos !== 1) return false;
+  if (s.some(({ color }) => (color.alpha ?? 1) < 1)) return false;
+  return s.length === 2 || (s.length === 3 && s[1].pos === 0.5 && JSON.stringify(s[0].color) === JSON.stringify(s[2].color));
+}
+
+/** Stops between two colors of a bell blend: enough that no step shows. */
+const BELL_STEPS = 24;
+/** The normal distribution up to 0, 1/24, ... of the way from -2 to 2 deviations. */
+const BELL: readonly number[] = (() => {
+  const sums = [0];
+  const FINE = 16;
+  for (let i = 0; i < BELL_STEPS * FINE; i++) {
+    const z = ((i + 0.5) / (BELL_STEPS * FINE) - 0.5) * 4;
+    sums.push(sums[i] + Math.exp((-z * z) / 2));
+  }
+  return Array.from({ length: BELL_STEPS + 1 }, (_, i) => sums[i * FINE] / sums[sums.length - 1]);
+})();
+
+/** The stops to paint `gradient` with evenly in sRGB, which is all a canvas or SVG can. */
+export function blendedStops(gradient: GradientFill, theme: Theme): GradientStop[] {
+  // Checked again, since the stops may have been edited after the import.
+  if (gradient.blend !== 'bell' || !isTwoColorGradient(gradient)) return gradient.stops;
+  const stops = [...gradient.stops].sort((a, b) => a.pos - b.pos);
+  const light = stops.map(({ color }) => channels(resolveColor(color, theme))?.map(toLinear));
+  if (!light.every((c) => c !== undefined)) return gradient.stops;
+  return stops.slice(1).flatMap((to, i) =>
+    BELL.slice(i ? 1 : 0).map((t, k) => {
+      const at = (k + (i ? 1 : 0)) / BELL_STEPS;
+      const mixed = light[i]!.map((v, c) => toSrgb(v + (light[i + 1]![c] - v) * t));
+      const value = `#${mixed.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+      return { pos: stops[i].pos + (to.pos - stops[i].pos) * at, color: { kind: 'srgb', value } as const };
+    }),
+  );
+}
+
+const channels = (css: string): number[] | undefined =>
+  /^#[0-9a-f]{6}$/i.test(css) ? [1, 3, 5].map((i) => parseInt(css.slice(i, i + 2), 16) / 255) : undefined;
+const toLinear = (v: number): number => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+const toSrgb = (v: number): number => Math.round(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055));
 
 /**
  * What a fill paints beyond a solid: the gradient it is, or the paint it
@@ -195,6 +243,23 @@ export function gradientFocus(g: GradientFill, w: number, h: number, x = 0, y = 
   const r = Math.hypot(Math.max(cx - x, x + w - cx), Math.max(cy - y, y + h - cy));
   if (!(r > 1e-6)) return undefined;
   return { ...f, cx, cy, r, inner: Math.min(f.right - f.left, f.bottom - f.top) / 2 / r };
+}
+
+/** What kind of path a `shape` gradient is on: see {@link followedGradient}. */
+export type GradientPath = 'rect' | 'ellipse' | 'polygon' | 'other';
+
+/**
+ * How PowerPoint paints a `shape` gradient, which is not what [MS-OI29500]
+ * says: on a line, a geometry of the file's own or one with a hole it is a
+ * circle about the middle, whatever `fillToRect` is; an ellipse has it about
+ * its middle as well; and elsewhere only the middle of `fillToRect` counts.
+ */
+export function followedGradient(g: GradientFill, path: GradientPath): GradientFill {
+  if (g.type !== 'shape') return g;
+  const { size: _, ...point } = g;
+  if (path === 'rect' || path === 'polygon') return point;
+  const { center: __, ...centred } = point;
+  return path === 'ellipse' ? centred : { ...centred, type: 'radial' };
 }
 
 /**

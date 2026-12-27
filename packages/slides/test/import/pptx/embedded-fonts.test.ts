@@ -156,6 +156,18 @@ describe('importPptx embedded fonts', () => {
     expect(document.meta.fonts?.[0].weight).toBe('1 1000');
   });
 
+  it('lets bold text in a light or medium face be emboldened', async () => {
+    const { document } = await importPptx(
+      await deckWith(['Brand Light', 'Brand Medium', 'Plain'], [
+        { family: 'Brand Light', slots: { regular: buildEot(buildSfnt({ weight: 300 })) } },
+        { family: 'Brand Medium', slots: { regular: buildEot(buildSfnt()) } },
+        { family: 'Plain', slots: { regular: buildEot(buildSfnt({ weight: 500 })) } },
+      ]),
+      { uploadFont: uploader() },
+    );
+    expect(document.meta.fonts?.map((f) => f.weight)).toEqual([undefined, undefined, undefined]);
+  });
+
   it('marks an italic face in the regular slot as italic', async () => {
     const { document } = await importPptx(
       await deckWith(['Brand Italics'], [
@@ -167,16 +179,24 @@ describe('importPptx embedded fonts', () => {
   });
 
   it('maps the four style slots to descriptors', async () => {
-    const f = buildEot(buildSfnt());
+    const [f, b] = [400, 700].map((weight) => buildEot(buildSfnt({ weight })));
     const { document } = await importPptx(
       await deckWith(['Brand'], [
-        { family: 'Brand', slots: { regular: f, bold: f, italic: f, boldItalic: f } },
+        { family: 'Brand', slots: { regular: f, bold: b, italic: f, boldItalic: b } },
       ]),
       { uploadFont: uploader() },
     );
     expect(document.meta.fonts?.map(({ weight, style }) => [weight, style])).toEqual([
       [undefined, undefined], ['700', undefined], [undefined, 'italic'], ['700', 'italic'],
     ]);
+  });
+
+  it('leaves out a bold part that is the regular font again, so that bold is drawn bold', async () => {
+    const plain = buildSfnt();
+    const buf = await deckWith(['Twice'], [{ family: 'Twice', slots: { regular: plain, bold: plain } }]);
+    const { document, report } = await importPptx(buf, { uploadFont: uploader() });
+    expect(document.meta.fonts).toEqual([{ family: 'Twice', src: '/fonts/1' }]);
+    expect(report.skippedFonts).toBe(0);
   });
 
   it('reports skipped and failed fonts without aborting', async () => {

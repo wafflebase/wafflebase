@@ -148,6 +148,14 @@ describe("ensureDeckFonts", () => {
     off();
   });
 
+  it("links a catalog font when text first names it, and nothing for other families", () => {
+    resolveFontFamily("Poppins");
+    resolveFontFamily("Verdana");
+    resolveFontFamily("Some Private Face");
+    resolveFontFamily("Roboto");
+    expect(links().map((l) => l.dataset.wafflebaseFont)).toEqual(["Poppins"]);
+  });
+
   it("skips descriptors the browser refuses and keeps the rest", () => {
     const hold = ensureDeckFonts({
       fonts: [{ family: "A", src: ID(1), weight: "9999" }, { family: "B", src: ID(2) }],

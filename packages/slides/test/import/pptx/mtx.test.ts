@@ -49,10 +49,22 @@ describe('unpackMtx', () => {
 
   it('repeats a value through the hop codes', () => {
     const glyph = Uint8Array.from(tables);
-    const at = glyph.findIndex((_, i) => [0, 0, 0, 1, 2, 1, 2].every((v, k) => glyph[i + k] === v));
-    glyph[at + 4] = 7; // push seven values
+    const at = glyph.findIndex((_, i) => [0, 44, 188, 2, 1].every((v, k) => glyph[i + k] === v));
+    glyph[at + 3] = 7; // push seven values
     const font = unpackMtx(packMtx(glyph, [9, 1, 252, 2, 3], CODE))!;
     expect([...tablesOf(font).get('glyf')!].slice(14, 22)).toEqual([0xb6, 9, 1, 9, 2, 9, 3, 9]);
+  });
+
+  it('reads composites that flag a program and have none', () => {
+    const font = unpackMtx(packMtx(buildCompactFont(true).tables, PUSHED, CODE))!;
+    const found = tablesOf(font);
+    const loca = found.get('loca')!;
+    const view = new DataView(loca.buffer, loca.byteOffset, loca.length);
+    const glyph = (i: number) => [...found.get('glyf')!.subarray(view.getUint32(i * 4), view.getUint32(i * 4 + 4))];
+    // A program of no bytes follows the component.
+    const bare = [0xff, 0xff, 0, 0, 0xfd, 0x44, 1, 44, 0, 0, 1, 2, 0, 3, 5, 6, 0, 0, 0, 0];
+    expect([glyph(1), glyph(2)]).toEqual([bare, bare]);
+    expect(glyph(3).slice(12, 20)).toEqual([0, 6, 0xb0, 1, 0xb8, 0xff, 0x00, 0x2e]);
   });
 
   it('refuses programs that do not add up, and broken files', () => {

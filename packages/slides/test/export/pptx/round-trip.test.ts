@@ -9,6 +9,9 @@
  */
 
 import { describe, it, expect } from 'vitest';
+import JSZip from 'jszip';
+import { normalizeBlockStyle } from '@wafflebase/docs';
+import { autofitLimit, savedAutofit } from '../../../src/model/autofit.js';
 import { importPptx } from '../../../src/import/pptx/index.js';
 import { exportPptx } from '../../../src/export/pptx/index.js';
 import { buildMinimalPptx } from '../../import/pptx/__fixtures__/build-minimal-pptx.js';
@@ -97,6 +100,46 @@ describe('PPTX round-trip (model equivalence)', () => {
     const deckB = { ...b, slides: [b.slides[0]] };
 
     expect(normalize(deckB)).toEqual(normalize(deckA));
+  });
+
+  it('gives a table that names no style a grid, but not in our own older exports', async () => {
+    const a = (await importPptx(await buildRichPptx())).document;
+    const zip = await JSZip.loadAsync(
+      await exportPptx({ ...a, slides: [a.slides[2]] }, { fetchImage: fromDataUrl }),
+    );
+    const path = 'ppt/slides/slide1.xml';
+    const xml = (await zip.file(path)!.async('string')).replace(/<a:ln([LRTB])\b.*?<\/a:ln\1>/g, '');
+    const older = xml.replace(/<a:tableStyleId>.*?<\/a:tableStyleId>/, '');
+    expect(older).not.toBe(xml);
+    zip.file(path, older);
+    const borders = async () => {
+      const { document } = await importPptx(await zip.generateAsync({ type: 'arraybuffer' }));
+      const [table] = document.slides[0].elements.flatMap((el) => (el.type === 'table' ? [el] : []));
+      return table.data.rows[0].cells[0].style.border;
+    };
+    expect(await borders()).toBeUndefined();
+    // Google Slides writes this one only.
+    zip.file('ppt/presProps.xml', '<p:presentationPr/>');
+    expect(await borders()).toBeDefined();
+  });
+
+  it('fits text that shrinks again, unless PowerPoint fitted it', async () => {
+    const { document } = await importPptx(await buildRichPptx());
+    const slide = document.slides[0];
+    const frame = { x: 0, y: 0, w: 400, h: 100, rotation: 0 };
+    const blocks = [{
+      id: 'b', type: 'paragraph' as const, style: normalizeBlockStyle({}),
+      inlines: [{ text: 'word '.repeat(200), style: { fontSize: 40 } }],
+    }];
+    const roundTrip = async (data: object) => {
+      const el = { id: 'x', type: 'text' as const, frame, data: { blocks, autofit: 'shrink' as const, ...data } };
+      const bytes = await exportPptx({ ...document, slides: [{ ...slide, elements: [el] }] });
+      const back = (await importPptx(toArrayBuffer(bytes))).document.slides[0].elements[0];
+      if (back.type !== 'text') throw new Error('not a text box');
+      return autofitLimit(back.data.autofitSaved, back.data.blocks, back.frame);
+    };
+    expect(await roundTrip({})).toBeUndefined();
+    expect(await roundTrip({ autofitSaved: savedAutofit(blocks, frame, 0.25) })).toBe(1);
   });
 
   it('image round-trips', async () => {

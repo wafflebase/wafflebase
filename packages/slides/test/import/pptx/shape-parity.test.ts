@@ -90,12 +90,19 @@ describe('picture outline', () => {
       pic({ spPr: xfrm(0, 0, 100, 50) + ln }) +
         sp(`${xfrm(0, 0, 9, 9)}<a:prstGeom prst="ellipse"/><a:blipFill><a:blip r:embed="rPng"/></a:blipFill>${ln}`),
     );
-    expect(p.type === 'image' && p.data.stroke).toEqual(stroke);
+    // Around a picture, but centered on the edge of a shape filled with one.
+    expect(p.type === 'image' && p.data.stroke).toEqual({ ...stroke, align: 'outside' });
     expect(s.type === 'image' && s.data.stroke).toEqual(stroke);
     const xml = imageToXml(p as never, 'rPng');
     const [back] = await parse(xml);
     const { width: _, ...style } = stroke;
     expect(back.type === 'image' && back.data.stroke).toMatchObject(style);
+  });
+
+  it('stays centered on a 3-D picture', async () => {
+    const solid = '<a:scene3d><a:camera prst="orthographicFront"/><a:lightRig rig="soft" dir="t"/></a:scene3d><a:sp3d><a:bevelT w="63500" h="50800"/></a:sp3d>';
+    const [p] = await parse(pic({ spPr: xfrm(0, 0, 100, 50) + ln + solid }));
+    expect(p.type === 'image' && p.data.stroke).toEqual(stroke);
   });
 
   it('comes from <p:style> when <a:ln> is absent', async () => {

@@ -394,7 +394,7 @@ choice is **reuse existing**.
 | `<p:sp txBox="1">` | TextElement | ✅ |
 | `<p:pic>` | ImageElement (after upload); an empty `xfrm` on a `<p:ph>` takes the layout's frame. Each media part is uploaded once | ✅ |
 | `<asvg:svgBlip>` | drawn to a PNG of at least 2x the frame (longest side 4096) through the optional `rasterizeSvg` hook, unless the deck's own PNG is already that large. The frontend's hook loads the untrusted SVG only through an `<img>`; the SVG is never uploaded. The CLI's hook uses `@resvg/resvg-js`, an optional native dependency (see [cli.md](../cli.md)). When there is no hook, or it fails, the PNG is used and counted as `svgFallbacks` | ✅ |
-| `<a:ln>` on pictures | `ImageElement.data.stroke`, along the clip or the frame | ✅ |
+| `<a:ln>` on pictures | `ImageElement.data.stroke` along the clip or the frame, with `align: 'outside'`: PowerPoint draws the line of a `<p:pic>` wholly around it (a 3-D one keeps the centered line, which fits the only page seen), but centers that of a `<p:sp>` filled with a picture. Pictures outlined in the app stay centered here, and PowerPoint draws them around once exported, as a `<p:pic>` cannot say otherwise | ✅ |
 | `<a:prstDash>` / `cap` / `<a:miter>` / `<a:bevel>` | `Stroke.dash` keeps the preset name and PowerPoint's pattern (`stroke-dash.ts`), next to the toolbar's `dashed` / `dotted`; `cap`, `join` | ✅ |
 | `<a:headEnd>` / `<a:tailEnd>` | `ArrowheadStyle`: `len` → `size`, `w` → `width`. A head with `width` is 2 / 3 / 5 line widths (`sm` / `med` / `lg`), counting the line as at least 2pt. Heads drawn in the app have none and keep fixed px sizes, but never narrower than twice the line. `stealth` is a `triangle` with `stealth: true`, which older clients draw as a plain triangle. See `model/arrowhead.ts` | ✅ |
 | `<a:ln cmpd>`, `algn="in"`, `<a:custDash>` | `Stroke.compound` / `align` / `dash: 'custom'` + `dashes` (line widths). `strokePasses` cuts the gaps, `compoundGaps` those of a connector; ECMA-376 names the kinds without proportions, so ours are chosen. | ⚠️ |
@@ -444,6 +444,30 @@ choice is **reuse existing**.
 A single toast summarizes lossy elements: "Imported with N tables
 flattened, M groups expanded, K shapes simplified."
 
+#### What PowerPoint leaves out or overrides
+
+Rules found by comparing public decks; none is in ECMA-376.
+
+- A link is painted in the theme's `hlink` color even when its run has a fill,
+  unless `<a:hlinkClick>` holds `<ahyp:hlinkClr val="tx"/>`. The export writes
+  that extension for a link in any other color.
+- A list item without text has no bullet and takes no number. `paintLayout`
+  does the same for native decks, except in the paragraph being edited. Docs
+  keeps Word's rule, which marks and counts it.
+- `<a:sym>` applies to symbol code points (U+F020 to U+F0FF) and to the lone
+  letters autocorrect writes, not to the other letters of its run. An automatic
+  number does not use a symbol `buFont`.
+- Percent paragraph spacing is a share of 1.2 × the size of the paragraph's own
+  text, whatever its line spacing or the size its level inherits. We take the
+  largest run; no deck told it from the first one.
+- The space above the first paragraph and below the last is dropped, in shapes
+  and table cells, even when the paragraph sets it. `spcFirstLastPara="1"` brings
+  back the first one only. Our editor shows both, so the export writes the flag,
+  and a shape that has it keeps both on import. A cell always drops the last.
+- A solid background on a slide or layout hides a picture on the master.
+- An empty placeholder still shows the fill and outline its layout gives it.
+- `<dsp:txXfrm rot>` in a SmartArt drawing is relative to the shape.
+
 #### Picture formats
 
 The image store takes PNG, JPEG, GIF and WebP. `import/pptx/picture/` turns the
@@ -459,7 +483,7 @@ are unpacked first.
   write SVG through one GDI device context (`gdi.ts`), which the host's
   `rasterizeSvg` draws at the size the picture is shown. So a metafile needs that
   hook, as an SVG does. EMF+ records are played when the file says its plain
-  ones do not repeat them.
+  ones do not repeat them, or when those draw nothing.
 - **Raster operations** (`rop.ts`): one that depends on the source and the
   destination is `(D AND keep) XOR flip`, which SVG has as a `multiply` layer
   under a `difference` one. That is exact for black and white; other colors under
@@ -577,6 +601,11 @@ so theme fill changes still cascade; only the image is pinned. A
 says what an inheriting slide shows anyway; when the master's background is
 something else it is stored with a no-op `lumMod: 1` so it stays an override.
 
+A shape with `useBgFill="1"` (PowerPoint Designer covers its slides with one)
+takes the background that shows as its fill at import time: of a picture the
+part it lies on (`backgroundFill` in `background.ts`). A later background edit
+does not reach it, and a gradient is laid over the shape instead of the slide.
+
 #### Theme fill styles (2026-12-24)
 
 `style-matrix.ts` resolves a style reference: `idx` 1 and up picks an entry of
@@ -610,7 +639,8 @@ element, so an inherited property never needs a second code path.
 - **Text.** Per level: run `rPr` → paragraph `pPr` → the shape's
   `<a:lstStyle>` → `<p:style><a:fontRef>` → layout → master placeholder →
   `<p:txStyles>` slot → `<p:defaultTextStyle>`. Text that is not a
-  placeholder, and table cells, use `defaultTextStyle` then `otherStyle`.
+  placeholder uses `defaultTextStyle` then `otherStyle`; table cells use
+  `otherStyle` alone (see [slides-tables.md](slides-tables.md)).
   Without any `sz` the size is 18 pt (36 / 24 for a title / subtitle).
 - **Fonts.** `+mj-*` / `+mn-*` become the theme's heading / body family.
   `InlineStyle.fontFamily` is a plain string, so the link to the theme font is
@@ -719,6 +749,7 @@ significantly smaller than the original mapping table assumed.
 | `<a:bodyPr wrap="none">` | ✅ `TextBody.wrap: 'none'` | Docs `LayoutOptions.wrap`: lines break only at soft breaks, while alignment still uses the box width, so text runs out opposite the aligned side. |
 | `<a:bodyPr numCol spcCol rtlCol>` | ✅ `TextBody.columns` | Docs `LayoutOptions.columns`: lines wrap at the column width and fill the columns to the box's height; the last one overflows. |
 | `<a:bodyPr anchorCtr rot upright>` | ✅ `TextBody.anchorCenter` / `rotation` / `upright` | `textBodyFrame` turns the text box about its centre; `upright` undoes the shape's own rotation (not its groups') and swaps the sides from 45° on. `anchorCenter` is ignored with columns. Text in columns, turned or upright never auto-grows. |
+| line position (no attribute) | ✅ `TextBody.fontBaseline` | set on every imported body and cell: baselines follow the font's descent, see [slides.md](slides.md#line-spacing-is-a-multiple-of-powerpoints-single-line) |
 | `<a:buAutoNum>`, `<a:buBlip>`, `<a:buSzPct>` | ✅ `BlockMarker.numbering` / `startAt` / `image` / `sizeShare` | see [slides.md](slides.md). `buClrTx`, `buSzTx` and `buFontTx` drop the inherited value. A picture that cannot be uploaded counts as a skipped image and leaves the built-in bullet. |
 | `<a:tabLst>`, `defTabSz` | ✅ `BlockStyle.tabStops` / `defaultTab` | kept on paragraphs that author stops or hold a tab |
 | `algn="dist\|thaiDist\|justLow"` | ✅ `justify` plus `BlockStyle.justifyKind` | an older client justifies |
@@ -1095,9 +1126,11 @@ for visual regression.
 
 `pnpm frontend compare:pptx <corpus> --out <dir>` imports each deck of a local
 corpus, renders its slides with the real canvas code and reports the share of
-pixels that differ from a PDF PowerPoint exported from the same file. The
-corpus holds third-party decks and stays out of the repository, so no CI lane
-runs this; regressions it finds are pinned by synthetic unit fixtures.
+pixels that differ from a PDF PowerPoint exported from the same file. A deck
+without PowerPoint pages is only painted, into contact sheets to look through,
+with its import notices in a JSON file beside them. The corpus holds
+third-party decks and stays out of the repository, so no CI lane runs this;
+regressions it finds are pinned by synthetic unit fixtures.
 
 ### Integration (frontend, in `packages/frontend/tests/app/slides/`)
 

@@ -17,9 +17,10 @@
  *   - curated web fonts inject nothing — they are already covered by the
  *     bootstrap link, so a second per-family request would be redundant.
  */
-import { describe, test, expect, afterEach } from 'vitest';
+import { describe, test, expect, afterEach, vi } from 'vitest';
 import { resolveFontFamily } from '@wafflebase/docs';
 import {
+  buildGoogleFontsHref,
   ensureFontLink,
   ensureGoogleFontsLink,
   ensurePreviewFontLink,
@@ -414,5 +415,56 @@ describe('substitute fonts', () => {
     resolveFontFamily('Calibri');
     resolveFontFamily('Calibri Light');
     expect(asked()).toHaveLength(1);
+  });
+});
+
+describe('faces of our own', () => {
+  const styles = () =>
+    [...document.head.querySelectorAll<HTMLStyleElement>('style[data-wafflebase-derived-font]')];
+  const rule = (family: string, weight: number) =>
+    `/* latin */\n@font-face { font-family: '${family}'; font-weight: ${weight}; src: url(https://fonts.gstatic.com/x.woff2); unicode-range: U+0000-00FF; }`;
+  const respond = (body: string, ok = true) =>
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok, text: async () => body })));
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    for (const style of styles()) style.remove();
+  });
+
+  test('are made once from the stylesheet of that weight alone', async () => {
+    respond(rule('Poppins', 300));
+    resolveFontFamily('Poppins Light');
+    await ensureFontLink('Wafflebase Poppins 300');
+    await ensureFontLink('Wafflebase Poppins 300');
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(fetch).mock.calls[0][0]).toContain('family=Poppins:wght@300&');
+    expect(styles()).toHaveLength(1);
+    expect(fontLinks()).toHaveLength(0);
+  });
+
+  test('come from the bootstrap stylesheet, already in the cache, when it has the weights', async () => {
+    respond(rule('Gothic A1', 400) + rule('Gothic A1', 700));
+    await ensureFontLink('Wafflebase Gothic');
+    expect(vi.mocked(fetch).mock.calls[0][0]).toBe(buildGoogleFontsHref());
+    expect(styles()).toHaveLength(1);
+  });
+
+  test('leave text to the plain family when it has no such weight', async () => {
+    respond('', false);
+    resolveFontFamily('Raleway Thin');
+    resolveFontFamily('Bebas Neue Bold');
+    void ensureFontLink('Wafflebase Raleway 100');
+    void ensureFontLink('Wafflebase Bebas Neue 700');
+    await vi.waitFor(() => expect(fontLinks().map((l) => l.dataset.wafflebaseFont).sort()).toEqual(['Bebas Neue', 'Raleway']));
+    // The catalog knows Bebas Neue has one weight.
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  test('ask nothing of Google for a family it does not have', async () => {
+    respond('');
+    resolveFontFamily('Some Brand Bold');
+    await ensureFontLink('Wafflebase Some Brand 700');
+    expect(fetch).not.toHaveBeenCalled();
+    expect(fontLinks()).toHaveLength(0);
   });
 });

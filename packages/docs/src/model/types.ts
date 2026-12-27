@@ -173,6 +173,17 @@ export interface BlockStyle {
    */
   breakCjk?: boolean;
   /**
+   * Korean words stay whole where the host breaks lines between syllables
+   * (`LayoutOptions.breakCjkBySyllable`; PPTX `latinLnBrk="0"`). Only the PPTX
+   * importer writes it, and only slides and boards read it.
+   */
+  keepWords?: boolean;
+  /**
+   * The last closing mark of a line may stand past its end, as with
+   * PowerPoint's `hangingPunct="1"`. Written and read like `keepWords`.
+   */
+  hangPunct?: boolean;
+  /**
    * Lines are as high as in the font the text names, though another face may
    * be painted for it. Only the DOCX import writes it. Without it lines take
    * the height stored documents were laid out with; HWP imports solved their

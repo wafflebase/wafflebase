@@ -113,6 +113,8 @@ export async function buildOfficePptx(parts: OfficeParts = {}): Promise<ArrayBuf
   const zip = new JSZip();
   const slides = parts.slides ?? [{ shapes: DEFAULT_SLIDE }];
   zip.file('[Content_Types].xml', '<Types/>');
+  // Office always writes one; without it the importer takes the file for ours.
+  zip.file('docProps/app.xml', '<Properties/>');
   zip.file(
     'ppt/presentation.xml',
     `<p:presentation ${NS}><p:sldMasterIdLst><p:sldMasterId r:id="rM"/>${parts.second ? '<p:sldMasterId r:id="rM2"/>' : ''}</p:sldMasterIdLst>` +

@@ -29,13 +29,15 @@ const niceStep = (rough: number): number => {
  * "How chart axis limits are determined" (Microsoft KB 214075): 5% of the
  * range above the largest value, and zero as the minimum unless the values lie
  * within a sixth of the largest one. The step is 1, 2 or 5 times a power of
- * ten, the smallest that makes at most `maxSteps` of them.
+ * ten, the smallest that makes at most `maxSteps` of them. With `tight` the
+ * limits go no further than the data, as in radar and 3-D charts. `fromOne`
+ * starts a logarithmic axis at 1 where a linear one would start at 0.
  */
 export function valueScale(
   lo: number,
   hi: number,
   axis: Pick<ChartAxis, 'min' | 'max' | 'majorUnit' | 'logBase' | 'reversed'>,
-  opts: { percent?: boolean; maxSteps: number },
+  opts: { percent?: boolean; maxSteps: number; tight?: boolean; fromOne?: boolean },
 ): Scale {
   const bound = (v: number | undefined) =>
     v === undefined || Number.isNaN(v) ? undefined : Math.max(-MAX_LIMIT, Math.min(MAX_LIMIT, v));
@@ -43,10 +45,10 @@ export function valueScale(
   [lo, hi] = [bound(lo)!, bound(hi)!];
   axis = { ...axis, min: bound(axis.min), max: bound(axis.max) };
   if (axis.logBase && axis.logBase > 1) {
-    const log = logScale(lo, hi, axis, axis.logBase);
+    const log = logScale(lo, hi, axis, axis.logBase, opts.fromOne);
     if (log) return log;
   }
-  let [bottom, top] = autoLimits(lo, hi);
+  let [bottom, top] = autoLimits(lo, hi, opts.tight ? 0 : 1 / 20);
   if (opts.percent) [bottom, top] = [lo < 0 ? -1 : 0, hi > 0 ? 1 : 0];
   bottom = axis.min ?? bottom;
   top = axis.max ?? top;
@@ -87,16 +89,17 @@ export const keepsUnit = ({ ticks, log }: Scale, { majorUnit }: ChartAxis): bool
 const directed = (axis: Pick<ChartAxis, 'reversed'>, at: (v: number) => number) =>
   axis.reversed ? (v: number) => 1 - at(v) : at;
 
-function autoLimits(lo: number, hi: number): [number, number] {
+/** `past`: how far beyond the data the limits are, as a share of its range. */
+function autoLimits(lo: number, hi: number, past: number): [number, number] {
   if (lo === 0 && hi === 0) return [0, 1];
   if (hi <= 0) {
-    const [bottom, top] = autoLimits(-hi, -lo);
+    const [bottom, top] = autoLimits(-hi, -lo, past);
     return [-top, -bottom];
   }
-  if (lo < 0) return [lo - (hi - lo) / 20, hi + (hi - lo) / 20];
+  if (lo < 0) return [lo - (hi - lo) * past, hi + (hi - lo) * past];
   const fromZero = hi === lo || (hi - lo) / hi > 1 / 6;
   const bottom = fromZero ? 0 : lo - (hi - lo) / 2;
-  return [bottom, hi + (hi - (fromZero ? 0 : lo)) / 20];
+  return [bottom, hi + (hi - (fromZero ? 0 : lo)) * past];
 }
 
 function logScale(
@@ -104,10 +107,13 @@ function logScale(
   hi: number,
   axis: Pick<ChartAxis, 'min' | 'max' | 'reversed'>,
   base: number,
+  fromOne = false,
 ): Scale | undefined {
   if (!(hi > 0)) return undefined;
   const log = (v: number) => Math.log(v) / Math.log(base);
-  const smallest = lo > 0 ? lo : Math.min(1, hi);
+  // The rule of `autoLimits` for powers, whose zero is 1.
+  const far = fromOne && lo > 1 && log(hi) - log(lo) > log(hi) / 6;
+  const smallest = lo > 0 && !far ? lo : Math.min(1, hi);
   const min = axis.min !== undefined && axis.min > 0 ? axis.min : base ** Math.floor(log(smallest) + 1e-9);
   let max = axis.max !== undefined && axis.max > min ? axis.max : base ** Math.ceil(log(hi) - 1e-9);
   if (!(max > min)) max = min * base;

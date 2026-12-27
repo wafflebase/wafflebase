@@ -186,9 +186,9 @@ Korean typefaces on demand.
 
 | DOCX Font Name | Web Font | Fallback Chain |
 |----------------|----------|----------------|
-| 맑은 고딕 | Malgun Gothic | `'Malgun Gothic', 'Gothic A1', 'Noto Sans KR', sans-serif` |
+| 맑은 고딕 | Malgun Gothic | `'Malgun Gothic', 'Wafflebase Malgun Latin', 'Wafflebase Gothic', 'Gothic A1', 'Noto Sans KR', sans-serif` |
 | 바탕 | Batang | `'Batang', 'Noto Serif KR', serif` |
-| HY헤드라인M | (no web equivalent) | `'HYHeadLine M', 'Gothic A1', 'Noto Sans KR', sans-serif` |
+| HY헤드라인M | (no web equivalent) | `'HYHeadLine M', 'Wafflebase Heavy Gothic', 'Gothic A1', 'Noto Sans KR', sans-serif` |
 | Calibri | Carlito | `'Calibri', 'Carlito', 'Arial', sans-serif` |
 | Cambria | Caladea | `'Cambria', 'Caladea', 'Georgia', serif` |
 | Arial | Arial | `'Arial', sans-serif` |
@@ -208,8 +208,9 @@ the font the file names, whichever face paints it.
   they were stored with. Line breaks of existing documents can still move where
   a font's substitute changed (Cambria, Calibri).
 - **Width** comes from the closest face we can serve. Carlito and Caladea have
-  exactly the widths of Calibri and Cambria. Windows Korean syllables are 1 em
-  wide; Gothic A1 (0.961) and Noto Serif KR (0.966) come closest. Layout gives
+  exactly the widths of Calibri and Cambria; more stand-ins are listed in
+  [slides-fonts.md](../slides/slides-fonts.md#fonts-the-reader-lacks). Windows Korean syllables are 1 em
+  wide; Gothic A1 is scaled to that, Noto Serif KR (0.966) comes closest. Layout gives
   what they lack to the spaces of the paragraph (`view/word-widths.ts`), at most
   0.4 em each: painters have no spacing for Hangul alone. It measures the face
   that is painted, so nothing is added where the reader has the font.
@@ -223,9 +224,11 @@ the font the file names, whichever face paints it.
   paragraph has them.
 - Not done: `w:autoSpaceDE` and `w:autoSpaceDN`, the quarter em between Hangul
   and Latin letters or digits.
-- Faces that only stand in for others (`SUBSTITUTE_FONTS`) load when a document
-  first uses them (`setSubstituteFontLoader`). PDF export embeds the twin
-  (`metricTwin`), or falls back to Helvetica or Times as before.
+- Every web font of the catalog, and faces that only stand in for others
+  (`SUBSTITUTE_FONTS`), load when a document first uses them
+  (`setUsedFontLoader`). PDF export embeds the twin (`metricTwin`), or falls
+  back to Helvetica or Times as before. It draws Hangul in Noto KR (0.92 em)
+  and spreads the syllables over the 1 em they were laid out in.
 
 #### Implementation
 

@@ -107,6 +107,13 @@ describe('tableToXml', () => {
     expect(xml).toContain('<a:tblPr>');
   });
 
+  it('names No Style, No Grid when the table has no style of its own', () => {
+    // Without one PowerPoint draws a black grid around every cell.
+    expect(tableToXml(el)).toContain(
+      '<a:tblPr><a:tableStyleId>{2D5ABB26-0587-4C30-8999-92F81FD0307C}</a:tableStyleId></a:tblPr>',
+    );
+  });
+
   it('emits both hMerge and vMerge for a cell covered in both directions', () => {
     // A cell at the intersection of a horizontal and vertical merge span must
     // carry both hMerge="1" and vMerge="1".

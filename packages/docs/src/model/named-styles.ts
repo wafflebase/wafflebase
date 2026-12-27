@@ -606,9 +606,12 @@ export interface BlockSpacingContext {
   singleLineMetrics?: SingleLineMetricsFn;
   /**
    * `TextMeasurer.descentShare` for an inline style, memoized by the layout.
-   * Only exact line spacing (`BlockStyle.lineHeightPt`) reads it.
+   * Only exact line spacing (`BlockStyle.lineHeightPt`) and `fontBaseline`
+   * read it.
    */
   descentShare?: (style: InlineStyle) => number | undefined;
+  /** See `LayoutOptions.fontBaseline`. */
+  fontBaseline?: boolean;
   /** See `LayoutOptions.breakCjkBySyllable`; here so table cells get it too. */
   breakCjkBySyllable?: boolean;
 }

@@ -1,7 +1,7 @@
 import { slideHref, type CustomShow, type SlideJump } from '../../model/links';
 import type { ImportReport } from './report';
 import { resolveRelsTarget, type PptxRel } from './rels';
-import { attr, NS } from './xml';
+import { attr, descendant, NS } from './xml';
 
 /** Part a link is written in, to look up what it points at. */
 export interface LinkContext {
@@ -66,4 +66,10 @@ function isSafeHref(target: string): boolean {
   // the host's own origin).
   if (!/^[a-z][a-z0-9+.-]*:/i.test(target)) return true;
   return /^(mailto|https?):/i.test(target);
+}
+
+/** Whether a link keeps the color of its text: `<ahyp:hlinkClr val="tx">`, since PowerPoint 2019. */
+export function keepsTextColor(hlink: Element | undefined): boolean {
+  const color = hlink && descendant(hlink, 'hlinkClr');
+  return !!color && attr(color, 'val') === 'tx';
 }

@@ -23,6 +23,7 @@ import {
   type TableBand,
 } from '../view/table-geometry.js';
 import { advanceWidth } from '../view/measurer.js';
+import { hangulWidth } from '../view/fonts.js';
 import { drawnPieces } from '../view/drawn-text.js';
 import { Theme, ptToPx, lineBaselineY, lineContentBottom } from '../view/theme.js';
 import { PdfFonts, customFontKey, type PdfFontKey, type FontUsage } from './pdf-fonts.js';
@@ -82,6 +83,29 @@ function drawSpacedText(
     if (/[ \u00a0]$/.test(chunk)) x += wordPt;
   }
   page.pushOperators(popGraphicsState());
+}
+
+const HANGUL_RE = /[\uAC00-\uD7A3]/;
+
+/**
+ * What each syllable of a run lacks (points) of the width it was laid out in.
+ * The faces of Windows and Hancom have syllables 1 em wide and the embedded
+ * Noto ones 0.92 em, which would leave a gap after every run. Never more than
+ * makes a syllable 1 em, so a line spread by justification stays as it is.
+ */
+function missingPerSyllable(
+  widthPt: number,
+  segments: Array<{ text: string; font: PDFFont; size: number }>,
+  spacing: Parameters<typeof advanceWidth>[2],
+): number {
+  const hangul = segments.filter((seg) => HANGUL_RE.test(seg.text));
+  if (hangul.length === 0) return 0;
+  const drawn = segments.reduce((sum, { text, font, size }) =>
+    sum + advanceWidth(font.widthOfTextAtSize(text, size), text, spacing), 0);
+  const chars = hangul.reduce((sum, seg) => sum + seg.text.length, 0);
+  const { font, size } = hangul[0];
+  const upToEm = (size - font.widthOfTextAtSize('\uAC00', size)) * (spacing.charScale ?? 1);
+  return Math.max(0, Math.min((widthPt - drawn) / chars, upToEm));
 }
 
 /** The item's marker, or the built-in bullet when `font` lacks an authored one. */
@@ -929,11 +953,20 @@ export class PdfPainter {
     const drawAscentPx = drawSizePx * 0.8;
     const drawDescentPx = drawSizePx * 0.2;
 
+    const fontOf = (seg: { needsCustomFont: boolean }) =>
+      fonts[resolveFontKey(style, seg.needsCustomFont, ctx.embeddableFamilies)];
+    const textLetterPt = letterPt;
+    const syllablePt = run.tab || hangulWidth(style.fontFamily) !== 'em' ? 0 : missingPerSyllable(
+      px2pt(run.width),
+      segments.map((seg) => ({ ...seg, font: fontOf(seg), size: drawSizePt * seg.scale })),
+      { letterSpacing: letterPt, wordSpacing: wordPt, charScale },
+    );
+
     for (const seg of segments) {
       if (seg.text.length === 0) continue;
-      const key = resolveFontKey(style, seg.needsCustomFont, ctx.embeddableFamilies);
-      const font = fonts[key];
+      const font = fontOf(seg);
       const segSizePt = drawSizePt * seg.scale;
+      const letterPt = textLetterPt + (HANGUL_RE.test(seg.text) ? syllablePt : 0);
       // Compute the segment width once; reused for background, advance,
       // underline, and strikethrough draws below. Width must be measured
       // at the effective draw size so sup/sub advance matches the glyphs.

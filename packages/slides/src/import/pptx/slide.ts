@@ -1,7 +1,7 @@
 import type { Block } from '@wafflebase/docs';
 import type { MasterBackground } from '../../model/master';
 import type { Background, Layout, Slide } from '../../model/presentation';
-import { DEFAULT_BACKGROUND } from '../../model/presentation';
+import { DEFAULT_BACKGROUND, isInheritableFill, SLIDE_HEIGHT, SLIDE_WIDTH } from '../../model/presentation';
 import { clone } from '../../model/clone';
 import type { SlideCommentThread } from '../../model/comments';
 import type { ClrMap } from './color';
@@ -9,7 +9,7 @@ import { importComments, type CommentAuthors } from './comments';
 import { type EmuScale } from './geometry';
 import type { ImageParseContext } from './image';
 import type { MasterInheritance, PlaceholderDef } from './inherit';
-import { pinBackground, readBackground } from './background';
+import { backgroundFill, pinBackground, readBackground } from './background';
 import { parseClrMapOverride } from './master';
 import { parseRels, relsPathFor, resolveRelsTarget, type PptxRel } from './rels';
 import { ImportReport } from './report';
@@ -92,6 +92,8 @@ export interface ParseSlideOptions {
   rasterizeSvg?: RasterizeSvg;
   scale: EmuScale;
   report: ImportReport;
+  /** Height of a slide, 1920 px wide. Absent ⇒ 16:9. */
+  slideHeight?: number;
   /** Color map of a slide whose layout does not resolve to a master. */
   clrMap: ClrMap;
   /** `<p:presentation><p:defaultTextStyle>`. */
@@ -102,6 +104,8 @@ export interface ParseSlideOptions {
   tableStyles?: TableStyleMap;
   /** Resolves the pictures of `tableStyles`. */
   tableStyleImages?: ImageParseContext;
+  /** See `SlideParseContext.ownExport`. */
+  ownExport?: boolean;
   /** Collects the slide's comment threads, which the slide does not hold. */
   comments?: {
     authors: CommentAuthors;
@@ -163,7 +167,13 @@ export async function parseSlide(opts: ParseSlideOptions): Promise<Slide | undef
   );
 
   const spTree = cSld ? child(cSld, 'spTree') : undefined;
+  // What shows is the master's where the slide leaves its own unsaid.
+  const unsaid = !background.image && (!background.fill || isInheritableFill(background.fill));
+  const shown: Background = (unsaid && master?.background) || background;
+  const slideSize = { w: SLIDE_WIDTH, h: opts.slideHeight ?? SLIDE_HEIGHT };
   const ctx: SlideParseContext = {
+    backgroundFill: (frame) =>
+      clone(backgroundFill(shown, frame, slideSize, { report: opts.report, themeColors: theme?.theme.colors })),
     archive: opts.archive,
     slidePartPath: opts.partPath,
     rels,
@@ -184,6 +194,7 @@ export async function parseSlide(opts: ParseSlideOptions): Promise<Slide | undef
     rasterizeSvg: opts.rasterizeSvg,
     tableStyles: opts.tableStyles,
     tableStyleImages: opts.tableStyleImages,
+    ownExport: opts.ownExport,
   };
   const elements = spTree ? await parseSpTree(spTree, ctx) : [];
 

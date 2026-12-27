@@ -16,6 +16,7 @@ export const FONT_FILES: Readonly<Record<string, FontFiles>> = {
   "Abril Fatface": { license: "OFL", regular: "https://fonts.gstatic.com/s/abrilfatface/v25/zOL64pLDlL1D99S8g8PtiKchm-A.ttf" },
   "Alfa Slab One": { license: "OFL", regular: "https://fonts.gstatic.com/s/alfaslabone/v21/6NUQ8FmMKwSEKjnm5-4v-4Jh6dU.ttf" },
   "Amatic SC": { license: "OFL", regular: "https://fonts.gstatic.com/s/amaticsc/v28/TUZyzwprpvBS1izr_vO0DQ.ttf", bold: "https://fonts.gstatic.com/s/amaticsc/v28/TUZ3zwprpvBS1izr_vOMscG6eQ.ttf" },
+  "Anonymous Pro": { license: "OFL", regular: "https://fonts.gstatic.com/s/anonymouspro/v22/rP2Bp2a15UIB7Un-bOeISG3pLlw.ttf", bold: "https://fonts.gstatic.com/s/anonymouspro/v22/rP2cp2a15UIB7Un-bOeISG3pFuAT0Ck.ttf" },
   "Anton": { license: "OFL", regular: "https://fonts.gstatic.com/s/anton/v27/1Ptgg87LROyAm0K0.ttf" },
   "Archivo": { license: "OFL", regular: "https://fonts.gstatic.com/s/archivo/v25/k3k6o8UDI-1M0wlSV9XAw6lQkqWY8Q82sJaRE-NWIDdgffTTNDNp8A.ttf", bold: "https://fonts.gstatic.com/s/archivo/v25/k3k6o8UDI-1M0wlSV9XAw6lQkqWY8Q82sJaRE-NWIDdgffTT0zRp8A.ttf" },
   "Archivo Black": { license: "OFL", regular: "https://fonts.gstatic.com/s/archivoblack/v23/HTxqL289NzCGg4MzN6KJ7eW6OYs.ttf" },

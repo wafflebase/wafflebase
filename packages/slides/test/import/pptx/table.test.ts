@@ -71,6 +71,24 @@ describe('parseTable — structured TableElement', () => {
     expect(t.frame.rotation).toBe(0);
   });
 
+  it("takes a cell's text from the master's otherStyle, not from the presentation's defaults", async () => {
+    const styles = (sz: number, extra = '') =>
+      frame(`<p:list><a:lvl1pPr><a:defRPr sz="${sz}" ${extra}/></a:lvl1pPr></p:list>`);
+    const run = async (otherStyle?: Element) => {
+      const inherit = {
+        defaultTextStyle: styles(1600, 'b="1"'),
+        master: { placeholders: [], clrMap: new Map(), ...(otherStyle && { otherStyle }) },
+      };
+      const t = only(await parseTable(frame(SMALL_TABLE), { ...ctx(), inherit }));
+      return t.data.rows[0].cells[0].body.blocks[0].inlines[0].style;
+    };
+    const cell = await run(styles(2000));
+    expect(cell.fontSize).toBe(20);
+    expect(cell.bold).toBeUndefined();
+    // A master without one leaves only the defaults.
+    expect(await run()).toMatchObject({ fontSize: 16, bold: true });
+  });
+
   it('fills absent margins with the OOXML defaults at the deck scale', async () => {
     const cell = async (tcPr: string) =>
       only(await parseTable(frame(SMALL_TABLE.replace('</a:tc>', `${tcPr}</a:tc>`)), ctx()))

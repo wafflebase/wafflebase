@@ -126,6 +126,17 @@ describe('resolveBackgroundImage — precedence slide → layout → master', ()
     expect(resolveBackgroundImage(slide({}), masterOnly)?.src).toBe('master.png');
   });
 
+  it("lets a slide's or layout's own fill hide an inherited image", () => {
+    const master = structuredClone(DEFAULT_MASTER);
+    master.background.image = { src: 'master.png' };
+    const red = { kind: 'srgb', value: '#FF0000' } as const;
+    expect(resolveBackgroundImage(slide({ fill: red }), doc({ masters: [master] }))).toBeUndefined();
+    const layouts = [
+      { id: 'L', masterId: 'default', name: 'L', placeholders: [], staticElements: [], background: { fill: red } },
+    ];
+    expect(resolveBackgroundImage(slide({}), doc({ masters: [master], layouts }))).toBeUndefined();
+  });
+
   it('returns undefined when no level sets an image', () => {
     expect(resolveBackgroundImage(slide({}), doc())).toBeUndefined();
   });

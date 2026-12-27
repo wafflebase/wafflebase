@@ -3,7 +3,7 @@ import type { Stroke } from './element';
 
 /**
  * Lines made of parallel ones (`<a:ln cmpd>`), and lines kept within their
- * outline (`algn="in"`). Shared by the canvas and the server's SVG preview.
+ * outline (`algn="in"`) or around it (a picture's). Shared by the canvas and the server's SVG preview.
  */
 
 /**
@@ -27,14 +27,14 @@ export type StrokePass = { width: number; erase: boolean; side: 'both' | 'in' | 
  * plain stroke does. A `closed` outline has an inside to keep the line in.
  */
 export function strokePasses(stroke: Stroke, closed: boolean): StrokePass[] | undefined {
-  const inside = stroke.align === 'inside' && closed;
+  const side = (closed && ({ inside: 'in', outside: 'out' } as const)[stroke.align!]) || 'both';
   const gaps = GAPS.get(stroke.compound);
-  if (!inside && !gaps) return undefined;
-  const passes: StrokePass[] = [{ width: inside ? 2 : 1, erase: false, side: inside ? 'in' : 'both' }];
+  if (side === 'both' && !gaps) return undefined;
+  const passes: StrokePass[] = [{ width: side === 'both' ? 1 : 2, erase: false, side }];
   if (!gaps) return passes;
   // How far each gap edge is outside (> 0) the outline.
-  const outer = inside ? 0 : 1 / 2;
-  const symmetric = !inside && gaps.every(([a, b]) => gaps.some(([c, d]) => near(a + d, 1) && near(b + c, 1)));
+  const outer = { in: 0, both: 1 / 2, out: 1 }[side];
+  const symmetric = side === 'both' && gaps.every(([a, b]) => gaps.some(([c, d]) => near(a + d, 1) && near(b + c, 1)));
   const rings = gaps
     .map(([a, b]) => [outer - a, outer - b])
     // Of a symmetric line one half says it all.
@@ -50,6 +50,18 @@ export function strokePasses(stroke: Stroke, closed: boolean): StrokePass[] | un
     if (close > 1e-9) passes.push({ width: 2 * close, erase: false, side });
   }
   return passes;
+}
+
+/**
+ * A picture's frame and its line, for a picture without a clip. A line around
+ * it is one centered on a larger frame, which also rounds its corners by half
+ * its width, as PowerPoint does.
+ */
+export function frameLine(stroke: Stroke, { w, h }: { w: number; h: number }): { stroke: Stroke; x: number; y: number; w: number; h: number } {
+  if (stroke.align !== 'outside') return { stroke, x: 0, y: 0, w, h };
+  const { align: _, ...centered } = stroke;
+  const by = stroke.width / 2;
+  return { stroke: centered, x: -by, y: -by, w: w + 2 * by, h: h + 2 * by };
 }
 
 /**

@@ -60,7 +60,7 @@ const gradient = (deg: number) => ({
   kind: 'srgb', value: '#800080',
   paint: {
     kind: 'gradient', type: 'linear', angle: expect.closeTo((deg * Math.PI) / 180, 5),
-    stops: [{ pos: 0, color: red }, { pos: 1, color: blue }],
+    stops: [{ pos: 0, color: red }, { pos: 1, color: blue }], blend: 'bell',
   },
 });
 const pattern = (preset: string, average = '#800080') => ({
@@ -113,6 +113,19 @@ describe('shapes', () => {
     expect(xml).not.toContain('pattFill');
   });
 
+  it('blends evenly what is more than two opaque colors from end to end', async () => {
+    const stop = (pos: number, color: string) => `<a:gs pos="${pos * 1000}">${color}</a:gs>`;
+    const blend = async (...stops: string[]) => {
+      const { data } = await parse<ShapeElement>(sp(`<a:gradFill><a:gsLst>${stops.join('')}</a:gsLst><a:lin ang="0"/></a:gradFill>`));
+      return (data.fill as PaintedColor & { blend?: string }).blend;
+    };
+    const [r, b] = [clr('FF0000'), clr('0000FF')];
+    expect(await blend(stop(50, b), stop(0, r), stop(100, r))).toBe('bell');
+    expect(await blend(stop(0, r), stop(50, b), stop(100, clr('00FF00')))).toBeUndefined();
+    expect(await blend(stop(0, r), stop(99, b))).toBeUndefined();
+    expect(await blend(stop(0, r), stop(100, '<a:srgbClr val="0000FF"><a:alpha val="50000"/></a:srgbClr>'))).toBeUndefined();
+  });
+
   it('carries both onto text boxes', async () => {
     const t = await parse<TextElement>(sp(`${grad(90)}<a:ln w="1000">${patt('cross')}</a:ln>`, { txBox: true }));
     expect(t.type).toBe('text');
@@ -127,7 +140,7 @@ describe('shapes', () => {
       '<p:pic><p:nvPicPr><p:cNvPr id="3" name="p"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="r1"/></p:blipFill>' +
         `<p:spPr>${xfrm()}<a:ln w="3000">${grad(0)}</a:ln></p:spPr></p:pic>`,
     );
-    expect(p.data.stroke).toEqual({ width: 3, color: gradient(0) });
+    expect(p.data.stroke).toEqual({ width: 3, align: 'outside', color: gradient(0) });
     expect(imageToXml(p, 'r1')).toContain('<a:gradFill>');
   });
 });
@@ -147,8 +160,11 @@ describe('connectors', () => {
   });
 });
 
+/** Names the borderless style, as a table that names none gets a grid. */
+const NO_STYLE = '<a:tblPr><a:tableStyleId>{2D5ABB26-0587-4C30-8999-92F81FD0307C}</a:tableStyleId></a:tblPr>';
+
 describe('tables', () => {
-  const table = (tcPr: string, tblPr = '') =>
+  const table = (tcPr: string, tblPr = NO_STYLE) =>
     `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="4" name="t"/></p:nvGraphicFramePr><p:xfrm><a:off x="0" y="0"/><a:ext cx="1" cy="1"/></p:xfrm>` +
     `<a:graphic><a:graphicData uri="t"><a:tbl>${tblPr}<a:tblGrid><a:gridCol w="100000"/></a:tblGrid>` +
     `<a:tr h="40000"><a:tc><a:txBody><a:bodyPr/><a:p/></a:txBody>${tcPr}</a:tc></a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>`;
@@ -296,7 +312,7 @@ describe('slide backgrounds', () => {
 
 describe('dashed table borders', () => {
   const solid = `<a:solidFill>${clr('FF0000')}</a:solidFill>`;
-  const tbl = (tcPr: string, tblPr = '') =>
+  const tbl = (tcPr: string, tblPr = NO_STYLE) =>
     `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="4" name="t"/></p:nvGraphicFramePr><p:xfrm><a:off x="0" y="0"/><a:ext cx="1" cy="1"/></p:xfrm>` +
     `<a:graphic><a:graphicData uri="t"><a:tbl>${tblPr}<a:tblGrid><a:gridCol w="100000"/></a:tblGrid>` +
     `<a:tr h="40000"><a:tc><a:txBody><a:bodyPr/><a:p/></a:txBody>${tcPr}</a:tc></a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>`;

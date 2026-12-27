@@ -4,6 +4,7 @@ import type { ImageClip, ImageElement } from '../../model/element';
 import type { Theme } from '../../model/theme';
 import { readCrop } from '../../model/picture';
 import { getOrLoadImage, isImageFailed } from './image-cache';
+import { frameLine } from '../../model/stroke-compound';
 import { drawPicture } from './picture-renderer';
 import { slidesCanvasMessages } from './messages';
 import { shapeOutline, type FrameSize } from './shape-renderer';
@@ -30,6 +31,8 @@ export function drawImage(
   theme?: Theme,
   live?: LiveFrame,
 ): boolean {
+  // Without area there is no place for the picture, nor for a notice about it.
+  if (!(w > 0 && h > 0)) return true;
   const img = live ?? getOrLoadImage(data.src, onLoad);
   const outline = img && data.clip ? clipOutline({ w, h }, data.clip) : undefined;
   if (outline) {
@@ -84,8 +87,9 @@ function drawFrame(
 
 /**
  * Draw an image element with its outline, which follows `clip` when there is
- * one and the frame otherwise. Like PowerPoint, the outline keeps its own
- * opacity when the picture is faded. Same return value as {@link drawImage}.
+ * one and the frame otherwise, centered on it or around it (`Stroke.align`).
+ * Like PowerPoint, the outline keeps its own opacity when the picture is faded.
+ * Same return value as {@link drawImage}.
  */
 export function drawImageElement(
   ctx: CanvasRenderingContext2D,
@@ -96,12 +100,17 @@ export function drawImageElement(
   live?: LiveFrame,
 ): boolean {
   const painted = drawImage(ctx, size, data, onLoad, theme, live);
-  if (painted && data.stroke && data.stroke.width > 0) {
+  if (painted && data.stroke && data.stroke.width > 0 && size.w > 0 && size.h > 0) {
     const clip = data.clip && clipOutline(size, data.clip);
-    const path = clip?.path ?? new Path2D();
-    if (!clip) path.rect(0, 0, size.w, size.h);
-    const outline = clip && shapeOutline(data.clip!, clip.path);
-    strokeShapePath(ctx, data.stroke, path, theme, { ...size, outline }, { rule: clip?.rule });
+    if (clip) {
+      const outline = shapeOutline(data.clip!, clip.path);
+      strokeShapePath(ctx, data.stroke, clip.path, theme, { ...size, outline }, { rule: clip.rule });
+    } else {
+      const { stroke, x, y, w, h } = frameLine(data.stroke, size);
+      const path = new Path2D();
+      path.rect(x, y, w, h);
+      strokeShapePath(ctx, stroke, path, theme, size);
+    }
   }
   return painted;
 }

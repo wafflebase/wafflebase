@@ -14,6 +14,7 @@ import type {
   TextDirection,
   VerticalAnchorMode,
 } from '../../model/element';
+import { autofitLimit } from '../../model/autofit';
 import { DEFAULT_CELL_BORDER, DEFAULT_CELL_PADDING, type TextBody } from '../../model/element';
 import {
   cropToFull,
@@ -1594,6 +1595,8 @@ class SlidesEditorImpl implements SlidesEditor {
         this.options.store.batch(() => {
           this.options.store.updateElementData(slide.id, elementId, {
             autofit: nextMode,
+            // Chosen here, so PowerPoint's fit no longer counts.
+            autofitSaved: undefined,
           });
         });
         this.requestRender();
@@ -4853,6 +4856,7 @@ class SlidesEditorImpl implements SlidesEditor {
     } else {
       target = buildEditTarget(
         worldElement as TextElement | ShapeElement,
+        localElement.frame,
       );
     }
 
@@ -4937,6 +4941,7 @@ class SlidesEditorImpl implements SlidesEditor {
       // 'grow' (and absent) tracks content height, 'none' is fixed. The
       // wrapper gates onContentHeightChange so shrink/none never auto-grow.
       autofit: target.autofit,
+      autofitLimit: target.autofitLimit,
       // Shapes and table cells keep the editor canvas at the inner-frame
       // height so the vertical anchor in the editor agrees with the
       // renderer's anchor inside the original frame. Without this the docs
@@ -4955,6 +4960,7 @@ class SlidesEditorImpl implements SlidesEditor {
       wrap: target.wrap,
       columns: target.columns,
       anchorCenter: target.anchorCenter,
+      fontBaseline: target.fontBaseline,
       colorResolver: makeColorResolver(getSlideTheme(doc, slide)),
       textPaint: (ctx) => makeTextPaint(ctx, getSlideTheme(doc, slide)),
       silhouette: makeSilhouettePainter(getSlideTheme(doc, slide)),
@@ -8401,12 +8407,14 @@ type EditTarget = {
   kind: 'text' | 'shape' | 'cell' | 'connector-label';
   blocks: Block[];
   autofit?: AutofitMode;
+  autofitLimit?: (blocks: Block[]) => number | undefined;
   verticalAnchor?: VerticalAnchorMode;
   /** Set for turned text; `editFrame` is then already the turned flow box. */
   direction?: TextDirection;
   wrap?: 'none';
   columns?: TextBody['columns'];
   anchorCenter?: boolean;
+  fontBaseline?: boolean;
   /** Set when the text is placed so that its height cannot drive the box's. */
   fixedBox?: boolean;
   editFrame: Frame;
@@ -8463,7 +8471,8 @@ function boardTextOverflowBounds(
   return { left, top, width: frame.w + 2 * left, height: frame.h + 2 * top };
 }
 
-function buildEditTarget(element: TextElement | ShapeElement): EditTarget {
+/** `element` is in world coordinates, `size` its own frame, which the canvas paints with. */
+function buildEditTarget(element: TextElement | ShapeElement, size: Frame): EditTarget {
   if (element.type === 'text') {
     // A text element paints at `body.inset` when the source `<a:bodyPr>`
     // declared one (else 0); inset the edit frame the same way so the
@@ -8472,11 +8481,13 @@ function buildEditTarget(element: TextElement | ShapeElement): EditTarget {
       kind: 'text',
       blocks: element.data.blocks,
       autofit: element.data.autofit,
+      autofitLimit: (blocks) => autofitLimit(element.data.autofitSaved, blocks, size),
       verticalAnchor: element.data.verticalAnchor,
       direction: element.data.direction,
       wrap: element.data.wrap,
       columns: element.data.columns,
       anchorCenter: element.data.anchorCenter,
+      fontBaseline: element.data.fontBaseline,
       fixedBox: !growsWithText(element.data),
       editFrame: textBodyFrame(
         element.data.inset ? insetFrame(element.frame, element.data.inset) : element.frame,
@@ -8499,11 +8510,13 @@ function buildEditTarget(element: TextElement | ShapeElement): EditTarget {
     kind: 'shape',
     blocks: body?.blocks ?? [makeDefaultSlidesTextBlock()],
     autofit: body?.autofit ?? 'none',
+    autofitLimit: (blocks) => autofitLimit(body?.autofitSaved, blocks, size),
     verticalAnchor: body?.verticalAnchor ?? 'middle',
     direction: body?.direction,
     wrap: body?.wrap,
     columns: body?.columns,
     anchorCenter: body?.anchorCenter,
+    fontBaseline: body?.fontBaseline,
     fixedBox: !growsWithText(body ?? {}),
     editFrame: textBodyFrame(innerFrame, body ?? {}),
   };
@@ -8575,6 +8588,7 @@ function buildCellEditTarget(
     verticalAnchor:
       cell.body.verticalAnchor ?? cell.style.verticalAlign ?? 'top',
     direction: cell.body.direction,
+    fontBaseline: cell.body.fontBaseline,
     editFrame: textBodyFrame(innerFrame, cell.body, 0),
     cell: { row, col },
   };

@@ -7,7 +7,7 @@ import {
 } from '@wafflebase/docs';
 import { layoutReport } from '../../src/lint/layout-report';
 import { estimateMeasurer } from '../../src/lint/estimate-measurer';
-import type { AutofitMode, Element } from '../../src/model/element';
+import type { AutofitMode, Element, TextElement } from '../../src/model/element';
 import type { SlidesDocument } from '../../src/model/presentation';
 import { defaultLight } from '../../src/themes/default-light';
 
@@ -53,6 +53,14 @@ describe('layoutReport', () => {
     expect(el).toMatchObject({ elementId: 't', type: 'text', visibleFraction: 0.5 });
     expect(el.text).toMatchObject({ autofit: 'none', overflows: true, boxHeight: 40 });
     expect(el.text!.lines).toBeGreaterThan(1);
+  });
+});
+
+describe('layoutReport autofit limit', () => {
+  it('reports the scale the canvas stops at', () => {
+    const el = text('t', frame(0, 0, 200, 40), [para('word '.repeat(20))], 'shrink');
+    (el as TextElement).data.autofitSaved = { key: 'edited', w: 200, h: 40, min: 0.9 };
+    expect(layoutReport(deck([el]), { measurer })[0].elements[0].text).toMatchObject({ shrinkScale: 0.9, overflows: true });
   });
 });
 

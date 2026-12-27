@@ -450,11 +450,23 @@ Rewrite `packages/slides/src/import/pptx/table.ts` to return a
 bakes it in. Theme colours stay role references, so a theme switch still
 recolours the table.
 
-- **Definitions** come from `ppt/tableStyles.xml`. PowerPoint does not write
-  its built-in styles there, so No Style (with and without grid), Light
-  Style 1 and 2 and Medium Style 1 and 2 are generated in code for the
-  neutral and all six accent variants. An id found in neither place styles
-  nothing and is kept for export.
+- **Definitions** come from `ppt/tableStyles.xml`. PowerPoint may leave its
+  built-in styles out of it, so they are generated in code as PowerPoint
+  writes them when it does: No Style (with and without grid), Themed Style 1
+  and 2, Light Style 1 to 3, Medium Style 1 to 4 and Dark Style 2, each in all
+  its colours. Dark Style 1 is missing for want of a file that spells it out.
+  An id found in neither place styles nothing and is kept for export.
+- **A table that names no style** is drawn as "No Style, Table Grid": a black
+  1 pt line on every side its cells leave open. The export therefore names
+  "No Style, No Grid" for a table without a style. Our exports up to 0.7.3 named none; a
+  file with neither `docProps/app.xml` nor `ppt/presProps.xml` (Google Slides
+  writes only the second) is taken for one and gets no grid.
+- **Text** of a cell falls back to the master's `otherStyle` alone. The
+  presentation's `defaultTextStyle`, which text boxes use, does not reach it:
+  bold, size and font set there leave tables as they are.
+- **Row heights.** An empty paragraph is as high as its `endParaRPr` size
+  makes it, so a row of empty cells grows to that line too. A cell with no
+  paragraph at all, as in a new table, asks for no height.
 - **Layering**, weakest first: whole table, column bands, row bands, first /
   last column, first / last row, corner cells. The `tblPr` flags switch the
   parts on. Bands start after a first row or column.
@@ -471,7 +483,12 @@ recolours the table.
 - **Pictures** of a style resolve through the rels of `ppt/tableStyles.xml`,
   those behind a `fillRef` through the theme's. Each cell shows its own copy.
 
-**Known limitations:** double rules are drawn single.
+- **`tblBg`** shows through every part that has no fill or `noFill`.
+
+**Known limitations:** a built-in style's `fontRef` and `effectRef` are not
+applied. PowerPoint lets closing punctuation hang past the right margin of a
+Korean paragraph (`hangingPunct`), so a cell that just fits there may wrap
+here.
 
 The `ctx.report.tablesFlattened`, `ctx.report.tableMergesIgnored`, and
 `ctx.report.tableBordersApproximated` counters were retired (see the

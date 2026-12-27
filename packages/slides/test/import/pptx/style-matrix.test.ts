@@ -148,3 +148,36 @@ describe('<p:bgRef> into the theme background styles', () => {
     );
   });
 });
+
+describe('<p:sp useBgFill>', () => {
+  const PICTURE = `<p:bg><p:bgRef idx="1003"><a:schemeClr val="accent1"/></p:bgRef></p:bg>`;
+  const mask = (x: number, y: number, w: number, h: number): string =>
+    styled(1).replace('<p:sp>', '<p:sp useBgFill="1">').replace(xfrm(0, 0, 3000000, 1000000), xfrm(x, y, w, h));
+  const shown = async (parts: OfficeParts) =>
+    ((await load(parts)).slides[0].elements[0] as ShapeElement).data.fill;
+
+  it('shows the background of the master instead of the style color', async () => {
+    const shapes = mask(0, 0, 12192000, 6858000);
+    expect(await shown({ masterBg: PICTURE, slides: [{ shapes }] })).toMatchObject({
+      paint: { kind: 'picture', src: 'cdn://texture.png' },
+    });
+    expect(await shown({ masterBg: bgRef(1002), slides: [{ shapes }] })).toMatchObject({ kind: 'gradient' });
+  });
+
+  it('prefers the background of the slide', async () => {
+    const bg = bgRef(1001, '<a:srgbClr val="123456"/>');
+    expect(await shown({ masterBg: PICTURE, slides: [{ bg, shapes: mask(0, 0, 12192000, 6858000) }] }))
+      .toEqual({ kind: 'srgb', value: '#123456' });
+  });
+
+  it('shows the part of a picture it lies on', async () => {
+    expect(await shown({ masterBg: PICTURE, slides: [{ shapes: mask(6096000, 0, 3048000, 3429000) }] }))
+      .toMatchObject({ paint: { crop: { x: 0.5, y: 0, w: 0.25, h: 0.5 } } });
+  });
+
+  it('works on a layout too', async () => {
+    const doc = await load({ masterBg: PICTURE, layoutShapes: mask(0, 0, 12192000, 6858000), slides: [{ shapes: '' }] });
+    const layout = doc.layouts.find((l) => l.id === doc.slides[0].layoutId)!;
+    expect((layout.staticElements[0] as ShapeElement).data.fill).toMatchObject({ paint: { kind: 'picture' } });
+  });
+});

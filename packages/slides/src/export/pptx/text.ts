@@ -1,3 +1,4 @@
+import { autofitLimit } from '../../model/autofit.js';
 import type { Block, BlockMarker, Inline } from '@wafflebase/docs';
 import type { StoredColor, TextEffects } from '@wafflebase/docs';
 import {
@@ -6,6 +7,7 @@ import {
   drawnPieces,
   exactUnderline,
   laidOutLineHeight,
+  normalizeFontSize,
   normalizeLineHeightPt,
   normalizeListLevel,
   normalizeListStart,
@@ -44,17 +46,19 @@ import { readTextWarp } from '../../view/canvas/shapes/text-warp.js';
  *               is written — appropriate for callers with no `.rels` part).
  * @param resolvePicture  Stores a bullet's picture; without it, or when it
  *               fails, the list keeps a character bullet.
+ * @param size   The element's size, to tell whether text that shrinks fits.
  */
 export function textBodyToXml(
   body: TextBody,
   tag: 'a:txBody' | 'p:txBody' = 'a:txBody',
   resolveHyperlinkRId?: HyperlinkRIdResolver,
   resolvePicture?: PictureResolver,
+  size?: { w: number; h: number },
 ): string {
   const paras = body.blocks
     .map((block) => blockToXml(block, resolveHyperlinkRId, resolvePicture))
     .join('');
-  return `<${tag}>${bodyPrXml(body)}${paras || '<a:p/>'}</${tag}>`;
+  return `<${tag}>${bodyPrXml(body, size)}${paras || '<a:p/>'}</${tag}>`;
 }
 
 /**
@@ -68,7 +72,7 @@ function insetEmu(px: number): number {
   return Math.max(-2_147_483_648, Math.min(pxToEmu(px), 2_147_483_647));
 }
 
-function bodyPrXml(body: TextBody): string {
+function bodyPrXml(body: TextBody, size?: { w: number; h: number }): string {
   const { autofit, verticalAnchor: anchor, inset, direction, wrap } = body;
   // An explicit inset is written on all four sides — the importer reads
   // `lIns/tIns/rIns/bIns` back into `body.inset`. Without it the box keeps the
@@ -89,7 +93,11 @@ function bodyPrXml(body: TextBody): string {
     autofit === 'none'
       ? '<a:noAutofit/>'
       : autofit === 'shrink'
-        ? '<a:normAutofit/>'
+        ? // A stated scale says that the sizes are fitted: our importer fits
+          // the text of our own files again where there is none.
+          size && autofitLimit(body.autofitSaved, body.blocks, size) === 1
+          ? '<a:normAutofit fontScale="100000"/>'
+          : '<a:normAutofit/>'
         : '<a:spAutoFit/>';
   const vertAttr = textDirectionAttr(direction);
   const wrapAttr = wrap === 'none' ? ' wrap="none"' : '';
@@ -105,7 +113,10 @@ function bodyPrXml(body: TextBody): string {
   const placeAttrs =
     (body.anchorCenter === true ? ' anchorCtr="1"' : '') +
     (body.upright === true ? ' upright="1"' : '');
-  return `<a:bodyPr${rotAttr}${vertAttr}${wrapAttr}${insetAttrs}${columnAttrs}${anchorAttr}${placeAttrs}>${warpXml(body.warp)}${fit}${threeDXml(readThreeD(body.threeD))}</a:bodyPr>`;
+  // Without the flag PowerPoint, and our importer, leave this space out.
+  const edgeSpacing = body.blocks[0]?.style.marginTop || body.blocks[body.blocks.length - 1]?.style.marginBottom;
+  const edgeAttr = edgeSpacing ? ' spcFirstLastPara="1"' : '';
+  return `<a:bodyPr${rotAttr}${edgeAttr}${vertAttr}${wrapAttr}${insetAttrs}${columnAttrs}${anchorAttr}${placeAttrs}>${warpXml(body.warp)}${fit}${threeDXml(readThreeD(body.threeD))}</a:bodyPr>`;
 }
 
 function warpXml(stored: TextBody['warp']): string {
@@ -252,17 +263,24 @@ function blockToXml(
 
   const every = readDefaultTab(style.defaultTab);
   const defTabAttr = every ? ` defTabSz="${Math.round(every * EMU_PER_PX)}"` : '';
+  const wrapAttr =
+    (style.keepWords === true ? ' latinLnBrk="0"' : '') + (style.hangPunct === true ? ' hangingPunct="1"' : '');
+  // PowerPoint heeds those two in Korean only, and guesses where no run says.
+  const lang = wrapAttr ? 'ko-KR' : undefined;
   const rtlAttr = style.rtl === true ? ' rtl="1"' : '';
   const stops = (readTabStops(style.tabStops) ?? []).map(
     (stop) => `<a:tab pos="${Math.round(stop.pos * EMU_PER_PX)}" algn="${TAB_ALGN[stop.align]}"/>`,
   );
   const tabLst = stops.length ? `<a:tabLst>${stops.join('')}</a:tabLst>` : '';
 
-  const pPr = `<a:pPr algn="${algn}"${lvl}${marLAttr}${indentAttr}${defTabAttr}${rtlAttr}>${lnSpc}${spcBef}${spcAft}${markerXml}${buType}${tabLst}</a:pPr>`;
+  const pPr = `<a:pPr algn="${algn}"${lvl}${marLAttr}${indentAttr}${defTabAttr}${rtlAttr}${wrapAttr}>${lnSpc}${spcBef}${spcAft}${markerXml}${buType}${tabLst}</a:pPr>`;
   const runs = block.inlines
-    .map((inline) => runToXml(inline, resolveHyperlinkRId, resolvePicture))
+    .map((inline) => runToXml(inline, resolveHyperlinkRId, resolvePicture, lang))
     .join('');
-  return `<a:p>${pPr}${runs}</a:p>`;
+  // The size of the empty line a trailing break opens.
+  const mark = normalizeFontSize(style.markFontSize);
+  const end = mark !== undefined ? `<a:endParaRPr sz="${ptToHundredths(mark)}"/>` : '';
+  return `<a:p>${pPr}${runs}${end}</a:p>`;
 }
 
 /**
@@ -356,8 +374,9 @@ function runToXml(
   inline: Inline,
   resolveHyperlinkRId?: HyperlinkRIdResolver,
   resolvePicture?: PictureResolver,
+  lang?: string,
 ): string {
-  const rPr = rPrXml(inline.style, inline.text, resolveHyperlinkRId, resolvePicture);
+  const rPr = rPrXml(inline.style, inline.text, resolveHyperlinkRId, resolvePicture, lang);
   const type = inline.style.field?.type;
   if (type && isLiveField(type)) {
     return `<a:fld id="${FIELD_ID}" type="${type}">${rPr}<a:t>${escapeXmlText(inline.text)}</a:t></a:fld>`;
@@ -399,12 +418,14 @@ function rPrXml(
   text: string,
   resolveHyperlinkRId?: HyperlinkRIdResolver,
   resolvePicture?: PictureResolver,
+  blockLang?: string,
 ): string {
   const attrs: string[] = [];
-  if (s.field?.lang) attrs.push(`lang="${escapeXmlAttr(s.field.lang)}"`);
+  const lang = s.field?.lang ?? blockLang;
+  if (lang) attrs.push(`lang="${escapeXmlAttr(lang)}"`);
   if (s.bold) attrs.push('b="1"');
   if (s.italic) attrs.push('i="1"');
-  const { underlineKind: kind, underlineWidth, baselineShift, textEffects } = readRunExtras({ ...s });
+  const { underlineKind: kind, underlineWidth, baselineShift, textEffects, kerning } = readRunExtras({ ...s });
   const exact = s.underline ? exactUnderline({ ...s, underlineKind: kind, underlineWidth }) : undefined;
   if (exact) attrs.push(`u="${exact}"`);
   else if (s.underline) attrs.push(`u="${UNDERLINE_STYLE_TO_U.get(s.underlineStyle ?? 'single') ?? 'sng'}"`);
@@ -419,6 +440,8 @@ function rPrXml(
   if (s.superscript) attrs.push(`baseline="${shift > 0 ? shift : 30_000}"`);
   else if (s.subscript) attrs.push(`baseline="${shift < 0 ? shift : -25_000}"`);
   if (s.fontSize != null) attrs.push(`sz="${ptToHundredths(s.fontSize)}"`);
+  // PowerPoint kerns only on request; text of our own is always kerned here.
+  if (text.trim() && kerning !== 'none') attrs.push(`kern="${Math.min(400_000, Math.round((kerning ?? 0) * 100))}"`);
   // Letter spacing → `@spc` (points → hundredths of a point; may be negative).
   if (s.letterSpacing) attrs.push(`spc="${Math.round(s.letterSpacing * 100)}"`);
   const children: string[] = [];
@@ -446,7 +469,9 @@ function rPrXml(
     const face = own ?? (pieces.some((p) => p.family === slot) ? s.fontFamily : undefined);
     if (face) children.push(`<a:${slot} typeface="${escapeXmlAttr(face)}"/>`);
   }
-  children.push(hlinkClickXml(s.href, resolveHyperlinkRId, 'hlinkClick', s.hrefSound));
+  const color = storedColorToThemeColor(s.color);
+  const ownColor = !!color && !(color.kind === 'role' && color.role === 'hyperlink');
+  children.push(hlinkClickXml(s.href, resolveHyperlinkRId, 'hlinkClick', s.hrefSound, ownColor));
   children.push(hlinkClickXml(s.hoverHref, resolveHyperlinkRId, 'hlinkMouseOver', s.hoverSound));
   const inner = children.join('');
   return attrs.length || inner

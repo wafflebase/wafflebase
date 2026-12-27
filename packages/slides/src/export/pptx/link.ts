@@ -68,13 +68,21 @@ export function hlinkClickXml(
   resolve: HyperlinkRIdResolver | undefined,
   tag: 'hlinkClick' | 'hlinkHover' | 'hlinkMouseOver' = 'hlinkClick',
   storedSound?: unknown,
+  keepTextColor = false,
 ): string {
   const attrs = targetAttrs(href, resolve);
   const sound = soundAttrs(storedSound, resolve?.sound);
-  if (!sound) return attrs && `<a:${tag}${attrs}/>`;
-  const open = `<a:${tag}${attrs || ' r:id="" action="ppaction://noaction"'}`;
-  return sound === 'stop' ? `${open} endSnd="1"/>` : `${open}><a:snd${sound}/></a:${tag}>`;
+  if (!sound && !attrs) return '';
+  const open = `<a:${tag}${attrs || ' r:id="" action="ppaction://noaction"'}${sound === 'stop' ? ' endSnd="1"' : ''}`;
+  const inner = (sound && sound !== 'stop' ? `<a:snd${sound}/>` : '') + (attrs && keepTextColor ? KEEP_TEXT_COLOR : '');
+  return inner ? `${open}>${inner}</a:${tag}>` : `${open}/>`;
 }
+
+/** Without it PowerPoint paints the link in the theme's link color. */
+const KEEP_TEXT_COLOR =
+  '<a:extLst><a:ext uri="{A12FA001-AC4F-418D-AE19-62706E023703}">' +
+  '<ahyp:hlinkClr xmlns:ahyp="http://schemas.microsoft.com/office/drawing/2018/hyperlinkcolor" val="tx"/>' +
+  '</a:ext></a:extLst>';
 
 function targetAttrs(href: unknown, resolve: HyperlinkRIdResolver | undefined): string {
   if (typeof href !== 'string' || !href || !resolve) return '';

@@ -485,7 +485,7 @@ describe('PdfPainter font-relative baseline', () => {
 });
 
 describe('PdfPainter letter and word spacing', () => {
-  async function paint(style: InlineStyle, text: string) {
+  async function paint(style: InlineStyle, text: string, runWidthPt?: number) {
     const pdfDoc = await PDFDocument.create();
     pdfDoc.registerFontkit(fontkit);
     const fonts = await PdfPainter.embedAllFonts(pdfDoc, fontsForTest(), {
@@ -502,7 +502,7 @@ describe('PdfPainter letter and word spacing', () => {
     const { layout } = computeLayout(doc.blocks, mockCtx(), 600);
     // One run for the whole text, so spacing inside it is what is tested.
     const line = layout.blocks[0].lines[0];
-    line.runs = [{ ...line.runs[0], text }];
+    line.runs = [{ ...line.runs[0], text, ...(runWidthPt !== undefined && { width: (runWidthPt * 96) / 72 }) }];
     const lp = paginateLayout(layout, DEFAULT_PAGE_SETUP).pages[0];
     const page = pdfDoc.addPage([600, 800]);
     const drawn: Array<{ text: string; x: number; width: number }> = [];
@@ -562,6 +562,21 @@ describe('PdfPainter letter and word spacing', () => {
     expect(drawn.map((d) => d.text)).toEqual(['A', 'A']);
     expect(drawn[1].width).toBeCloseTo(drawn[0].width * 0.8, 5);
     expect(drawn[1].x - drawn[0].x).toBeCloseTo(drawn[0].width, 5);
+  });
+
+  it('fills the width Hangul was laid out in, up to 1 em a syllable', async () => {
+    const step = async (fontFamily: string, runWidthPt: number) => {
+      const { drawn } = await paint({ fontSize: 10, fontFamily }, '가나 다라', runWidthPt);
+      return (drawn[1].x - drawn[0].x - drawn[0].width) / 2;
+    };
+    const { drawn } = await paint({ fontSize: 10 }, '가나 다라');
+    const natural = drawn.reduce((sum, d) => sum + d.width, 0);
+    const upToEm = 10 - drawn[0].width / 2;
+    expect(upToEm).toBeGreaterThan(0.1);
+    expect(await step('Malgun Gothic', natural + 0.2)).toBeCloseTo(0.05, 5);
+    expect(await step('Malgun Gothic', natural + 100)).toBeCloseTo(upToEm, 5);
+    expect(await step('Malgun Gothic', natural - 5)).toBeCloseTo(0, 5);
+    expect(await step('Nanum Gothic', natural + 0.2)).toBeCloseTo(0, 5);
   });
 
   it('draws an unspaced run whole', async () => {

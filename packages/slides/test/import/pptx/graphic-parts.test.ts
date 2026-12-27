@@ -96,6 +96,17 @@ describe('SmartArt', () => {
     expect(new Set([a.id, b.id, c.id]).size).toBe(3);
   });
 
+  it("turns text by the angle of its box on top of its shape's", async () => {
+    const { slide } = await deck(
+      shape('FF0000', xfrm('a:xfrm', 0, 0, 100, 300, 5400000), 'Upright', xfrm('dsp:txXfrm', -100, 100, 300, 100, -5400000)) +
+        shape('00FF00', xfrm('a:xfrm', 400, 0, 100, 300, 5400000), 'Along', xfrm('dsp:txXfrm', 400, 0, 100, 300)),
+    );
+    const [, upright, along] = (slide.elements[0] as GroupElement).data.children as ShapeElement[];
+    expect(upright.type).toBe('text');
+    expect(upright.frame.rotation).toBeCloseTo(0);
+    expect(along.data.text?.blocks[0].inlines[0].text).toBe('Along');
+  });
+
   it('finds the drawing without the pointer to it', async () => {
     const { slide } = await load(smartArt, [dataRel, drawingRel], {
       'ppt/diagrams/data1.xml': data('gone'),

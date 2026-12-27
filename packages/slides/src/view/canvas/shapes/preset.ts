@@ -1,5 +1,6 @@
 import type { FreeformPath, Frame, ShapeKind, TextInset } from '../../../model/element';
 import { freeformTextRect } from '../../../model/freeform-parts';
+import type { GradientPath } from '../../../model/paint';
 import type { FrameSize, Point } from './builder';
 import { PRESET_SHAPES } from './preset-shapes.generated';
 import { PRESET_TEXT_WARPS } from './preset-text-warps.generated';
@@ -105,6 +106,15 @@ export function presetDefinition(kind: string): Definition | undefined {
 }
 
 export const PRESET_KINDS = [...SOURCES.keys()] as ShapeKind[];
+
+/** What a `shape` gradient on this geometry is on; see `followedGradient`. */
+export function gradientPathOf(kind: string): GradientPath {
+  if (kind === 'rect' || kind === 'ellipse') return kind;
+  const holed = presetDefinition(kind)?.paths.some(
+    (p) => p.fill !== 'none' && p.commands.filter(([op]) => op === 'M').length > 1,
+  );
+  return kind === 'freeform' || holed ? 'other' : 'polygon';
+}
 
 /** The adjustments' names in stored order: `['adj']`, `['adj1', 'adj2']`, … */
 export function presetAdjustmentNames(kind: string): string[] {

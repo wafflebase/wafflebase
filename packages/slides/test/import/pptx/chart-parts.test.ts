@@ -53,6 +53,22 @@ const look = (el: SlideElement) => {
   return { data, format: readChartFormat(data.format, data.pictures)! };
 };
 
+describe('the palette of a chart', () => {
+  const pt = (i: number) => `<c:pt idx="${i}"><c:v>1</c:v></c:pt>`;
+  const pie = (n: number, style = '') =>
+    `<c:chartSpace ${NS}>${style}<c:chart><c:plotArea><c:pieChart><c:varyColors val="1"/><c:ser><c:idx val="0"/><c:val><c:numRef><c:numCache>${Array.from({ length: n }, (_, i) => pt(i)).join('')}</c:numCache></c:numRef></c:val></c:ser></c:pieChart></c:plotArea></c:chart></c:chartSpace>`;
+  const shades = async (xml: string, more?: Record<string, string>) => look((await frame(xml, more)).elements[0]).format.shades;
+
+  it('is made of shades when the file has none, from six colors on', async () => {
+    expect(await shades(pie(8))).toBe(true);
+    expect(await shades(pie(6, '<c:style val="2"/>'))).toBe(true);
+    expect(await shades(pie(5))).toBeUndefined();
+    expect(await shades(pie(8, '<c:style val="10"/>'))).toBeUndefined();
+    const rels = RELS('<Relationship Id="rId1" Type="http://schemas.microsoft.com/office/2011/relationships/chartColorStyle" Target="colors1.xml"/>');
+    expect(await shades(pie(8), { 'ppt/charts/_rels/chart1.xml.rels': rels })).toBeUndefined();
+  });
+});
+
 describe('pictures in a chart part', () => {
   it('uploads the fill of a series once and keeps how it is repeated', async () => {
     const { elements: [el], report, uploadImage } = await frame(SPACE(BAR(
@@ -123,7 +139,8 @@ describe('shapes drawn over a chart', () => {
 
 describe('a chart written and read again', () => {
   it('keeps its pictures, the second pie and the caption of its units', async () => {
-    const pie = `<c:chartSpace ${NS}><c:chart><c:plotArea><c:ofPieChart><c:ofPieType val="bar"/><c:varyColors val="1"/><c:ser><c:idx val="0"/>${VALUES}</c:ser>` +
+    const LEADER = '<c:spPr><a:ln w="12700"><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:ln></c:spPr>';
+    const pie = `<c:chartSpace ${NS}><c:chart><c:plotArea><c:ofPieChart><c:ofPieType val="bar"/><c:varyColors val="1"/><c:ser><c:idx val="0"/><c:dLbls><c:showVal val="1"/><c:showLeaderLines val="1"/><c:leaderLines>${LEADER}</c:leaderLines></c:dLbls>${VALUES}</c:ser>` +
       '<c:gapWidth val="80"/><c:splitType val="cust"/><c:custSplit><c:secondPiePt val="0"/></c:custSplit><c:secondPieSize val="60"/><c:serLines/></c:ofPieChart></c:plotArea></c:chart></c:chartSpace>';
     const units = SPACE(BAR(`${BLIP}<c:pictureOptions><c:pictureFormat val="stack"/></c:pictureOptions>`), '',
       '<c:dispUnits><c:builtInUnit val="millions"/><c:dispUnitsLbl><c:tx><c:rich><a:bodyPr rot="0"/><a:p><a:r><a:t>EUR m</a:t></a:r></a:p></c:rich></c:tx></c:dispUnitsLbl></c:dispUnits>');
@@ -132,6 +149,7 @@ describe('a chart written and read again', () => {
     const before = await Promise.all([pie, units, marker].map(async (x) => frame(x)));
     expect(before.map((b) => b.report.chartsSimplified)).toEqual([0, 0, 0]);
     expect(look(before[0].elements[0]).format.plots[0]).toMatchObject({ type: 'pie', gapWidth: 80, seriesLines: {}, second: { kind: 'bar', split: 'cust', points: [0], size: 60 } });
+    expect(look(before[0].elements[0]).format.plots[0].series[0].labels!.leaderLines!.color).toEqual({ kind: 'srgb', value: '#FF0000' });
     expect(look(before[1].elements[0]).format.axes[0].value).toMatchObject({ displayUnit: 1e6, unitLabel: { content: 'EUR m' } });
     expect(look(before[2].elements[0]).format.axes[0].value.unitLabel).toEqual({ content: 'x 1000' });
 

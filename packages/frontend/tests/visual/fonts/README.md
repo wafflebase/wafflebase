@@ -38,7 +38,10 @@ already maps ownership for you).
 
 ## Licensing
 
-Inter, Fraunces and JetBrains Mono are all under the SIL Open Font License
-1.1, which permits redistribution of the font files. These are the same
-subsetted `woff2` files the app already ships to every visitor via Google
-Fonts; nothing here is repackaged or modified.
+Inter, Fraunces and JetBrains Mono, and the fonts of the built-in slide themes
+(Archivo, Bitter, DM Sans, EB Garamond, Lora, Manrope, Montserrat, Oswald,
+Playfair Display, Poppins, Quicksand, Raleway, Rubik), which the theme panel shows its
+samples in, are all under the SIL Open Font License 1.1, which permits
+redistribution of the font files. These are the same subsetted `woff2` files the
+app already ships to every visitor via Google Fonts; nothing here is repackaged
+or modified.

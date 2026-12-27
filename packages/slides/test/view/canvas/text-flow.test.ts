@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
+import { savedAutofit } from '../../../src/model/autofit';
 import { describe, expect, it } from 'vitest';
 import type { Block } from '@wafflebase/docs';
 import type { TableElement, TextBody } from '../../../src/model/element';
-import { flowRectBounds, growsWithText, textBodyFrame, textFlowFrame } from '../../../src/model/text-flow';
+import { flowRectBounds, growsWithText, textBodyFrame, textFlowFrame, textLayoutOptions } from '../../../src/model/text-flow';
 import { defaultLight } from '../../../src/themes/default-light';
 import { asCtx, createCtxSpy, type CtxSpy } from '../../../src/view/canvas/ctx-spy';
 import '../../../src/view/canvas/test-canvas-env';
@@ -144,6 +145,28 @@ describe('wrap none', () => {
     paintTextBody(asCtx(full), { w: 60, h: 30 }, { blocks: [para('aaaaa bbbbb ccccc')], wrap: 'none' }, defaultLight);
     expect(ctx.font).toBe(full.font);
   });
+
+  it('shrinks text on a path by its unwrapped line, which is what is painted', () => {
+    const options = (preset: string) => textLayoutOptions({ warp: { preset } }, 30).wrap;
+    expect(options('textCircle')).toBe('none');
+    expect(options('textWave1')).toBeUndefined();
+    expect(textLayoutOptions({ warp: { preset: 'textWave1' }, wrap: 'none' }, 30).wrap).toBe('none');
+  });
+
+  it('paints text PowerPoint fitted at its stored size until it is edited', () => {
+    const size = { w: 60, h: 10 };
+    const blocks = [para('aaaaa bbbbb ccccc')];
+    const autofitSaved = savedAutofit(blocks, size, 0.25);
+    const font = (body: object) => {
+      const ctx = createCtxSpy();
+      paintTextBody(asCtx(ctx), size, { blocks, ...body }, defaultLight);
+      return ctx.font;
+    };
+    expect(font({ autofit: 'shrink', autofitSaved })).toBe(font({}));
+    expect(font({ autofit: 'shrink' })).not.toBe(font({}));
+    const edited = [para('aaaaa bbbbb ccccd')];
+    expect(font({ autofit: 'shrink', autofitSaved, blocks: edited })).not.toBe(font({}));
+  });
 });
 
 describe('text flow geometry', () => {
@@ -178,6 +201,14 @@ describe('columns, anchorCtr, rot and upright', () => {
     expect(new Set(plain.map((p) => p.x)).size).toBe(1);
     expect([...new Set(inColumns.map((p) => p.x))]).toEqual([0, 110]);
     expect(inColumns.at(-1)!.y).toBeLessThan(plain.at(-1)!.y);
+  });
+
+  it('stands imported text on the baselines PowerPoint has, in every anchor', () => {
+    const tight = { ...para('ab'), style: { alignment: 'left', lineHeight: 1.08 } } as Block;
+    const at = (body: Omit<TextBody, 'blocks'>) => paint({ blocks: [tight], ...body })[0].y;
+    for (const verticalAnchor of ['top', 'middle', 'bottom'] as const) {
+      expect(at({ verticalAnchor, fontBaseline: true })).toBeLessThan(at({ verticalAnchor }));
+    }
   });
 
   it('centres the lines as one block', () => {

@@ -1,11 +1,87 @@
 {
   "entries": {
+    "https://fonts.googleapis.com/css2?family=Archivo:wght@400;700&display=swap": {
+      "file": "fonts-googleapis-com-css2-family-Archivo-wght-40-4fcf9bf1a7c05940.css",
+      "contentType": "text/css"
+    },
+    "https://fonts.googleapis.com/css2?family=Bitter:wght@400;700&display=swap": {
+      "file": "fonts-googleapis-com-css2-family-Bitter-wght-400-cb7c25256ace9e28.css",
+      "contentType": "text/css"
+    },
+    "https://fonts.googleapis.com/css2?family=DM%20Sans:wght@400;700&display=swap": {
+      "file": "fonts-googleapis-com-css2-family-DM-20Sans-wght-2041ef2aab4e3ce0.css",
+      "contentType": "text/css"
+    },
+    "https://fonts.googleapis.com/css2?family=EB%20Garamond:wght@400;700&display=swap": {
+      "file": "fonts-googleapis-com-css2-family-EB-20Garamond-w-e17e3349185fa10e.css",
+      "contentType": "text/css"
+    },
     "https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;0,9..144,700;1,9..144,500&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap": {
       "file": "fonts-googleapis-com-css2-family-Fraunces-ital-o-ac87b25b4b9f90c5.css",
       "contentType": "text/css"
     },
+    "https://fonts.googleapis.com/css2?family=Fraunces:wght@400;700&display=swap": {
+      "file": "fonts-googleapis-com-css2-family-Fraunces-wght-4-aecaf3ec63dd7b5d.css",
+      "contentType": "text/css"
+    },
+    "https://fonts.googleapis.com/css2?family=Lora:wght@400;700&display=swap": {
+      "file": "fonts-googleapis-com-css2-family-Lora-wght-400-7-ab46f61a95583907.css",
+      "contentType": "text/css"
+    },
+    "https://fonts.googleapis.com/css2?family=Manrope:wght@400;700&display=swap": {
+      "file": "fonts-googleapis-com-css2-family-Manrope-wght-40-9675d8565dd374e2.css",
+      "contentType": "text/css"
+    },
+    "https://fonts.googleapis.com/css2?family=Montserrat:wght@400;700&display=swap": {
+      "file": "fonts-googleapis-com-css2-family-Montserrat-wght-e7c34114fc9ed5dc.css",
+      "contentType": "text/css"
+    },
+    "https://fonts.googleapis.com/css2?family=Oswald:wght@400;700&display=swap": {
+      "file": "fonts-googleapis-com-css2-family-Oswald-wght-400-0c7f2458453859ff.css",
+      "contentType": "text/css"
+    },
+    "https://fonts.googleapis.com/css2?family=Playfair%20Display:wght@400;700&display=swap": {
+      "file": "fonts-googleapis-com-css2-family-Playfair-20Disp-09dad69026f41657.css",
+      "contentType": "text/css"
+    },
+    "https://fonts.googleapis.com/css2?family=Poppins:wght@400;700&display=swap": {
+      "file": "fonts-googleapis-com-css2-family-Poppins-wght-40-b650adbc6ee5dbb3.css",
+      "contentType": "text/css"
+    },
+    "https://fonts.googleapis.com/css2?family=Quicksand:wght@400;700&display=swap": {
+      "file": "fonts-googleapis-com-css2-family-Quicksand-wght-7cf4b26700d5c37e.css",
+      "contentType": "text/css"
+    },
+    "https://fonts.googleapis.com/css2?family=Raleway:wght@400;700&display=swap": {
+      "file": "fonts-googleapis-com-css2-family-Raleway-wght-40-8122479a898e947e.css",
+      "contentType": "text/css"
+    },
+    "https://fonts.googleapis.com/css2?family=Rubik:wght@400;700&display=swap": {
+      "file": "fonts-googleapis-com-css2-family-Rubik-wght-400-9356a796757e2b23.css",
+      "contentType": "text/css"
+    },
+    "https://fonts.gstatic.com/s/archivo/v25/k3kPo8UDI-1M0wlSV9XAw6lQkqWY8Q82sLydOxI.woff2": {
+      "file": "fonts-gstatic-com-s-archivo-v25-k3kPo8UDI-1M0wlS-c6ab97fead7343ef.woff2",
+      "contentType": "font/woff2"
+    },
+    "https://fonts.gstatic.com/s/bitter/v42/rax8HiqOu8IVPmn7f4xp.woff2": {
+      "file": "fonts-gstatic-com-s-bitter-v42-rax8HiqOu8IVPmn7f-2d8de769d801da17.woff2",
+      "contentType": "font/woff2"
+    },
+    "https://fonts.gstatic.com/s/dmsans/v17/rP2Yp2ywxg089UriI5-g4vlH9VoD8Cmcqbu0-K4.woff2": {
+      "file": "fonts-gstatic-com-s-dmsans-v17-rP2Yp2ywxg089UriI-713ca32c3c8b2ada.woff2",
+      "contentType": "font/woff2"
+    },
+    "https://fonts.gstatic.com/s/ebgaramond/v33/SlGUmQSNjdsmc35JDF1K5GR1SDk.woff2": {
+      "file": "fonts-gstatic-com-s-ebgaramond-v33-SlGUmQSNjdsmc-318c441c5d8b1a1d.woff2",
+      "contentType": "font/woff2"
+    },
     "https://fonts.gstatic.com/s/fraunces/v38/6NU78FyLNQOQZAnv9bYEvDiIdE9Ea92uemAk_WBq8U_9v0c2Wa0KxC9TeA.woff2": {
       "file": "fonts-gstatic-com-s-fraunces-v38-6NU78FyLNQOQZAn-6a8370661dae1863.woff2",
+      "contentType": "font/woff2"
+    },
+    "https://fonts.gstatic.com/s/fraunces/v40/6NUu8FyLNQOQZAnv9bYEvDiIdE9Ea92uemAk_WBq8U_9v0c2Wa0K7iN7hzFUPJH58nib14c7qv8.woff2": {
+      "file": "fonts-gstatic-com-s-fraunces-v40-6NUu8FyLNQOQZAn-ac8d16bac8c5add3.woff2",
       "contentType": "font/woff2"
     },
     "https://fonts.gstatic.com/s/inter/v20/UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1ZL7.woff2": {
@@ -14,6 +90,42 @@
     },
     "https://fonts.gstatic.com/s/jetbrainsmono/v24/tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8yKwBNntkaToggR7BYRbKPxDcwg.woff2": {
       "file": "fonts-gstatic-com-s-jetbrainsmono-v24-tDbv2o-flE-cc27b30471250057.woff2",
+      "contentType": "font/woff2"
+    },
+    "https://fonts.gstatic.com/s/lora/v37/0QIvMX1D_JOuMwr7Iw.woff2": {
+      "file": "fonts-gstatic-com-s-lora-v37-0QIvMX1D-JOuMwr7Iw-ebd7f0a79e3288c9.woff2",
+      "contentType": "font/woff2"
+    },
+    "https://fonts.gstatic.com/s/manrope/v23/xn7gYHE41ni1AdIRggexSg.woff2": {
+      "file": "fonts-gstatic-com-s-manrope-v23-xn7gYHE41ni1AdIR-1a551706a819f99c.woff2",
+      "contentType": "font/woff2"
+    },
+    "https://fonts.gstatic.com/s/montserrat/v31/JTUSjIg1_i6t8kCHKm459Wlhyw.woff2": {
+      "file": "fonts-gstatic-com-s-montserrat-v31-JTUSjIg1-i6t8-3dac51d0c0ab812a.woff2",
+      "contentType": "font/woff2"
+    },
+    "https://fonts.gstatic.com/s/oswald/v57/TK3IWkUHHAIjg75cFRf3bXL8LICs1_Fv40pKlN4NNSeSASz7FmlWHYg.woff2": {
+      "file": "fonts-gstatic-com-s-oswald-v57-TK3IWkUHHAIjg75cF-b2de6009fc8df8a8.woff2",
+      "contentType": "font/woff2"
+    },
+    "https://fonts.gstatic.com/s/playfairdisplay/v40/nuFiD-vYSZviVYUb_rj3ij__anPXDTzYgA.woff2": {
+      "file": "fonts-gstatic-com-s-playfairdisplay-v40-nuFiD-vY-363014d7c907501d.woff2",
+      "contentType": "font/woff2"
+    },
+    "https://fonts.gstatic.com/s/poppins/v24/pxiByp8kv8JHgFVrLCz7Z1xlFQ.woff2": {
+      "file": "fonts-gstatic-com-s-poppins-v24-pxiByp8kv8JHgFVr-490cf052db97ab91.woff2",
+      "contentType": "font/woff2"
+    },
+    "https://fonts.gstatic.com/s/quicksand/v37/6xKtdSZaM9iE8KbpRA_hK1QN.woff2": {
+      "file": "fonts-gstatic-com-s-quicksand-v37-6xKtdSZaM9iE8K-ce9300a41462775d.woff2",
+      "contentType": "font/woff2"
+    },
+    "https://fonts.gstatic.com/s/raleway/v37/1Ptug8zYS_SKggPNyC0ITw.woff2": {
+      "file": "fonts-gstatic-com-s-raleway-v37-1Ptug8zYS-SKggPN-15df53a1ea451fb9.woff2",
+      "contentType": "font/woff2"
+    },
+    "https://fonts.gstatic.com/s/rubik/v31/iJWKBXyIfDnIV7nBrXw.woff2": {
+      "file": "fonts-gstatic-com-s-rubik-v31-iJWKBXyIfDnIV7nBrX-547062430ce141b8.woff2",
       "contentType": "font/woff2"
     }
   }

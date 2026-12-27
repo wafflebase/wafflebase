@@ -58,9 +58,10 @@ describe('background pictures', () => {
     expect(image(await reload(deck({}, { layout: { image: { src: src(3) } } })))?.src).toBe(src(3));
   });
 
-  it('writes the picture a slide shows when it overrides only the fill', async () => {
-    const doc = deck({ fill: RED }, { master: { fill: RED, image: { src: src(4) } } });
-    expect(image(await reload(doc))?.src).toBe(src(4));
+  it("writes the fill a slide hides its master's picture with", async () => {
+    const back = await reload(deck({ fill: RED }, { master: { fill: RED, image: { src: src(4) } } }));
+    expect(image(back)).toBeUndefined();
+    expect(resolveBackgroundFill(back.slides[0], back)).toEqual(RED);
   });
 
   it('writes the fill when the picture cannot be fetched', async () => {

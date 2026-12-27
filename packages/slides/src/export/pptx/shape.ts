@@ -123,6 +123,7 @@ export function shapeToXml(
         'p:txBody',
         resolveHyperlinkRId,
         resolvePicture,
+        el.frame,
       )
     : `<p:txBody><a:bodyPr/><a:p/></p:txBody>`;
 
@@ -172,6 +173,7 @@ export function textElementToXml(
     {
       blocks: data.blocks,
       autofit: data.autofit,
+      autofitSaved: data.autofitSaved,
       verticalAnchor: data.verticalAnchor,
       ...(data.inset ? { inset: data.inset } : {}),
       direction: data.direction,
@@ -186,6 +188,7 @@ export function textElementToXml(
     'p:txBody',
     resolveHyperlinkRId,
     resolvePicture,
+    frame,
   );
 
   const descrAttr = attr('descr', data.alt);

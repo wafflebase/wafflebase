@@ -33,6 +33,7 @@ type InitOpts = {
 function mountWith(
   autofit: AutofitMode | undefined,
   outerOnContentHeightChange?: (h: number) => void,
+  autofitLimit?: () => number,
 ): InitOpts {
   initSpy.mockClear();
   const overlay = document.createElement('div');
@@ -46,6 +47,7 @@ function mountWith(
     onCommit: () => {},
     onCancel: () => {},
     autofit,
+    autofitLimit,
     onContentHeightChange: outerOnContentHeightChange,
   });
   return initSpy.mock.calls[0][0] as InitOpts;
@@ -67,6 +69,10 @@ describe('mountSlidesTextBox autofit hook gating', () => {
     const opts = mountWith('shrink');
     expect(typeof opts.transformLayoutBlocks).toBe('function');
     expect(opts.onContentHeightChange).toBeUndefined();
+  });
+
+  it("'shrink' leaves text at its limit unscaled, like the committed canvas", () => {
+    expectUnscaled(mountWith('shrink', undefined, () => 1));
   });
 
   it("'grow' wires onContentHeightChange and does not scale the blocks", () => {
@@ -103,7 +109,7 @@ describe('mountSlidesTextBox autofit hook gating', () => {
 });
 
 describe('room for the descenders of tight lines', () => {
-  const canvasHeight = (style: object, autofit: AutofitMode, editedSize?: number) => {
+  const canvasHeight = (style: object, autofit: AutofitMode, editedSize?: number, fontBaseline?: boolean) => {
     initSpy.mockClear();
     const overlay = document.createElement('div');
     const editor = mountSlidesTextBox({
@@ -114,6 +120,7 @@ describe('room for the descenders of tight lines', () => {
       onCommit: () => {},
       onCancel: () => {},
       autofit,
+      fontBaseline,
     });
     expect(editor).toBeDefined();
     const box = overlay.querySelector<HTMLElement>('.wfb-slides-text-box-editor')!;
@@ -142,6 +149,13 @@ describe('room for the descenders of tight lines', () => {
     for (const lineHeight of [undefined, NaN]) {
       expect(canvasHeight({ lineHeight, tightLines: true }, 'grow')).toEqual(['100px', '120px', '120px']);
     }
+  });
+
+  it('gives it above the text when that is where tight lines are cut', () => {
+    // The baseline is at 84 - 25; an accented capital starts 41 px over the box.
+    expect(canvasHeight({ lineHeight: 0.84, tightLines: true }, 'grow', undefined, true)).toEqual(['141px', '161px', '120px']);
+    expect(initSpy.mock.calls[0][0]).toMatchObject({ paintOriginY: 41, layoutOptions: { fontBaseline: true } });
+    expect(canvasHeight({ lineHeight: 1.8 }, 'grow', undefined, true)).toEqual(['100px', '120px', '120px']);
   });
 
   it('leaves every other box as it was', () => {
