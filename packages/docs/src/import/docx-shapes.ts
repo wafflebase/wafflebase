@@ -418,13 +418,19 @@ export async function loadDiagrams(
     if (el.localName !== 'p') continue;
     const drawing = drawingOf(el, parts.styles, theme, parts.floats);
     if (!drawing) continue;
-    const emf = countPoints(drawing.items) <= limits.maxDrawingPoints ? drawingToEmf(drawing.items) : undefined;
-    const [width, height] = [hwpUnitToPx(emf?.width ?? 0), hwpUnitToPx(emf?.height ?? 0)];
+    // Every attempt counts, so that building them is bounded too; bytes and
+    // pixels only where the diagram is drawn.
     count += 1;
-    bytes += emf?.bytes.byteLength ?? 0;
-    pixels += width * height;
-    const affordable = count <= limits.maxDrawings && bytes <= limits.maxDrawingBytes && pixels <= limits.maxDrawingPixels;
-    const image = emf && affordable ? await toDisplayable(emf.bytes, io.convertImage).catch(() => undefined) : undefined;
+    const emf = count <= limits.maxDrawings && countPoints(drawing.items) <= limits.maxDrawingPoints
+      ? drawingToEmf(drawing.items) : undefined;
+    const [width, height] = [hwpUnitToPx(emf?.width ?? 0), hwpUnitToPx(emf?.height ?? 0)];
+    const affordable = !!emf && bytes + emf.bytes.byteLength <= limits.maxDrawingBytes
+      && pixels + width * height <= limits.maxDrawingPixels;
+    if (affordable) {
+      bytes += emf.bytes.byteLength;
+      pixels += width * height;
+    }
+    const image = affordable ? await toDisplayable(emf.bytes, io.convertImage).catch(() => undefined) : undefined;
     if (!image) {
       io.onSkipped?.();
       continue;

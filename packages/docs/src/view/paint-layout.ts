@@ -1,6 +1,6 @@
 import { drawCropped } from '../model/image-crop.js';
 import type { Block, InlineStyle } from '../model/types.js';
-import { listMarkerText, listMarkerX, markerFontSize } from '../model/list-geometry.js';
+import { isMarkerCollapsed, listMarkerText, listMarkerX, markerFontSize } from '../model/list-geometry.js';
 import type { ColorResolver, StoredColor } from '../model/color.js';
 import { defaultColorResolver, resolveStoredColor, storedColorsEqual } from '../model/color.js';
 import type { DocumentLayout, LayoutBlock, LayoutLine, LayoutRun } from './layout.js';
@@ -398,7 +398,7 @@ function paintBlock(
 
     // List markers paint on the first line of each list-item block,
     // mirroring DocCanvas's body loop.
-    if (li === 0 && block.type === 'list-item') {
+    if (li === 0 && block.type === 'list-item' && !isMarkerCollapsed(block)) {
       const right = line.markerRight;
       const markerX = right !== undefined
         ? lineX + right

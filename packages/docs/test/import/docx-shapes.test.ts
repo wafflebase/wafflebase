@@ -130,7 +130,22 @@ describe('DOCX import: diagrams', () => {
     }
   });
 
-  it('draws no more than it is safe to', async () => {
+  it('draws only so many pixels and so many diagrams in one import', async () => {
+    // 6 million px each, of 16 million in all.
+    const big = p([0, 1, 2].map((i) => at(i * 10, 0, 2980, 2000, 'rect')).join(''));
+    const { convertImage, onImageSkipped, texts } = await load(big.repeat(4) + p(FLOW) + p(t('after')));
+    // One that does not fit leaves room for a smaller one after it.
+    expect(convertImage).toHaveBeenCalledTimes(3);
+    expect(onImageSkipped).toHaveBeenCalledTimes(2);
+    expect(texts.at(-1)).toBe('after');
+
+    const small = p([0, 1, 2].map((i) => at(i * 12, 0, 10, 10, 'rect')).join(''));
+    const many = await load(small.repeat(503));
+    expect(many.convertImage).toHaveBeenCalledTimes(500);
+    expect(many.onImageSkipped).toHaveBeenCalledTimes(3);
+  });
+
+  it('leaves alone a diagram that is too large or has too many shapes', async () => {
     const huge = p(at(0, 0, 9e6, 9e6, 'rect') + at(5, 5, 9e6, 9e6, 'rect') + at(9, 9, 9e6, 9e6, 'rect'));
     expect((await load(huge)).convertImage).not.toHaveBeenCalled();
     const many = p(at(0, 0, 100, 100, 'ellipse').repeat(501));

@@ -262,8 +262,8 @@ Checked by rendering samples side by side with rhwp's SVG export:
   page's text boxes stands in for an empty header (the same text near the
   top of every page). Other master pages with content are reported;
   master pages bound to the last page or page N get their own notice
-  (`pageMasterPagesDropped`), since the model has one header for every
-  page.
+  (`pageMasterPagesDropped`), since the model has headers for the first,
+  even and other pages only, and this import fills just the last.
 - **Master text placement** (`master-page.ts`). Readers keep a floating
   object's position (HWP5 common attr bits 3–12 and the signed offsets,
   HWPX `hp:pos`) and a text box's frame (inner margins, vertical

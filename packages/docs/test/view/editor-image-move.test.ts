@@ -41,7 +41,23 @@ function mount(float: ImageFloat, readOnly = false) {
     fire(document, 'mousemove', 260 + dx, 230 + dy);
     fire(document, 'mouseup', 260 + dx, 230 + dy);
   };
-  return { editor, image, drag };
+  /** By the handle at a corner, found by the cursor it shows. */
+  const resize = (corner: 'nw' | 'se', dx: number, dy: number) => {
+    drag(0, 0);
+    const canvas = container.querySelector<HTMLCanvasElement>('[data-role="doc-canvas"]')!;
+    const found: [number, number][] = [];
+    for (let x = 150; x < 400; x += 3) {
+      for (let y = 100; y < 350; y += 3) {
+        fire(container, 'mousemove', x, y);
+        if (canvas.style.cursor === 'nwse-resize') found.push([x, y]);
+      }
+    }
+    const [x, y] = found.at(corner === 'nw' ? 0 : -1)!;
+    fire(container, 'mousedown', x, y);
+    fire(document, 'mousemove', x + dx, y + dy);
+    fire(document, 'mouseup', x + dx, y + dy);
+  };
+  return { editor, image, drag, resize };
 }
 
 describe('moving a floating picture', () => {
@@ -67,6 +83,33 @@ describe('moving a floating picture', () => {
     expect(image()!.float).toEqual({ x: 110, y: 70 });
     editor.undo();
     expect(image()!.float).toEqual(at);
+    editor.dispose();
+  });
+
+  test('resizing by the top left handle moves that corner, by the other one it stays', () => {
+    const { editor, image, resize } = mount(at);
+    resize('nw', 30, 20);
+    const small = image()!;
+    expect(small.width).toBeLessThan(120);
+    expect(small.height / small.width).toBeCloseTo(80 / 120, 1);
+    // The opposite corner has not moved.
+    expect(Math.abs(small.float!.x + small.width - 220)).toBeLessThanOrEqual(1);
+    expect(Math.abs(small.float!.y + small.height - 140)).toBeLessThanOrEqual(1);
+    editor.undo();
+    expect(image()).toMatchObject({ width: 120, height: 80, float: at });
+    resize('se', 30, 20);
+    expect(image()!.width).toBeGreaterThan(120);
+    expect(image()!.float).toEqual(at);
+    editor.dispose();
+  });
+
+  test('it may grow over the margins, up to the size of the page', () => {
+    const { editor, image, resize } = mount(at);
+    resize('se', 5000, 5000);
+    // The text is 624 px wide and the page 816 by 1056.
+    expect(image()!.width).toBeGreaterThan(624);
+    expect(image()!.width).toBeLessThanOrEqual(816);
+    expect(image()!.height).toBeLessThanOrEqual(1056);
     editor.dispose();
   });
 

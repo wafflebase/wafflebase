@@ -456,7 +456,7 @@ ${bodyXml}
         if (tcMar) tcPrParts.push(`<w:tcMar>${tcMar}</w:tcMar>`);
         const tcPr = tcPrParts.length > 0 ? `<w:tcPr>${tcPrParts.join('')}</w:tcPr>` : '';
 
-        const cellTextTwips = Math.max(0, cellTwips - 2 * margin(beside)) || totalTwips;
+        const cellTextTwips = Math.max(0, cellTwips - 2 * margin(beside)) || cellTwips || totalTwips;
         const cellContent = cell.blocks
           .map((b) => DocxExporter.blockToXml(b, imageEntries, cellTextTwips, keepNext))
           .join('');

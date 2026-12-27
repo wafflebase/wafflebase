@@ -37,7 +37,7 @@ Add optional `rowHeights` array:
 ```typescript
 interface TableData {
   rows: TableRow[];
-  columnWidths: number[];  // Proportional ratios (0-1), sum = 1.0
+  columnWidths: number[];  // Shares of the text width
   rowHeights?: (number | undefined)[];   // User-specified minimum heights in px
 }
 ```
@@ -50,7 +50,8 @@ interface TableData {
 
 ### Column Width Model
 
-No change. `columnWidths` remains as proportional ratios summing to 1.0.
+No change. `columnWidths` remains as shares of the text width. They sum to 1.0,
+except in tables imported from DOCX, which keep their own width.
 Pixel widths are computed at layout time as `ratio * contentWidth`.
 
 ## Doc API
@@ -62,7 +63,7 @@ class Doc {
   /**
    * Resize adjacent columns by adjusting their ratios.
    * Only col[colIndex] and col[colIndex + 1] change.
-   * Total ratio sum remains 1.0.
+   * The sum of the ratios does not change.
    */
   resizeColumn(
     blockId: string,

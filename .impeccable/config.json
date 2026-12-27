@@ -368,24 +368,36 @@
       {
         "rule": "design-system-font",
         "value": "맑은 고딕",
+        "files": [
+          "packages/docs/test/import/docx-fidelity.test.ts"
+        ],
         "createdAt": "2026-12-27T01:22:28.481Z",
         "reason": "values in docs engine tests (a font of an imported file, made-up families of the metrics tests), not UI typography"
       },
       {
         "rule": "design-system-font",
         "value": "tall",
+        "files": [
+          "packages/docs/test/**"
+        ],
         "createdAt": "2026-12-27T01:22:28.526Z",
         "reason": "values in docs engine tests (a font of an imported file, made-up families of the metrics tests), not UI typography"
       },
       {
         "rule": "design-system-font",
         "value": "deep",
+        "files": [
+          "packages/docs/test/**"
+        ],
         "createdAt": "2026-12-27T01:22:28.587Z",
         "reason": "values in docs engine tests (a font of an imported file, made-up families of the metrics tests), not UI typography"
       },
       {
         "rule": "design-system-font",
         "value": "constructor",
+        "files": [
+          "packages/docs/test/view/font-metrics.test.ts"
+        ],
         "createdAt": "2026-12-27T01:22:28.661Z",
         "reason": "values in docs engine tests (a font of an imported file, made-up families of the metrics tests), not UI typography"
       }

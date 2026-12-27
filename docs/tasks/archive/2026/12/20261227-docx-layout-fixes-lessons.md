@@ -40,3 +40,9 @@
   unbounded `keepNext` walk, file attributes as keys of plain objects, a test
   that did not reach the bound it named, and Word's row heights keyed on a
   field other writers set too (now `cellLayout: 'word'`).
+- Round 4, forced once past the limit because the second round of work had
+  added over 5,000 lines: two blocking findings, both missing tests (resizing
+  a floating picture, the drawing budget of an import), written. The budget
+  was also charged for diagrams that were never drawn. One minor finding was
+  wrong: the preview paints a color object's `alpha` opaque, as the editor and
+  the PDF do.

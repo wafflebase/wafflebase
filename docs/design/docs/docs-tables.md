@@ -76,7 +76,7 @@ interface Block {
 ```typescript
 interface TableData {
   rows: TableRow[];
-  columnWidths: number[];              // Proportional ratios (0–1), sum = 1.0
+  columnWidths: number[];              // Shares of the text width; sum = 1.0 unless imported from DOCX
   rowHeights?: (number | undefined)[]; // Optional per-row pixel heights (row resize)
   keepTogether?: boolean;              // Never split across pages when it fits one
   cellLayout?: 'hwp' | 'word';         // Whose rules size the cells (imports only)

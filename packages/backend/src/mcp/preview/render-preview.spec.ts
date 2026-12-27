@@ -962,6 +962,36 @@ describe('render_preview SVG renderer', () => {
       expect(out.svg).toContain('stroke="#9e9e9e"');
     });
 
+    it('draws a floating picture in its place, beside or behind the text', () => {
+      const svgOf = (behind?: true) => {
+        const holder = para('Body');
+        holder.inlines.push({
+          text: '\uFFFC',
+          style: {
+            image: {
+              src: 'x',
+              width: 123,
+              height: 45,
+              float: { x: 100, y: 60, ...(behind && { behind }) },
+            },
+          },
+        });
+        return renderPreviewSvg(
+          'doc',
+          { blocks: [holder] },
+          { format: 'svg' },
+          svgOnly,
+        ).svg!;
+      };
+      const front = svgOf();
+      const picture = front.search(/x="196"[^>]*width="123"[^>]*height="45"/);
+      expect(picture).toBeGreaterThan(front.indexOf('Body'));
+      const back = svgOf(true);
+      const under = back.search(/x="196"[^>]*width="123"[^>]*height="45"/);
+      expect(under).toBeGreaterThan(0);
+      expect(under).toBeLessThan(back.indexOf('Body'));
+    });
+
     it('paints text without a color white on a dark fill', () => {
       const shaded = para('Shaded');
       shaded.inlines[0].style = { backgroundColor: '#000000' };
