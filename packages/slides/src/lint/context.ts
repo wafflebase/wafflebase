@@ -380,7 +380,7 @@ export function paintsBox(el: Element): boolean {
 
 /** An element nothing of which reaches the screen: an empty, unfilled text box or shape. */
 export function paintsNothing(el: Element): boolean {
-  if (el.type === 'image') return (el.data.opacity ?? 1) <= 0;
+  if (el.type === 'image') return (el.data.opacity ?? 1) <= 0 && !el.data.fill;
   if (el.type !== 'text' && el.type !== 'shape') return false;
   return !hasText(el) && !paintsBox(el);
 }

@@ -523,6 +523,25 @@ describe('render_preview SVG renderer', () => {
       expect(svg).not.toContain('image: growth chart');
     });
 
+    it('asks for the picture behind a picture', () => {
+      const el = {
+        id: 'i',
+        type: 'image',
+        frame: frame(0, 0, 200, 100),
+        data: {
+          src: '/over.png',
+          fill: {
+            kind: 'srgb',
+            value: '#a6a6a6',
+            paint: { kind: 'picture', src: '/under.png' },
+          },
+        },
+      } as unknown as Element;
+      expect(
+        imageSources('slides', deck([[el]]), { format: 'svg', slide: '1' }),
+      ).toEqual(['/over.png', '/under.png']);
+    });
+
     describe('charts', () => {
       const chart = (data: object, id = 'ch') =>
         ({

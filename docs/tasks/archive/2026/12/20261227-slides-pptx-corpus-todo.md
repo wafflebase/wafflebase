@@ -78,7 +78,7 @@ Known and left:
   wrap once more than in PowerPoint (0.4 pt too wide)
 - "Dark Style 1" tables, `textButtonPour`, gradients on concave shapes
 - No open face has the widths of Tw Cen MT, Gill Sans MT or Yu Gothic UI
-- The fill behind a transparent picture; connector gradients under arrowheads
+- Connector gradients under arrowheads
 - PowerPoint for the web leaves SmartArt without a saved drawing blank or draws
   another layout, so syn-vector (29%) and syn-charts2 s5-7 measure nothing
 

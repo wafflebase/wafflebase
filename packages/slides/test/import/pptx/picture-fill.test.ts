@@ -137,6 +137,33 @@ describe('<a:tile> and <a:duotone> on a shape without text', () => {
   });
 });
 
+describe('the fill behind a picture', () => {
+  const pic = (fill: string) =>
+    `<p:pic><p:nvPicPr><p:cNvPr id="2" name="p"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr>${blip().replaceAll('a:blipFill', 'p:blipFill')}` +
+    `<p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1270000" cy="635000"/></a:xfrm><a:prstGeom prst="ellipse"><a:avLst/></a:prstGeom>${fill}</p:spPr></p:pic>`;
+
+  it('shows through its transparent parts, there and back', async () => {
+    const i = await parse<ImageElement>(pic('<a:solidFill><a:schemeClr val="accent1"/></a:solidFill><a:ln w="12700"><a:noFill/></a:ln>'));
+    for (const el of [i, await reparse<ImageElement>(i)]) {
+      expect(el).toMatchObject({ type: 'image', data: { src: 'up', clip: { kind: 'ellipse' }, fill: { kind: 'role', role: 'accent1' } } });
+    }
+  });
+
+  it('may be a gradient or another picture, which is then exported too', async () => {
+    const grad = '<a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="FF0000"/></a:gs><a:gs pos="100000"><a:srgbClr val="0000FF"/></a:gs></a:gsLst><a:lin ang="0"/></a:gradFill>';
+    const g = await parse<ImageElement>(pic(grad));
+    expect((await reparse<ImageElement>(g)).data.fill).toMatchObject({ paint: { kind: 'gradient' } });
+    const p = await parse<ImageElement>(pic(blip()));
+    expect((await reparse<ImageElement>(p)).data.fill).toMatchObject(picture());
+    expect(picturesOf([p])).toHaveLength(2);
+  });
+
+  it('is absent without one', async () => {
+    expect((await parse<ImageElement>(pic('<a:noFill/>'))).data).not.toHaveProperty('fill');
+    expect((await parse<ImageElement>(pic(''))).data).not.toHaveProperty('fill');
+  });
+});
+
 describe('table cells', () => {
   const ID = '{11111111-2222-3333-4444-555555555555}';
   const tbl = (tcPr: string, tblPr = '') =>

@@ -172,6 +172,8 @@ type PictureTile = { w: number; h: number; x: number; y: number; flip?; align? }
 type Duotone = { kind: 'duotone'; dark: ThemeColor; light: ThemeColor };
 ```
 
+- **Behind a picture.** An `ImageElement` may have a `fill` of its own as well,
+  which shows through transparent pixels (`<p:pic>` with a fill in `<p:spPr>`).
 - **Base colour.** The importer does not decode pictures, so it is not an
   average: the theme's reference colour for a `fillRef`, else a neutral gray.
   Older clients, a picture still loading and one that fails show it.

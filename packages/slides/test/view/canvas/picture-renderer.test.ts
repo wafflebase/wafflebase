@@ -118,6 +118,25 @@ describe('a picture fill', () => {
   });
 });
 
+describe('the fill behind a picture', () => {
+  it('is painted first, inside the clip, once the picture is there', async () => {
+    const { before, after } = await paint(el('image', { src: 'a.png', fill: srgb('#00DEB9'), clip: { kind: 'ellipse' }, opacity: 0.5 }));
+    expect(before.fillRect).not.toHaveBeenCalled();
+    expect(after.fillRect).toHaveBeenCalledWith(0, 0, 200, 100);
+    const [clip, fill, draw] = [after.clip, after.fillRect, after.drawImage].map((f) => f.mock.invocationCallOrder[0]);
+    expect(clip).toBeLessThan(fill);
+    expect(fill).toBeLessThan(draw);
+  });
+
+  it('casts one shadow together with the picture', async () => {
+    const shadow = { color: srgb('#000000'), opacity: 1, blur: 4, distance: 5, angle: 0 };
+    const { after } = await paint(el('image', { src: 'a.png', fill: srgb('#00DEB9'), effects: { shadow } }));
+    // The shadow alone, from an offscreen copy of both, then the picture.
+    expect(after.drawImage).toHaveBeenCalledTimes(2);
+    expect(after.shadowBlur).toBe(0);
+  });
+});
+
 describe('a tiled picture', () => {
   const tile = { w: 40, h: 20, x: 3, y: 4 };
 

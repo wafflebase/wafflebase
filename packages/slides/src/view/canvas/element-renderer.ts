@@ -493,12 +493,12 @@ function drawElementBody(
           const options = {
             overhang: solid?.overhang ?? overhang,
             mirror: totalFlip,
-            single: !solid && !data.clip && !data.stroke,
+            single: !solid && !data.clip && !data.stroke && !data.fill,
           };
           if (!paintWithEffects(ctx, size, effects, theme, paintImage, options)) {
             if (shadow) applyShadow(ctx, shadow, theme);
-            if (shadow && !solid && (data.clip || data.stroke)) {
-              // One silhouette: the outline must not shade the picture.
+            if (shadow && !solid && (data.clip || data.stroke || data.fill)) {
+              // One silhouette: no part may shade another.
               if (paintShadowOnly(ctx, size, paintImage, growth(data.stroke))) clearShadow(ctx);
             }
             paintImage(ctx);

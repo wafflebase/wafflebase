@@ -570,6 +570,11 @@ export type ImageElement = ElementBase & {
     crop?: Crop;
     /** Outline the picture is cut to. Absent ⇒ the frame rectangle. */
     clip?: ImageClip;
+    /**
+     * What shows through the transparent parts of the bitmap, within `clip`
+     * or the frame ↔ the fill of `<p:spPr>`. `opacity` does not fade it.
+     */
+    fill?: Fill;
     /** Outline along `clip`, or along the frame ↔ `<a:ln>`. Absent ⇒ none. */
     stroke?: Stroke;
     alt?: string;

@@ -118,6 +118,16 @@ describe('contrast', () => {
     expect(rules(d({ ...white, paint: { kind: 'picture', src: 'a' } }), 'contrast')).toEqual([]);
   });
 
+  it('reads the fill behind a picture only when the picture is invisible', () => {
+    const d = (opacity: number) => {
+      const data = { src: 'data:,', opacity, fill: { kind: 'srgb', value: '#000000' } };
+      const under = { ...image('i', frame(0, 0, 1920, 1080)), data } as Element;
+      return deck([[under, text('t', frame(100, 100, 600, 100), [para('dark', 24, '#111111')])]]);
+    };
+    expect(rules(d(0), 'contrast')).toHaveLength(1);
+    expect(rules(d(1), 'contrast')).toEqual([]);
+  });
+
   it('flags light text on a light background with the measured ratio', () => {
     const d = deck([[text('t', frame(200, 200, 600, 100), [para('pale', 24, '#bbbbbb')])]]);
     const [f] = rules(d, 'contrast');

@@ -1012,7 +1012,7 @@ function image(
 ): string {
   const { w, h } = el.frame;
   const data = el.data;
-  if (!data || (data.opacity ?? 1) <= 0 || !(w > 0 && h > 0)) return '';
+  if (!data || ((data.opacity ?? 1) <= 0 && !data.fill) || !(w > 0 && h > 0)) return '';
   const frame = { x: 0, y: 0, w, h };
   const transform = flipTransform(el.frame);
   const src = data.src ?? '';
@@ -1061,6 +1061,14 @@ function image(
   } else {
     // Neither cut nor mirrored: the label has to stay readable.
     picture = imageMarkup(frame, src, data.alt, data.fit, ctx);
+  }
+  // Also without the picture: the dry run finds those of the fill this way.
+  const behind = resolveFill(data.fill, ctx.theme);
+  if (behind) {
+    const d = outline ?? rectPath(w, h);
+    const rule = evenodd ? 'evenodd' : undefined;
+    const paint = fillAttrs(behind, data.fill, ctx, frame);
+    picture = `<path ${attrs({ transform, d, ...paint, 'fill-rule': rule })}/>${picture}`;
   }
   const around = data.stroke && !outline && frameLine(data.stroke, { w, h });
   const stored = around ? around.stroke : data.stroke;

@@ -5,7 +5,7 @@ import type { Theme } from '../../model/theme';
 import { readCrop } from '../../model/picture';
 import { getOrLoadImage, isImageFailed } from './image-cache';
 import { frameLine } from '../../model/stroke-compound';
-import { drawPicture } from './picture-renderer';
+import { drawPicture, paintFill } from './picture-renderer';
 import { slidesCanvasMessages } from './messages';
 import { shapeOutline, type FrameSize } from './shape-renderer';
 import { strokeShapePath } from './stroke-renderer';
@@ -21,7 +21,8 @@ export { imageFilter } from './picture-renderer';
  * loading. Callers schedule a re-render once `onLoad` fires.
  *
  * The caller still owns the frame transform; this routine only knows
- * about (w, h). Without a `theme` a duotone is left out.
+ * about (w, h). Without a `theme` a duotone and the
+ * fill behind the picture are left out.
  */
 export function drawImage(
   ctx: CanvasRenderingContext2D,
@@ -44,6 +45,7 @@ export function drawImage(
       ctx.restore();
     }
   }
+  if (img && data.fill && theme) paintFill(ctx, data.fill, theme, { w, h });
   if (live) {
     drawFrame(ctx, live, { w, h }, data);
     return true;
