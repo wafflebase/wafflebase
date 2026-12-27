@@ -69,6 +69,18 @@ describe('docs-tree', () => {
     expect(result).toEqual(original);
   });
 
+  it('keeps what is cropped off a picture', () => {
+    const image = { src: 'a.png', width: 10, height: 10, cropTop: 0.25 };
+    const original = makeDoc();
+    original.blocks[0].inlines = [{ text: '\uFFFC', style: { image } }];
+
+    doc.update((root) => writeDocsRoot(root, original));
+
+    expect(
+      readDocsRoot(doc.getRoot()).blocks[0].inlines[0].style.image,
+    ).toEqual(image);
+  });
+
   it('replaces existing tree content on subsequent writes', () => {
     const first = makeDoc();
     const second: DocsDocument = {

@@ -167,6 +167,13 @@ describe('DOCX import: cropped pictures', () => {
     expect(await image('l="-5000" b="25%"')).not.toHaveProperty('cropLeft');
     expect(await image('l="-5000" b="25%"')).toMatchObject({ cropBottom: 0.25 });
   });
+
+  it('reads the crop of an old VML picture', async () => {
+    const vml = (crop: string) => '<w:r><w:pict><v:shape xmlns:v="urn:schemas-microsoft-com:vml" style="width:75pt;height:15pt">'
+      + `<v:imagedata r:id="r1" ${crop}/></v:shape></w:pict></w:r>`;
+    const image = async (crop: string) => (await load(p(vml(crop)) + p(t('x'))))[0].inlines[0].style.image!;
+    expect(await image('croptop="16384f" cropright=".5"')).toMatchObject({ cropTop: 0.25, cropRight: 0.5 });
+  });
 });
 
 describe('DOCX import: placing text boxes', () => {

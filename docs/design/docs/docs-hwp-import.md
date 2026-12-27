@@ -578,6 +578,11 @@ count converted to text.
   8192 px output; failures return nothing and count as unsupported.
 - **Never** decode EPS/PS or OLE — drop and report. Historic HWP malware
   relies on EPS (Ghostscript) and embedded OLE.
+- Line multipliers are solved against the font metrics of the day, so a change
+  of those shifts stored documents until they are imported again. Most name
+  Noto Serif KR or Gothic A1, whose metrics are stable. When 바탕 and 맑은 고딕
+  got metrics of their own, a stored 160 % line, laid out at a multiplier of 1,
+  went from 1.87 to 1.3 em and from 1.88 to 1.73 em; Hangul has 1.6.
 - Picture crops are baked into the upload: `convertImage(bytes, mime,
   insets)` re-encodes only the visible window (the browser converter draws
   it onto the canvas), uploaded as `<id>-crop.<ext>` under

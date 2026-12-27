@@ -31,7 +31,10 @@ export async function exportPdfAndDownload(
     imageFetcher: docsImageFetcher,
     metadata: { title: metadata?.title ?? title, author: metadata?.author },
     measurer: new CanvasTextMeasurer(),
-    fontResolver: (family) => FONT_FILES[family] ?? FONT_FILES[metricTwin(family) ?? ""],
+    // Own keys only: `family` is what a peer stored, `constructor` included.
+    fontResolver: (family) => [family, metricTwin(family)]
+      .map((name) => (name !== undefined && Object.prototype.hasOwnProperty.call(FONT_FILES, name) ? FONT_FILES[name] : undefined))
+      .find((files) => files !== undefined),
     onProgress,
   });
   downloadBlob(blob, safeFilename(title, "pdf"));

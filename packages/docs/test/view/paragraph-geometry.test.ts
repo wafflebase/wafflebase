@@ -94,12 +94,10 @@ describe('storing them', () => {
     const block = para('a', style);
     expect(parseBlockStyleAttrs(serializeBlockStyleAttrs(block.style))).toEqual(block.style);
     const pasted = deserializeClipboard(JSON.stringify({ version: 1, blocks: [{ ...block, style: { ...block.style, keepNext: 'x' } }] }));
-    const { keepNext, ...rest } = style;
-    expect(pasted.blocks[0].style).toMatchObject(rest);
+    expect(pasted.blocks[0].style).toMatchObject({ marginRight: -12, breakCjk: true, widowControl: true, keepLines: true });
     expect(pasted.blocks[0].style).not.toHaveProperty('keepNext');
     const xml = buildParagraphPropertiesXml(block.style);
     expect(xml).toContain('<w:keepNext/><w:keepLines/><w:widowControl/><w:wordWrap w:val="0"/>');
     expect(xml).toContain('w:right="-180"');
-    expect(keepNext).toBe(true);
   });
 });

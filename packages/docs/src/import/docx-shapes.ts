@@ -5,7 +5,8 @@
  * for the injected converter to rasterize.
  */
 import type { ImageData } from '../model/types.js';
-import { textEms, type DocxFloats, type Place } from './docx-floating.js';
+import { textEms } from './docx-estimate.js';
+import type { DocxFloats, Place } from './docx-floating.js';
 import { parseParagraph } from './docx-parser.js';
 import type { DocxStyles } from './docx-styles.js';
 import { childElements, childNamed, intOr, wAttr, W } from './docx-xml.js';

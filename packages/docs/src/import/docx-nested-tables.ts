@@ -1,4 +1,35 @@
-import type { Block } from '../model/types.js';
+import {
+  DEFAULT_BLOCK_STYLE, createBlock, generateBlockId, type Block, type BorderStyle,
+} from '../model/types.js';
+
+const NO_BORDER: BorderStyle = { width: 0, color: '#000000', style: 'none' };
+
+/** Blocks side by side: a one-row table without lines or padding. */
+export function layoutRow(columns: { width: number; blocks: Block[] }[]): Block {
+  const total = columns.reduce((sum, column) => sum + column.width, 0);
+  return {
+    id: generateBlockId(),
+    type: 'table',
+    inlines: [],
+    style: { ...DEFAULT_BLOCK_STYLE },
+    tableData: {
+      columnWidths: columns.map((column) => column.width / total),
+      rows: [{
+        cells: columns.map(({ blocks }) => ({
+          blocks: blocks.length > 0 ? blocks : [createBlock()],
+          style: {
+            padding: 0,
+            paddingY: 0,
+            borderTop: NO_BORDER,
+            borderBottom: NO_BORDER,
+            borderLeft: NO_BORDER,
+            borderRight: NO_BORDER,
+          },
+        })),
+      }],
+    },
+  };
+}
 
 /**
  * Keep the size of tables that move from text `from` px wide into a cell `to`

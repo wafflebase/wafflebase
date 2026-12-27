@@ -34,6 +34,7 @@ const FONT_MAP: Record<string, string> = {
   '궁서': "'Gungsuh', 'Noto Serif KR', serif",
   'Gungsuh': "'Gungsuh', 'Noto Serif KR', serif",
   '궁서체': "'GungsuhChe', 'Noto Serif KR', serif",
+  'GungsuhChe': "'GungsuhChe', 'Noto Serif KR', serif",
   '함초롬바탕': "'HCR Batang', 'Noto Serif KR', serif",
   'HCR Batang': "'HCR Batang', 'Noto Serif KR', serif",
   '함초롬돋움': "'HCR Dotum', 'Gothic A1', 'Noto Sans KR', sans-serif",
@@ -110,7 +111,7 @@ export function isSerifFamily(family: string): boolean {
 }
 
 const SERIF_FONTS = new Set([
-  '바탕', 'Batang', '바탕체', 'BatangChe', '궁서', 'Gungsuh', '궁서체',
+  '바탕', 'Batang', '바탕체', 'BatangChe', '궁서', 'Gungsuh', '궁서체', 'GungsuhChe',
   '함초롬바탕', 'HCR Batang', 'NanumMyeongjo',
   'Noto Serif KR',
   'Nanum Myeongjo', 'Gowun Batang',

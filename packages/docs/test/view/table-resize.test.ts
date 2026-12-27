@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { detectTableBorder } from '../../src/view/table-resize.js';
+import { columnUnit, detectTableBorder, isOverTable } from '../../src/view/table-resize.js';
 import { computeTableLayout } from '../../src/view/table-layout.js';
 import { createTableBlock } from '../../src/model/types.js';
 import { stubMeasurer } from './_stub-measurer.js';
@@ -77,5 +77,25 @@ describe('detectTableBorder', () => {
     const hit = detectTableBorder(layout, 101, borderY + 1);
     expect(hit).not.toBeNull();
     expect(hit!.type).toBe('column');
+  });
+});
+
+describe('a table narrower than the text, set in from it', () => {
+  const block = createTableBlock(1, 2);
+  block.tableData!.columnWidths = [0.25, 0.25];
+  // Laid out in 400 px: columns of 100, from 60 to 260.
+  const layout = computeTableLayout(
+    block.tableData!, 'tbl', stubCtx(), 400, undefined, undefined, undefined, undefined, 0, 60,
+  );
+
+  it('is hit between its own sides', () => {
+    expect([150, 165, 355, 365].map((x) => isOverTable(layout, 100, x))).toEqual([false, true, true, false]);
+    expect(detectTableBorder(layout, 160, 5)).toMatchObject({ type: 'column', index: 0 });
+  });
+
+  it('turns a drag into ratios of the text width', () => {
+    expect(columnUnit(layout, block.tableData!.columnWidths)).toBeCloseTo(400);
+    expect((layout.columnPixelWidths[0] + 40) / columnUnit(layout, [0.25, 0.25])).toBeCloseTo(0.35);
+    expect(columnUnit(layout, [])).toBe(200);
   });
 });

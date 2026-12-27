@@ -3,17 +3,10 @@
  * column, so a section that fits a page becomes a borderless one-row table
  * with a cell per column. What does not fit is flattened into one column.
  */
-import {
-  createBlock,
-  DEFAULT_BLOCK_STYLE,
-  generateBlockId,
-  type Block,
-  type BorderStyle,
-  type CellStyle,
-  type TableCell,
-} from '../model/types.js';
+import type { Block } from '../model/types.js';
 import { MAX_TABLE_NESTING_DEPTH } from '../model/table-nesting.js';
-import { nestTables } from './docx-nested-tables.js';
+import { estimateBlocks, estimateHeight } from './docx-estimate.js';
+import { layoutRow, nestTables } from './docx-nested-tables.js';
 import { isColumnBreak, pageBreakBlock } from './docx-page-breaks.js';
 import { childElements, childNamed, childVal, intOr, isOn, W, wAttr } from './docx-xml.js';
 import { emusToPx, twipsToPx } from './units.js';
@@ -24,16 +17,6 @@ const MAX_COLUMNS = 45;
 const SAFE_FILL = 0.9;
 /** The same where the file itself says that the columns are on one page. */
 const TRUSTED_FILL = 1.25;
-const NO_BORDER: BorderStyle = { width: 0, color: '#000000', style: 'none' };
-const BARE_CELL: CellStyle = {
-  padding: 0,
-  paddingY: 0,
-  borderTop: NO_BORDER,
-  borderBottom: NO_BORDER,
-  borderLeft: NO_BORDER,
-  borderRight: NO_BORDER,
-};
-const CJK = /[\u1100-\u11ff\u2e80-\u9fff\ua960-\ua97f\uac00-\ud7ff\uf900-\ufaff\uff00-\uff60]/;
 
 interface Columns {
   /** Column widths in px, and the gap after each but the last. */
@@ -153,49 +136,6 @@ export function hasSpanningBox(pEl: Element, { widths }: Columns): boolean {
   });
 }
 
-/** Rough height of a block laid out `width` px wide. */
-function estimateHeight(block: Block, width: number): number {
-  if (block.tableData) {
-    const { rows, columnWidths, rowHeights } = block.tableData;
-    return rows.reduce((sum, row, r) => sum + Math.max(rowHeights?.[r] ?? 0, ...row.cells.map((cell, c) => {
-      if (cell.colSpan === 0 || (cell.rowSpan ?? 1) > 1) return 0;
-      const span = columnWidths.slice(c, c + (cell.colSpan ?? 1)).reduce((a, b) => a + b, 0);
-      return estimateBlocks(cell.blocks, span * width - 2 * (cell.style.padding ?? 0));
-    })), 0);
-  }
-  const { style } = block;
-  const room = Math.max(1, width - (style.marginLeft ?? 0));
-  let size = 0;
-  let picture = 0;
-  let lines = 0;
-  let line = 0;
-  for (const inline of block.inlines) {
-    const em = ((inline.style.fontSize ?? 11) * 96) / 72;
-    size = Math.max(size, em);
-    const { image } = inline.style;
-    if (image) {
-      picture = Math.max(picture, image.height);
-      line += image.width;
-      continue;
-    }
-    for (const char of inline.text) {
-      if (char === '\n') {
-        lines += Math.max(1, Math.ceil(line / room));
-        line = 0;
-      } else line += CJK.test(char) ? em : em / 2;
-    }
-  }
-  lines += Math.max(1, Math.ceil(line / room));
-  const pitch = style.lineHeightPt
-    ? (style.lineHeightPt * 96) / 72
-    : Math.max(size * 1.2 * (style.lineHeight || 1), ((style.minLineHeightPt ?? 0) * 96) / 72);
-  return lines * pitch + Math.max(0, picture - pitch) + (style.marginTop ?? 0) + (style.marginBottom ?? 0);
-}
-
-function estimateBlocks(blocks: Block[], width: number): number {
-  return blocks.reduce((sum, block) => sum + estimateHeight(block, width), 0);
-}
-
 /** Split where each column in turn is full at `height`; more than `count` if too low. */
 function fill(blocks: Block[], heights: number[], height: number): Block[][] {
   const out: Block[][] = [[]];
@@ -291,30 +231,17 @@ export function columnTable(
     }
   }
 
-  const cells: TableCell[] = [];
-  const widths: number[] = [];
-  const cell = (content: Block[], width: number): TableCell => {
+  const cells: { width: number; blocks: Block[] }[] = [];
+  const add = (width: number, content: Block[]) => {
     nestTables(content, contentWidth, width);
     finish(content, cells.length === 0);
-    return { blocks: content.length > 0 ? content : [createBlock()], style: { ...BARE_CELL } };
-  };
-  const add = (width: number, content: Block[]) => {
-    widths.push(width);
-    cells.push(cell(content, width));
+    cells.push({ width, blocks: content });
   };
   parts.forEach((part, i) => {
     add(columns.widths[i], part);
     if (columns.gaps[i] > 0) add(columns.gaps[i], []);
   });
-  const rest = contentWidth - widths.reduce((a, b) => a + b, 0);
+  const rest = contentWidth - cells.reduce((sum, cell) => sum + cell.width, 0);
   if (rest > contentWidth * 0.02) add(rest, []);
-  const total = widths.reduce((a, b) => a + b, 0);
-  const table: Block = {
-    id: generateBlockId(),
-    type: 'table',
-    inlines: [],
-    style: { ...DEFAULT_BLOCK_STYLE },
-    tableData: { rows: [{ cells }], columnWidths: widths.map((width) => width / total) },
-  };
-  return [...above, table, ...below];
+  return [...above, layoutRow(cells), ...below];
 }

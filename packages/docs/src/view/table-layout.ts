@@ -195,6 +195,7 @@ function layoutCellBlocks(
         surface,
         spacingCtx,
         nestingDepth + 1,
+        block.style.marginLeft,
       );
       if (blockParentMap) {
         for (const [k, v] of nestedLayout.blockParentMap) {

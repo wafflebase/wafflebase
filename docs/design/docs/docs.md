@@ -27,7 +27,8 @@ single HTML Canvas element.
 - Support paragraph editing: text input/deletion, Enter to split blocks,
   Backspace to merge blocks.
 - Support inline text formatting: bold, italic, underline, font size, font
-  family, and text color.
+  family, and text color. Text without a color of its own takes one that reads
+  on the fill under it when painted (`automaticColor` in `model/color.ts`).
 - Implement word-wrap using Canvas `measureText` API.
 - Implement cursor positioning (click and keyboard navigation) and text
   selection (drag and Shift+Arrow).

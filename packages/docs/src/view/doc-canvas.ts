@@ -13,7 +13,6 @@ import { drawPeerCaret, drawPeerLabel } from './peer-cursor.js';
 import { docsViewMessages } from './messages.js';
 import { renderTableBackgrounds, renderTableContent } from './table-renderer.js';
 import { automaticColor } from '../model/color.js';
-import type { LayoutTable } from './table-layout.js';
 import { computeTableRangeForPageLine, tableBandsBefore, tableExtentOnPage, type TableBand } from './table-geometry.js';
 import type { LineRect } from './selection.js';
 import { getOrLoadImage } from './image-cache.js';
@@ -151,14 +150,20 @@ export function squigglePoints(
 const BORDER_ROOM = 2;
 
 /**
- * How far right a region shows: to its content's edge, or that of a wider
- * table. The left has no such bound, as an indent may put text in the margin;
- * past the right are the spaces a line ends with, whose underline and
- * highlight must not show.
+ * How far right a region shows: to its content's edge, or to that of a table
+ * or paragraph set further right. The left has no such bound, as an indent may
+ * put text in the margin; past the right are the spaces a line ends with,
+ * whose underline and highlight must not show.
  */
-function visibleRight(contentX: number, contentWidth: number, tables: Array<LayoutTable | undefined>): number {
-  const widths = tables.map((t) => (t ? t.totalWidth + BORDER_ROOM : 0));
-  return contentX + widths.reduce((a, b) => Math.max(a, b), contentWidth);
+export function visibleRight(
+  contentX: number, contentWidth: number, blocks: Iterable<Pick<LayoutBlock, 'block' | 'layoutTable'>>,
+): number {
+  let width = contentWidth;
+  for (const { block, layoutTable: t } of blocks) {
+    if (t) width = Math.max(width, (t.columnXOffsets[0] ?? 0) + t.totalWidth + BORDER_ROOM);
+    else width = Math.max(width, contentWidth - (block.style.marginRight ?? 0));
+  }
+  return contentX + width;
 }
 
 /**
@@ -330,7 +335,7 @@ export class DocCanvas {
 
         this.ctx.save();
         this.ctx.beginPath();
-        const right = visibleRight(contentX, contentWidth, headerLayout.blocks.map((b) => b.layoutTable));
+        const right = visibleRight(contentX, contentWidth, headerLayout.blocks);
         this.ctx.rect(pageX, pageY + hfMargin, right - pageX, headerClipHeight);
         this.ctx.clip();
 
@@ -379,7 +384,7 @@ export class DocCanvas {
 
         this.ctx.save();
         this.ctx.beginPath();
-        const right = visibleRight(contentX, contentWidth, footerLayout.blocks.map((b) => b.layoutTable));
+        const right = visibleRight(contentX, contentWidth, footerLayout.blocks);
         this.ctx.rect(pageX, footerClipY, right - pageX, footerClipHeight);
         this.ctx.clip();
 
@@ -421,8 +426,8 @@ export class DocCanvas {
       const tableRanges = layout
         ? collectTableRenderRanges(page, layout, pageX, pageY, margins, paginatedLayout.pages)
         : [];
-      const bodyWidth =
-        visibleRight(contentX, contentWidth, tableRanges.map((t) => t.layoutBlock.layoutTable)) - pageX;
+      const shown = new Set(page.lines.map((pl) => layout?.blocks[pl.blockIndex]).filter((b) => b !== undefined));
+      const bodyWidth = visibleRight(contentX, contentWidth, shown) - pageX;
 
       // Clip to the content's height, and to its width on the right.
       this.ctx.save();

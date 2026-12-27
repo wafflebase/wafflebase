@@ -6,12 +6,12 @@
  * in the file and an estimate of how tall the paragraphs around it are; where
  * either says too little, the object stays at its anchor.
  */
-import { nestTables } from './docx-nested-tables.js';
+import { layoutRow, nestTables } from './docx-nested-tables.js';
 import {
-  DEFAULT_BLOCK_STYLE, createBlock, generateBlockId, getEffectiveDimensions, resolvePageSetup,
-  type Block, type BlockStyle, type BorderStyle, type ImageData, type Inline, type PageSetup,
+  DEFAULT_BLOCK_STYLE, createBlock, getEffectiveDimensions, resolvePageSetup,
+  type Block, type BlockStyle, type ImageData, type Inline, type PageSetup,
 } from '../model/types.js';
-import { EAST_ASIAN } from '../view/drawn-text.js';
+import { LINE_EM, emPx, estimateHeight, lineSpans } from './docx-estimate.js';
 import { sectionEndedBy } from './docx-page-breaks.js';
 import { childElements, childNamed, intOr, wAttr, W } from './docx-xml.js';
 import { emusToPx, twipsToPx } from './units.js';
@@ -21,8 +21,6 @@ const MAX_PLACED = 2000;
 const MAX_REACH = 300;
 /** Word sets text beside an object only where an inch is left for it. */
 const MIN_BESIDE = 96;
-/** Line height of a font, in ems, for want of its metrics. */
-const LINE_EM = 1.25;
 
 /** The column a stretch of the body is laid out in, in px. */
 interface Area {
@@ -62,54 +60,6 @@ interface Line {
 
 const PARAGRAPHS = new Set(['paragraph', 'heading', 'title', 'subtitle']);
 const isParagraph = (block: Block | undefined): block is Block => !!block && PARAGRAPHS.has(block.type);
-
-/** Rough width of `text` in ems: enough to tell a short line from a full one. */
-export function textEms(text: string): number {
-  let ems = 0;
-  for (const ch of text) {
-    ems += EAST_ASIAN.test(ch) ? 1 : /[\sijltfr.,:;'"|!()[\]]/.test(ch) ? 0.28 : /[A-Z@%&mwMW]/.test(ch) ? 0.7 : 0.48;
-  }
-  return ems;
-}
-
-const emPx = (inline: Inline) => ((inline.style.fontSize ?? 11) * 96) / 72;
-
-/** Where each line of a paragraph starts and ends, as broken by its line breaks only. */
-function lineSpans(block: Block): [number, number][] {
-  const { marginLeft, textIndent } = block.style;
-  const starts = [marginLeft + textIndent];
-  const widths = [0];
-  for (const inline of block.inlines) {
-    if (inline.style.image) {
-      widths[widths.length - 1] += inline.style.image.width;
-      continue;
-    }
-    inline.text.split('\n').forEach((part, i) => {
-      if (i > 0) {
-        starts.push(marginLeft);
-        widths.push(0);
-      }
-      part.split('\t').forEach((piece, tab) => {
-        const at = widths.length - 1;
-        // Half-inch stops, the default.
-        if (tab > 0) widths[at] = (Math.floor((starts[at] + widths[at]) / 48) + 1) * 48 - starts[at];
-        widths[at] += textEms(piece) * emPx(inline);
-      });
-    });
-  }
-  return widths.map((width, i) => [starts[i], starts[i] + width]);
-}
-
-function estimateHeight(block: Block, columnWidth: number): number {
-  const { style } = block;
-  const room = Math.max(columnWidth - style.marginLeft, 24);
-  let line = Math.max(...block.inlines.map(emPx)) * LINE_EM * (style.lineHeightPt ? 1 : style.lineHeight);
-  if (style.lineHeightPt) line = (style.lineHeightPt * 96) / 72;
-  else if (style.minLineHeightPt) line = Math.max(line, (style.minLineHeightPt * 96) / 72);
-  const lines = lineSpans(block).reduce((n, [, end]) => n + Math.max(1, Math.ceil((end - style.marginLeft) / room - 0.05)), 0);
-  const pictures = style.lineHeightPt ? 0 : Math.max(0, ...block.inlines.map((i) => i.style.image?.height ?? 0));
-  return Math.max(lines * line, pictures) + style.marginTop + style.marginBottom;
-}
 
 /** Left and right edge of the text of a paragraph in its column. */
 function textExtent(block: Block, columnWidth: number): [number, number] {
@@ -200,34 +150,10 @@ function placeOf(anchor: Element, area: Area): Place | undefined {
   return { x: span[0] + x, y: base + y, onPage: from === 'page' || from === 'margin', width, height, wrap };
 }
 
-const NO_BORDER: BorderStyle = { width: 0, color: '#000000', style: 'none' };
-
-/** `columns` side by side, as a table without lines or padding. Tables in them were sized for text `textWidth` px wide. */
+/** `columns` side by side. Tables in them were sized for text `textWidth` px wide. */
 function sideBySide(columns: { width: number; blocks: Block[] }[], textWidth: number): Block {
   for (const { blocks, width } of columns) nestTables(blocks, textWidth, width);
-  const total = columns.reduce((sum, column) => sum + column.width, 0);
-  return {
-    id: generateBlockId(),
-    type: 'table',
-    inlines: [],
-    style: { ...DEFAULT_BLOCK_STYLE },
-    tableData: {
-      columnWidths: columns.map((column) => column.width / total),
-      rows: [{
-        cells: columns.map(({ blocks }) => ({
-          blocks: blocks.length > 0 ? blocks : [createBlock()],
-          style: {
-            padding: 0,
-            paddingY: 0,
-            borderTop: NO_BORDER,
-            borderBottom: NO_BORDER,
-            borderLeft: NO_BORDER,
-            borderRight: NO_BORDER,
-          },
-        })),
-      }],
-    },
-  };
+  return layoutRow(columns);
 }
 
 /** A paragraph of only `picture`, `x` into a column of `width`; `aligned` if centred or right where it can be. */
@@ -394,7 +320,9 @@ export class DocxFloats {
       return false;
     });
     if (kept.length < block.inlines.length) {
-      block.inlines = kept.length > 0 ? kept : [{ text: '', style: {} }];
+      // An empty line keeps the size of its text.
+      const { image: _, ...style } = block.inlines[0].style;
+      block.inlines = kept.length > 0 ? kept : [{ text: '', style }];
     }
     let own = this.boxes.get(block) ?? [];
     // Something came between the paragraph and its boxes, or one cannot be placed.

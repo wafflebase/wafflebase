@@ -149,3 +149,17 @@ export function createDragState(
 }
 
 export { MIN_COLUMN_WIDTH, MIN_ROW_HEIGHT, BORDER_THRESHOLD };
+
+/** Whether `x` is between the sides of a table whose text column starts at `originX`. */
+export function isOverTable(layout: LayoutTable, originX: number, x: number): boolean {
+  const left = originX + (layout.columnXOffsets[0] ?? 0);
+  return x >= left && x <= left + layout.totalWidth;
+}
+
+/**
+ * What a column ratio of 1 is in px: the columns need not add up to the text
+ * width, and a reflowed document lays them out narrower.
+ */
+export function columnUnit(layout: LayoutTable, ratios: number[]): number {
+  return layout.totalWidth / (ratios.reduce((sum, r) => sum + r, 0) || 1);
+}
