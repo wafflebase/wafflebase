@@ -6,13 +6,14 @@ Completed task records, grouped by year/month.
 - Move completed tasks from root/active into archive: `pnpm tasks:archive`
 - Back to tasks index: [../README.md](../README.md)
 
-Total archived tasks: 821
+Total archived tasks: 822
 
-## 2026/12 (110 tasks)
+## 2026/12 (111 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
 | docx layout fixes (2026-12-27) | [20261227-docx-layout-fixes-todo.md](./2026/12/20261227-docx-layout-fixes-todo.md) | [20261227-docx-layout-fixes-lessons.md](./2026/12/20261227-docx-layout-fixes-lessons.md) |
+| slides pptx corpus (2026-12-27) | [20261227-slides-pptx-corpus-todo.md](./2026/12/20261227-slides-pptx-corpus-todo.md) | [20261227-slides-pptx-corpus-lessons.md](./2026/12/20261227-slides-pptx-corpus-lessons.md) |
 | board stickers (2026-12-26) | [20261226-board-stickers-todo.md](./2026/12/20261226-board-stickers-todo.md) | [20261226-board-stickers-lessons.md](./2026/12/20261226-board-stickers-lessons.md) |
 | board text edit canvas (2026-12-26) | [20261226-board-text-edit-canvas-todo.md](./2026/12/20261226-board-text-edit-canvas-todo.md) | [20261226-board-text-edit-canvas-lessons.md](./2026/12/20261226-board-text-edit-canvas-lessons.md) |
 | docs cell paragraph spacing (2026-12-26) | [20261226-docs-cell-paragraph-spacing-todo.md](./2026/12/20261226-docs-cell-paragraph-spacing-todo.md) | [20261226-docs-cell-paragraph-spacing-lessons.md](./2026/12/20261226-docs-cell-paragraph-spacing-lessons.md) |
