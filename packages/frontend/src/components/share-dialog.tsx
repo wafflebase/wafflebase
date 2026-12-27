@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { IconShare, IconCopy, IconTrash } from "@tabler/icons-react";
+import { copyText } from "@wafflebase/core/clipboard";
 import {
   Dialog,
   DialogContent,
@@ -159,7 +160,7 @@ export function ShareDialog({ documentId }: { documentId: string }) {
    */
   const copyToClipboard = async (url: string, ok: string): Promise<void> => {
     try {
-      await navigator.clipboard.writeText(url);
+      await copyText(url);
       toast.success(ok);
     } catch {
       toast.error(shareMessages().copyFailed);

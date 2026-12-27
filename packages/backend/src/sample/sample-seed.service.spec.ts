@@ -150,9 +150,7 @@ describe('SampleSeedService.seedWelcome', () => {
       withDocument: jest.fn().mockRejectedValue(new Error('yorkie is down')),
     };
 
-    await expect(service(prisma, yorkie).seedWelcome(WS)).resolves.toBe(
-      undefined,
-    );
+    await expect(service(prisma, yorkie).seedWelcome(WS)).resolves.toBe(false);
 
     expect(prisma.document.create).not.toHaveBeenCalled();
     expect(documents).toHaveLength(0);
@@ -166,9 +164,7 @@ describe('SampleSeedService.seedWelcome', () => {
     prisma.document.create.mockRejectedValue(new Error('db is down'));
     const { yorkie } = makeYorkie();
 
-    await expect(service(prisma, yorkie).seedWelcome(WS)).resolves.toBe(
-      undefined,
-    );
+    await expect(service(prisma, yorkie).seedWelcome(WS)).resolves.toBe(false);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('db is down'));
   });
 

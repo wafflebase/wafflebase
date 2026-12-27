@@ -1,0 +1,6 @@
+# Added when the site has a domain: `COMPOSE_FILE=compose.yaml:compose.https.yaml`
+# in `.env`. Caddy gets and renews the certificate itself.
+services:
+  web:
+    ports:
+      - "443:8443"

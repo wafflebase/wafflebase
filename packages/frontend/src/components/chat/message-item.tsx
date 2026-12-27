@@ -21,6 +21,7 @@ import {
 } from "@tabler/icons-react";
 import { toast } from "sonner";
 import { chatPlainText } from "@wafflebase/core/chat-markdown";
+import { copyText } from "@wafflebase/core/clipboard";
 
 import type { ChatMessageDto } from "@/api/chat";
 import { CHAT_BODY_MAX } from "@/api/chat";
@@ -90,7 +91,7 @@ import {
 
 async function copyToClipboard(text: string, done: string, failed: string) {
   try {
-    await navigator.clipboard.writeText(text);
+    await copyText(text);
     toast.success(done);
   } catch {
     toast.error(failed);

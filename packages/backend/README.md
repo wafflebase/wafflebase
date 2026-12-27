@@ -35,7 +35,17 @@ JWT_ACCESS_EXPIRES_IN=1h                # Optional
 JWT_REFRESH_EXPIRES_IN=7d               # Optional
 JWT_ACCESS_COOKIE_MAX_AGE_MS=3600000    # Optional
 JWT_REFRESH_COOKIE_MAX_AGE_MS=604800000 # Optional
-GITHUB_CLIENT_ID=your_github_client_id
+LOCAL_LOGIN_ENABLED=                    # Optional. `true` turns on email and
+                                        # password accounts, for an install
+                                        # with no OAuth app. New accounts need
+                                        # a workspace invite link.
+LOCAL_ADMIN_EMAIL=                      # First account, created at boot when
+LOCAL_ADMIN_PASSWORD=                   # nobody has the address (10+
+                                        # characters). Later changes do not
+                                        # reset it: run
+                                        # dist/auth/reset-local-password.js
+GITHUB_CLIENT_ID=your_github_client_id  # Optional with its secret; without
+                                        # both, GitHub sign-in is off
 GITHUB_CLIENT_SECRET=your_github_client_secret
 GITHUB_CALLBACK_URL=http://localhost:3000/auth/github/callback
 GITHUB_AUTHORIZATION_URL=                # Optional. Unset → public github.com.
@@ -262,6 +272,13 @@ YORKIE_SECRET_KEY=                      # Optional, project secret key; enables
                                         # list still works without avatars.
                                         # Also the HMAC key for the Yorkie
                                         # event + auth webhook signature guard.
+                                        # Needs Yorkie 0.7.29+; older servers
+                                        # seen here (0.7.27) sent no signature.
+YORKIE_WEBHOOK_SIGNING_KEY=             # Optional, the project's
+                                        # `webhookSigningKey`. Set it when your
+                                        # Yorkie has one (seen on 0.7.34): that
+                                        # version signs webhooks with it, not
+                                        # with the secret key.
 YORKIE_TOKEN_EXPIRES_IN=10m             # Optional, lifetime of the short-lived
                                         # Yorkie auth-webhook token minted by
                                         # GET /auth/yorkie-token.
@@ -306,6 +323,8 @@ OPENAI_APPS_CHALLENGE=                  # Optional, the ChatGPT plugin portal's
                                         # plain text (404 while unset).
 WAFFLEBASE_API_ORIGIN=                  # Optional, this deployment's own public
                                         # API origin (scheme + host + port).
+                                        # Read only while PUBLIC_API_URL is
+                                        # unset.
                                         # Used to decide whether an absolute
                                         # image URL stored inside a document is
                                         # first-party before re-hosting it
@@ -661,7 +680,9 @@ pnpm --filter @wafflebase/backend exec prisma migrate deploy
 | `GET` | `/auth/google/callback` | - | OAuth callback; same browser `state` check as GitHub's, then session cookies |
 | `GET` | `/auth/apple` | - | Initiate Sign in with Apple (`response_mode=form_post`; mints the `state`, a `nonce` derived from the same secret, and the `SameSite=None` Apple state cookie). `?mode=desktop` and `?mode=mobile` take the same parameters, consent page and gates as GitHub's; `?mode=cli` answers `400`. `404` unless `APPLE_SIGNIN_*` is configured with an https callback |
 | `POST` | `/auth/apple/callback` | - | Apple's `form_post` return: requires a `state` matching the Apple state cookie, redeems `code` with an ES256 client secret, verifies the ID token (Apple's keys, `iss`, `aud`, `exp`, `nonce`), resolves the user by Apple `sub` then verified email, then session cookies (browser) or a PKCE-bound code to the loopback port or `wafflebase://auth/callback` (native) |
-| `GET` | `/auth/providers` | - | `{ github, google, apple, desktop: { github, google, apple, windowsOrigin }, mobile: { github, apple }, review }` — which sign-in buttons the login page should offer, which the desktop and iOS apps can run (`mobile.*` is `false` unless `WAFFLEBASE_MOBILE_SIGNIN=true`), whether the Windows app's handoff origin is still accepted, and whether an unexpired `REVIEW_LOGIN_ACCOUNTS` entry exists |
+| `GET` | `/auth/providers` | - | `{ github, google, apple, desktop: { github, google, apple, windowsOrigin }, mobile: { github, apple }, review, local }` — which sign-in buttons the login page should offer, which the desktop and iOS apps can run (`mobile.*` is `false` unless `WAFFLEBASE_MOBILE_SIGNIN=true`), whether the Windows app's handoff origin is still accepted, and whether an unexpired `REVIEW_LOGIN_ACCOUNTS` entry exists |
+| `POST` | `/auth/local/login` | Frontend `Origin` | Form or JSON `email`, `password`, optional `returnTo` → session cookies + `303` to the frontend; any failure `303`s to `/login?error=local_login_failed`. `404` unless `LOCAL_LOGIN_ENABLED=true`, `403` from any other origin, 10/min per IP |
+| `POST` | `/auth/local/signup` | Frontend `Origin` + live invite | Form or JSON `inviteToken`, `name`, `email`, `password` → creates a local account, session cookies + `303` to `/invite/<token>`. Same gates and limit as `/auth/local/login` |
 | `POST` | `/auth/review/login` | Frontend `Origin` | Form or JSON `email`, `password`, optional `returnTo` → session cookies + `303` to the frontend; any failure `303`s to `/login?error=review_login_failed&review=1` (keeping `returnTo`). `404` with no live `REVIEW_LOGIN_ACCOUNTS` entry, `403` from any origin but `FRONTEND_URL`'s, 5/min per IP |
 | `POST` | `/auth/desktop/session` | Desktop `Origin` | Form `code`, `verifier` from a `?mode=desktop` or `?mode=mobile` login (`mobile` only while `WAFFLEBASE_MOBILE_SIGNIN=true`) → session cookies + `303 FRONTEND_URL`; `403` from any origin but `tauri://localhost` and `http://tauri.localhost` (the latter droppable with `WAFFLEBASE_DESKTOP_WINDOWS_ORIGIN=false`) |
 | `GET` | `/auth/me` | JWT | Get current authenticated user, including `locale` (`"en"` \| `"ko"` \| `null`), the UI language saved from Settings |

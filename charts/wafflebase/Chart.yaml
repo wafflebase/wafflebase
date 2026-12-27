@@ -1,0 +1,13 @@
+apiVersion: v2
+name: wafflebase
+description: Collaborative sheets, docs, slides, notes and boards on your own cluster
+type: application
+version: 0.1.0
+# The default image tag. Release images are tagged like the GitHub release.
+# v0.8.0 is the first release with the images this chart needs.
+appVersion: v0.8.0
+# gRPC probes are stable from 1.27.
+kubeVersion: ">=1.27.0-0"
+home: https://wafflebase.io
+sources:
+  - https://github.com/wafflebase/wafflebase

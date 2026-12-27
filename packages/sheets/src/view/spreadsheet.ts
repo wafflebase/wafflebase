@@ -12,6 +12,7 @@ import {
   Ref,
   SelectionType,
 } from '../model/core/types';
+import { copyText } from '@wafflebase/core/clipboard';
 import { Sheet } from '../model/worksheet/sheet';
 import { Store, UndoSelection } from '../store/store';
 import { MemStore } from '../store/memory';
@@ -905,7 +906,7 @@ export class Spreadsheet {
     if (!this.sheet) return;
     try {
       const { text } = await this.sheet.copy();
-      await navigator.clipboard.writeText(text);
+      await copyText(text);
     } catch (err) {
       console.error('Failed to copy cell content: ', err);
     }
@@ -918,7 +919,7 @@ export class Spreadsheet {
     if (!this.sheet || this._readOnly) return;
     try {
       const { text } = await this.sheet.cut();
-      await navigator.clipboard.writeText(text);
+      await copyText(text);
       this.worksheet.renderOverlay();
     } catch (err) {
       console.error('Failed to cut cell content: ', err);

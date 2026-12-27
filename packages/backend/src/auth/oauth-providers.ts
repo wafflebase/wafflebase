@@ -1,18 +1,37 @@
 /**
  * Which OAuth providers this deployment can actually sign somebody in with.
  *
- * GitHub is not optional — it is the login every install is configured for,
- * and the CLI flow is built on it. Google is, and it has to be: adding a
- * second strategy unconditionally would mean `passport-google-oauth20`
- * throwing `OAuth2Strategy requires a clientID option` at boot on every
- * existing deployment, which turns a new feature into an outage for
- * everyone who does not want it.
+ * Every one is optional. A passport OAuth strategy constructed without a
+ * client ID throws `OAuth2Strategy requires a clientID option` at boot, so
+ * providing one unconditionally would turn a provider somebody does not use
+ * into an outage. An install with none signs people in with local accounts
+ * (`local-login.service.ts`).
  *
  * Read off `process.env` rather than `ConfigService` for the same reason
  * `oauth-state.ts` and `github-auth.guard.ts` do: the answer is needed
  * while the module's provider list is being built, before any injector
  * exists.
  */
+
+const GITHUB_VARS = ['GITHUB_CLIENT_ID', 'GITHUB_CLIENT_SECRET'] as const;
+
+/**
+ * Whether `GET /auth/github` is served. `GITHUB_CALLBACK_URL` does not
+ * count: without one GitHub uses the URL registered on the OAuth app.
+ */
+export function githubAuthConfigured(): boolean {
+  return missingGitHubAuthVars().length === 0;
+}
+
+/** The names of the variables that are still missing. */
+export function missingGitHubAuthVars(): string[] {
+  return GITHUB_VARS.filter((name) => (process.env[name] ?? '').trim() === '');
+}
+
+/** One of the two: worth a warning at boot, like Google's. */
+export function githubAuthPartiallyConfigured(): boolean {
+  return missingGitHubAuthVars().length === 1;
+}
 
 /** The three variables a working Google login needs. */
 const GOOGLE_VARS = [

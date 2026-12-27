@@ -25,3 +25,19 @@ export function loginPathFor(location: {
 export function isInviteReturn(returnTo: string | null | undefined): boolean {
   return !!returnTo && returnTo.startsWith("/invite/");
 }
+
+/**
+ * The token of the invite a `returnTo` leads to, or null. It is what lets the
+ * login page offer an account to somebody who has none; the backend checks it.
+ */
+export function inviteTokenFrom(
+  returnTo: string | null | undefined,
+): string | null {
+  const match = /^\/invite\/([^/?#]+)/.exec(returnTo ?? "");
+  if (!match) return null;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return null;
+  }
+}

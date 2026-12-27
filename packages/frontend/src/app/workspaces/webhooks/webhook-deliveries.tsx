@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, Copy, RotateCw } from "lucide-react";
 import { toast } from "sonner";
+import { copyText } from "@wafflebase/core/clipboard";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -387,8 +388,11 @@ function CopyableBlock({
             className="h-7"
             aria-label={copyLabel}
             onClick={() => {
-              void navigator.clipboard.writeText(text);
-              toast.success(copiedMessage);
+              void copyText(text).then(
+                () => toast.success(copiedMessage),
+                () =>
+                  toast.error(webhookDetailMessages().deliveries.copyFailed),
+              );
             }}
           >
             <Copy className="h-3.5 w-3.5" />

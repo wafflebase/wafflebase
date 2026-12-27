@@ -131,7 +131,11 @@ import {
   applyAxisLock,
   dominantAxis,
 } from './interactions/constraints';
-import { buildKeyRules } from './interactions/keyboard';
+import {
+  buildKeyRules,
+  pasteFromEvent,
+  type KeyboardContext,
+} from './interactions/keyboard';
 import { normalizeRect, selectInRect } from './interactions/lasso';
 import { isEmptyPlaceholder } from './interactions/select';
 import {
@@ -995,6 +999,7 @@ class SlidesEditorImpl implements SlidesEditor {
   private listeners: ListenerEntry[] = [];
   private disposed = false;
   private keyRules!: KeyRule[];
+  private keyboardCtx!: KeyboardContext;
   private currentId: string | undefined;
   /**
    * Index `currentId` was last resolved at in the deck's `slides` array,
@@ -1933,7 +1938,7 @@ class SlidesEditorImpl implements SlidesEditor {
    * keep writing to the pre-swap store.
    */
   private installKeyRules(): void {
-    this.keyRules = buildKeyRules({
+    this.keyboardCtx = {
       store: this.options.store,
       selection: this.selection,
       currentSlideId: () => this.getCurrentSlideId(),
@@ -1969,7 +1974,8 @@ class SlidesEditorImpl implements SlidesEditor {
       pasteOffset: this.options.pasteOffset,
       getCompanionMoveIds: this.options.getCompanionMoveIds,
       getUnselectableIds: this.options.getUnselectableIds,
-    });
+    };
+    this.keyRules = buildKeyRules(this.keyboardCtx);
   }
 
   /**
@@ -3344,6 +3350,9 @@ class SlidesEditorImpl implements SlidesEditor {
     this.on(this.options.overlay, 'pointerdown', onMouseDown);
     this.on(document, 'keydown', (e) => {
       void this.handleKeyDown(e as KeyboardEvent);
+    });
+    this.on(document, 'paste', (e) => {
+      pasteFromEvent(e as ClipboardEvent, this.keyboardCtx);
     });
     // Hover-preview: while insert mode is armed, paint a translucent
     // "ghost" of the to-be-inserted shape under the cursor so the user

@@ -23,6 +23,8 @@
     "packages/backend": {
       "entry": [
         "src/main.ts",
+        "src/selfhost/start.ts",
+        "src/auth/reset-local-password.ts",
         "test/**/*.{spec,e2e-spec}.ts",
         "src/template/seed/*-templates.ts"
       ],

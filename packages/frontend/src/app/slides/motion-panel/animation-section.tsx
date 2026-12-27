@@ -26,6 +26,7 @@ import {
   IconPlayerPlay,
   IconX,
 } from '@tabler/icons-react';
+import { randomUuid } from '@wafflebase/core/uuid';
 import { motionPanelMessages } from './messages';
 
 const EFFECTS_BY_CATEGORY: Record<AnimCategory, AnimEffect[]> = {
@@ -118,7 +119,7 @@ export function AnimationSection(props: {
   const add = () => {
     if (!target) return;
     const a: SlideAnimation = {
-      id: crypto.randomUUID(),
+      id: randomUuid(),
       elementId: target,
       category: 'entrance',
       effect: 'fadeIn',

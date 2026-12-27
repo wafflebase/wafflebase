@@ -79,6 +79,14 @@ describe('loadWebhookConfig', () => {
     ).toBeUndefined();
   });
 
+  it('keeps the path prefix of PUBLIC_API_URL in api_url', () => {
+    expect(
+      loadWebhookConfig({
+        PUBLIC_API_URL: 'https://office.example.com/backend',
+      }).apiOrigin,
+    ).toBe('https://office.example.com/backend');
+  });
+
   it('reads the frontend origin from FRONTEND_URL', () => {
     expect(
       loadWebhookConfig({ FRONTEND_URL: 'http://localhost:5173/' })

@@ -1,5 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { CookieOptions } from 'express';
+import { githubAuthConfigured } from './oauth-providers';
 
 /**
  * CSRF state for the **browser** OAuth login.
@@ -255,6 +256,14 @@ function isSecureCookie(): boolean {
 
   const github = callbackScheme('GITHUB_CALLBACK_URL');
   if (github !== undefined) return github;
+
+  // No GitHub at all (local accounts only): there is no callback URL to
+  // read, so the site's own scheme answers. Not consulted when GitHub is
+  // configured without a callback URL, whose scheme stays unknown here.
+  if (!githubAuthConfigured()) {
+    const frontend = callbackScheme('FRONTEND_URL');
+    if (frontend !== undefined) return frontend;
+  }
 
   return process.env.NODE_ENV === 'production';
 }

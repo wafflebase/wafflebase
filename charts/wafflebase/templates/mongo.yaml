@@ -1,0 +1,59 @@
+{{- if .Values.mongo.enabled }}
+{{- include "wafflebase.databaseService" (list . "mongo" 27017) }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "wafflebase.fullname" . }}-mongo
+  labels:
+    {{- include "wafflebase.labels" (list . "mongo") | nindent 4 }}
+spec:
+  serviceName: {{ include "wafflebase.fullname" . }}-mongo
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "wafflebase.selector" (list . "mongo") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "wafflebase.selector" (list . "mongo") | nindent 8 }}
+    spec:
+      {{- include "wafflebase.pod" (list . .Values.mongo) | nindent 6 }}
+      containers:
+        - name: mongo
+          image: {{ include "wafflebase.image" (list . .Values.mongo.image) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - mongod
+            - --wiredTigerCacheSizeGB
+            - {{ .Values.mongo.cacheSizeGB | quote }}
+          securityContext:
+            {{- include "wafflebase.containerSecurityContext" . | nindent 12 }}
+          env:
+            - name: MONGO_INITDB_ROOT_USERNAME
+              value: wafflebase
+            {{- include "wafflebase.secretEnv" (list . "MONGO_INITDB_ROOT_PASSWORD" "mongo-password") | nindent 12 }}
+          ports:
+            - name: mongo
+              containerPort: 27017
+          # First boot creates the database; a restart in the middle of that
+          # would leave it half made.
+          startupProbe:
+            tcpSocket: { port: mongo }
+            periodSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            tcpSocket: { port: mongo }
+            timeoutSeconds: 5
+            failureThreshold: 6
+          readinessProbe:
+            tcpSocket: { port: mongo }
+            timeoutSeconds: 5
+          resources:
+            {{- toYaml .Values.mongo.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /data/db
+  volumeClaimTemplates:
+    {{- include "wafflebase.volumeClaim" .Values.mongo.persistence | nindent 4 }}
+{{- end }}

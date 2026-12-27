@@ -29,6 +29,7 @@ import {
   buildNumberFormatPresets,
   type NumberFormatPresetId,
 } from '../model/worksheet/format-presets';
+import { copyText } from '@wafflebase/core/clipboard';
 import { getLocale } from '@wafflebase/core/i18n';
 import { Theme, getThemeColor } from './theme';
 import { sheetsViewMessages } from './worksheet.messages';
@@ -517,6 +518,9 @@ export class Worksheet {
   private externalEditor: ExternalEditor | null = null;
   /** Where the filter panel hangs from its button, in client px. */
   private filterPanelTop = 0;
+
+  /** A paste key left to the browser; see `handlePendingPaste`. */
+  private pendingPaste: 'all' | 'values' | null = null;
 
   // Formula range selection state
   private formulaRangeAnchor: Ref | null = null;
@@ -1598,6 +1602,7 @@ export class Worksheet {
   }
 
   private handleKeyDown(e: KeyboardEvent): void {
+    this.pendingPaste = null;
     // A key another handler consumed (an object layer, a toolbar's roving
     // focus, a menu) is not the grid's. IME keydowns are not skipped here:
     // a composition starting on the grid must still open the cell editor,
@@ -3466,6 +3471,15 @@ export class Worksheet {
     this.addEventListener(document, 'keyup', (e) => {
       this.handleKeyUp(e);
     });
+    // Capture phase: ahead of the cell editor, which the grid keeps focused.
+    this.addEventListener(
+      document,
+      'paste',
+      (e) => {
+        void this.handlePendingPaste(e);
+      },
+      true,
+    );
     this.addEventListener(document, 'compositionstart', (e) => {
       this.handleDocumentCompositionStart(e);
     });
@@ -6169,13 +6183,13 @@ export class Worksheet {
 
   private async copy(): Promise<void> {
     const { text } = await this.sheet!.copy();
-    await navigator.clipboard.writeText(text);
+    await copyText(text);
   }
 
   private async cut(): Promise<void> {
     if (this.readOnly) return;
     const { text } = await this.sheet!.cut();
-    await navigator.clipboard.writeText(text);
+    await copyText(text);
     this.renderOverlay();
   }
 
@@ -6230,6 +6244,31 @@ export class Worksheet {
       this.render();
     } catch (err) {
       console.error('Failed to paste cell values: ', err);
+    }
+  }
+
+  /**
+   * Finish a grid paste from the browser's own `paste` event. Over plain http
+   * (outside localhost) there is no `navigator.clipboard` to read, so the
+   * paste keys leave the event to come and only note what it is for. A paste
+   * no key announced belongs to the focused editor, and one without text (an
+   * image) to the host.
+   */
+  private async handlePendingPaste(e: ClipboardEvent): Promise<void> {
+    const pending = this.pendingPaste;
+    this.pendingPaste = null;
+    if (!pending) return;
+    const text = e.clipboardData?.getData('text/plain') || undefined;
+    const html = e.clipboardData?.getData('text/html') || undefined;
+    if (!text && !html) return;
+    e.preventDefault();
+    e.stopPropagation();
+    try {
+      if (pending === 'all') await this.sheet!.paste({ text, html });
+      else if (text) await this.sheet!.pasteValues({ text });
+      this.render();
+    } catch (err) {
+      console.error('Failed to paste cell content: ', err);
     }
   }
 
@@ -6578,6 +6617,10 @@ export class Worksheet {
         match: (event) => matchesAny(event, SHEET_KEYS.paste),
         run: async (event) => {
           if (this.readOnly) return;
+          if (!navigator.clipboard) {
+            this.pendingPaste = 'all';
+            return;
+          }
           event.preventDefault();
           await this.paste();
         },
@@ -6586,6 +6629,10 @@ export class Worksheet {
         match: (event) => matchesAny(event, SHEET_KEYS.pasteValues),
         run: async (event) => {
           if (this.readOnly) return;
+          if (!navigator.clipboard) {
+            this.pendingPaste = 'values';
+            return;
+          }
           event.preventDefault();
           await this.pasteValues();
         },

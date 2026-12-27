@@ -88,6 +88,7 @@ import {
 import { FormShortcutsHelp } from "./form-shortcuts-help";
 import { isShortcutSheetKey } from "./form-shortcut-key";
 import { isImeKeyEvent, isModPressed, keyMatches } from "@wafflebase/core/keymap";
+import { copyText } from "@wafflebase/core/clipboard";
 import { formsMessages } from "./messages";
 
 // Lazy: the Responses tab (WP5) draws charts and pages through rows, none of
@@ -496,7 +497,7 @@ function FormLayout({ documentId }: { documentId: string }) {
   const copyLink = useCallback(
     async (publicId: string) => {
       try {
-        await navigator.clipboard.writeText(formRespondUrl(publicId));
+        await copyText(formRespondUrl(publicId));
         toast.success(formsMessages().header.linkCopied);
       } catch {
         // Send holds the link in a field that selects itself on focus.

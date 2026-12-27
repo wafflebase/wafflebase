@@ -15,6 +15,12 @@
       "require": "./dist/cjs/chat-markdown/index.js",
       "default": "./dist/chat-markdown/index.js"
     },
+    "./clipboard": {
+      "types": "./dist/clipboard/index.d.ts",
+      "import": "./dist/clipboard/index.js",
+      "require": "./dist/cjs/clipboard/index.js",
+      "default": "./dist/clipboard/index.js"
+    },
     "./document-link": {
       "types": "./dist/document-link/index.d.ts",
       "import": "./dist/document-link/index.js",
@@ -87,6 +93,12 @@
       "import": "./dist/url/index.js",
       "require": "./dist/cjs/url/index.js",
       "default": "./dist/url/index.js"
+    },
+    "./uuid": {
+      "types": "./dist/uuid/index.d.ts",
+      "import": "./dist/uuid/index.js",
+      "require": "./dist/cjs/uuid/index.js",
+      "default": "./dist/uuid/index.js"
     }
   },
   "scripts": {

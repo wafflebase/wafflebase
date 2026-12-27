@@ -73,6 +73,16 @@ describe('parseCliChallenge', () => {
  * passes, because they hand `createState` a nonce directly.
  */
 describe('GitHubAuthGuard.canActivate', () => {
+  // The guard answers 404 without an OAuth app (`oauth-providers.spec.ts`).
+  const oauthApp = { ...process.env };
+  beforeAll(() => {
+    process.env.GITHUB_CLIENT_ID = 'id';
+    process.env.GITHUB_CLIENT_SECRET = 'secret';
+  });
+  afterAll(() => {
+    process.env = oauthApp;
+  });
+
   const createState = jest
     .fn()
     .mockReturnValue({ stateToken: 'state-token', csrf: 'csrf' });

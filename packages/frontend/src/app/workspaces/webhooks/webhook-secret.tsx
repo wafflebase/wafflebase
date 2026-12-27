@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Copy, Eye, EyeOff, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
+import { copyText } from "@wafflebase/core/clipboard";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -81,8 +82,12 @@ export function WebhookSecretSection({
   const copy = async () => {
     const value = await reveal();
     if (!value) return;
-    await navigator.clipboard.writeText(value);
-    toast.success(t.copied);
+    try {
+      await copyText(value);
+      toast.success(t.copied);
+    } catch {
+      toast.error(t.copyFailed);
+    }
   };
 
   const overlapEnds =

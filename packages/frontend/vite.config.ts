@@ -15,6 +15,7 @@ import react from "@vitejs/plugin-react";
 import { loadEnv, type Plugin, type Connect } from "vite";
 import { defineConfig } from "vitest/config";
 import { serviceWorker } from "./service-worker/plugin";
+import { sameOrigin } from "./same-origin/plugin";
 import { socialCard } from "./social-card/plugin";
 import { comparePages } from "./compare-pages/plugin";
 
@@ -468,6 +469,8 @@ export default defineConfig({
   plugins: [
     gaSnippet(),
     socialCard(),
+    // Addresses from /config.js, for the self-hosted image.
+    sameOrigin(),
     // A 200 HTML entry per comparison page (compare-pages/plugin.ts).
     comparePages(),
     antlr4tsAssertShim(),

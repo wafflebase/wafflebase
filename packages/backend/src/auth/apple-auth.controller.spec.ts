@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import type { User } from '@prisma/client';
 import type { Request, Response } from 'express';
 import { EmailProviderConflictError, UserService } from 'src/user/user.service';
+import type { LocalLoginService } from './local-login.service';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import {
@@ -112,6 +113,7 @@ describe('AuthController — Sign in with Apple', () => {
       configService,
       store,
       apple,
+      {} as LocalLoginService,
     );
     identify.mockResolvedValue({
       sub: 'apple-sub',

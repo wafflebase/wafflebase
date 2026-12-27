@@ -36,5 +36,28 @@ export default tseslint.config(
         },
       ],
     },
+  },
+  {
+    // Missing on a page served over plain http outside localhost.
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: ["**/*.test.{ts,tsx}"],
+    rules: {
+      "no-restricted-properties": [
+        "error",
+        {
+          object: "crypto",
+          property: "randomUUID",
+          message: "Use randomUuid from @wafflebase/core/uuid.",
+        },
+      ],
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "MemberExpression[object.property.name='clipboard'][property.name='writeText']",
+          message: "Use copyText from @wafflebase/core/clipboard.",
+        },
+      ],
+    },
   }
 );

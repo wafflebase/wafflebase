@@ -15,7 +15,8 @@ import type { Request } from 'express';
  * `HMAC-SHA256(rawBody, project.SecretKey)` and sends it as
  * `X-Signature-256: sha256=<hex>` (see yorkie `pkg/webhook/client.go`). The
  * signing key is the project's secret key, which this backend already holds
- * as `YORKIE_SECRET_KEY` for the admin service — so no new secret is needed.
+ * as `YORKIE_SECRET_KEY` for the admin service. Later Yorkie versions (seen on
+ * 0.7.34) sign with a key of their own instead: `YORKIE_WEBHOOK_SIGNING_KEY`.
  *
  * The raw request bytes are captured by the `verify` hook wired into
  * `bodyParser.json` in `main.ts`; HMAC must run over the exact bytes, not a
@@ -24,14 +25,16 @@ import type { Request } from 'express';
 @Injectable()
 export class YorkieSignatureGuard implements CanActivate {
   private readonly logger = new Logger(YorkieSignatureGuard.name);
-  private readonly secretKey?: string;
+  private readonly signingKey?: string;
 
   constructor(configService: ConfigService) {
-    this.secretKey = configService.get<string>('YORKIE_SECRET_KEY');
+    this.signingKey =
+      configService.get<string>('YORKIE_WEBHOOK_SIGNING_KEY') ||
+      configService.get<string>('YORKIE_SECRET_KEY');
   }
 
   canActivate(context: ExecutionContext): boolean {
-    if (!this.secretKey) {
+    if (!this.signingKey) {
       // Without the shared secret we cannot authenticate the caller; refuse
       // rather than trust an unsigned request to mutate `updatedAt`.
       this.logger.error(
@@ -50,7 +53,7 @@ export class YorkieSignatureGuard implements CanActivate {
       throw new UnauthorizedException('Missing webhook signature');
     }
 
-    const expected = `sha256=${createHmac('sha256', this.secretKey)
+    const expected = `sha256=${createHmac('sha256', this.signingKey)
       .update(rawBody)
       .digest('hex')}`;
 

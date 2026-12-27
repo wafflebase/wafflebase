@@ -536,6 +536,36 @@ describe('NotePreview', () => {
 
     preview.el.remove();
   });
+
+  it('copies code over plain http, where there is no Clipboard API', async () => {
+    Object.assign(navigator, { clipboard: undefined });
+    let copied = '';
+    Object.assign(document, {
+      execCommand: () => {
+        const event = new Event('copy', { bubbles: true, cancelable: true });
+        Object.assign(event, {
+          clipboardData: { setData: (_: string, v: string) => (copied = v) },
+        });
+        document.body.dispatchEvent(event);
+        return true;
+      },
+    });
+
+    const preview = new NotePreview();
+    document.body.appendChild(preview.el);
+    preview.render('```\nhello world\n```');
+    const button =
+      preview.el.querySelector<HTMLButtonElement>('.note-copy-btn');
+    button?.click();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(copied).toBe('hello world\n');
+    expect(button?.textContent).toBe('Copied');
+
+    preview.el.remove();
+    Reflect.deleteProperty(document, 'execCommand');
+  });
 });
 
 // Issue #625: a ```mermaid fence renders as a diagram, not a code block. The

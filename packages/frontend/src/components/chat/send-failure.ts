@@ -1,3 +1,4 @@
+import { randomUuid } from "@wafflebase/core/uuid";
 import { HttpError } from "@/api/http-error";
 import { chatMessages } from "./messages";
 
@@ -35,14 +36,8 @@ export function classifySendFailure(err: unknown): SendFailure {
 
 /**
  * A new send's id, reused on every retry so the server can tell a retry from
- * a second message. `crypto.randomUUID` exists only in secure contexts, so a
- * plain-http deployment builds the same v4 UUID from `getRandomValues`.
+ * a second message.
  */
 export function newClientId(): string {
-  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
-  const b = crypto.getRandomValues(new Uint8Array(16));
-  b[6] = (b[6] & 0x0f) | 0x40;
-  b[8] = (b[8] & 0x3f) | 0x80;
-  const hex = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  return randomUuid();
 }

@@ -1,0 +1,195 @@
+# A complete Wafflebase on one machine. `./install.sh` writes the `.env` this
+# file reads and starts it. By hand: copy `.env.example` to `.env`, fill it in,
+# then `docker compose up -d`.
+#
+# Guide: https://wafflebase.io/docs/developers/self-hosting/docker-compose
+# An upgrade replaces this file. Put your own changes in `compose.override.yaml`
+# and add that name to COMPOSE_FILE in `.env`.
+
+# Not `wafflebase`: that is the development stack in the repository root.
+name: wafflebase-selfhost
+
+x-defaults: &defaults
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "3"
+
+services:
+  # PostgreSQL and MongoDB are pinned to the version their data files belong
+  # to. Moving to another one needs a dump and a restore.
+  postgres:
+    <<: *defaults
+    image: postgres:16
+    environment:
+      POSTGRES_USER: wafflebase
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run ./install.sh, or set it in .env}
+      POSTGRES_DB: wafflebase
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      # Over TCP: during first-time setup the server answers on its socket only.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "wafflebase"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  # Where Yorkie keeps document content. Without it documents are lost on
+  # restart. Yorkie needs no replica set.
+  mongo:
+    <<: *defaults
+    image: mongo:8.0
+    # The default cache is half of the machine's memory.
+    command: ["--wiredTigerCacheSizeGB", "0.5"]
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: wafflebase
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:?run ./install.sh, or set it in .env}
+    volumes:
+      - mongo-data:/data/db
+      # The image declares this volume; named, so it leaves no anonymous one.
+      - mongo-config:/data/configdb
+    healthcheck:
+      # Over TCP by host name: first-time setup listens on 127.0.0.1 only.
+      test: ["CMD-SHELL", "mongosh --quiet --host \"$$HOSTNAME\" --eval 'quit(db.adminCommand({ ping: 1 }).ok ? 0 : 1)'"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+
+  minio:
+    <<: *defaults
+    # Same image as the development stack; see ../../docker-compose.yaml for
+    # why it is this one, pinned by digest.
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
+    command: ["server", "/data"]
+    environment:
+      MINIO_ROOT_USER: wafflebase
+      MINIO_ROOT_PASSWORD: ${MINIO_PASSWORD:?run ./install.sh, or set it in .env}
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:9000/minio/health/ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  yorkie:
+    <<: *defaults
+    image: yorkieteam/yorkie:0.7.29
+    # The administrator's password has no environment variable.
+    command: ["server", "--backend-admin-password", "${YORKIE_ADMIN_PASSWORD:?run ./install.sh, or set it in .env}"]
+    environment:
+      YORKIE_MONGO_CONNECTION_URI: mongodb://wafflebase:${MONGO_PASSWORD}@mongo:27017/?authSource=admin
+      YORKIE_BACKEND_SECRET_KEY: ${YORKIE_BACKEND_SECRET_KEY:?run ./install.sh, or set it in .env}
+    depends_on:
+      mongo:
+        condition: service_healthy
+    healthcheck:
+      # The image has no HTTP client.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  # Runs once per start and exits: brings the database up to this version.
+  migrate:
+    image: &backend-image yorkieteam/wafflebase:${WAFFLEBASE_VERSION:-latest}
+    command: ["npx", "prisma@6.6.0", "migrate", "deploy"]
+    restart: "no"
+    environment:
+      DATABASE_URL: &database-url postgresql://wafflebase:${POSTGRES_PASSWORD}@postgres:5432/wafflebase
+      # The image carries the CLI. Asked first, an unreachable registry costs
+      # a minute of retries.
+      NPM_CONFIG_OFFLINE: "true"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  backend:
+    <<: *defaults
+    image: *backend-image
+    command: ["node", "dist/selfhost/start.js"]
+    # Optional settings of your own, such as GOOGLE_CLIENT_ID. The values
+    # below win over it.
+    env_file:
+      - path: backend.env
+        required: false
+    environment:
+      DATABASE_URL: *database-url
+      FRONTEND_URL: &public-url ${PUBLIC_URL:?run ./install.sh, or set it in .env}
+      PUBLIC_API_URL: ${PUBLIC_URL}/backend
+      # `web` is the one hop in front, and it reports the real client address.
+      BACKEND_TRUST_PROXY: "1"
+      JWT_SECRET: ${JWT_SECRET:?run ./install.sh, or set it in .env}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?run ./install.sh, or set it in .env}
+      # Without these two, saving a datasource or a webhook is refused.
+      DATASOURCE_ENCRYPTION_KEY: ${DATASOURCE_ENCRYPTION_KEY:?run ./install.sh, or set it in .env}
+      WAFFLEBASE_SECRETS_ENCRYPTION_KEY: ${WAFFLEBASE_SECRETS_ENCRYPTION_KEY:?run ./install.sh, or set it in .env}
+      LOCAL_LOGIN_ENABLED: "true"
+      LOCAL_ADMIN_EMAIL: ${LOCAL_ADMIN_EMAIL:?run ./install.sh, or set it in .env}
+      LOCAL_ADMIN_PASSWORD: ${LOCAL_ADMIN_PASSWORD:?run ./install.sh, or set it in .env}
+      # The first account of a new database, which is the one above.
+      WAFFLEBASE_ADMIN_IDS: ${WAFFLEBASE_ADMIN_IDS:-1}
+      YORKIE_RPC_ADDR: http://yorkie:8080
+      YORKIE_ADMIN_PASSWORD: ${YORKIE_ADMIN_PASSWORD}
+      YORKIE_WEBHOOK_BASE_URL: http://backend:3000
+      # Enforcing is the default; the public template gallery asks for the word.
+      YORKIE_AUTH_WEBHOOK_ENFORCE: "true"
+      FILE_STORAGE_ENDPOINT: http://minio:9000
+      FILE_STORAGE_BUCKET: wafflebase-files
+      FILE_STORAGE_REGION: us-east-1
+      FILE_STORAGE_ACCESS_KEY: wafflebase
+      FILE_STORAGE_SECRET_KEY: &minio-password ${MINIO_PASSWORD}
+      IMAGE_STORAGE_ENDPOINT: http://minio:9000
+      IMAGE_STORAGE_BUCKET: wafflebase-images
+      IMAGE_STORAGE_REGION: us-east-1
+      IMAGE_STORAGE_ACCESS_KEY: wafflebase
+      IMAGE_STORAGE_SECRET_KEY: *minio-password
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      yorkie:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health/ready').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+  # The only service the host can reach.
+  web:
+    <<: *defaults
+    image: yorkieteam/wafflebase-web:${WAFFLEBASE_VERSION:-latest}
+    ports:
+      - "${HTTP_BIND:-127.0.0.1:8080}:8080"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:8080}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      # Certificates, when SITE_ADDRESS is a domain.
+      - web-data:/data
+      - web-config:/config
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "8080"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  postgres-data:
+  mongo-data:
+  mongo-config:
+  minio-data:
+  web-data:
+  web-config:

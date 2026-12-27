@@ -1,0 +1,110 @@
+# One origin for the app, the API and Yorkie. The routes and the environment
+# variables are the contract in docs/design/self-hosting.md.
+{
+	admin off
+	persist_config off
+	# Above 1024, so the server needs no privilege. Publish them as 80 and 443
+	# when SITE_ADDRESS is a domain.
+	http_port 8080
+	https_port 8443
+	servers {
+		# No HTTP/3: it would advertise port 8443, which is not published.
+		protocols h1 h2
+		# Space-separated ranges. With none, no forwarded header is believed.
+		trusted_proxies static {$TRUSTED_PROXIES}
+		trusted_proxies_strict
+	}
+}
+
+(backend) {
+	reverse_proxy {$BACKEND_UPSTREAM:backend:3000} {
+		# One address and not a chain: the backend trusts one hop. This is the
+		# TCP peer, or what a trusted proxy reported; never what a client sent.
+		header_up X-Forwarded-For {client_ip}
+		# Server-sent events.
+		flush_interval -1
+	}
+}
+
+(files) {
+	root /srv
+	encode zstd gzip
+	# A file name under assets/ carries its content hash. Anything else,
+	# index.html, config.js and sw.js above all, is revalidated on each load.
+	@hashed {
+		path /assets/* /docs/assets/*
+		file
+	}
+	header @hashed Cache-Control "public, max-age=31536000, immutable"
+	header ?Cache-Control no-cache
+}
+
+(app) {
+	import files
+	# `{path}.html` are the app's few static pages, such as /compare/<slug>.
+	try_files {path} {path}.html /index.html
+	file_server
+}
+
+{$SITE_ADDRESS::8080} {
+	header X-Content-Type-Options nosniff
+
+	# `route` keeps the order written here.
+	route {
+		handle_path /backend/* {
+			# JSON only: compressing an event stream could hold events back.
+			encode zstd gzip {
+				match header Content-Type application/json*
+			}
+			import backend
+		}
+
+		# Discovery documents live at the root by definition. For an API under
+		# /backend, a client asks for /.well-known/<name>/backend[/mcp].
+		handle /.well-known/* {
+			@prefixed path_regexp wk ^/\.well-known/([^/]+)/backend(/.*)?$
+			rewrite @prefixed /.well-known/{re.wk.1}{re.wk.2}
+			import backend
+		}
+
+		# YorkieService only. AdminService must stay unreachable.
+		@yorkie path_regexp ^/yorkie\.v1\.YorkieService/[A-Za-z]+$
+		handle @yorkie {
+			reverse_proxy {$YORKIE_UPSTREAM:yorkie:8080} {
+				header_up X-Forwarded-For {client_ip}
+				# Watch is a stream that stays open.
+				flush_interval -1
+			}
+		}
+		handle /yorkie.v1.* {
+			respond 404
+		}
+
+		redir /docs /docs/ permanent
+		# No fallback page: a chunk of an older build must fail as a 404, not
+		# load index.html as a script.
+		@assets path /assets/* /docs/assets/*
+		handle @assets {
+			import files
+			file_server
+		}
+		handle /docs/* {
+			import files
+			try_files {path} {path}.html {path}/index.html
+			file_server
+		}
+
+		handle {
+			import app
+		}
+	}
+
+	handle_errors 404 {
+		@docs path /docs/*
+		handle @docs {
+			root /srv
+			rewrite /docs/404.html
+			file_server
+		}
+	}
+}

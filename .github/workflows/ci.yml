@@ -741,6 +741,92 @@ jobs:
             "wafflebase-backend-smoke-${{ matrix.arch }}" \
             test/smoke-workspace-deps.cjs
 
+  # THE SELF-HOSTED INSTALL, as an operator runs it: `docker/selfhost/install.sh`
+  # builds both images from this checkout, starts the whole stack, and
+  # `smoke.mjs` signs two people in through the one public port, edits, uploads,
+  # restarts everything and reads it all back. verify-backend-image proves the
+  # image is complete; this proves the images, the proxy routes and the compose
+  # file work together. One architecture: nothing here depends on it.
+  verify-selfhost:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    # Not after `verify-self`; see the note on verify-browser.
+    needs: changes
+    # Filtered on the steps like the jobs around it, so that a filtered run
+    # still reports success under this name.
+    if: ${{ !cancelled() }}
+    env:
+      RUN_HEAVY: >-
+        ${{ needs.changes.result != 'success' ||
+            needs.changes.outputs.heavy == 'true' ||
+            contains(github.event.pull_request.labels.*.name, 'full-ci') }}
+    timeout-minutes: 30
+
+    steps:
+      - name: Why this job is doing nothing
+        if: env.RUN_HEAVY != 'true'
+        run: |
+          echo "::notice::verify-selfhost had nothing to test — no workspace package or Docker file changed. See the 'What changed' job summary."
+
+      - uses: actions/checkout@v4
+        if: env.RUN_HEAVY == 'true'
+        with:
+          # Only a build context, as in verify-backend-image.
+          persist-credentials: false
+
+      - name: Install
+        if: env.RUN_HEAVY == 'true'
+        run: docker/selfhost/install.sh --build --port 8088 --email owner@example.com
+
+      # Again, as an upgrade would: it must keep every secret.
+      - name: Install again
+        if: env.RUN_HEAVY == 'true'
+        run: |
+          cp docker/selfhost/.env before.env
+          docker/selfhost/install.sh --build
+          diff before.env docker/selfhost/.env
+
+      - name: Use it
+        if: env.RUN_HEAVY == 'true'
+        run: node docker/selfhost/smoke.mjs
+
+      - name: Logs
+        if: failure() && env.RUN_HEAVY == 'true'
+        working-directory: docker/selfhost
+        run: docker compose ps -a; docker compose logs --tail 200
+
+  # The Helm chart renders and is valid for each of its example values. No
+  # cluster, so it costs seconds. `charts/**` is unclassified in
+  # harness.config.json, so any change to it runs everything, this included.
+  verify-helm-chart:
+    runs-on: ubuntu-latest
+    needs: changes
+    if: ${{ !cancelled() }}
+    permissions:
+      contents: read
+    env:
+      RUN_HEAVY: >-
+        ${{ needs.changes.result != 'success' ||
+            needs.changes.outputs.heavy == 'true' ||
+            contains(github.event.pull_request.labels.*.name, 'full-ci') }}
+    timeout-minutes: 5
+
+    steps:
+      - name: Why this job is doing nothing
+        if: env.RUN_HEAVY != 'true'
+        run: |
+          echo "::notice::verify-helm-chart had nothing to test — no workspace package or chart changed. See the 'What changed' job summary."
+
+      - uses: actions/checkout@v4
+        if: env.RUN_HEAVY == 'true'
+        with:
+          persist-credentials: false
+
+      - name: Check the chart
+        if: env.RUN_HEAVY == 'true'
+        run: charts/wafflebase/ci/check.sh
+
   # THE BROWSER SUITE, SPLIT. One job used to run every browser lane back to back
   # (~610-760s). Measured on run 48713244674 (main, 2026-12-11), the docker step
   # broke down as: library build ~10s, visual ~245s, interaction ~12s, hunt-oracles

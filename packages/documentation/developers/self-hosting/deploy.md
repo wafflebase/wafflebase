@@ -89,7 +89,7 @@ Wafflebase stores blobs in two S3-compatible buckets: one for uploaded files (`F
 
 1. Create both buckets, for example `wafflebase-files` and `wafflebase-images`.
 2. Give the backend's credentials object read and write access to them. If you skip step 1, the credentials also need `s3:CreateBucket`.
-3. Set all five variables for each bucket (endpoint, bucket, region, access key, secret key). In production nothing falls back to MinIO.
+3. Set all five variables for each bucket (endpoint, bucket, region, access key, secret key). In production nothing falls back to MinIO, and the backend does not start while a region is missing.
 4. Optional: set `FILE_STORAGE_PREFIX` or `IMAGE_STORAGE_PREFIX` to share a bucket with another app. Do not change a prefix after the first upload; existing objects stop resolving.
 
 At startup the backend checks each bucket and tries to create a missing one. A failure is logged as a warning and the server starts anyway; uploads then fail until storage works. If one bucket is misconfigured, only that feature stops working.
@@ -106,7 +106,7 @@ These limits are fixed. An upload over the limit is refused with `413`, or with 
 1. Set `BACKEND_TRUST_PROXY=1`, or your real number of proxy hops.
 2. Set `GITHUB_CALLBACK_URL` to the `https://` URL users reach. If you cannot, set `COOKIE_SECURE=true`.
 3. Set `FRONTEND_URL` to the frontend's public origin.
-4. Set `WAFFLEBASE_API_ORIGIN` to the backend's public origin, the same value as `VITE_BACKEND_API_URL`.
+4. Set `PUBLIC_API_URL` to the backend's public URL, the same value as `VITE_BACKEND_API_URL`.
 5. Let long-lived streams through. Chat and the notifications bell hold a server-sent events connection open (`/chat/stream`, `/notifications/stream`). Turn off response buffering for them and raise the proxy's read timeout well above a minute. The backend already sends `X-Accel-Buffering: no` for nginx.
 
 ## Turn on per-document access control

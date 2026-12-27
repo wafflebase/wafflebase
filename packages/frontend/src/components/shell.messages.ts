@@ -151,6 +151,17 @@ export const shellMessages = defineMessages({
       reviewEmail: "Review account email",
       password: "Password",
       signIn: "Sign in",
+      localBody:
+        "Sign in to your account. If you don't have one, ask a teammate for an invite link.",
+      localInvitedBody: "Create an account to join the workspace.",
+      localUseBrowser:
+        "This server signs in with a password, which the app doesn't support yet. Open it in a web browser.",
+      name: "Name",
+      email: "Email",
+      passwordHint: (min: number) => `At least ${min} characters.`,
+      createAccount: "Create account",
+      haveAccount: "I already have an account",
+      needAccount: "I need an account",
       errors: {
         state:
           "That sign-in link expired or was started in another tab. Sign in again.",
@@ -168,6 +179,14 @@ export const shellMessages = defineMessages({
         appleFailed: "Apple could not confirm that sign-in. Sign in again.",
         reviewLoginFailed:
           "That review account email or password is incorrect.",
+        localLoginFailed: "That email or password is incorrect.",
+        localTooManyAttempts: "Too many attempts. Wait a minute, then try again.",
+        localInviteInvalid:
+          "That invite link has expired or was revoked. Ask your teammate for a new one.",
+        localSignupInvalid:
+          "Enter your name, a valid email address and a password of at least 10 characters.",
+        localEmailTaken:
+          "An account already exists for that email address. Sign in to join the workspace.",
         generic: "That sign-in could not be completed. Sign in again.",
       },
     },
@@ -308,6 +327,17 @@ export const shellMessages = defineMessages({
       reviewEmail: "검토용 계정 이메일",
       password: "비밀번호",
       signIn: "로그인",
+      localBody:
+        "계정으로 로그인하세요. 계정이 없다면 팀원에게 초대 링크를 요청하세요.",
+      localInvitedBody: "계정을 만들어 워크스페이스에 참여하세요.",
+      localUseBrowser:
+        "이 서버는 비밀번호로 로그인하며, 앱에서는 아직 지원하지 않습니다. 웹 브라우저에서 여세요.",
+      name: "이름",
+      email: "이메일",
+      passwordHint: (min: number) => `${min}자 이상 입력하세요.`,
+      createAccount: "계정 만들기",
+      haveAccount: "이미 계정이 있습니다",
+      needAccount: "계정이 필요합니다",
       errors: {
         state:
           "로그인 링크가 만료되었거나 다른 탭에서 시작되었습니다. 다시 로그인하세요.",
@@ -325,6 +355,14 @@ export const shellMessages = defineMessages({
         appleFailed: "Apple에서 로그인을 확인하지 못했습니다. 다시 로그인하세요.",
         reviewLoginFailed:
           "검토용 계정 이메일 또는 비밀번호가 올바르지 않습니다.",
+        localLoginFailed: "이메일 또는 비밀번호가 올바르지 않습니다.",
+        localTooManyAttempts: "시도 횟수가 너무 많습니다. 1분 뒤에 다시 시도하세요.",
+        localInviteInvalid:
+          "초대 링크가 만료되었거나 취소되었습니다. 팀원에게 새 링크를 요청하세요.",
+        localSignupInvalid:
+          "이름, 올바른 이메일 주소, 10자 이상의 비밀번호를 입력하세요.",
+        localEmailTaken:
+          "이 이메일 주소로 만든 계정이 이미 있습니다. 로그인하여 워크스페이스에 참여하세요.",
         generic: "로그인을 완료하지 못했습니다. 다시 로그인하세요.",
       },
     },

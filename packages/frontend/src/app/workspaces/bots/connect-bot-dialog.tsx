@@ -4,6 +4,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Check, Copy, ExternalLink } from 'lucide-react';
+import { copyText } from '@wafflebase/core/clipboard';
 
 import {
   createPairingCode,
@@ -216,7 +217,7 @@ export function ConnectBotDialog({
   }, [copied]);
 
   const copyLine = () => {
-    void navigator.clipboard.writeText(listenLine).then(
+    void copyText(listenLine).then(
       () => setCopied(true),
       () => toast.error(t.copyFailed),
     );
