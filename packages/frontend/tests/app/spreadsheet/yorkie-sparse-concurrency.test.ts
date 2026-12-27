@@ -257,11 +257,18 @@ describe.skipIf(!process.env.YORKIE_RPC_ADDR)("switching a dense sheet", () => {
       return { client, doc };
     };
     const mine = await open({ username: "new", readsSparseAxis: true });
+    // Attaching only queues the initial root. A second client that opens before
+    // it is pushed seeds `sheets` again, which can replace the one written to.
+    await mine.client.sync(mine.doc);
     const old = await open({ username: "old" });
     try {
       const store = new YorkieStore(mine.doc, "tab-1");
       const sparse = () => isSparseWorksheet(mine.doc.getRoot().sheets["tab-1"]);
-      await expect.poll(() => mine.doc.getOthersPresences().length).toBe(1);
+      // A peer can be listed before its presence arrives, and one without a
+      // user name counts as an API client.
+      await expect
+        .poll(() => mine.doc.getOthersPresences().map((p) => p.presence.username))
+        .toEqual(["old"]);
       await store.set({ r: 11_000, c: 1 }, { v: "dense" });
       expect(sparse()).toBe(false);
 
