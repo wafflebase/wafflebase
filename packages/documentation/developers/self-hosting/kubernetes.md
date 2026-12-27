@@ -13,7 +13,7 @@ Install a complete Wafflebase with Helm: the app, the backend, Yorkie, and the d
 - Kubernetes 1.27 or later with a default StorageClass (`kubectl get storageclass`), or one you name in the values.
 - Helm and `kubectl`, pointed at the right cluster. Check with `kubectl config current-context`.
 - About 1.3 GiB of memory free for scheduling, and 25 GiB of volumes. The pods have no memory limits and can use more.
-- Wafflebase 0.8.0 or later. Earlier releases have no images for this chart.
+- Wafflebase 0.7.4 or later. Earlier releases have no images for this chart.
 :::
 
 ## Install
@@ -21,7 +21,7 @@ Install a complete Wafflebase with Helm: the app, the backend, Yorkie, and the d
 1. Get the chart. It is in the repository:
 
    ```bash
-   git clone --depth 1 --branch v0.8.0 https://github.com/wafflebase/wafflebase.git
+   git clone --depth 1 --branch v0.7.4 https://github.com/wafflebase/wafflebase.git
    cd wafflebase
    ```
 

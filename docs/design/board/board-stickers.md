@@ -1,6 +1,6 @@
 ---
 title: board-stickers
-target-version: 0.7.3
+target-version: 0.7.4
 ---
 
 # Board Stickers
