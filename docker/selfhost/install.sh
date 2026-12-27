@@ -16,7 +16,7 @@ Usage: install.sh [options]
   --domain NAME    serve https://NAME on ports 80 and 443
   --port PORT      serve http://localhost:PORT (default 8080)
   --email ADDRESS  email of the first account (default admin@example.com)
-  --version TAG    release to run, such as v0.8.0 (default latest)
+  --version TAG    release to run, such as v0.7.4 (default latest)
   --dir PATH       where to keep the files (default ./wafflebase, or this
                    script's directory in a checkout)
   --build          build the images from this checkout instead of pulling them
@@ -85,7 +85,7 @@ case $email in
   *[!A-Za-z0-9.@_+-]*) die "--email has a character this script does not accept" ;;
 esac
 case $version in
-  *[!A-Za-z0-9._-]*) die "--version takes an image tag such as v0.8.0" ;;
+  *[!A-Za-z0-9._-]*) die "--version takes an image tag such as v0.7.4" ;;
 esac
 
 # --- Requirements -------------------------------------------------------------

@@ -20,7 +20,7 @@ Fix the errors operators most often see when running Wafflebase themselves. Find
 
 ## The backend logs `Nobody can sign in`
 
-**What it means:** No sign-in method is configured. In versions before 0.8.0 the backend stopped here with `OAuth2Strategy requires a clientID option`.
+**What it means:** No sign-in method is configured. In versions before 0.7.4 the backend stopped here with `OAuth2Strategy requires a clientID option`.
 
 **Try this:**
 

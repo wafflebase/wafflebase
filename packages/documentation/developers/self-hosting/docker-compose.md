@@ -217,7 +217,7 @@ Restoring replaces everything in the current instance.
 
 It downloads the new version, updates the database, and restarts the site. It keeps `.env` and `backend.env`, and replaces `compose.yaml`; keep changes of your own in `compose.override.yaml`, and add that file to `COMPOSE_FILE` in `.env`.
 
-By default you get the newest build of the main branch. To stay on a release, pass its tag with `--version v0.8.0`.
+By default you get the newest build of the main branch. To stay on a release, pass its tag with `--version v0.7.4`.
 
 ## See what is running
 

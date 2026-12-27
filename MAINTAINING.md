@@ -36,6 +36,10 @@ Bump the version in all packages that will be published:
 Bump `packages/backend/mcp-registry/server.json` to the same version: the
 MCP Registry workflow refuses a release whose tag does not match it.
 
+Bump `appVersion` in `charts/wafflebase/Chart.yaml` to `vX.Y.Z`, and the tag the
+Kubernetes guide clones (`packages/documentation/developers/self-hosting/kubernetes.md`).
+Nothing else updates them, and the chart runs the images of that tag.
+
 The Claude Code plugin (`plugins/wafflebase/`) ships in lockstep with the
 CLI: its `version`, its command-safety table and its reference docs are
 generated from `packages/cli`. Regenerate them after bumping the CLI —
@@ -155,7 +159,7 @@ Creating a GitHub release triggers these workflows:
 | Workflow | Artifact | Tag |
 |----------|----------|-----|
 | `npm-publish.yml` | `@wafflebase/cli` on npm | version from `packages/cli/package.json` |
-| `docker-publish.yml` | `yorkieteam/wafflebase` on Docker Hub | `vX.Y.Z` + `latest` |
+| `docker-publish.yml` | `yorkieteam/wafflebase` and `yorkieteam/wafflebase-web` on Docker Hub | `vX.Y.Z` + `latest` |
 | `mcp-registry-publish.yml` | `io.wafflebase/wafflebase` on the MCP Registry | version from `packages/backend/mcp-registry/server.json` |
 
 To publish the MCP Registry entry by hand (the workflow failed, or the key
