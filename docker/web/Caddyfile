@@ -72,6 +72,9 @@
 		handle @yorkie {
 			reverse_proxy {$YORKIE_UPSTREAM:yorkie:8080} {
 				header_up X-Forwarded-For {client_ip}
+				# On one origin the browser adds the session cookie to these
+				# calls too. Yorkie has its own token and must not see it.
+				header_up -Cookie
 				# Watch is a stream that stays open.
 				flush_interval -1
 			}

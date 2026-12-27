@@ -384,6 +384,9 @@ type MouseDragSessionConfig = {
   onCleanup?: () => void;
 };
 
+/** How long a paste key waits for the browser's `paste` event. */
+const PENDING_PASTE_MS = 1000;
+
 /**
  * Worksheet represents the worksheet of the spreadsheet. It handles the
  * rendering of the grid, formula bar, and the overlay.
@@ -520,7 +523,7 @@ export class Worksheet {
   private filterPanelTop = 0;
 
   /** A paste key left to the browser; see `handlePendingPaste`. */
-  private pendingPaste: 'all' | 'values' | null = null;
+  private pendingPaste: { what: 'all' | 'values'; at: number } | null = null;
 
   // Formula range selection state
   private formulaRangeAnchor: Ref | null = null;
@@ -6252,19 +6255,20 @@ export class Worksheet {
    * (outside localhost) there is no `navigator.clipboard` to read, so the
    * paste keys leave the event to come and only note what it is for. A paste
    * no key announced belongs to the focused editor, and one without text (an
-   * image) to the host.
+   * image) to the host. A key the browser answered with no event at all must
+   * not claim a later paste from a menu, so it expires.
    */
   private async handlePendingPaste(e: ClipboardEvent): Promise<void> {
     const pending = this.pendingPaste;
     this.pendingPaste = null;
-    if (!pending) return;
+    if (!pending || e.timeStamp - pending.at > PENDING_PASTE_MS) return;
     const text = e.clipboardData?.getData('text/plain') || undefined;
     const html = e.clipboardData?.getData('text/html') || undefined;
-    if (!text && !html) return;
+    if (!text && (!html || pending.what === 'values')) return;
     e.preventDefault();
     e.stopPropagation();
     try {
-      if (pending === 'all') await this.sheet!.paste({ text, html });
+      if (pending.what === 'all') await this.sheet!.paste({ text, html });
       else if (text) await this.sheet!.pasteValues({ text });
       this.render();
     } catch (err) {
@@ -6618,7 +6622,7 @@ export class Worksheet {
         run: async (event) => {
           if (this.readOnly) return;
           if (!navigator.clipboard) {
-            this.pendingPaste = 'all';
+            this.pendingPaste = { what: 'all', at: event.timeStamp };
             return;
           }
           event.preventDefault();
@@ -6630,7 +6634,7 @@ export class Worksheet {
         run: async (event) => {
           if (this.readOnly) return;
           if (!navigator.clipboard) {
-            this.pendingPaste = 'values';
+            this.pendingPaste = { what: 'values', at: event.timeStamp };
             return;
           }
           event.preventDefault();

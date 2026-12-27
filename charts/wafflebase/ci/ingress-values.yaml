@@ -26,3 +26,6 @@ backend:
         name: github
 networkPolicy:
   enabled: true
+  webFrom:
+    - namespaceSelector:
+        matchLabels: { kubernetes.io/metadata.name: ingress-nginx }

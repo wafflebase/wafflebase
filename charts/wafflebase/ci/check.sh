@@ -25,8 +25,14 @@ count() {
   n=$(grep -cE -- "$2" "$out/$1" || true)
   [ "$n" = "$3" ] || fail "$1: $n matches of '$2', expected $3"
 }
+# refuses MESSAGE ARGS...: the render fails, and for this reason.
 refuses() {
-  ! helm template wafflebase "$chart" "$@" >/dev/null 2>&1 || fail "accepted: $*"
+  local message=$1
+  shift
+  if helm template wafflebase "$chart" "$@" >/dev/null 2>"$out/refusal"; then
+    fail "accepted: $*"
+  fi
+  has refusal "$message"
 }
 
 for values in "$chart"/ci/*-values.yaml; do
@@ -66,7 +72,8 @@ hasnt external wait-for-minio
 
 count ingress '^kind: Ingress$' 1
 count ingress '^kind: Secret$' 0
-count ingress '^kind: NetworkPolicy$' 5
+count ingress '^kind: NetworkPolicy$' 6
+has ingress 'kubernetes.io/metadata.name: ingress-nginx'
 env_is ingress BACKEND_TRUST_PROXY '"1"'
 env_is ingress TRUSTED_PROXIES '"10.244.0.0/16"'
 has ingress '- host: office.example.com'
@@ -75,13 +82,13 @@ has ingress 'image: registry.example.com/yorkieteam/wafflebase:v0.8.1'
 has ingress 'image: registry.example.com/library/postgres:16'
 hasnt ingress 'image: docker.io'
 
-refuses --set postgres.enabled=false
-refuses --set mongo.enabled=false
-refuses --set minio.enabled=false
-refuses --set yorkie.replicas=2
-refuses --set ingress.enabled=true --set web.trustedProxies=10.244.0.0/16
-refuses --set ingress.enabled=true --set publicUrl=https://office.example.com
-refuses --set publicUrl=office.example.com
+refuses 'postgres.enabled is false' --set postgres.enabled=false
+refuses 'mongo.enabled is false' --set mongo.enabled=false
+refuses 'minio.enabled is false' --set minio.enabled=false
+refuses 'yorkie.replicas must be 1' --set yorkie.replicas=2
+refuses 'ingress.enabled needs publicUrl' --set ingress.enabled=true --set web.trustedProxies=10.244.0.0/16
+refuses 'ingress.enabled needs web.trustedProxies' --set ingress.enabled=true --set publicUrl=https://office.example.com
+refuses 'publicUrl must be' --set publicUrl=office.example.com
 
 [ "$failed" -eq 0 ] && echo 'chart checks passed'
 exit "$failed"

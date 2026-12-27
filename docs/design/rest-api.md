@@ -628,8 +628,8 @@ The application registers a global NestJS `ThrottlerGuard` via
 `ThrottlerModule.forRoot` (default bucket: 120 requests / 60 s). Selected
 routes tighten or relax it with `@Throttle`: the OAuth callbacks
 (`GET /auth/github/callback`, `GET /auth/google/callback`), `POST
-/auth/cli/exchange`, `POST /auth/desktop/session` and `POST /auth/refresh`
-cap at 10/min, and the image endpoints raise to 600/min. Starting a sign-in
+/auth/cli/exchange`, `POST /auth/desktop/session`, `POST /auth/refresh` and
+the local account forms (`POST /auth/local/login`, `/signup`) cap at 10/min, and the image endpoints raise to 600/min. Starting a sign-in
 (`GET /auth/github`, any `mode`) and `GET /auth/providers` keep the default
 bucket. This is coarse
 request throttling, not per-key usage metering or quotas.

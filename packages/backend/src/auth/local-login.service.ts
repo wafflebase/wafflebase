@@ -1,5 +1,5 @@
 import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
-import type { User } from '@prisma/client';
+import type { Prisma, User } from '@prisma/client';
 import { PrismaService } from 'src/database/prisma.service';
 import { SampleSeedService } from 'src/sample/sample-seed.service';
 import { UserService } from 'src/user/user.service';
@@ -150,7 +150,10 @@ export class LocalLoginService implements OnApplicationBootstrap {
       return null;
     }
     const address = normalizeEmail(email);
-    const found = address ? await this.findByEmail(address) : null;
+    // An address can also be, in another case, an OAuth account's.
+    const found = address
+      ? await this.findByEmail(address, { authProvider: LOCAL_AUTH_PROVIDER })
+      : null;
     const user = found?.authProvider === LOCAL_AUTH_PROVIDER ? found : null;
     const credential = user
       ? await this.prisma.localCredential.findUnique({
@@ -207,9 +210,12 @@ export class LocalLoginService implements OnApplicationBootstrap {
   }
 
   /** Case-insensitive: an address stored as `Ada@x` is also `ada@x`'s. */
-  private async findByEmail(email: string): Promise<User | null> {
+  private async findByEmail(
+    email: string,
+    also: Prisma.UserWhereInput = {},
+  ): Promise<User | null> {
     const [user] = await this.userService.users({
-      where: { email: { equals: email, mode: 'insensitive' } },
+      where: { ...also, email: { equals: email, mode: 'insensitive' } },
       take: 1,
     });
     return user ?? null;

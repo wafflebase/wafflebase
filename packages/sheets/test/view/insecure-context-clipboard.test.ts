@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { isMac } from '@wafflebase/core/keymap';
 import { Spreadsheet } from '../../src/view/spreadsheet';
 import { Worksheet } from '../../src/view/worksheet';
+import { Sheet } from '../../src/model/worksheet/sheet';
+import { MemStore } from '../../src/store/memory';
 
 /**
  * A page served over plain http from a LAN address has no
@@ -66,9 +68,6 @@ function createContext() {
     notifySelectionChange: vi.fn(),
     readOnly: false,
     _readOnly: false,
-    pendingPaste: null,
-    paste: vi.fn(),
-    pasteValues: vi.fn(),
   };
 }
 
@@ -91,53 +90,88 @@ describe('clipboard in an insecure context', () => {
     expect(ctx.sheet.paste).not.toHaveBeenCalled();
     expect(ctx.sheet.pasteValues).not.toHaveBeenCalled();
   });
+});
 
-  it('takes Mod+V from the paste event the browser fires', async () => {
-    const ctx = createContext();
+/** A mounted grid, so the events go through its own listeners. */
+describe('grid paste keys in an insecure context', () => {
+  let container: HTMLDivElement;
+  let worksheet: Worksheet;
+  let sheet: Sheet;
+
+  beforeEach(async () => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    vi.spyOn(Worksheet.prototype, 'render').mockImplementation(() => {});
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    worksheet = new Worksheet(container, 'light', false);
+    sheet = new Sheet(new MemStore());
+    await worksheet.initialize(sheet);
+    vi.spyOn(sheet, 'paste').mockResolvedValue(undefined);
+    vi.spyOn(sheet, 'pasteValues').mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    (worksheet as unknown as { cleanup: () => void }).cleanup();
+    container.remove();
+    vi.unstubAllGlobals();
+  });
+
+  const target = () => document.activeElement ?? document.body;
+  const pressPaste = (mods: KeyboardEventInit = {}) => {
     const key = new KeyboardEvent('keydown', {
       key: 'v',
       ...MOD,
+      ...mods,
+      bubbles: true,
       cancelable: true,
     });
-    await worksheet.handleGridKeydown.call(ctx, key);
+    target().dispatchEvent(key);
+    return key;
+  };
+  const firePaste = (data: Record<string, string>, later = 0) => {
+    const event = pasteEvent(data);
+    if (later) {
+      Object.defineProperty(event, 'timeStamp', {
+        value: event.timeStamp + later,
+      });
+    }
+    target().dispatchEvent(event);
+    return event;
+  };
+  const both = { 'text/plain': 'a', 'text/html': '<b>a</b>' };
+
+  it('takes Mod+V from the paste event the browser fires', () => {
     // Cancelling the key would cancel the paste event with it.
-    expect(key.defaultPrevented).toBe(false);
-    expect(ctx.paste).not.toHaveBeenCalled();
-
-    const paste = pasteEvent({ 'text/plain': 'a', 'text/html': '<b>a</b>' });
-    await worksheet.handlePendingPaste.call(ctx, paste);
-    expect(paste.defaultPrevented).toBe(true);
-    expect(ctx.sheet.paste).toHaveBeenCalledWith({ text: 'a', html: '<b>a</b>' });
-    expect(ctx.render).toHaveBeenCalled();
+    expect(pressPaste().defaultPrevented).toBe(false);
+    expect(sheet.paste).not.toHaveBeenCalled();
+    expect(firePaste(both).defaultPrevented).toBe(true);
+    expect(sheet.paste).toHaveBeenCalledWith({ text: 'a', html: '<b>a</b>' });
   });
 
-  it('pastes values only after Mod+Shift+V', async () => {
-    const ctx = createContext();
-    await worksheet.handleGridKeydown.call(
-      ctx,
-      new KeyboardEvent('keydown', { key: 'v', ...MOD, shiftKey: true }),
-    );
-    await worksheet.handlePendingPaste.call(
-      ctx,
-      pasteEvent({ 'text/plain': 'a', 'text/html': '<b>a</b>' }),
-    );
-    expect(ctx.sheet.pasteValues).toHaveBeenCalledWith({ text: 'a' });
-    expect(ctx.sheet.paste).not.toHaveBeenCalled();
+  it('pastes values only after Mod+Shift+V', () => {
+    pressPaste({ shiftKey: true });
+    firePaste(both);
+    expect(sheet.pasteValues).toHaveBeenCalledWith({ text: 'a' });
+    expect(sheet.paste).not.toHaveBeenCalled();
   });
 
-  it('leaves a paste the grid did not ask for, and an image, alone', async () => {
-    const ctx = createContext();
-    const typing = pasteEvent({ 'text/plain': 'a' });
-    await worksheet.handlePendingPaste.call(ctx, typing);
-    expect(typing.defaultPrevented).toBe(false);
-
-    await worksheet.handleGridKeydown.call(
-      ctx,
-      new KeyboardEvent('keydown', { key: 'v', ...MOD }),
-    );
-    const image = pasteEvent({});
-    await worksheet.handlePendingPaste.call(ctx, image);
-    expect(image.defaultPrevented).toBe(false);
-    expect(ctx.sheet.paste).not.toHaveBeenCalled();
+  it('leaves alone a paste it cannot use or did not ask for', () => {
+    expect(firePaste(both).defaultPrevented).toBe(false);
+    pressPaste();
+    expect(firePaste({}).defaultPrevented).toBe(false);
+    pressPaste({ shiftKey: true });
+    expect(firePaste({ 'text/html': '<b>a</b>' }).defaultPrevented).toBe(false);
+    // The key brought no event; this one is a later menu paste.
+    pressPaste();
+    expect(firePaste(both, 5000).defaultPrevented).toBe(false);
+    expect(sheet.paste).not.toHaveBeenCalled();
+    expect(sheet.pasteValues).not.toHaveBeenCalled();
   });
 });

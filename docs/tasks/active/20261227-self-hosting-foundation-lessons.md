@@ -28,3 +28,15 @@
   that waits for the event has to leave the key alone.
 - Moving the document selection resets a focused input's caret. jsdom does not
   show it; Chromium did.
+- One origin also shares cookies. The session cookie went to Yorkie with every
+  edit until the proxy dropped it.
+
+## Self-review
+
+- Round 1 blocked on three findings. Fixed: the session cookie reached Yorkie,
+  and the grid's paste tests bypassed its listeners. For the third (any pod can
+  forge a client address behind an ingress) the chart got `networkPolicy.webFrom`.
+  Also fixed: an expired paste key, a retry on Yorkie's 404, an address held by
+  two accounts, and stale design docs.
+- `/impeccable harden` on the sign-in form, plus phone width and keyboard only:
+  the invite page said "create an account" above the sign-in form. Fixed.

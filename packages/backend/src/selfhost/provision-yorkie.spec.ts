@@ -71,12 +71,13 @@ describe('provisionYorkie', () => {
   it('waits for a Yorkie that is still starting', async () => {
     fetchMock
       .mockRejectedValueOnce(new TypeError('fetch failed'))
-      .mockResolvedValueOnce(reply(503, {}));
+      .mockResolvedValueOnce(reply(503, {}))
+      .mockResolvedValueOnce(reply(404, { message: 'project not found' }));
     succeed();
     await expect(provisionYorkie({ ...OPTIONS, sleep })).resolves.toEqual({
       secretKey: 'sk',
     });
-    expect(sleep).toHaveBeenCalledTimes(2);
+    expect(sleep).toHaveBeenCalledTimes(3);
   });
 
   it('stops at once on a wrong password', async () => {

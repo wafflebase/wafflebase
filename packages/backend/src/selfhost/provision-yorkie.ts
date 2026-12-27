@@ -110,5 +110,7 @@ async function call<T>(
     message?: string;
   };
   const text = `Yorkie ${method} failed: ${res.status} ${message ?? ''}`.trim();
-  throw res.status < 500 ? new RefusedError(text) : new Error(text);
+  // 404: the default project may not exist yet on Yorkie's first start.
+  const settled = res.status < 500 && res.status !== 404;
+  throw settled ? new RefusedError(text) : new Error(text);
 }

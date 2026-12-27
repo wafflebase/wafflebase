@@ -200,9 +200,16 @@ minio:
     requests: { cpu: 50m, memory: 192Mi }
 
 # Lets only the pods that need a database reach it. Works only if the cluster's
-# network plugin enforces policies. The web pod stays open to everyone.
+# network plugin enforces policies.
 networkPolicy:
   enabled: false
+  # Who may reach the web pod, as NetworkPolicy `from` entries. Empty means
+  # everyone. With an ingress, name its controller here: web.trustedProxies
+  # covers the whole pod network, so any other pod could otherwise forge a
+  # client address and get around the sign-in rate limit.
+  # - namespaceSelector:
+  #     matchLabels: { kubernetes.io/metadata.name: ingress-nginx }
+  webFrom: []
 
 # Applied to every pod.
 nodeSelector: {}

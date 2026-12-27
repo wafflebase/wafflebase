@@ -153,7 +153,7 @@ export const shellMessages = defineMessages({
       signIn: "Sign in",
       localBody:
         "Sign in to your account. If you don't have one, ask a teammate for an invite link.",
-      localInvitedBody: "Create an account to join the workspace.",
+      localInvitedBody: "Sign in or create an account to join the workspace.",
       localUseBrowser:
         "This server signs in with a password, which the app doesn't support yet. Open it in a web browser.",
       name: "Name",
@@ -329,7 +329,7 @@ export const shellMessages = defineMessages({
       signIn: "로그인",
       localBody:
         "계정으로 로그인하세요. 계정이 없다면 팀원에게 초대 링크를 요청하세요.",
-      localInvitedBody: "계정을 만들어 워크스페이스에 참여하세요.",
+      localInvitedBody: "로그인하거나 계정을 만들어 워크스페이스에 참여하세요.",
       localUseBrowser:
         "이 서버는 비밀번호로 로그인하며, 앱에서는 아직 지원하지 않습니다. 웹 브라우저에서 여세요.",
       name: "이름",

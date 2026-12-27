@@ -1990,6 +1990,17 @@ describe('AuthController', () => {
       );
     });
 
+    it('gives no session to an account that may not hold one', async () => {
+      localLogin.verify.mockResolvedValue({ ...user, kind: 'bot' });
+      const res = createMockResponse();
+      await controller.localSignIn(post({}), res);
+      expect(res.cookie).not.toHaveBeenCalled();
+      expect(res.redirect).toHaveBeenCalledWith(
+        303,
+        'http://localhost:5173/login?error=local_login_failed',
+      );
+    });
+
     it('sends a refused sign-in back with its return path', async () => {
       localLogin.verify.mockResolvedValue(null);
       const res = createMockResponse();

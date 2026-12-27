@@ -91,6 +91,16 @@ You need an ingress controller, a DNS name that points at it, and a TLS certific
 - **`publicUrl`** must be exactly what people type. A different address fails at sign-in.
 - **Annotations** depend on your controller. It must accept 100 MB uploads and keep idle responses open well above a minute, because chat and live editing hold them open.
 - **`web.trustedProxies`** tells Wafflebase whose `X-Forwarded-For` header to believe. Sign-in rate limits count per visitor address. With a wrong range, all visitors share one limit. With a range that visitors connect from, they can forge their address.
+- **Other pods in the cluster** are inside that range too. If you share the cluster, let only the ingress controller reach Wafflebase. This needs a network plugin that enforces policies:
+
+  ```yaml
+  networkPolicy:
+    enabled: true
+    webFrom:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: ingress-nginx
+  ```
 
 To use a load balancer or your own proxy instead, leave the ingress off and set `publicUrl`, `web.service.type`, and, for a proxy, `web.trustedProxies`.
 

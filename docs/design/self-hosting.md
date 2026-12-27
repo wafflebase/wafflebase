@@ -92,6 +92,16 @@ Kubernetes API access. It takes `YORKIE_RPC_ADDR`, `YORKIE_ADMIN_USER`
 address as Yorkie reaches it. Migrations run first, in their own container from
 the same image: `npx prisma@6.6.0 migrate deploy`.
 
+Each package generates its other secrets once and must keep them: new ones
+would lock the backend out of its own databases. `install.sh` writes missing
+values to `.env`. The chart generates them on the first install, reads them
+back from the cluster (`lookup`) on every upgrade, and marks its Secret
+`helm.sh/resource-policy: keep`. A tool that renders without cluster access,
+such as Argo CD, cannot read them back, so it needs `existingSecret`.
+
+The proxy removes `Cookie` on the way to Yorkie. On one origin the browser
+sends the session cookie there too, and Yorkie authenticates with its own token.
+
 Backend variables both packages set: `DATABASE_URL`, `JWT_SECRET`,
 `FRONTEND_URL` (the public origin), `PUBLIC_API_URL` (`<origin>/backend`),
 `BACKEND_TRUST_PROXY`, `LOCAL_LOGIN_ENABLED`, `LOCAL_ADMIN_EMAIL`,

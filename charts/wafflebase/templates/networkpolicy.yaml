@@ -31,4 +31,23 @@ spec:
         - port: {{ $rule.port }}
 {{- end }}
 {{- end }}
+{{- with .Values.networkPolicy.webFrom }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "wafflebase.fullname" $ }}-web
+  labels:
+    {{- include "wafflebase.labels" (list $ "web") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "wafflebase.selector" (list $ "web") | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        {{- toYaml . | nindent 8 }}
+      ports:
+        - port: 8080
+{{- end }}
 {{- end }}

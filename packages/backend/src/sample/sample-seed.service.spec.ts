@@ -109,7 +109,7 @@ describe('SampleSeedService.seedWelcome', () => {
     const { prisma, documents } = makePrisma();
     const { yorkie, docs } = makeYorkie();
 
-    await service(prisma, yorkie).seedWelcome(WS);
+    await expect(service(prisma, yorkie).seedWelcome(WS)).resolves.toBe(true);
 
     expect(documents).toHaveLength(1);
     const id = documents[0].id as string;
@@ -137,7 +137,7 @@ describe('SampleSeedService.seedWelcome', () => {
     const seeder = service(prisma, yorkie);
 
     await seeder.seedWelcome(WS);
-    await seeder.seedWelcome(WS);
+    await expect(seeder.seedWelcome(WS)).resolves.toBe(true);
 
     expect(documents).toHaveLength(1);
     expect(withDocument).toHaveBeenCalledTimes(1);
