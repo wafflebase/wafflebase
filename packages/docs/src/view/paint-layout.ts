@@ -564,6 +564,8 @@ export interface RenderRunOpts {
    * fall back to the theme's `defaultColor`).
    */
   colorResolver?: ColorResolver;
+  /** Color of a run without one (`automaticColor`). Defaults to the theme's. */
+  automaticColor?: string;
   /** Take the place of the run's colors. */
   paints?: RunPaints;
   /** Paint only what lies under the glyphs: their shadow and glow. */
@@ -798,7 +800,7 @@ export function renderRun(
   // can reach here as an empty string — see issue #728 and the helper's
   // comment for why the normalization has to straddle the resolver.
   const resolvedColor = resolveStoredColor(resolveColor, style.color);
-  let textColor = resolvedColor ?? theme.defaultColor;
+  let textColor = resolvedColor ?? opts.automaticColor ?? theme.defaultColor;
   let showUnderline = style.underline ?? false;
   if (style.href) {
     if (!resolvedColor) textColor = '#1155cc';

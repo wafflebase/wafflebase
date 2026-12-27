@@ -176,8 +176,11 @@ for each page:
 
 ### Header/Footer Clipping
 
-- **Header clip rect**: `(pageX + margins.left, pageY + marginFromEdge, contentWidth, margins.top - marginFromEdge)`
-- **Footer clip rect**: `(pageX + margins.left, pageY + pageHeight - margins.bottom, contentWidth, margins.bottom - marginFromEdge)`
+- **Header clip rect**: `(pageX, pageY + marginFromEdge, margins.left + contentWidth, margins.top - marginFromEdge)`
+- **Footer clip rect**: `(pageX, pageY + pageHeight - margins.bottom, margins.left + contentWidth, margins.bottom - marginFromEdge)`
+
+The left margin is open because a negative indent puts text there; a table wider
+than the content widens the right side.
 
 `margins` are those of `PaginatedLayout.pageSetup`, which already make room for
 the header and footer:

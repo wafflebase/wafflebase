@@ -202,7 +202,7 @@ export {
 // it must be reachable from this entry, not just the browser one.
 // `model/color.js` is pure data-model code with no DOM dependency.
 export type { StoredColor, ColorResolver } from './model/color.js';
-export { defaultColorResolver, toRgbHexColor } from './model/color.js';
+export { automaticColor, defaultColorResolver, toRgbHexColor } from './model/color.js';
 
 // Block-level edit helpers. These are pure data-model transforms — the
 // source module only imports from `model/types.js`, so it carries no
@@ -341,7 +341,7 @@ export type {
   MarkdownImageOptions,
 } from './import/markdown-importer.js';
 export { withFontFace } from './model/font-face.js';
-export { authoredMarginLeft, listMarkerText, listMarkerX, markerFontSize } from './model/list-geometry.js';
+export { authoredMarginLeft, isMarkerCollapsed, listMarkerText, listMarkerX, markerFontSize } from './model/list-geometry.js';
 export { isListNumbering, normalizeListStart, MAX_LIST_START } from './model/list-numbering.js';
 export { DEFAULT_TAB_PX, readDefaultTab, readTabStops, scaleTabStops } from './model/tab-stops.js';
 export type { TabAlign, TabStop } from './model/tab-stops.js';

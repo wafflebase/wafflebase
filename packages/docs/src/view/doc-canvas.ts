@@ -1,7 +1,7 @@
 import { CanvasTextMeasurer } from './canvas-measurer.js';
 import { layoutForPage } from './header-footer-layout.js';
 import type { TextMeasurer } from './measurer.js';
-import { listMarkerText, listMarkerX } from '../model/list-geometry.js';
+import { isMarkerCollapsed, listMarkerText, listMarkerX } from '../model/list-geometry.js';
 import type { PaginatedLayout, LayoutPage } from './pagination.js';
 import { getPageYOffset, getPageXOffset, getHeaderYStart, getFooterYStart, getTableOriginYForPageLine } from './pagination.js';
 import type { EditContext } from '../model/document.js';
@@ -11,6 +11,8 @@ import { Theme, lineContentBottom } from './theme.js';
 import { drawPeerCaret, drawPeerLabel } from './peer-cursor.js';
 import { docsViewMessages } from './messages.js';
 import { renderTableBackgrounds, renderTableContent } from './table-renderer.js';
+import { automaticColor } from '../model/color.js';
+import type { LayoutTable } from './table-layout.js';
 import { computeTableRangeForPageLine, tableBandsBefore, tableExtentOnPage, type TableBand } from './table-geometry.js';
 import type { LineRect } from './selection.js';
 import { getOrLoadImage } from './image-cache.js';
@@ -142,6 +144,20 @@ export function squigglePoints(
     up = !up;
   }
   return pts;
+}
+
+/** Room for the outer half of a table's border. */
+const BORDER_ROOM = 2;
+
+/**
+ * How far right a region shows: to its content's edge, or that of a wider
+ * table. The left has no such bound, as an indent may put text in the margin;
+ * past the right are the spaces a line ends with, whose underline and
+ * highlight must not show.
+ */
+function visibleRight(contentX: number, contentWidth: number, tables: Array<LayoutTable | undefined>): number {
+  const widths = tables.map((t) => (t ? t.totalWidth + BORDER_ROOM : 0));
+  return contentX + widths.reduce((a, b) => Math.max(a, b), contentWidth);
 }
 
 /**
@@ -313,7 +329,8 @@ export class DocCanvas {
 
         this.ctx.save();
         this.ctx.beginPath();
-        this.ctx.rect(contentX, pageY + hfMargin, contentWidth, headerClipHeight);
+        const right = visibleRight(contentX, contentWidth, headerLayout.blocks.map((b) => b.layoutTable));
+        this.ctx.rect(pageX, pageY + hfMargin, right - pageX, headerClipHeight);
         this.ctx.clip();
 
         // Draw header selection highlights
@@ -361,7 +378,8 @@ export class DocCanvas {
 
         this.ctx.save();
         this.ctx.beginPath();
-        this.ctx.rect(contentX, footerClipY, contentWidth, footerClipHeight);
+        const right = visibleRight(contentX, contentWidth, footerLayout.blocks.map((b) => b.layoutTable));
+        this.ctx.rect(pageX, footerClipY, right - pageX, footerClipHeight);
         this.ctx.clip();
 
         // Draw footer selection highlights
@@ -399,13 +417,19 @@ export class DocCanvas {
         }
       }
 
-      // Clip to content area
+      const tableRanges = layout
+        ? collectTableRenderRanges(page, layout, pageX, pageY, margins, paginatedLayout.pages)
+        : [];
+      const bodyWidth =
+        visibleRight(contentX, contentWidth, tableRanges.map((t) => t.layoutBlock.layoutTable)) - pageX;
+
+      // Clip to the content's height, and to its width on the right.
       this.ctx.save();
       if (editContext === 'header' || editContext === 'footer') {
         this.ctx.globalAlpha = Theme.headerFooterDimAlpha;
       }
       this.ctx.beginPath();
-      this.ctx.rect(contentX, contentY, contentWidth, contentHeight);
+      this.ctx.rect(pageX, contentY, bodyWidth, contentHeight);
       this.ctx.clip();
 
       // Draw table cell backgrounds FIRST, before any highlight layer.
@@ -415,7 +439,6 @@ export class DocCanvas {
       // plus a content pass in the text loop below keeps the selection
       // overlay visible.
       if (layout) {
-        const tableRanges = collectTableRenderRanges(page, layout, pageX, pageY, margins, paginatedLayout.pages);
         for (const tr of tableRanges) {
           renderTableBackgrounds(
             this.ctx,
@@ -610,6 +633,7 @@ export class DocCanvas {
             baseline: pl.line.baseline,
             textHeight: pl.line.textHeight,
             theme: Theme,
+            automaticColor: automaticColor(Theme.defaultColor, run.inline.style.backgroundColor),
             skipBackground: true,
             requestRender: this.requestRender ?? undefined,
           });
@@ -640,7 +664,7 @@ export class DocCanvas {
         // Render list markers on the first line of each list-item block
         if (pl.lineIndex === 0 && layout) {
           const block = layout.blocks[pl.blockIndex]?.block;
-          if (block?.type === 'list-item') {
+          if (block?.type === 'list-item' && !isMarkerCollapsed(block)) {
             const markerX = pageX + margins.left + listMarkerX(block, pl.line.runs[0]?.x);
             const marker = listMarkerText(block, listCounters.get(block.id));
             paintRenderListMarker(this.ctx, block, pageY + pl.y, pl.line.height, pl.line.maxFontSizePx, markerX, marker, Theme, undefined, pl.line.baseline);
@@ -669,10 +693,10 @@ export class DocCanvas {
         const pageBottom = pageY + margins.top + contentHeight;
         for (const peer of peerCursors) {
           if (peer.pixel.y >= pageTop && peer.pixel.y < pageBottom) {
-            // Clip only the caret to content area
+            // Clip only the caret to the content area
             this.ctx.save();
             this.ctx.beginPath();
-            this.ctx.rect(contentX, contentY, contentWidth, contentHeight);
+            this.ctx.rect(pageX, contentY, bodyWidth, contentHeight);
             this.ctx.clip();
             drawPeerCaret(this.ctx, peer.pixel, peer.color);
             this.ctx.restore();
@@ -766,6 +790,7 @@ export class DocCanvas {
       baseline: lineBaseline,
       textHeight: lineTextHeight,
       theme: Theme,
+      automaticColor: automaticColor(Theme.defaultColor, run.inline.style.backgroundColor),
       skipBackground: false,
       requestRender: this.requestRender ?? undefined,
     });

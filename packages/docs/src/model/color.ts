@@ -153,6 +153,41 @@ export function toRgbHexColor(color: string | undefined): string | undefined {
   return undefined;
 }
 
+/** Up to this luma (0-255) a fill is dark and turns dark automatic text white. */
+const DARK_FILL_LUMA = 62;
+
+/** Luma of an opaque color; `undefined` when what is under it shows through. */
+function opaqueLuma(c: StoredColor | undefined): number | undefined {
+  const color = defaultColorResolver(c);
+  const hex = toRgbHexColor(color);
+  if (!hex || /^\s*(rgba\(.*,\s*(0?\.\d+|\d?\d(\.\d+)?%)\s*\)|#[0-9a-f]{6}(?!ff)[0-9a-f]{2})\s*$/i.test(color!)) {
+    return undefined;
+  }
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  return 0.299 * r + 0.587 * g + 0.114 * b;
+}
+
+/**
+ * The color of text that has none of its own, over `fills` (nearest first):
+ * `ink`, unless that cannot be read there. Like Word's automatic color it is
+ * worked out when painting and never stored, so it follows the fill and the
+ * theme, and a file exported again keeps it automatic.
+ */
+export function automaticColor(
+  ink: string,
+  ...fills: ReadonlyArray<StoredColor | undefined>
+): string {
+  let fill: number | undefined;
+  for (const f of fills) {
+    fill = opaqueLuma(f);
+    if (fill !== undefined) break;
+  }
+  if (fill === undefined) return ink;
+  if ((opaqueLuma(ink) ?? 0) < 128) return fill <= DARK_FILL_LUMA ? '#ffffff' : ink;
+  // The dark theme's light ink, over a fill made for a white page.
+  return fill >= 128 ? '#000000' : ink;
+}
+
 const COLOR_KEYS = [
   'kind', 'value', 'role', 'tint', 'shade', 'lumMod', 'lumOff', 'mods', 'alpha',
 ] as const;
@@ -196,20 +231,25 @@ export function wrapLegacyColor(c: string | StoredColor): StoredColor {
  * otherwise paint a dark caret on a dark slide.
  */
 export function resolveColorAtPosition(
-  block: { inlines: ReadonlyArray<{ text: string; style: { color?: StoredColor } }> } | undefined,
+  block: { inlines: ReadonlyArray<{ text: string; style: { color?: StoredColor; backgroundColor?: StoredColor } }> } | undefined,
   offset: number,
   colorResolver: ColorResolver,
   fallback: string,
+  /** Fills under the block, nearest first, for a caller that paints `automaticColor`. */
+  fills?: ReadonlyArray<StoredColor | undefined>,
 ): string {
-  if (!block || block.inlines.length === 0) return fallback;
+  const colorOf = (style: { color?: StoredColor; backgroundColor?: StoredColor }) =>
+    resolveStoredColor(colorResolver, style.color)
+    ?? (fills ? automaticColor(fallback, style.backgroundColor, ...fills) : fallback);
+  if (!block || block.inlines.length === 0) return colorOf({});
   let pos = 0;
   for (const inline of block.inlines) {
     const inlineEnd = pos + inline.text.length;
     if (offset <= inlineEnd) {
-      return resolveStoredColor(colorResolver, inline.style.color) ?? fallback;
+      return colorOf(inline.style);
     }
     pos = inlineEnd;
   }
   const last = block.inlines[block.inlines.length - 1];
-  return resolveStoredColor(colorResolver, last.style.color) ?? fallback;
+  return colorOf(last.style);
 }

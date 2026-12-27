@@ -125,6 +125,7 @@ export { Doc } from './model/document.js';
 export type { EditContext } from './model/document.js';
 export type { StoredColor, ColorResolver } from './model/color.js';
 export {
+  automaticColor,
   defaultColorResolver,
   storedColorsEqual,
   toRgbHexColor,
@@ -308,7 +309,7 @@ export { PdfFonts, scanFontsUsed } from './export/pdf-fonts.js';
 export type { PdfFontKey, PdfFontsOptions, FontUsage } from './export/pdf-fonts.js';
 export { WAFFLEDOCS_MIME, deserializeClipboard } from './view/clipboard.js';
 export { withFontFace } from './model/font-face.js';
-export { authoredMarginLeft, listMarkerText, listMarkerX, markerFontSize } from './model/list-geometry.js';
+export { authoredMarginLeft, isMarkerCollapsed, listMarkerText, listMarkerX, markerFontSize } from './model/list-geometry.js';
 export { isListNumbering, normalizeListStart, MAX_LIST_START } from './model/list-numbering.js';
 export { DEFAULT_TAB_PX, readDefaultTab, readTabStops, scaleTabStops } from './model/tab-stops.js';
 export type { TabAlign, TabStop } from './model/tab-stops.js';

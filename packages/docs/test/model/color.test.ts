@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   defaultColorResolver,
+  automaticColor,
   resolveColorAtPosition,
   resolveStoredColor,
   storedColorsEqual,
@@ -290,5 +291,35 @@ describe('resolveStoredColor with malformed persisted values', () => {
   it('does not throw when a non-string reaches the export normalizer', () => {
     expect(toRgbHexColor(42 as never)).toBeUndefined();
     expect(toRgbHexColor(null as never)).toBeUndefined();
+  });
+});
+
+describe('automaticColor', () => {
+  it('keeps the ink unless the nearest opaque fill hides it', () => {
+    expect(automaticColor('#111111')).toBe('#111111');
+    expect(automaticColor('#111111', undefined, '', '#002060')).toBe('#ffffff');
+    expect(automaticColor('#111111', '#ffff00', '#000000')).toBe('#111111');
+    expect(automaticColor('#111111', '#808080')).toBe('#111111');
+    expect(automaticColor('#eeeeee', '#ffff00')).toBe('#000000');
+    expect(automaticColor('#eeeeee', '#000000')).toBe('#eeeeee');
+  });
+
+  it('looks through a translucent fill', () => {
+    for (const fill of ['rgba(0, 0, 0, 0.05)', 'rgba(0,0,0,5%)', '#0000000d', 'transparent']) {
+      expect(automaticColor('#111111', fill), fill).toBe('#111111');
+      expect(automaticColor('#111111', fill, '#000000'), fill).toBe('#ffffff');
+    }
+    expect(automaticColor('#111111', 'rgba(0, 0, 0, 1)')).toBe('#ffffff');
+    expect(automaticColor('#111111', '#000000ff')).toBe('#ffffff');
+  });
+});
+
+describe('resolveColorAtPosition over fills', () => {
+  const block = { inlines: [{ text: 'ab', style: { backgroundColor: '#000000' } }, { text: 'cd', style: {} }] };
+  it('follows the text there, and only when asked', () => {
+    expect(resolveColorAtPosition(block, 1, defaultColorResolver, '#111111', [])).toBe('#ffffff');
+    expect(resolveColorAtPosition(block, 3, defaultColorResolver, '#111111', [])).toBe('#111111');
+    expect(resolveColorAtPosition(undefined, 0, defaultColorResolver, '#111111', ['#000000'])).toBe('#ffffff');
+    expect(resolveColorAtPosition(block, 1, defaultColorResolver, '#111111')).toBe('#111111');
   });
 });

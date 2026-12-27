@@ -315,7 +315,17 @@ inherited values as if they were direct.
 - Headings store `bold: false` / `italic: false` when Word says so, because the
   named style would add its own. Automatic color is left unset: a stored black
   would be unreadable on the dark page, so an automatically colored Heading
-  3 to 6 shows the named style's grey.
+  3 to 6 shows the named style's grey. The painters (canvas, PDF, MCP preview)
+  work the color out from the nearest fill under the text, run shading then
+  cell (`automaticColor` in `model/color.ts`): white on a dark one, black on a
+  light one of the dark page. Nothing is stored, so export stays automatic.
+  Paragraph shading is not imported, so it does not count.
+- A negative or hanging indent puts text in the left margin, and it shows
+  there: pages, headers and footers clip at the top, bottom and right, split
+  rows only at the top and bottom.
+- An exact line pitch of next to nothing keeps its text readable, where Word
+  cuts it away; only the number of an empty item is left out
+  (`isMarkerCollapsed`), as it would lie over the next line.
 - `w:lineRule="atLeast"` is `minLineHeightPt`: each line is single-spaced but
   never shorter than that. `lineHeight` keeps an approximate multiple for
   clients that do not know the field, and for slides and boards.

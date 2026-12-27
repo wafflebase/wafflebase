@@ -1,7 +1,9 @@
 import {
+  automaticColor,
   computeListCounters,
   drawnPieces,
   exactUnderline,
+  isMarkerCollapsed,
   listMarkerText,
   lineTextX,
   listMarkerX,
@@ -62,6 +64,8 @@ export interface TextPaint {
   place?: 'fit' | 'center';
   /** Colour of a run with no colour of its own. */
   defaultColor: string;
+  /** Fills under the text of a docs page, whose default color follows them. */
+  fills?: ReadonlyArray<string | undefined>;
   /** Font family of a run with none of its own. */
   defaultFont?: string;
   /** Paint an inline image (box in SVG coordinates); returns markup. */
@@ -161,6 +165,18 @@ interface Ink {
 
 const NO_INK = { fill: 'none' };
 
+/** The solid color of a run's text. */
+function inkOf(run: LayoutRun, paint: TextPaint): string {
+  const { color, backgroundColor } = run.inline.style ?? {};
+  const { defaultColor, fills } = paint;
+  return (
+    paint.color(color) ??
+    (fills
+      ? automaticColor(defaultColor, backgroundColor, ...fills)
+      : defaultColor)
+  );
+}
+
 /** The text itself: its fill, then its outline over that. */
 function faceInk(paint: TextPaint, box?: (run: LayoutRun) => Box): Ink {
   return {
@@ -169,7 +185,7 @@ function faceInk(paint: TextPaint, box?: (run: LayoutRun) => Box): Ink {
     box,
     glyphs: (run) => {
       const { color, textEffects } = run.inline.style ?? {};
-      const plain = paint.color(color) ?? paint.defaultColor;
+      const plain = inkOf(run, paint);
       return {
         fill: textEffects?.hollow
           ? 'none'
@@ -363,8 +379,7 @@ function underlineMarkup(
   const stroke =
     (ink.box && ink.paint.fill?.(style.underlineColor, ink.box(run))) ??
     ink.paint.color(style.underlineColor) ??
-    ink.paint.color(style.color) ??
-    ink.paint.defaultColor;
+    inkOf(run, ink.paint);
   const base = y - scriptShift(style) * ownFontPx(run);
   const width = style.underlineWidth && style.underlineWidth * PX_PER_PT;
   const offsets = run.rtl ? undefined : run.charOffsets;
@@ -848,6 +863,7 @@ export function paintListMarker(
   label: string | undefined,
   paint: TextPaint,
 ): string {
+  if (isMarkerCollapsed(block)) return '';
   const first = block.inlines?.[0]?.style ?? {};
   const fontPx = markerFontSize(block, DEFAULT_FONT_PT) * PX_PER_PT;
   const marker = listMarkerText(block, label);

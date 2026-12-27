@@ -1983,6 +1983,23 @@ export function initialize(
     dirtyBlockIds = undefined;
   };
 
+  /** The color text typed at the caret will have, so the caret shows wherever that does. */
+  const caretColor = (): string => {
+    const { blockId, offset } = cursor.position;
+    const fills: Array<string | undefined> = [];
+    let cell = doc.blockParentMap.get(blockId);
+    // Bounded: a malformed map can hold a cycle.
+    for (let depth = 0; cell && depth < MAX_TABLE_NESTING_DEPTH; depth++) {
+      const { tableBlockId, rowIndex, colIndex } = cell;
+      const rows = doc.findBlock(tableBlockId)?.tableData?.rows;
+      fills.push(rows?.[rowIndex]?.cells[colIndex]?.style?.backgroundColor);
+      cell = doc.blockParentMap.get(tableBlockId);
+    }
+    return resolveColorAtPosition(
+      doc.findBlock(blockId), offset, defaultColorResolver, Theme.cursorColor, fills,
+    );
+  };
+
   /** A header/footer layout with the page number of the page being edited. */
   const onActiveHFPage = (hfLayout: DocumentLayout): DocumentLayout =>
     layoutForPage(hfLayout, (textEditor?.getHFActivePageIndex() ?? 0) + 1, measurer);
@@ -2195,12 +2212,7 @@ export function initialize(
     const cursorPixel = cursorPixelRaw
       ? {
           ...cursorPixelRaw,
-          color: resolveColorAtPosition(
-            doc.findBlock(cursor.position.blockId),
-            cursor.position.offset,
-            defaultColorResolver,
-            Theme.cursorColor,
-          ),
+          color: caretColor(),
         }
       : undefined;
 
@@ -2455,12 +2467,7 @@ export function initialize(
       if (hfPixel) {
         hfCursorHeader = {
           ...hfPixel,
-          color: resolveColorAtPosition(
-            doc.findBlock(cursor.position.blockId),
-            cursor.position.offset,
-            defaultColorResolver,
-            Theme.cursorColor,
-          ),
+          color: caretColor(),
         };
       }
       if (selection.hasSelection() && selection.range) {
@@ -2480,12 +2487,7 @@ export function initialize(
       if (hfPixel) {
         hfCursorFooter = {
           ...hfPixel,
-          color: resolveColorAtPosition(
-            doc.findBlock(cursor.position.blockId),
-            cursor.position.offset,
-            defaultColorResolver,
-            Theme.cursorColor,
-          ),
+          color: caretColor(),
         };
       }
       if (selection.hasSelection() && selection.range) {

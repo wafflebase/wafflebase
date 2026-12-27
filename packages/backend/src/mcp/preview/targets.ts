@@ -47,6 +47,7 @@ import {
   newTextBudget,
   paintListMarker,
   paintLine,
+  type TextPaint,
 } from './text';
 
 /**
@@ -508,6 +509,7 @@ export function docsPageScene(
     ...textPaint(ctx),
     ownUnderlines: false,
     defaultColor: '#000000',
+    fills: [],
     defaultFont: undefined,
   };
   const labels = computeListCounters(blocks);
@@ -585,7 +587,7 @@ function docsTableRow(
   block: Block,
   tl: LayoutTableLike,
   pl: PageLineLike,
-  paint: ReturnType<typeof textPaint>,
+  paint: TextPaint,
 ): string {
   const r = pl.lineIndex;
   const rows = block.tableData?.rows ?? [];
@@ -610,6 +612,7 @@ function docsTableRow(
     }
     const x = tableX + tl.columnXOffsets[c];
     const fill = paint.color(cell.style?.backgroundColor) ?? 'none';
+    const cellPaint = { ...paint, fills: [cell.style?.backgroundColor] };
     out.push(
       `<rect ${attrs({ x, y: rowTop, width: w, height: h, fill, stroke: '#9e9e9e', 'stroke-width': 1 })}/>`,
     );
@@ -635,7 +638,7 @@ function docsTableRow(
           line,
           x + padding,
           rowTop + placed[li].runLineY - tl.rowYOffsets[r],
-          paint,
+          cellPaint,
           cell.blocks?.[bi]?.style?.alignment,
         ),
       );

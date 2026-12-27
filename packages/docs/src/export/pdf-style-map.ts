@@ -1,6 +1,6 @@
 import type { InlineStyle } from '../model/types.js';
 import type { StoredColor } from '../model/color.js';
-import { defaultColorResolver, toRgbHexColor } from '../model/color.js';
+import { automaticColor, defaultColorResolver, resolveStoredColor, toRgbHexColor } from '../model/color.js';
 import { customFontKey, type PdfFontKey } from './pdf-fonts.js';
 
 // "Latin-safe" character class: code points pdf-lib's WinAnsi-encoded
@@ -161,4 +161,14 @@ export function styleColor(hex: StoredColor | undefined): { r: number; g: number
     g: ((n >> 8) & 0xff) / 255,
     b: (n & 0xff) / 255,
   };
+}
+
+/** The color of text over `fills`, nearest first; without its own, black or what `automaticColor` makes of it. */
+export function inkColor(
+  color: StoredColor | undefined,
+  ...fills: ReadonlyArray<StoredColor | undefined>
+): { r: number; g: number; b: number } {
+  return styleColor(
+    resolveStoredColor(defaultColorResolver, color) ?? automaticColor('#000000', ...fills),
+  );
 }

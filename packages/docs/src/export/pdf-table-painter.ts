@@ -137,9 +137,10 @@ export function paintTablePageRange(
       ...(isSplit && splitHeight !== undefined
         ? {
             clip: {
-              x: pl.x,
+              // The fragment's height only, as on canvas.
+              x: 0,
               y: pl.y,
-              width: layoutTable.totalWidth,
+              width: page.getWidth() * PX_PER_PT,
               height: splitHeight,
             },
           }

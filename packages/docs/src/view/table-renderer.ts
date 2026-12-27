@@ -2,9 +2,9 @@ import type { LayoutTable, LayoutTableCell } from './table-layout.js';
 import type { LayoutRun } from './layout.js';
 import type { TableCell, TableData, BorderStyle } from '../model/types.js';
 import { DEFAULT_BORDER_STYLE, borderDashPattern, borderStrokeOffsets } from '../model/types.js';
-import { listMarkerText, listMarkerX } from '../model/list-geometry.js';
+import { isMarkerCollapsed, listMarkerText, listMarkerX } from '../model/list-geometry.js';
 import { normalizeListLevel } from '../model/list-level.js';
-import { defaultColorResolver, resolveStoredColor } from '../model/color.js';
+import { automaticColor, defaultColorResolver, resolveStoredColor } from '../model/color.js';
 import { Theme, buildFont, ptToPx, lineBaselineY, lineContentBottom } from './theme.js';
 import { getOrLoadImage } from './image-cache.js';
 import { imageIntersectsSelection } from './image-selection-overlay.js';
@@ -30,6 +30,9 @@ export {
 } from './table-geometry.js';
 export type { MergedCellLineLayout } from './table-geometry.js';
 import type { TableBand } from './table-geometry.js';
+
+/** Wider than any page: the page's own clip bounds the sides. */
+const SIDE_ROOM = 10_000;
 
 /**
  * Compute the absolute Y coordinate of every line in a cell so the
@@ -119,7 +122,8 @@ export function renderTableBackgrounds(
     const clipY = tableY + rowYOffsets[pageStart] + rowSplitOffset;
     ctx.save();
     ctx.beginPath();
-    ctx.rect(tableX, clipY, tableLayout.totalWidth, rowSplitHeight);
+    // The fragment's height only: indented text may lie outside the table.
+    ctx.rect(tableX - SIDE_ROOM, clipY, tableLayout.totalWidth + 2 * SIDE_ROOM, rowSplitHeight);
     ctx.clip();
   }
 
@@ -263,6 +267,8 @@ export function renderTableContent(
   earlier: TableBand[] = [],
   /** From `tableExtentOnPage`: where a merged cell's box closes. */
   extent?: { top: number; bottom: number },
+  /** Fills under a nested table, nearest first. */
+  outerFills: ReadonlyArray<string | undefined> = [],
 ): void {
   const { rows } = tableData;
   const { cells, columnXOffsets, columnPixelWidths, rowYOffsets, rowHeights } = tableLayout;
@@ -277,7 +283,8 @@ export function renderTableContent(
     const clipY = tableY + rowYOffsets[pageStart] + rowSplitOffset;
     ctx.save();
     ctx.beginPath();
-    ctx.rect(tableX, clipY, tableLayout.totalWidth, rowSplitHeight);
+    // The fragment's height only: indented text may lie outside the table.
+    ctx.rect(tableX - SIDE_ROOM, clipY, tableLayout.totalWidth + 2 * SIDE_ROOM, rowSplitHeight);
     ctx.clip();
   }
 
@@ -305,6 +312,7 @@ export function renderTableContent(
       }
 
       const cellX = tableX + columnXOffsets[c];
+      const fills = [cell.style?.backgroundColor, ...outerFills];
 
       // Line placement (vertical alignment, and the row-by-row flow of a
       // top-aligned merged cell) comes from the helper the caret,
@@ -335,7 +343,7 @@ export function renderTableContent(
               nestedX, nestedY,
               0, undefined, undefined,
               requestRender, dragImageRun, selectionRects, focused,
-              undefined, undefined, pageNumber,
+              undefined, undefined, pageNumber, undefined, undefined, fills,
             );
           }
           continue;
@@ -409,7 +417,8 @@ export function renderTableContent(
           // instead of being assigned to `ctx.fillStyle`, where the canvas
           // ignores it and the run inherits the preceding selection fill.
           const runTextColor =
-            resolveStoredColor(defaultColorResolver, style.color) ?? Theme.defaultColor;
+            resolveStoredColor(defaultColorResolver, style.color)
+            ?? automaticColor(Theme.defaultColor, style.backgroundColor, ...fills);
           ctx.fillStyle = runTextColor;
           ctx.textBaseline = 'alphabetic';
 
@@ -493,6 +502,7 @@ export function renderTableContent(
             listCounters.set(level, count);
           }
 
+          if (isMarkerCollapsed(cellBlock)) continue;
           const firstLineIdx = blockBoundaries[bi];
           if (firstLineIdx === undefined || firstLineIdx >= layoutCell.lines.length) continue;
           const firstLine = layoutCell.lines[firstLineIdx];
@@ -518,7 +528,7 @@ export function renderTableContent(
           // Same '' guard as the cell-text pass above (issue #728).
           ctx.fillStyle =
             resolveStoredColor(defaultColorResolver, cellBlock.inlines[0]?.style.color)
-            ?? Theme.defaultColor;
+            ?? automaticColor(Theme.defaultColor, ...fills);
           ctx.fillText(marker, markerX, baselineY);
         }
       }

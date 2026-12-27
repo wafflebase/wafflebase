@@ -540,9 +540,7 @@ describe('render_preview SVG renderer', () => {
       ])('draws %j', (plot) => {
         const own = JSON.stringify({
           plots: [{ ...plot, series: [{ index: 0 }] }],
-          axes: [
-            { category: { type: 'category' }, value: { type: 'value' } },
-          ],
+          axes: [{ category: { type: 'category' }, value: { type: 'value' } }],
         });
         const { svg, notes } = renderPreviewSvg(
           'slides',
@@ -939,6 +937,49 @@ describe('render_preview SVG renderer', () => {
       expect(out.svg).toContain('Owner');
       expect(out.svg).toContain('담당자');
       expect(out.svg).toContain('stroke="#9e9e9e"');
+    });
+
+    it('paints text without a color white on a dark fill', () => {
+      const shaded = para('Shaded');
+      shaded.inlines[0].style = { backgroundColor: '#000000' };
+      const red = para('Red');
+      red.inlines[0].style = { color: '#ff0000' };
+      const table = {
+        id: 't1',
+        type: 'table',
+        inlines: [],
+        style: {},
+        tableData: {
+          columnWidths: [1],
+          rows: [
+            {
+              cells: [
+                {
+                  blocks: [para('Cell'), red],
+                  style: { backgroundColor: '#000000' },
+                },
+              ],
+            },
+          ],
+        },
+      } as unknown as Block;
+      const { svg } = renderPreviewSvg(
+        'doc',
+        { blocks: [table, shaded, para('Plain')] },
+        { format: 'svg' },
+        svgOnly,
+      );
+      const fills = Object.fromEntries(
+        [...svg!.matchAll(/<tspan [^>]*fill="(#\w+)"[^>]*>(\w+)</g)].map(
+          (m) => [m[2], m[1]],
+        ),
+      );
+      expect(fills).toEqual({
+        Cell: '#ffffff',
+        Red: '#ff0000',
+        Shaded: '#ffffff',
+        Plain: '#000000',
+      });
     });
 
     it('aligns cell text together with its paragraph spacing', () => {

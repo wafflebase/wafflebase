@@ -6,7 +6,7 @@ import {
   PDFName, PDFString, PDFArray, StandardFonts,
 } from 'pdf-lib';
 import type { Block, Document, PageSetup, TableCell } from '../model/types.js';
-import { listMarkerText, listMarkerX, markerShare } from '../model/list-geometry.js';
+import { isMarkerCollapsed, listMarkerText, listMarkerX, markerShare } from '../model/list-geometry.js';
 import { normalizeListLevel } from '../model/list-level.js';
 import type { LayoutPage, PageLine } from '../view/pagination.js';
 import type { DocumentLayout, LayoutBlock, LayoutLine, LayoutRun } from '../view/layout.js';
@@ -26,6 +26,7 @@ import { PdfFonts, customFontKey, type PdfFontKey, type FontUsage } from './pdf-
 import {
   resolveFontKey,
   splitMixedScript,
+  inkColor,
   styleColor,
   isItalicShim,
 } from './pdf-style-map.js';
@@ -146,6 +147,8 @@ export interface PaintContext {
   clipTopPx?: number;
   /** Nor below this height. */
   clipBottomPx?: number;
+  /** Fills under the text of a table cell, nearest first. */
+  fills?: ReadonlyArray<string | undefined>;
 }
 
 export class PdfPainter {
@@ -458,8 +461,7 @@ export class PdfPainter {
   ): void {
     if (pl.lineIndex !== 0) return;
     const block = ctx.doc.blocks[pl.blockIndex];
-    if (!block || block.type !== 'list-item') return;
-
+    if (!block || block.type !== 'list-item' || isMarkerCollapsed(block)) return;
 
     // Same position as canvas. In PDF land each page is its own coord space
     // (no `pageX`), and `pl.x === margins.left` for body lines.
@@ -583,7 +585,8 @@ export class PdfPainter {
 
     // Split fragments hide their overhang by a clip too, so this holds for
     // every line. A nested cell keeps the bound of the line it is in.
-    const lineCtx = contentTopPx > 0 ? { ...ctx, clipTopPx: contentTopPx } : ctx;
+    const fills = [cell.style?.backgroundColor, ...(ctx.fills ?? [])];
+    const lineCtx = { ...ctx, fills, ...(contentTopPx > 0 && { clipTopPx: contentTopPx }) };
 
     // 1. Lines.
     for (let li = 0; li < layoutCell.lines.length; li++) {
@@ -683,6 +686,7 @@ export class PdfPainter {
           listCounters.set(level, count);
         }
 
+        if (isMarkerCollapsed(cellBlock)) continue;
         const firstLineIdx = blockBoundaries[bi];
         if (firstLineIdx === undefined || firstLineIdx >= layoutCell.lines.length) continue;
         const firstLine = layoutCell.lines[firstLineIdx];
@@ -707,7 +711,7 @@ export class PdfPainter {
           firstLine.maxFontSizePx ?? fontSizePx,
           firstLine.baseline,
         );
-        const c = styleColor(cellBlock.marker?.color ?? cellBlock.inlines[0]?.style.color);
+        const c = inkColor(cellBlock.marker?.color ?? cellBlock.inlines[0]?.style.color, ...fills);
         // Mirror the body painter at line ~330: unordered markers (●○■) live
         // in U+25xx and aren't in Helvetica's WinAnsi coverage, so route them
         // through the embedded Korean font.
@@ -804,7 +808,7 @@ export class PdfPainter {
       lineBaseline,
     );
 
-    const c = styleColor(style.color);
+    const c = inkColor(style.color, style.backgroundColor, ...(ctx.fills ?? []));
 
     // Page-number substitution: the layout was computed once over the
     // header/footer block list with the inline's literal text (e.g.
