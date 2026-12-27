@@ -1,6 +1,6 @@
 # Self-hosting: foundation, Compose, Helm
 
-Design: [self-hosting.md](../../design/self-hosting.md). All three steps
+Design: [self-hosting.md](../../../../design/self-hosting.md). All three steps
 ship in one PR.
 
 **Done when:** the backend boots with no GitHub variables, the configured
