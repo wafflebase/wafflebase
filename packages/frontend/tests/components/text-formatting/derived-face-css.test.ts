@@ -36,6 +36,13 @@ describe('derivedFaceCss', () => {
     expect(rules[5]).not.toContain('U+0000-00FF');
   });
 
+  it('knows a numbered or named slice of Hangul too', () => {
+    for (const label of ['[7]', 'korean']) {
+      const css = rule(label, 'Demo KR', 400, 'slice', 'U+AC00-AC01');
+      expect(derivedFaceCss(css, 'Demo KR', 'Ours', { sources: [], scale: { hangul: { 400: 104 } } })).toContain('104%');
+    }
+  });
+
   it('serves one weight, which the browser may embolden unless it is bold', () => {
     const light = make({ sources: [], weight: 400 });
     expect(light).toHaveLength(2);

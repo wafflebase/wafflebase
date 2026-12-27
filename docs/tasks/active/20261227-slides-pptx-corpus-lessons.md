@@ -39,3 +39,7 @@
   meant for imported files needs one test with content that is not imported.
 - Self-review round 2: one blocking finding, a missing test of the marker's own
   font on the canvas, added.
+- Self-review round 3: two blocking findings. Text on a path was shrunk by its
+  wrapped lines but painted on one; the wrap is now decided in one place for
+  canvas, lint and preview. The other (Hangul slices labelled in Google's CSS)
+  does not happen in the real stylesheet; accepted all the same as it is cheap.

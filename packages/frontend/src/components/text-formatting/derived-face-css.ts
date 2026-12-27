@@ -9,7 +9,7 @@ export function derivedFaceCss(css: string, family: string, name: string, face: 
   const { weight, bold, scale = {} } = face;
   const rules: string[] = [];
   const spaces: string[] = [];
-  // Google labels the rules of a script; those without are slices of a CJK font.
+  // Google labels the rules of a script; the slices of a CJK font have none, or a number.
   for (const [, label = '', body] of css.matchAll(/(?:\/\*\s*(.*?)\s*\*\/\s*)?@font-face\s*\{([^}]*)\}/g)) {
     if (descriptor(body, 'font-family')?.replace(/['"]/g, '') !== family) continue;
     const cut = Number(descriptor(body, 'font-weight'));
@@ -30,7 +30,7 @@ export function derivedFaceCss(css: string, family: string, name: string, face: 
         ...(range ? [`unicode-range: ${range}`] : []),
       ].join('; ')} }`;
     };
-    rules.push(rule((!label && scale.hangul?.[cut]) || scale.all?.[cut]));
+    rules.push(rule((/^(?:|\[\d+\]|korean)$/.test(label) && scale.hangul?.[cut]) || scale.all?.[cut]));
     if (scale.space && label === 'latin') spaces.push(rule(scale.space, 'U+0020, U+00A0'));
   }
   // Of two rules with a character the later one wins.

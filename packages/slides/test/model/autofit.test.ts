@@ -100,11 +100,13 @@ describe('text PowerPoint fitted', () => {
     expect(autofitLimit(saved, body, { w: 200, h: 80 })).toBe(0.4);
     expect(autofitLimit(saved, [...body, para('')], size)).toBe(0.4);
     const styled = (style: object) => [{ ...body[0], inlines: [{ text: 'one', style: { fontSize: 20, ...style } }] }, body[1]];
-    for (const style of [{ bold: true }, { fontFamily: 'Verdana' }, { letterSpacing: 2 }]) {
+    for (const style of [{ bold: true }, { fontFamily: 'Verdana' }, { letterSpacing: 2 }, { superscript: true }, { charScale: 1.5 }]) {
       expect(autofitLimit(saved, styled(style), size), JSON.stringify(style)).toBe(0.4);
     }
     const spaced = [{ ...body[0], style: { ...body[0].style, lineHeight: 2 } }, body[1]];
     expect(autofitLimit(saved, spaced, size)).toBe(0.4);
+    const listed = [{ ...body[0], type: 'list-item' as const, listKind: 'unordered' as const }, body[1]];
+    expect(autofitLimit(saved, listed, size)).toBe(0.4);
   });
 
   it('does not depend on the text of a field', () => {

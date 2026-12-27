@@ -313,7 +313,9 @@ function namedWeight(face: string): number | undefined {
  */
 function weightFaces(families: readonly string[], weight: number): string[] {
   const standIns = families.filter((f) => DERIVED.has(f));
-  return (standIns.length > 0 ? standIns : families.slice(0, 1)).map((source) => {
+  // A document's font of the bare name of a stand-in would take over its faces.
+  const own = families.slice(0, 1).filter((f) => !DERIVED.has(`Wafflebase ${f}`));
+  return (standIns.length > 0 ? standIns : own).map((source) => {
     const name = `Wafflebase ${source.replace(/^Wafflebase /, '')} ${weight}`;
     DERIVED.set(name, {
       ...(DERIVED.get(source) ?? { sources: families }),

@@ -40,6 +40,8 @@ interface LoadMasterOptions {
   /** The context that resolves the images of a part through its own rels. */
   partContext: (partPath: string) => Promise<ImageParseContext>;
   logicalHeight: number;
+  /** See `SlideParseContext.ownExport`. */
+  ownExport?: boolean;
   /** Receives each decorated layout the first time a slide uses it. */
   decoratedLayouts: Layout[];
 }
@@ -81,6 +83,7 @@ export async function loadMasterAndLayouts(
       clrMap: inheritance.clrMap,
       inherit: { master: inheritance, defaultTextStyle: opts.defaultTextStyle },
       theme,
+      ownExport: opts.ownExport,
       backgroundFill: (frame) =>
         clone(backgroundFill(background, frame, { w: SLIDE_WIDTH, h: opts.logicalHeight }, imageCtx)),
       ...over,

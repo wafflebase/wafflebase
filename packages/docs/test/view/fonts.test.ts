@@ -37,6 +37,14 @@ describe('fonts the reader lacks', () => {
     setUsedFontLoader(() => {});
   });
 
+  it('keep a stand-in when a document names a font like it', () => {
+    resolveFontFamily('Malgun Gothic Bold');
+    const before = derivedFace('Wafflebase Gothic 700');
+    expect(before).toBeDefined();
+    resolveFontFamily('Gothic Bold');
+    expect(derivedFace('Wafflebase Gothic 700')).toEqual(before);
+  });
+
   it('are not asked for a weight the document embeds', () => {
     const asked: string[] = [];
     setUsedFontLoader((family) => asked.push(family));

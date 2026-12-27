@@ -3,7 +3,7 @@ import { savedAutofit } from '../../../src/model/autofit';
 import { describe, expect, it } from 'vitest';
 import type { Block } from '@wafflebase/docs';
 import type { TableElement, TextBody } from '../../../src/model/element';
-import { flowRectBounds, growsWithText, textBodyFrame, textFlowFrame } from '../../../src/model/text-flow';
+import { flowRectBounds, growsWithText, textBodyFrame, textFlowFrame, textLayoutOptions } from '../../../src/model/text-flow';
 import { defaultLight } from '../../../src/themes/default-light';
 import { asCtx, createCtxSpy, type CtxSpy } from '../../../src/view/canvas/ctx-spy';
 import '../../../src/view/canvas/test-canvas-env';
@@ -144,6 +144,13 @@ describe('wrap none', () => {
     const full = createCtxSpy();
     paintTextBody(asCtx(full), { w: 60, h: 30 }, { blocks: [para('aaaaa bbbbb ccccc')], wrap: 'none' }, defaultLight);
     expect(ctx.font).toBe(full.font);
+  });
+
+  it('shrinks text on a path by its unwrapped line, which is what is painted', () => {
+    const options = (preset: string) => textLayoutOptions({ warp: { preset } }, 30).wrap;
+    expect(options('textCircle')).toBe('none');
+    expect(options('textWave1')).toBeUndefined();
+    expect(textLayoutOptions({ warp: { preset: 'textWave1' }, wrap: 'none' }, 30).wrap).toBe('none');
   });
 
   it('paints text PowerPoint fitted at its stored size until it is edited', () => {

@@ -31,7 +31,7 @@ import { applyStroke, resetStroke, resolveFillStyle } from './render-context';
 import { paintFill, pictureStyle } from './picture-renderer';
 import { paintReflection } from './effects-renderer';
 import { paintWithEffects } from './silhouette-effects';
-import { readTextWarp, warpWraps } from './shapes/text-warp';
+import { readTextWarp } from './shapes/text-warp';
 import { paintAcrossLine, warpedText } from './warped-text';
 import { effectsOfText, liftTextEffects, TEXT_OVERHANG } from '../../model/effects';
 import { readPicture } from '../../model/picture';
@@ -296,7 +296,7 @@ export function paintTextBody(
   const lifted = warp && liftTextEffects(toLayout);
   if (lifted) toLayout = lifted.blocks;
 
-  const layout = layoutBody(toLayout, innerW, innerH, warp && !warpWraps(warp) ? { ...body, wrap: 'none' } : body);
+  const layout = layoutBody(toLayout, innerW, innerH, body);
   const paintOpts = {
     colorResolver: makeColorResolver(theme),
     textPaint: makeTextPaint(ctx, theme),

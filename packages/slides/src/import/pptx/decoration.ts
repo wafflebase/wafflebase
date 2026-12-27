@@ -14,6 +14,8 @@ export interface DecorationContext {
   clrMap: ClrMap;
   inherit: Inheritance;
   theme?: ThemePart;
+  /** See `SlideParseContext.ownExport`. */
+  ownExport?: boolean;
   /** What `useBgFill` shapes show; see `backgroundFill`. */
   backgroundFill?: (frame: Frame) => Fill;
 }
@@ -44,6 +46,7 @@ export async function parseDecoration(
     ...themeContext(ctx.theme),
     rasterizeSvg: ctx.imageCtx.rasterizeSvg,
     backgroundFill: ctx.backgroundFill,
+    ownExport: ctx.ownExport,
     skipPlaceholders: true,
   });
 }

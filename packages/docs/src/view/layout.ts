@@ -1192,7 +1192,7 @@ export function layoutBlock(
     const visibleWidth = unitWidth - segments[end].trailingWidth;
     const heldWidth = visibleWidth - (hangs ? hangingWidth(segments[end]) : 0);
     if (lineWidth + heldWidth > effectiveWidth && lineHasContent()) {
-      if (fitsShrunk(visibleWidth)) shrunk = true;
+      if (fitsShrunk(heldWidth)) shrunk = true;
       else flushLine();
     }
     for (let i = si; i <= end; i++) spaceWidth += segments[i].trailingWidth;

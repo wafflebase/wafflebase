@@ -57,9 +57,8 @@ export function listMarkerFont(block: Block, defaultPt?: number): ListMarkerFont
     italic: first?.italic === true,
   };
   if (!family || korean || !GEOMETRIC.test(text)) return { ...face, family, latin: false };
-  return {
-    ...face,
-    family: resolveFontFamily(family).replace(/'Noto (Sans|Serif) KR'/, `${LATIN_FACES}, $&`),
-    latin: true,
-  };
+  const chain = resolveFontFamily(family);
+  const withLatin = chain.replace(/'Noto (Sans|Serif) KR'/, `${LATIN_FACES}, $&`);
+  // A monospace chain has no Korean fallback to come before.
+  return { ...face, family: withLatin, latin: withLatin !== chain };
 }

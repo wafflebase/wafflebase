@@ -137,12 +137,14 @@ function fitKey(blocks: readonly Block[]): string {
   let text = '';
   for (const block of blocks) {
     const b = normalizeBlockStyle(block.style ?? {});
-    text += `\0${[b.lineHeight, b.lineHeightPt, b.marginTop, b.marginBottom, b.marginLeft, b.textIndent].map(near).join()}\0`;
+    text += `\0${[b.lineHeight, b.lineHeightPt, b.marginTop, b.marginBottom, b.marginLeft, b.textIndent].map(near).join()}${b.tightLines ? 't' : ''}`;
+    text += `${block.type === 'list-item' ? `${block.listKind}${block.listLevel ?? 0}` : ''}\0`;
     let look: string | undefined;
     for (const { text: run, style: s } of block.inlines ?? []) {
       if (!run || s?.field) continue;
       const own = [
         near(s?.fontSize), s?.fontFamily, s?.bold ? 'b' : '', s?.italic ? 'i' : '', near(s?.letterSpacing), s?.caps,
+        s?.superscript || s?.subscript ? 's' : '', near(s?.charScale),
       ].join();
       if (own !== look) text += `\0${(look = own)}\0`;
       text += run;

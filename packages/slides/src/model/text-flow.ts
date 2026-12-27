@@ -1,3 +1,4 @@
+import { readTextWarp, warpWraps } from '../view/canvas/shapes/text-warp';
 import { MAX_TEXT_COLUMNS, SLIDES_LAYOUT_OPTIONS, type LayoutOptions } from '@wafflebase/docs';
 import type { Frame, TextBody, TextDirection, VerticalAnchorMode } from './element';
 
@@ -128,19 +129,22 @@ function uprightGlyphs(direction: TextDirection | undefined): LayoutOptions['ver
 /**
  * Layout options every slides text body is laid out with, plus its own.
  * `height` is that of the box the lines go in, which columns are filled to.
+ * Text bent along a path does not wrap at its box.
  */
 export function textLayoutOptions(
-  body: Pick<TextBody, 'wrap' | 'direction' | 'columns' | 'anchorCenter' | 'fontBaseline'>,
+  body: Pick<TextBody, 'warp' | 'wrap' | 'direction' | 'columns' | 'anchorCenter' | 'fontBaseline'>,
   height: number,
 ): LayoutOptions {
   const vertical = uprightGlyphs(body.direction);
   const columns = readTextColumns(body.columns);
   const centerText = body.anchorCenter === true;
   const fontBaseline = body.fontBaseline === true;
-  if (!body.wrap && !vertical && !columns && !centerText && !fontBaseline) return SLIDES_LAYOUT_OPTIONS;
+  const warp = readTextWarp(body.warp);
+  const wrap = warp && !warpWraps(warp) ? 'none' : body.wrap;
+  if (!wrap && !vertical && !columns && !centerText && !fontBaseline) return SLIDES_LAYOUT_OPTIONS;
   return {
     ...SLIDES_LAYOUT_OPTIONS,
-    ...(body.wrap && { wrap: body.wrap }),
+    ...(wrap && { wrap }),
     ...(vertical && { vertical }),
     ...(columns && { columns: { ...columns, height } }),
     ...(centerText && { centerText }),

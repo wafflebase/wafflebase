@@ -185,6 +185,9 @@ export async function importPptx(
   // stored when a slide uses it.
   const masterTargets = orderedMasterTargets(presentation, presRels);
   const defaultTextStyle = descendant(presentation, 'defaultTextStyle');
+  const ownExport =
+    (await archive.readText('docProps/app.xml')) === undefined &&
+    (await archive.readText('ppt/presProps.xml')) === undefined;
   const loadedMasters: LoadedMaster[] = [];
   const layoutMap: LayoutPathToInfo = new Map();
   // Layouts with decoration, added as slides ask for them.
@@ -200,6 +203,7 @@ export async function importPptx(
       report,
       partContext,
       logicalHeight,
+      ownExport,
       decoratedLayouts,
     });
     if (!loaded) continue;
@@ -233,9 +237,6 @@ export async function importPptx(
   const tableStylesXml = await archive.readText('ppt/tableStyles.xml');
   const tableStyles = tableStylesXml ? parseTableStyleList(tableStylesXml) : undefined;
   const tableStyleImages = tableStyles && (await partContext('ppt/tableStyles.xml'));
-  const ownExport =
-    (await archive.readText('docProps/app.xml')) === undefined &&
-    (await archive.readText('ppt/presProps.xml')) === undefined;
   for (const { sldId, path } of slidePartPaths) {
     const slide = await parseSlide({
       archive,

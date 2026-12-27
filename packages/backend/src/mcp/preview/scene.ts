@@ -57,7 +57,6 @@ import {
   textBodyFrame,
   textLayoutOptions,
   warpText,
-  warpWraps,
 } from '@wafflebase/slides';
 import type {
   ArrowheadPair,
@@ -844,14 +843,12 @@ function textBody(
     rotation,
   );
   const warp = readTextWarp(body.warp);
-  const flow: TextBody =
-    warp && !warpWraps(warp) ? { ...body, wrap: 'none' } : body;
   const layout = layoutBlocks(
     body.blocks,
     box.w,
     ctx,
     body.autofit === 'shrink' ? box.h : undefined,
-    textLayoutOptions(flow, box.h),
+    textLayoutOptions(body, box.h),
     autofitLimit(body.autofitSaved, body.blocks, { w, h }),
   );
   const anchor = flowAnchor(
