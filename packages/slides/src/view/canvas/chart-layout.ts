@@ -1658,7 +1658,7 @@ export class ChartLayout {
       const look = this.looks.get(s)!;
       const amounts = look.values.map((v) => Math.abs(v ?? 0));
       const total = sum(amounts) || 1;
-      if (!plot.second) this.percents.set(look, wholePercents(amounts));
+      if (this.env.office && !plot.second) this.percents.set(look, wholePercents(amounts));
       const own = pointsOf(s);
       return { s, look, own, shares: amounts.map((v) => v / total) };
     });
@@ -1750,7 +1750,7 @@ export class ChartLayout {
     // Its parts are below each other, unless the file says otherwise.
     const whole = this.labelBlock(labels, this.labelText({ separator: '\n', ...labels }, look, i, share));
     const max = this.size.w * SLICE_LABEL_WIDTH;
-    if (!whole || whole.w <= max) return whole;
+    if (!this.env.office || !whole || whole.w <= max) return whole;
     // Never through a word.
     const lines = whole.lines.flatMap((l) => this.wrap(l, Math.max(max, this.width(l.split(' '), whole.style)), whole.style) ?? [l]);
     return this.labelBlock(labels, lines.join('\n'));

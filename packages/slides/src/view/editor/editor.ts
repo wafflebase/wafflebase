@@ -1590,6 +1590,8 @@ class SlidesEditorImpl implements SlidesEditor {
         this.options.store.batch(() => {
           this.options.store.updateElementData(slide.id, elementId, {
             autofit: nextMode,
+            // Chosen here, so PowerPoint's fit no longer counts.
+            autofitSaved: undefined,
           });
         });
         this.requestRender();

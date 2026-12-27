@@ -1,5 +1,6 @@
 import { describe, it, test, expect } from 'vitest';
 import { derivedFace, FontRegistry, isKoreanCapableFamily, isSerifFamily, metricTwin, resolveFontFamily, setUsedFontLoader, setSymbolFontLoader } from '../../src/view/fonts.js';
+import { withFontFace } from '../../src/model/font-face.js';
 import { SYMBOL_FONT } from '../../src/model/symbol-font.js';
 
 describe('symbol fonts', () => {
@@ -33,6 +34,14 @@ describe('fonts the reader lacks', () => {
       'Carlito', 'Wafflebase Calibri Light', 'Carlito', 'Caladea',
     ]);
     expect(['Calibri Light', 'Cambria', 'Arial'].map(metricTwin)).toEqual(['Carlito', 'Caladea', undefined]);
+    setUsedFontLoader(() => {});
+  });
+
+  it('are not asked for a weight the document embeds', () => {
+    const asked: string[] = [];
+    setUsedFontLoader((family) => asked.push(family));
+    resolveFontFamily(withFontFace('Montserrat SemiBold', 'Deck face'));
+    expect(asked.filter((family) => family.includes('Montserrat'))).toEqual([]);
     setUsedFontLoader(() => {});
   });
 

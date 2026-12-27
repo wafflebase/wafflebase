@@ -75,7 +75,7 @@ describe('fontBaseline', () => {
 
   it('leaves exact spacing and upright glyphs alone', () => {
     const exact = para(1.8, [['x']], { lineHeightPt: 60 });
-    expect(lay([exact])).toEqual(lay([exact], { fontBaseline: undefined }));
+    expect(lay([exact]).blocks).toEqual(lay([exact], { fontBaseline: undefined }).blocks);
     expect(line(para(1.8), { vertical: 'mixed' }).baseline).toBeUndefined();
   });
 

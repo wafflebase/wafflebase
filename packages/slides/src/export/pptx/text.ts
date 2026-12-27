@@ -1,3 +1,4 @@
+import { autofitLimit } from '../../model/autofit.js';
 import type { Block, BlockMarker, Inline } from '@wafflebase/docs';
 import type { StoredColor, TextEffects } from '@wafflebase/docs';
 import {
@@ -45,17 +46,19 @@ import { readTextWarp } from '../../view/canvas/shapes/text-warp.js';
  *               is written — appropriate for callers with no `.rels` part).
  * @param resolvePicture  Stores a bullet's picture; without it, or when it
  *               fails, the list keeps a character bullet.
+ * @param size   The element's size, to tell whether text that shrinks fits.
  */
 export function textBodyToXml(
   body: TextBody,
   tag: 'a:txBody' | 'p:txBody' = 'a:txBody',
   resolveHyperlinkRId?: HyperlinkRIdResolver,
   resolvePicture?: PictureResolver,
+  size?: { w: number; h: number },
 ): string {
   const paras = body.blocks
     .map((block) => blockToXml(block, resolveHyperlinkRId, resolvePicture))
     .join('');
-  return `<${tag}>${bodyPrXml(body)}${paras || '<a:p/>'}</${tag}>`;
+  return `<${tag}>${bodyPrXml(body, size)}${paras || '<a:p/>'}</${tag}>`;
 }
 
 /**
@@ -69,7 +72,7 @@ function insetEmu(px: number): number {
   return Math.max(-2_147_483_648, Math.min(pxToEmu(px), 2_147_483_647));
 }
 
-function bodyPrXml(body: TextBody): string {
+function bodyPrXml(body: TextBody, size?: { w: number; h: number }): string {
   const { autofit, verticalAnchor: anchor, inset, direction, wrap } = body;
   // An explicit inset is written on all four sides — the importer reads
   // `lIns/tIns/rIns/bIns` back into `body.inset`. Without it the box keeps the
@@ -90,7 +93,11 @@ function bodyPrXml(body: TextBody): string {
     autofit === 'none'
       ? '<a:noAutofit/>'
       : autofit === 'shrink'
-        ? '<a:normAutofit/>'
+        ? // A stated scale says that the sizes are fitted: our importer fits
+          // the text of our own files again where there is none.
+          size && autofitLimit(body.autofitSaved, body.blocks, size) === 1
+          ? '<a:normAutofit fontScale="100000"/>'
+          : '<a:normAutofit/>'
         : '<a:spAutoFit/>';
   const vertAttr = textDirectionAttr(direction);
   const wrapAttr = wrap === 'none' ? ' wrap="none"' : '';

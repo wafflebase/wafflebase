@@ -121,7 +121,7 @@ export function isMarkerCollapsed(block: Block): boolean {
     && !block.inlines?.some((inline) => inline.text !== '');
 }
 
-/** A list item without any text, which a presentation neither marks nor counts. */
+/** A list item without any text, which PowerPoint neither marks nor counts. */
 export function isEmptyListItem(block: Block): boolean {
   return block.type === 'list-item' && !block.inlines?.some((inline) => inline.text !== '');
 }

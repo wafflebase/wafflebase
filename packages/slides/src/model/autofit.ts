@@ -3,6 +3,7 @@ import type { SavedAutofit } from './element';
 import {
   computeLayout,
   DEFAULT_INLINE_STYLE,
+  normalizeBlockStyle,
   scaleTabStops,
   SLIDES_LAYOUT_OPTIONS,
   type Block,
@@ -124,14 +125,26 @@ function shrinkFloor(min: number | undefined): number {
   return min !== undefined && min > 0 ? Math.min(1, Math.max(SHRINK_FLOOR, min)) : SHRINK_FLOOR;
 }
 
-/** Hash of the text and sizes that autofit fits. Fields are left out: their text is not stored. */
+/** Rounded, as a stored number may lose digits. */
+const near = (v: number | undefined): string => (v ? v.toFixed(2) : '');
+
+/**
+ * Hash of the text and of the styles that decide its width and height, which
+ * autofit fits. Styles are read as layout reads them, so that a default that
+ * is spelled out changes nothing. Fields are left out: their text is not stored.
+ */
 function fitKey(blocks: readonly Block[]): string {
   let text = '';
   for (const block of blocks) {
-    let size: number | undefined;
-    for (const { text: run, style } of block.inlines ?? []) {
-      if (!run || style?.field) continue;
-      if (style?.fontSize !== size) text += `\0${(size = style?.fontSize)}\0`;
+    const b = normalizeBlockStyle(block.style ?? {});
+    text += `\0${[b.lineHeight, b.lineHeightPt, b.marginTop, b.marginBottom, b.marginLeft, b.textIndent].map(near).join()}\0`;
+    let look: string | undefined;
+    for (const { text: run, style: s } of block.inlines ?? []) {
+      if (!run || s?.field) continue;
+      const own = [
+        near(s?.fontSize), s?.fontFamily, s?.bold ? 'b' : '', s?.italic ? 'i' : '', near(s?.letterSpacing), s?.caps,
+      ].join();
+      if (own !== look) text += `\0${(look = own)}\0`;
       text += run;
     }
     text += '\n';

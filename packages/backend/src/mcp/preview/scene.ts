@@ -1080,17 +1080,9 @@ function image(
   if (!stored?.compound && !stored?.align) {
     return `${picture}<path ${attrs({ transform, d, fill: 'none', ...joined })}/>`;
   }
-  const line = outlineMarkup(
-    d,
-    stored,
-    stroke,
-    { fill: 'none' },
-    ctx,
-    frame,
-    {
-      evenodd,
-    },
-  );
+  const line = outlineMarkup(d, stored, stroke, { fill: 'none' }, ctx, frame, {
+    evenodd,
+  });
   return `${picture}<g ${attrs({ transform })}>${line}</g>`;
 }
 
@@ -1136,7 +1128,7 @@ function chartMarks(
     {
       theme: ctx.theme,
       pxPerPt: ctx.fontScale * PX_PER_PT,
-      office: true,
+      office: data.format !== undefined,
       measure: (text, { px, bold, italic, family }) =>
         ctx.measurer.measureWidth(text, {
           family,
@@ -1229,7 +1221,8 @@ function table(
       if (!cell || (cell.rowSpan ?? 1) > 1) return;
       const pad = { ...CELL_PAD, ...(cell.style?.padding ?? {}) };
       const inner = spanW(c, cell.gridSpan ?? 1) - pad.left - pad.right;
-      if (!hasText(cell.body?.blocks)) return;
+      // An empty paragraph is as high as its line, a new cell has none.
+      if (!cell.body?.blocks?.length) return;
       const lay = layoutBlocks(
         cell.body.blocks,
         inner,

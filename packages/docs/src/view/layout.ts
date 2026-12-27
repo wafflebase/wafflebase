@@ -382,6 +382,11 @@ export interface DocumentLayout {
   reversed?: true;
   /** Set by `LayoutOptions.columns`; `LayoutLine.column` indexes it. */
   columns?: FlowedColumns;
+  /**
+   * Set by `LayoutOptions.fontBaseline`: a list item without text has neither
+   * a marker nor a number, as in PowerPoint.
+   */
+  skipsEmptyItems?: true;
 }
 
 /** Mirror every block, and every line in its block, top to bottom. */
@@ -580,7 +585,8 @@ export interface LayoutOptions {
   /**
    * Place baselines by the font's descent, as PowerPoint does
    * ({@link assignFontBaselines}), instead of centring the glyphs in the line.
-   * Lines also break after a hyphen beside a digit, as they do there.
+   * Lines also break after a hyphen beside a digit, and list items without
+   * text are not marked ({@link DocumentLayout.skipsEmptyItems}), as there.
    * Imported slides text bodies only; glyphs standing `vertical` stay centred.
    */
   fontBaseline?: boolean;
@@ -698,7 +704,8 @@ export function computeLayout(
   const layoutBlocks: LayoutBlock[] = [];
   const blockParentMap = new Map<string, BlockCellInfo>();
   let y = 0;
-  const labels = opts?.fitMarkers ? computeListCounters(blocks.filter((b) => !isEmptyListItem(b))) : undefined;
+  const counted = opts?.fontBaseline ? blocks.filter((b) => !isEmptyListItem(b)) : blocks;
+  const labels = opts?.fitMarkers ? computeListCounters(counted) : undefined;
 
   // Indexed rather than `for…of` because the contextual list rule needs each
   // block's neighbours — see `BlockSpacingContext`.
@@ -833,7 +840,10 @@ export function computeLayout(
     const last = layoutBlocks[layoutBlocks.length - 1]?.lines.at(-1);
     if (last) y -= last.height - lineContentBottom(last);
   }
-  let layout: DocumentLayout = { blocks: layoutBlocks, totalHeight: y, blockParentMap };
+  let layout: DocumentLayout = {
+    blocks: layoutBlocks, totalHeight: y, blockParentMap,
+    ...(opts?.fontBaseline && { skipsEmptyItems: true }),
+  };
   if (columns) layout = flowColumns(layout, columns, boxWidth);
   else if (opts?.centerText) layout = centerLines(layout, boxWidth);
   return {

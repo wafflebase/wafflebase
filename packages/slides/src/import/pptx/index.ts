@@ -233,6 +233,7 @@ export async function importPptx(
   const tableStylesXml = await archive.readText('ppt/tableStyles.xml');
   const tableStyles = tableStylesXml ? parseTableStyleList(tableStylesXml) : undefined;
   const tableStyleImages = tableStyles && (await partContext('ppt/tableStyles.xml'));
+  const ownExport = (await archive.readText('docProps/app.xml')) === undefined;
   for (const { sldId, path } of slidePartPaths) {
     const slide = await parseSlide({
       archive,
@@ -251,6 +252,7 @@ export async function importPptx(
       rasterizeSvg: opts.rasterizeSvg,
       tableStyles,
       tableStyleImages,
+      ownExport,
       comments,
     });
     if (!slide) continue;

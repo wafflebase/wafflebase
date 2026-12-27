@@ -28,3 +28,11 @@
   change off and on in one snapshot, or a regression has no owner.
 - A reference can be wrong: PowerPoint for the web draws SmartArt without a
   saved drawing as something else. Look at the page before chasing its score.
+- Self-review round 1: one blocking finding, fixed. The grid of tables that
+  name no style also reached our own older exports, which never named one; they
+  are told apart by the missing `docProps/app.xml`. A default changed on import
+  has to be checked against files we wrote ourselves.
+- An independent reviewer then found seven more, which the lenses had not:
+  our own shrinking text came back unfitted after export and import, and
+  numbering, bar charts and pie labels of native content had changed. A change
+  meant for imported files needs one test with content that is not imported.

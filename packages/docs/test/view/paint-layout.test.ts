@@ -469,9 +469,11 @@ describe('paintLayout markers of empty paragraphs', () => {
       marker: { numbering: 'arabicPeriod' as const },
       inlines: [{ text, style: {} }],
     }));
-  const markers = (texts: string[], caretAt?: number) => {
+  const markers = (texts: string[], caretAt?: number, fontBaseline = true) => {
     const blocks = list(texts);
-    const { layout } = computeLayout(blocks, stubMeasurer(), 400);
+    const { layout } = computeLayout(
+      blocks, stubMeasurer(), 400, undefined, undefined, undefined, undefined, { fontBaseline },
+    );
     const drawn: string[] = [];
     const { ctx } = makeBaselineCtx();
     ctx.fillText = (text: string) => void drawn.push(text);
@@ -483,6 +485,10 @@ describe('paintLayout markers of empty paragraphs', () => {
 
   it('neither draws nor counts them, as PowerPoint does', () => {
     expect(markers(['a', '', 'b'])).toEqual(['1.', '2.']);
+  });
+
+  it('keeps them in text that is not from PowerPoint', () => {
+    expect(markers(['a', '', 'b'], undefined, false)).toEqual(['1.', '2.', '3.']);
   });
 
   it('shows the one the caret is in', () => {

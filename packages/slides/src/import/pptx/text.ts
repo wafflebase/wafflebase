@@ -135,6 +135,13 @@ function savedFontScale(txBody: Element): number {
   return raw != null && raw > 0 ? raw / 100_000 : 1;
 }
 
+/** Whether the body says at which scale its text was fitted. */
+export function statesFontScale(txBody: Element): boolean {
+  const bodyPr = child(txBody, 'bodyPr');
+  const autofit = bodyPr && child(bodyPr, 'normAutofit');
+  return autofit !== undefined && attr(autofit, 'fontScale') !== undefined;
+}
+
 /** How far a shrinking body may go below its saved scale once it is edited. */
 export function detectAutofitMin(txBody: Element, title: boolean): number {
   return Math.min(1, (title ? TITLE_MIN_SCALE : TEXT_MIN_SCALE) / savedFontScale(txBody));
@@ -466,7 +473,7 @@ function isLinkColored({ href, color }: InlineStyle): boolean {
 
 /** The color the first run of `p` would have if it were no link. */
 function colorBelowLink(p: Element, runDefaults: Element | undefined, ctx: TextParseContext): InlineStyle['color'] {
-  const run = [...children(p, 'r'), ...children(p, 'fld')][0];
+  const run = Array.from(p.children).find(({ localName }) => localName === 'r' || localName === 'fld');
   const rPr = run && (child(run, 'rPr')?.cloneNode(true) as Element | undefined);
   const link = rPr && child(rPr, 'hlinkClick');
   if (link) rPr.removeChild(link);

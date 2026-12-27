@@ -187,11 +187,14 @@ child: `normAutofit`→`shrink`, `spAutoFit`→`grow`, `noAutofit`/absent→
 PowerPoint paints a file at the scale it saved and fits again only after an
 edit: in ten decks with PowerPoint's own pages, all 112 `normAutofit` bodies are
 at their saved scale, also those it saved at 100% that overflow. So the import
-records what it saved, `TextBody.autofitSaved`: a hash of the text and font
-sizes, the element's size, and the limit below. `autofitLimit` compares them at
+records what it saved, `TextBody.autofitSaved`: a hash of the text and of the
+styles that decide its width and height, the element's size, and the limit below. `autofitLimit` compares them at
 layout. While the text is the same and the box is no smaller, the text stays at
 its stored sizes, even if our layout of it is taller. Nothing has to be cleared
-on an edit, whoever makes it, and undo restores the saved look.
+on an edit, whoever makes it, and undo restores the saved look. Choosing the
+autofit mode in the editor does clear it. Our own export states
+`fontScale="100000"` for text still at its saved scale. In a file of ours
+without it (no `docProps/app.xml`) nothing was fitted, and the text is live.
 
 Once edited or squeezed, the text is fitted live, by PowerPoint's rules where
 the corpus shows them:

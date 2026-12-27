@@ -104,6 +104,8 @@ export interface ParseSlideOptions {
   tableStyles?: TableStyleMap;
   /** Resolves the pictures of `tableStyles`. */
   tableStyleImages?: ImageParseContext;
+  /** See `SlideParseContext.ownExport`. */
+  ownExport?: boolean;
   /** Collects the slide's comment threads, which the slide does not hold. */
   comments?: {
     authors: CommentAuthors;
@@ -192,6 +194,7 @@ export async function parseSlide(opts: ParseSlideOptions): Promise<Slide | undef
     rasterizeSvg: opts.rasterizeSvg,
     tableStyles: opts.tableStyles,
     tableStyleImages: opts.tableStyleImages,
+    ownExport: opts.ownExport,
   };
   const elements = spTree ? await parseSpTree(spTree, ctx) : [];
 

@@ -24,7 +24,7 @@ function scheme(val: string, mods = '') {
 const tc = (text = 'x', tcPr = '<a:tcPr/>', rPr = '', attrs = '') =>
   `<a:tc ${attrs}><a:txBody><a:bodyPr/><a:p><a:r>${rPr}<a:t>${text}</a:t></a:r></a:p></a:txBody>${tcPr}</a:tc>`;
 
-async function table(tblPr: string, rows: string[][], styles?: string): Promise<TableCell[][]> {
+async function table(tblPr: string, rows: string[][], styles?: string, extra?: Partial<SlideParseContext>): Promise<TableCell[][]> {
   const xml = `<p:graphicFrame ${NS}>
     <p:xfrm><a:off x="0" y="0"/><a:ext cx="1" cy="1"/></p:xfrm>
     <a:graphic><a:graphicData><a:tbl>${tblPr}
@@ -39,6 +39,7 @@ async function table(tblPr: string, rows: string[][], styles?: string): Promise<
     report: new ImportReport(),
     clrMap: new Map(),
     ...(styles ? { tableStyles: parseTableStyleList(`<a:tblStyleLst ${NS}>${styles}</a:tblStyleLst>`) } : {}),
+    ...extra,
   };
   const [el] = (await parseTable(parseXml(xml).documentElement, ctx)) as TableElement[];
   return el.data.rows.map((r) => r.cells);
@@ -106,6 +107,11 @@ describe('built-in table styles', () => {
     expect(cells[0][0].style.fill).toEqual(srgb('FF0000'));
     expect(cells[0][1].style.border).toEqual({ left: line, top: line, bottom: line });
     expect(run(cells[0][0]).bold).toBeUndefined();
+  });
+
+  it('leaves the tables of our older exports, which name no style, without a grid', async () => {
+    const [[cell]] = await table('<a:tblPr></a:tblPr>', grid(1, 1), undefined, { ownExport: true });
+    expect(cell.style.border).toBeUndefined();
   });
 
   it('knows the newer built-in families too', async () => {

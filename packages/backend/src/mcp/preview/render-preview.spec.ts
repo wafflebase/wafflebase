@@ -98,6 +98,38 @@ describe('render_preview SVG renderer', () => {
   describe('slides', () => {
     const doc = deck([[title, card, picture, grid], []]);
 
+    it('gives a row of empty paragraphs the height of a line, as the canvas does', () => {
+      const below = (blocks: Block[]) => {
+        const table = {
+          ...grid,
+          data: {
+            columnWidths: [600],
+            rows: [
+              { height: 1, cells: [{ body: { blocks }, style: {} }] },
+              {
+                height: 60,
+                cells: [{ body: { blocks: [para('Below')] }, style: {} }],
+              },
+            ],
+          },
+        } as unknown as Element;
+        const { svg } = renderPreviewSvg(
+          'slides',
+          deck([[table]]),
+          { format: 'svg' },
+          svgOnly,
+        );
+        // The cell's own offset; its text is placed within.
+        const at = svg!.lastIndexOf(
+          '<g transform="translate(',
+          svg!.indexOf('Below'),
+        );
+        return Number(/translate\([\d.]+ ([\d.]+)\)/.exec(svg!.slice(at))![1]);
+      };
+      expect(below([para('')])).toBeCloseTo(below([para(' ')]), 1);
+      expect(below([para('')])).toBeGreaterThan(below([]) + 10);
+    });
+
     it("draws the layout's decoration behind the slide's elements", () => {
       const decorated = deck([[title]]);
       decorated.layouts = [
@@ -1141,7 +1173,9 @@ describe('presentation paragraphs', () => {
   });
 
   it('stands imported text on the baselines the editor gives it', () => {
-    const block = para('gyp', { style: { lineHeight: 1.08 } as Block['style'] });
+    const block = para('gyp', {
+      style: { lineHeight: 1.08 } as Block['style'],
+    });
     const y = (data: object) =>
       Number(/<text [^>]*?\by="([^"]*)"/.exec(svgOf(data, [block]))![1]);
     const px = (block.inlines[0].style.fontSize ?? 11) * (96 / 72);

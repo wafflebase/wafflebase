@@ -88,6 +88,7 @@ import {
   showsEdgeSpacing,
   detectAutofitMin,
   detectAutofitMode,
+  statesFontScale,
   detectVerticalAnchor,
   detectBodyInset,
   defaultBodyInset,
@@ -162,6 +163,12 @@ export interface SlideParseContext {
   tableStyles?: TableStyleMap;
   /** Resolves the pictures of `tableStyles`, a part with its own rels. */
   tableStyleImages?: ImageParseContext;
+  /**
+   * The file has no `docProps/app.xml`, which Office always writes and our own
+   * exporter never has. Its tables named no style up to 0.7.3, and text that
+   * shrinks is at its full size unless it states a `fontScale`.
+   */
+  ownExport?: boolean;
 }
 
 /** The part of a {@link SlideParseContext} that comes from the theme. */
@@ -1004,7 +1011,7 @@ async function buildTextBody(
     ...detectTextPlacement(props, ctx.scale.sx),
     ...(ctx.inherit ? { fontBaseline: true } : {}),
     autofit,
-    ...(autofit === 'shrink'
+    ...(autofit === 'shrink' && !(ctx.ownExport && !statesFontScale(txBody))
       ? { autofitSaved: savedAutofit(blocks, frame, detectAutofitMin(txBody, type === 'title')) }
       : {}),
     ...(verticalAnchor !== undefined ? { verticalAnchor } : {}),

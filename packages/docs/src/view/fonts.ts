@@ -461,8 +461,9 @@ function resolveChain(family: string, embedded: boolean): string {
   // in lowercase so a pure case difference adds nothing.
   const quote = (name: string) => `'${escapeFontFamily(name)}', `;
   const weight = direct ? undefined : namedWeight(family);
-  const cut = weight === undefined ? '' :
-    weightFaces(mapped ? stackFamilies(mapped.stack) : [normalized], weight).map(quote).join('');
+  const cuts = weight === undefined ? [] :
+    weightFaces(mapped ? stackFamilies(mapped.stack) : [normalized], weight);
+  const cut = cuts.map(quote).join('');
   let base: string;
   if (mapped) {
     base = family.toLowerCase() !== mapped.canonical.toLowerCase()
@@ -484,7 +485,8 @@ function resolveChain(family: string, embedded: boolean): string {
   // The host makes a derived face from its sources, or loads one in its place.
   const covered = new Set(names.flatMap((name) => DERIVED.get(name)?.sources ?? []));
   for (const name of names) {
-    if (!covered.has(name) && !(embedded && name === family)) onFontUsed?.(name);
+    if (covered.has(name) || (embedded && (name === family || cuts.includes(name)))) continue;
+    onFontUsed?.(name);
   }
   if (!embedded) RESOLVE_CACHE.set(family, result);
   return result;

@@ -187,8 +187,9 @@ export function paintLayout(
   }
 
   // 3. Per-block content — runs, list markers, list counters.
-  // PowerPoint skips a list item without text, except the one being typed in.
-  const unmarked = (block: Block) => isEmptyListItem(block) && block.id !== opts.cursor?.blockId;
+  // The one being typed in is marked all the same.
+  const unmarked = (block: Block) =>
+    layout.skipsEmptyItems === true && isEmptyListItem(block) && block.id !== opts.cursor?.blockId;
   const listCounters = computeListCounters(layout.blocks.map((b) => b.block).filter((b) => !unmarked(b)));
   const { silhouette, textPaint } = opts;
   const floats = floatsInRegion(blocks, originX, originY);

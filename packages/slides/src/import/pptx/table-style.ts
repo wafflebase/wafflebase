@@ -258,6 +258,7 @@ function findStyle(tblPr: Element | undefined, ctx: SlideParseContext): Element 
   if (inline) return inline;
   // PowerPoint draws a table that names no style as "No Style, Table Grid".
   const named = tblPr && child(tblPr, 'tableStyleId')?.textContent?.trim();
+  if (!named && ctx.ownExport) return undefined;
   const id = named ? named.toUpperCase() : TABLE_GRID;
   return ctx.tableStyles?.get(id) ?? builtInStyle(id);
 }

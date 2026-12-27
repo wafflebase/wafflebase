@@ -90,7 +90,7 @@ describe('text PowerPoint fitted', () => {
   it('stays at its stored size while text and box are as saved', () => {
     expect(autofitLimit(saved, body, size)).toBe(1);
     expect(autofitLimit(saved, body, { w: 300, h: 100 })).toBe(1);
-    const split = [{ ...body[0], inlines: [{ text: 'on', style: { fontSize: 20 } }, { text: 'e', style: { fontSize: 20, bold: true } }] }, body[1]];
+    const split = [{ ...body[0], inlines: [{ text: 'on', style: { fontSize: 20 } }, { text: 'e', style: { fontSize: 20, underline: true } }] }, body[1]];
     expect(autofitLimit(saved, split, size)).toBe(1);
   });
 
@@ -99,6 +99,12 @@ describe('text PowerPoint fitted', () => {
     expect(autofitLimit(saved, [para('one', 24), body[1]], size)).toBe(0.4);
     expect(autofitLimit(saved, body, { w: 200, h: 80 })).toBe(0.4);
     expect(autofitLimit(saved, [...body, para('')], size)).toBe(0.4);
+    const styled = (style: object) => [{ ...body[0], inlines: [{ text: 'one', style: { fontSize: 20, ...style } }] }, body[1]];
+    for (const style of [{ bold: true }, { fontFamily: 'Verdana' }, { letterSpacing: 2 }]) {
+      expect(autofitLimit(saved, styled(style), size), JSON.stringify(style)).toBe(0.4);
+    }
+    const spaced = [{ ...body[0], style: { ...body[0].style, lineHeight: 2 } }, body[1]];
+    expect(autofitLimit(saved, spaced, size)).toBe(0.4);
   });
 
   it('does not depend on the text of a field', () => {

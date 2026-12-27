@@ -91,7 +91,7 @@ export function drawChart(
   const format = chartLook(data);
   if (!format) return drawPlainChart(ctx, size, data, theme, opts);
   const pxPerPt = (opts?.fontScale ?? 1) * DOCS_PX_PER_PT;
-  paintChart(ctx, size, data, format, { theme, pxPerPt, fonts: opts?.fonts, office: true });
+  paintChart(ctx, size, data, format, { theme, pxPerPt, fonts: opts?.fonts, office: data.format !== undefined });
 }
 
 /**

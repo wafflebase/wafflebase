@@ -17,7 +17,7 @@ const RED = srgb('#FF0000');
 const BLUE = srgb('#0000FF');
 
 /** Lays out two plain series, red and blue, as `plot` and `axes` say. */
-function lay(plot: Partial<ChartPlot>, over: Partial<ChartFormat> = {}, data: Partial<ChartElement['data']> = {}): ChartMark[] {
+function lay(plot: Partial<ChartPlot>, over: Partial<ChartFormat> = {}, data: Partial<ChartElement['data']> = {}, office = false): ChartMark[] {
   const full: ChartElement['data'] = {
     kind: 'column', categories: ['A', 'B'], legend: 'none',
     series: [{ name: 'r', values: [1, 2], color: RED }, { name: 'b', values: [3, 4], color: BLUE }],
@@ -28,7 +28,7 @@ function lay(plot: Partial<ChartPlot>, over: Partial<ChartFormat> = {}, data: Pa
     axes: [{ category: { type: 'category' }, value: { type: 'value' } }],
     ...over,
   };
-  return layoutChart(readChartData(full), readChartFormat(writeChartFormat(format))!, SIZE, env);
+  return layoutChart(readChartData(full), readChartFormat(writeChartFormat(format))!, SIZE, { ...env, office });
 }
 const filled = (marks: ChartMark[], value: string): Path[] =>
   marks.filter((m): m is Path => m.kind === 'path' && !!m.fill && 'value' in m.fill && m.fill.value === value);
@@ -167,8 +167,8 @@ describe('layoutChart other plots', () => {
   });
 
   describe('labels of slices', () => {
-    const at = (plot: Partial<ChartPlot>, values: number[], categories = values.map((_, i) => `c${i}`)) =>
-      lay({ varyColors: true, series: [{ index: 0 }], ...plot }, { axes: [] }, { categories, series: [{ values }] });
+    const at = (plot: Partial<ChartPlot>, values: number[], categories = values.map((_, i) => `c${i}`), office = false) =>
+      lay({ varyColors: true, series: [{ index: 0 }], ...plot }, { axes: [] }, { categories, series: [{ values }] }, office);
     const all = (marks: ChartMark[]) => marks.filter((m): m is Text => m.kind === 'text');
     const circle = (marks: ChartMark[]) => marks.find((m): m is Path => m.kind === 'path' && m.path.some((c) => c.c === 'A'))!.box;
 
@@ -184,10 +184,13 @@ describe('layoutChart other plots', () => {
     });
 
     it('rounds shares to whole percents that add up to 100', () => {
-      const percents = (values: number[], type: 'pie' | 'doughnut' = 'pie') => texts(at({ type, labels: { percent: true } }, values));
+      const percents = (values: number[], type: 'pie' | 'doughnut' = 'pie', office = true) =>
+        texts(at({ type, labels: { percent: true } }, values, undefined, office));
       expect(percents([1421, 621, 624, 89, 298, 164])).toEqual(['44%', '19%', '20%', '3%', '9%', '5%']);
       expect(percents([1, 1, 1], 'doughnut')).toEqual(['34%', '33%', '33%']);
       expect(percents([0, 0])).toEqual([]);
+      // Each by itself in a chart that is not from Office.
+      expect(percents([1, 1, 1], 'doughnut', false)).toEqual(['33%', '33%', '33%']);
     });
 
     it('keeps one outside the pie in the chart', () => {
@@ -214,7 +217,10 @@ describe('layoutChart other plots', () => {
     });
 
     it('wraps a long one at a fifth of the chart, never through a word', () => {
-      const words = texts(at({ type: 'pie', labels: { category: true } }, [1, 1], ['one two three four', 'Unbreakablelongwordindeed yes']));
+      const names = ['one two three four', 'Unbreakablelongwordindeed yes'];
+      const of = (office: boolean) => texts(at({ type: 'pie', labels: { category: true } }, [1, 1], names, office));
+      expect(of(false)).toEqual(names);
+      const words = of(true);
       expect(words.length).toBeGreaterThan(3);
       expect(words.join(' ')).toBe('one two three four Unbreakablelongwordindeed yes');
       expect(words).toContain('Unbreakablelongwordindeed');

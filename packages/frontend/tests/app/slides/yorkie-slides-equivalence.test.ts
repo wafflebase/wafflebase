@@ -120,6 +120,7 @@ describe('YorkieSlidesStore ≡ MemSlidesStore (single client, local doc)', () =
       inset: { left: 1, top: 2, right: 3, bottom: 4 },
       direction: 'vert270' as const,
       wrap: 'none' as const,
+      fontBaseline: true,
     };
     const { mem, yo } = runBoth((store) => {
       store.batch(() => {
