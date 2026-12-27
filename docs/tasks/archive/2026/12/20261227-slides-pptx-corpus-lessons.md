@@ -43,3 +43,11 @@
   wrapped lines but painted on one; the wrap is now decided in one place for
   canvas, lint and preview. The other (Hangul slices labelled in Google's CSS)
   does not happen in the real stylesheet; accepted all the same as it is cheap.
+
+## After the merge
+
+- A gap was filed under "known and left" without counting who uses it. A count
+  over the corpus found the fill behind a picture in 8 of 105 decks. Count
+  before calling a gap small.
+- Self-review of that fix, round 1: the server preview never fetched a picture
+  used as the fill, because its dry run has no pictures. Fixed.

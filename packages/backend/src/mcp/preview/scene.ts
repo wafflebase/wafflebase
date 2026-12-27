@@ -1062,7 +1062,8 @@ function image(
     // Neither cut nor mirrored: the label has to stay readable.
     picture = imageMarkup(frame, src, data.alt, data.fit, ctx);
   }
-  const behind = href && resolveFill(data.fill, ctx.theme);
+  // Also without the picture: the dry run finds those of the fill this way.
+  const behind = resolveFill(data.fill, ctx.theme);
   if (behind) {
     const d = outline ?? rectPath(w, h);
     const rule = evenodd ? 'evenodd' : undefined;

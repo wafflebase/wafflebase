@@ -175,13 +175,11 @@ function resolveLayers(
     const { el, box } = layers[i];
     if (!contains(box, x, y)) continue;
     let colors: Rgba[] | undefined;
-    if (el.type === 'shape' || el.type === 'text') {
+    const faded = el.type === 'image' && (el.data.opacity ?? 1) <= 0;
+    if (el.type === 'shape' || el.type === 'text' || faded) {
       if (readPicture(el.data.fill)) return undefined;
       colors = fillColors(el.data.fill, theme);
-    } else if (el.type === 'image') {
-      if ((el.data.opacity ?? 1) <= 0 && !el.data.fill) continue;
-      return undefined;
-    } else if (el.type === 'table' || el.type === 'chart') return undefined;
+    } else if (el.type === 'image' || el.type === 'table' || el.type === 'chart') return undefined;
     if (!colors) continue;
     if (colors.every((c) => c.a >= 1)) return colors;
     const under = resolveLayers(layers, i + 1, x, y, slide, ctx, theme);
