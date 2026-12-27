@@ -459,7 +459,8 @@ recolours the table.
 - **A table that names no style** is drawn as "No Style, Table Grid": a black
   1 pt line on every side its cells leave open. The export therefore names
   "No Style, No Grid" for a table without a style. Our exports up to 0.7.3 named none; a
-  file without `docProps/app.xml` is taken for one and gets no grid.
+  file with neither `docProps/app.xml` nor `ppt/presProps.xml` (Google Slides
+  writes only the second) is taken for one and gets no grid.
 - **Text** of a cell falls back to the master's `otherStyle` alone. The
   presentation's `defaultTextStyle`, which text boxes use, does not reach it:
   bold, size and font set there leave tables as they are.

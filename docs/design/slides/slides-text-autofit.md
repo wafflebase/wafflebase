@@ -194,7 +194,7 @@ its stored sizes, even if our layout of it is taller. Nothing has to be cleared
 on an edit, whoever makes it, and undo restores the saved look. Choosing the
 autofit mode in the editor does clear it. Our own export states
 `fontScale="100000"` for text still at its saved scale. In a file of ours
-without it (no `docProps/app.xml`) nothing was fitted, and the text is live.
+without it (neither `docProps/app.xml` nor `ppt/presProps.xml`) nothing was fitted, and the text is live.
 
 Once edited or squeezed, the text is fitted live, by PowerPoint's rules where
 the corpus shows them:

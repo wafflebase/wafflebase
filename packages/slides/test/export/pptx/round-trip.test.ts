@@ -118,7 +118,8 @@ describe('PPTX round-trip (model equivalence)', () => {
       return table.data.rows[0].cells[0].style.border;
     };
     expect(await borders()).toBeUndefined();
-    zip.file('docProps/app.xml', '<Properties/>');
+    // Google Slides writes this one only.
+    zip.file('ppt/presProps.xml', '<p:presentationPr/>');
     expect(await borders()).toBeDefined();
   });
 

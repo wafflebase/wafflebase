@@ -164,8 +164,8 @@ export interface SlideParseContext {
   /** Resolves the pictures of `tableStyles`, a part with its own rels. */
   tableStyleImages?: ImageParseContext;
   /**
-   * The file has no `docProps/app.xml`, which Office always writes and our own
-   * exporter never has. Its tables named no style up to 0.7.3, and text that
+   * The file has neither `docProps/app.xml` nor `ppt/presProps.xml`. Office
+   * writes both, Google Slides the second, our own exporter none. Its tables named no style up to 0.7.3, and text that
    * shrinks is at its full size unless it states a `fontScale`.
    */
   ownExport?: boolean;

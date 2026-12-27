@@ -4,7 +4,8 @@ import { paintLayout, renderRun } from '../../src/view/paint-layout';
 import { computeLayout } from '../../src/view/layout';
 import type { LayoutLine, LayoutRun } from '../../src/view/layout';
 import { createBlock } from '../../src/model/types';
-import type { Inline } from '../../src/model/types';
+import type { Block, BlockMarker, Inline, InlineStyle } from '../../src/model/types';
+import { listMarkerFont } from '../../src/view/list-marker';
 import { ptToPx, Theme } from '../../src/view/theme';
 import { stubMeasurer } from './_stub-measurer';
 
@@ -457,6 +458,35 @@ describe('renderRun tab leader', () => {
     renderRun(ctx, tab(), 100, 0, 20, 15);
     renderRun(ctx, tab('dot'), 100, 0, 20, 15);
     expect(painted).toEqual([['.....', 115]]);
+  });
+});
+
+describe('paintLayout marker font', () => {
+  const fontOf = (marker: BlockMarker, over: Partial<Block>, style: InlineStyle = {}) => {
+    const block: Block = {
+      ...createBlock('list-item'), listLevel: 0, marker, inlines: [{ text: 'word', style }], ...over,
+    };
+    const { layout } = computeLayout([block], stubMeasurer(), 400);
+    const { ctx } = makeBaselineCtx();
+    const fonts: Record<string, string> = {};
+    ctx.fillText = (text: string) => void (fonts[text] = ctx.font);
+    paintLayout(ctx, layout, 0, 0, {});
+    return Object.entries(fonts).find(([text]) => !text.startsWith('word'))![1];
+  };
+
+  it('is bold and italic for the number of such text, never for a bullet', () => {
+    const style = { bold: true, italic: true };
+    expect(fontOf({ numbering: 'arabicPeriod' }, { listKind: 'ordered' }, style)).toMatch(/italic.*bold/);
+    expect(fontOf({ char: '-' }, { listKind: 'unordered' }, style)).not.toMatch(/italic|bold/);
+  });
+
+  it('has its own family and size, and a Latin stand-in before the Korean one', () => {
+    const bullet = fontOf({ char: '\u25cf', fontFamily: 'Verdana', fontSize: 30 }, { listKind: 'unordered' });
+    expect(bullet).toContain('40px');
+    expect(bullet).toMatch(/Verdana.*,.*Noto Sans KR/);
+    expect(bullet).toContain(listMarkerFont({
+      ...createBlock('list-item'), listKind: 'unordered', marker: { char: '\u25cf', fontFamily: 'Verdana' },
+    }).family);
   });
 });
 

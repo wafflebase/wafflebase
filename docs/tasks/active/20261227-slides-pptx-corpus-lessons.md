@@ -30,9 +30,12 @@
   saved drawing as something else. Look at the page before chasing its score.
 - Self-review round 1: one blocking finding, fixed. The grid of tables that
   name no style also reached our own older exports, which never named one; they
-  are told apart by the missing `docProps/app.xml`. A default changed on import
+  are told apart by two missing parts. With `docProps/app.xml` alone, Google
+  Slides files were taken for ours too: re-scoring the corpus showed it. A default changed on import
   has to be checked against files we wrote ourselves.
 - An independent reviewer then found seven more, which the lenses had not:
   our own shrinking text came back unfitted after export and import, and
   numbering, bar charts and pie labels of native content had changed. A change
   meant for imported files needs one test with content that is not imported.
+- Self-review round 2: one blocking finding, a missing test of the marker's own
+  font on the canvas, added.
