@@ -1007,13 +1007,17 @@ describe('render_preview SVG renderer', () => {
         inlines: [],
         style: {},
         tableData: {
-          columnWidths: [1],
+          columnWidths: [0.5, 0.5],
           rows: [
             {
               cells: [
                 {
                   blocks: [para('Cell'), red],
                   style: { backgroundColor: '#000000' },
+                },
+                {
+                  blocks: [para('Functional')],
+                  style: { backgroundColor: 'rgb(0, 0, 0)' },
                 },
               ],
             },
@@ -1033,6 +1037,7 @@ describe('render_preview SVG renderer', () => {
       );
       expect(fills).toEqual({
         Cell: '#ffffff',
+        Functional: '#ffffff',
         Red: '#ff0000',
         Shaded: '#ffffff',
         Pasted: '#ffffff',
@@ -1042,7 +1047,7 @@ describe('render_preview SVG renderer', () => {
       // The preview paints a stored #000000 in its ink color.
       expect(
         svg!.match(/<rect [^>]*fill="#(000000|1a1a1a)"[^>]*>/g),
-      ).toHaveLength(4);
+      ).toHaveLength(5);
       expect(svg!.match(/fill-opacity="0.25"/g)).toHaveLength(1);
     });
 

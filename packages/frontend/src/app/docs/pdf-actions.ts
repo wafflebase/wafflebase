@@ -42,7 +42,9 @@ export async function exportPdfAndDownload(
   const twins = new Set([...familiesOf(doc, regionsOf(doc).flatMap(([, region]) => region.blocks))].map(metricTwin).filter((name) => name !== undefined));
   await Promise.all([...twins].map(async (twin) => {
     await ensureFontLink(twin);
-    await document.fonts?.load(`16px "${twin}"`).catch(() => []);
+    // Bold is a file of its own, with its own widths.
+    await Promise.all(["400", "700"].map((weight) =>
+      document.fonts?.load(`${weight} 16px "${twin}"`).catch(() => [])));
   }));
   // PdfExporter no longer falls back to an approximate measurer when the
   // browser canvas probe fails — every caller must supply one explicitly.

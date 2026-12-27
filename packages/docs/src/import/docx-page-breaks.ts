@@ -31,6 +31,23 @@ export function pageBreakBlock(): Block {
   return { id: generateBlockId(), type: 'page-break', inlines: [], style: { ...DEFAULT_BLOCK_STYLE } };
 }
 
+/** Where in `inlines` what follows the first `count` page breaks goes; splits an inline there. */
+export function indexAfterBreaks(inlines: Inline[], count: number): number {
+  let left = count;
+  for (let i = 0; left > 0 && i < inlines.length; i++) {
+    const { text, style } = inlines[i];
+    for (let at = text.indexOf(PAGE_BREAK_CHAR); at >= 0; at = text.indexOf(PAGE_BREAK_CHAR, at + 1)) {
+      if (--left > 0) continue;
+      if (at + 1 < text.length) {
+        inlines.splice(i, 1, { text: text.slice(0, at + 1), style }, { text: text.slice(at + 1), style: { ...style } });
+      }
+      return i + 1;
+    }
+  }
+  // With no break to go before, it follows what is there.
+  return count === 0 && inlines.some(({ text }) => text.includes(PAGE_BREAK_CHAR)) ? 0 : inlines.length;
+}
+
 const BREAKS = new RegExp(`([${PAGE_BREAK_CHAR}${COLUMN_BREAK_CHAR}])`);
 
 /**

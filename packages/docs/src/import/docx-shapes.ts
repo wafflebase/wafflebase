@@ -35,8 +35,8 @@ const MAX_DEPTH = 16;
 /** What a paragraph's shapes become. */
 export interface Diagram {
   image: ImageData;
-  /** The paragraph goes on, on the next page, after the drawing rather than before it. */
-  breakAfter: boolean;
+  /** How many page breaks of the paragraph come before the drawing. */
+  breaksBefore: number;
   place: Place;
 }
 
@@ -277,7 +277,11 @@ function textItems(shape: Shape, content: Element, styles: DocxStyles, color: st
     if (text.trim() && y + pitch * 0.8 <= shape.height) {
       const x = item.align === 'center' ? left + room / 2 : item.align === 'right' ? left + room : left;
       const [[, px, py]] = transformPath([['M', x, y + pitch * 0.8]], shape.matrix) as [readonly ['M', number, number]];
-      items.push({ path: [], text: { ...item, x: px, y: py, text } });
+      // A word wider than its shape runs over the edge; the picture has room for it.
+      const wide = textEms(text) * item.size * 1.3;
+      const from = px - (item.align === 'center' ? wide / 2 : item.align === 'right' ? wide : 0);
+      const path: HwpPathOp[] = wide > room ? [['M', from, py], ['L', from + wide, py]] : [];
+      items.push({ path, text: { ...item, x: px, y: py, text } });
     }
     y += pitch;
   }
@@ -288,12 +292,13 @@ function textItems(shape: Shape, content: Element, styles: DocxStyles, color: st
 
 /**
  * `wp:anchor`s of the paragraph's own runs, back to front; `undefined` when
- * the paragraph holds more than drawings and a page break before or after.
+ * the paragraph holds more than drawings, all on one side of its page breaks
+ * or between two of them.
  */
-function anchorsOf(pEl: Element, styles: DocxStyles): { anchors: Element[]; breakAfter: boolean } | undefined {
+function anchorsOf(pEl: Element, styles: DocxStyles): { anchors: Element[]; breaksBefore: number } | undefined {
   const anchors: Element[] = [];
   let breakAfter = false;
-  let breakBefore = false;
+  let breaksBefore = 0;
   const { runBase } = styles.paragraph(childNamed(pEl, 'pPr'));
   let shown = true;
   const visit = (el: Element, depth: number): void => {
@@ -313,16 +318,14 @@ function anchorsOf(pEl: Element, styles: DocxStyles): { anchors: Element[]; brea
       anchors.push(el);
     } else if (name === 'br' && wAttr(el, 'type') === 'page') {
       if (anchors.length > 0) breakAfter = true;
-      else breakBefore = true;
-      // The picture goes before or after all breaks, not between two.
-      if (breakBefore && breakAfter) shown = false;
+      else breaksBefore += 1;
     }
     else if (['inline', 'pict', 'object', 'br'].includes(name) || (name === 't' && (el.textContent ?? '').trim())) shown = false;
     else for (const child of childElements(el)) visit(child, depth + 1);
   };
   visit(pEl, 0);
   if (!shown || anchors.length === 0) return undefined;
-  return { anchors: anchors.sort((a, b) => num(a, 'relativeHeight') - num(b, 'relativeHeight')), breakAfter };
+  return { anchors: anchors.sort((a, b) => num(a, 'relativeHeight') - num(b, 'relativeHeight')), breaksBefore };
 }
 
 interface Drawing {
@@ -333,7 +336,7 @@ interface Drawing {
   y: number;
   /** All of it lies over the text. */
   over: boolean;
-  breakAfter: boolean;
+  breaksBefore: number;
 }
 
 /** What the shapes of a paragraph draw, if they are a diagram. */
@@ -384,7 +387,7 @@ function drawingOf(pEl: Element, styles: DocxStyles, theme: Theme, floats: DocxF
       const [xx, xy, , yx, yy] = shape.matrix;
       if (xx <= 0 || yy <= 0 || Math.abs(xy) > xx * 0.01 || Math.abs(yx) > yy * 0.01) return undefined;
       // The picture has room for the whole shape, painted or not.
-      items.push(...text.items.map((item) => ({ ...item, path })));
+      items.push(...text.items.map((item) => ({ ...item, path: [...path, ...item.path] })));
       texts.push(text.text);
     } else if (fill || stroke) bare++;
   }
@@ -397,7 +400,7 @@ function drawingOf(pEl: Element, styles: DocxStyles, theme: Theme, floats: DocxF
     for (const op of path) for (let i = 1; i + 1 < op.length; i += 2) { xs.push(op[i] as number); ys.push(op[i + 1] as number); }
   }
   const low = (values: number[]) => values.reduce((a, b) => Math.min(a, b), Infinity) / UNITS_PER_PX;
-  return { items, text: texts.join('\n'), x: low(xs), y: low(ys), over, breakAfter: own.breakAfter };
+  return { items, text: texts.join('\n'), x: low(xs), y: low(ys), over, breaksBefore: own.breaksBefore };
 }
 
 /** Draw and upload every diagram among the block elements of the body. */
@@ -440,7 +443,7 @@ export async function loadDiagrams(
     const scale = parts.floats.fit(el, width, height);
     const shown = { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
     out.set(el, {
-      breakAfter: drawing.breakAfter,
+      breaksBefore: drawing.breaksBefore,
       image: { src, ...shown, ...(drawing.text && { alt: drawing.text }) },
       place: { x: drawing.x, y: drawing.y, onPage: false, wrap: 'over', floats: drawing.over && scale === 1, ...shown },
     });

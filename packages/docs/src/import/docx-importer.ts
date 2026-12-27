@@ -12,7 +12,7 @@ import {
 import { emusToPx, twipsToPx } from './units.js';
 import { DocxNumbering, applyListLabels, type ListLabel } from './docx-numbering.js';
 import { DocxNotes, NOTE_KINDS, type NoteKind } from './docx-notes.js';
-import { columnBreakBlock, isBlank, isColumnBreak, pageBreakBlock, sectionEndedBy, sectionsEndingPage, splitAtPageBreaks } from './docx-page-breaks.js';
+import { columnBreakBlock, indexAfterBreaks, isBlank, isColumnBreak, pageBreakBlock, sectionEndedBy, sectionsEndingPage, splitAtPageBreaks } from './docx-page-breaks.js';
 import { columnTable, flattened, hasSpanningBox, pageSection, readSections, type DocxSection } from './docx-columns.js';
 import type { PageSize } from './docx-drawings.js';
 import { estimateHeight } from './docx-estimate.js';
@@ -633,8 +633,7 @@ export class DocxImporter {
     if (diagram) {
       part.floats?.addPicture(diagram.image, diagram.place);
       const drawn = { text: '\uFFFC', style: { image: diagram.image } };
-      if (diagram.breakAfter) resolvedInlines.unshift(drawn);
-      else resolvedInlines.push(drawn);
+      resolvedInlines.splice(indexAfterBreaks(resolvedInlines, diagram.breaksBefore), 0, drawn);
     }
 
     // Ensure the paragraph always has at least one inline so downstream

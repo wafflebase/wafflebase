@@ -68,17 +68,22 @@ describe('DOCX import: diagrams', () => {
 
   it('leaves alone what one level picture cannot show', async () => {
     const pict = '<w:r><w:pict><v:shape xmlns:v="urn:schemas-microsoft-com:vml"><v:imagedata r:id="r1" xmlns:r="x"/></v:shape></w:pict></w:r>';
-    const br = '<w:r><w:br w:type="page"/></w:r>';
     const turned = anchor(300, 10, 100, 60, shape('rect', xfrm(0, 0, 100, 60, 'rot="5400000"'), FILL, p(t('Turned'))));
-    for (const body of [FLOW + at(300, 10, 100, 60, 'rect', FILL, p(t('x') + pict)), br + FLOW + br, FLOW + turned]) {
+    for (const body of [FLOW + at(300, 10, 100, 60, 'rect', FILL, p(t('x') + pict)), FLOW + turned]) {
       expect((await load(p(body))).convertImage).not.toHaveBeenCalled();
     }
-    expect((await load(p(br + FLOW))).convertImage).toHaveBeenCalled();
   });
 
   it('has room for a label without a line or fill', async () => {
     const { blocks } = await load(p(FLOW + at(400, 10, 100, 60, 'rect', '<a:noFill/>', p(t('label')))));
     expect(blocks[0].inlines.at(-1)!.style.image!.width).toBeCloseTo(450, -1);
+  });
+
+  it('has room for a word wider than its shape', async () => {
+    const wide = async (word: string) => (await load(p(FLOW + at(400, 10, 100, 60, 'rect', FILL, p(t(word)))))).blocks[0].inlines.at(-1)!.style.image!.width;
+    expect(await wide('label')).toBeCloseTo(450, -1);
+    // 24 letters of 11pt are over 160px wide.
+    expect(await wide('n'.repeat(24))).toBeGreaterThan(510);
   });
 
   it('draws the members of a group where the group puts them, turned', async () => {
@@ -108,6 +113,10 @@ describe('DOCX import: diagrams', () => {
     const shown = async (body: string) => (await load(body)).blocks.map((b) => (b.type === 'page-break' ? '---' : b.inlines[0].style.image ? 'pic' : b.inlines[0].text));
     expect(await shown(p(FLOW + br) + p(t('after')))).toEqual(['pic', '---', 'after']);
     expect(await shown(p(br + FLOW) + p(t('after')))).toEqual(['---', 'pic', 'after']);
+    expect(await shown(p(br + FLOW + br) + p(t('after')))).toEqual(['---', 'pic', '---', 'after']);
+    expect(await shown(p(br + br + FLOW + br) + p(t('after')))).toEqual(['---', '---', 'pic', '---', 'after']);
+    const oneRun = '<w:r><w:br w:type="page"/><w:br w:type="page"/></w:r>';
+    expect(await shown(p(oneRun + FLOW + oneRun) + p(t('after')))).toEqual(['---', '---', 'pic', '---', '---', 'after']);
     expect((await load(p(FLOW + br + FLOW))).convertImage).not.toHaveBeenCalled();
   });
 
