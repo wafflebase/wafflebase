@@ -691,7 +691,7 @@ export class DocxImporter {
       const derived: number[] = [];
       DocxImporter.deriveColWidthsFromCells(tblEl, derived);
       if (derived.length === colWidthsRaw.length && derived.every((w) => w > 1)) {
-        colWidthsRaw.splice(0, derived.length, ...derived);
+        derived.forEach((width, i) => { colWidthsRaw[i] = width; });
         validGrid = true;
       }
     }
@@ -949,7 +949,7 @@ export class DocxImporter {
       validGrid = derived.every((w) => w > 1);
     }
 
-    const tableData: TableData = { rows, columnWidths };
+    const tableData: TableData = { rows, columnWidths, cellLayout: 'word' };
     if (hasRowHeight) tableData.rowHeights = rowHeights;
     if (keepTogether) tableData.keepTogether = true;
 

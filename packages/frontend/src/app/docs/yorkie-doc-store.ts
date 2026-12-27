@@ -46,6 +46,7 @@ import {
   MARKER_ATTRS,
   serializeMarkerAttrs,
   parseBlockStyleAttrs,
+  parseCellLayout,
   parseMarkerAttrs,
   serializeMarginFromEdgeAttrs,
   parseMarginFromEdgeAttr,
@@ -421,7 +422,7 @@ function buildBlockNode(block: Block, depth: number): ElementNode {
         type: 'table',
         ...serializeTableAttrs(block.tableData.columnWidths, block.tableData.rowHeights),
         ...(block.tableData.keepTogether ? { keepTogether: 'true' } : {}),
-        ...(block.tableData.cellLayout === 'hwp' ? { cellLayout: 'hwp' } : {}),
+        ...(parseCellLayout(block.tableData.cellLayout) && { cellLayout: block.tableData.cellLayout }),
         ...serializeBlockStyle(block.style),
       },
       children:
@@ -664,7 +665,7 @@ function treeNodeToBlock(node: TreeNode, depth = 0): Block {
         columnWidths: cols,
         ...(rowHeights ? { rowHeights } : {}),
         ...(attrs.keepTogether === 'true' ? { keepTogether: true } : {}),
-        ...(attrs.cellLayout === 'hwp' ? { cellLayout: 'hwp' as const } : {}),
+        ...(parseCellLayout(attrs.cellLayout) && { cellLayout: parseCellLayout(attrs.cellLayout) }),
       },
     };
   }

@@ -358,10 +358,8 @@ export function computeTableLayout(
   const numCols = columnWidths.length;
   const numRows = rows.length;
   const hwpCells = tableData.cellLayout === 'hwp';
-  // Only the DOCX import stores vertical cell padding, and Word's rows are as
-  // low as their content.
-  const wordRows = !hwpCells
-    && rows.some((row) => row.cells.some((cell) => cell.style?.paddingY !== undefined));
+  // Word's rows are as low as their content.
+  const wordRows = tableData.cellLayout === 'word';
 
   // 1. Convert column width ratios to pixel widths
   const columnPixelWidths = columnWidths.map((ratio) => ratio * contentWidth);

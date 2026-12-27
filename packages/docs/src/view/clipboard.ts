@@ -8,7 +8,7 @@ import { readRunExtras, RUN_EXTRAS } from '../model/run-extras.js';
 // keeps a payload from inventing a level.
 import { normalizeListLevel } from '../model/list-level.js';
 import { isListNumbering, normalizeListStart } from '../model/list-numbering.js';
-import { BLOCK_STYLE_FLAGS } from '../model/crdt-attrs.js';
+import { BLOCK_STYLE_FLAGS, parseCellLayout } from '../model/crdt-attrs.js';
 import { readDefaultTab, readTabStops } from '../model/tab-stops.js';
 // The bands the CRDT read boundaries apply to the same fields. This
 // sanitizer is the other *producer* of them, so it has to agree: a value it
@@ -380,7 +380,8 @@ function sanitizeTableData(value: unknown, depth: number): TableData | undefined
   for (let c = 0; c < cols; c++) columnWidths.push(asNumber(rawWidths[c]) ?? 1 / cols);
   const table: TableData = { rows, columnWidths };
   if (value.keepTogether === true) table.keepTogether = true;
-  if (value.cellLayout === 'hwp') table.cellLayout = 'hwp';
+  const cellLayout = parseCellLayout(value.cellLayout);
+  if (cellLayout) table.cellLayout = cellLayout;
   if (Array.isArray(value.rowHeights)) {
     const rawHeights = value.rowHeights as unknown[];
     // Banded, not merely finite: a stored row height is the one the paginator

@@ -141,8 +141,9 @@ describe('vertical cell padding', () => {
     small.style.lineHeightPt = 7.5; // 10 px
     const data = table([small], 2);
     data.rows[1].cells[0].blocks = [small];
-    expect(lay(data).rowHeights).toEqual([20, 20]);
     for (const row of data.rows) row.cells[0].style.paddingY = 0;
+    expect(lay(data).rowHeights).toEqual([20, 20]);
+    data.cellLayout = 'word';
     expect(lay(data).rowHeights).toEqual([10, 10]);
     data.rowHeights = [undefined, 14];
     expect(lay(data).rowHeights).toEqual([10, 14]);
@@ -154,6 +155,7 @@ describe('vertical cell padding', () => {
     data.rows[0].cells[0].style.paddingY = 0;
     data.rows[1].cells[0].colSpan = 0;
     data.rowHeights = [40, 40];
+    data.cellLayout = 'word';
     expect(lay(data).rowHeights).toEqual([40, 40]);
   });
 

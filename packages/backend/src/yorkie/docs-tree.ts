@@ -36,6 +36,7 @@ import {
   docsTreeToDocument,
   type DocsTreeNode,
   MAX_TABLE_NESTING_DEPTH,
+  parseCellLayout,
   serializeCropAttrs,
   serializeBlockStyleAttrs,
   serializeMarkerAttrs,
@@ -181,7 +182,8 @@ export function buildBlockNode(block: DocsBlock, depth: number): ElementNode {
         .join(',');
     }
     if (block.tableData.keepTogether) tableAttrs.keepTogether = 'true';
-    if (block.tableData.cellLayout === 'hwp') tableAttrs.cellLayout = 'hwp';
+    const cellLayout = parseCellLayout(block.tableData.cellLayout);
+    if (cellLayout) tableAttrs.cellLayout = cellLayout;
     return {
       type: 'block',
       attributes: tableAttrs,

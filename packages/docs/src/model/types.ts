@@ -778,6 +778,9 @@ export interface TableRow {
   cantSplit?: boolean;
 }
 
+/** Whose rules size the cells of an imported table; see `TableData.cellLayout`. */
+export type CellLayout = 'hwp' | 'word';
+
 export interface TableData {
   rows: TableRow[];
   columnWidths: number[];
@@ -796,8 +799,11 @@ export interface TableData {
    * the line-spacing gap below its text, and a merged cell that is not
    * top-aligned does not grow its spanned rows one line at a time (it is
    * painted centred across them). See docs/design/docs/docs-tables.md.
+   *
+   * `'word'` (set by the DOCX importer) makes rows as low as their content,
+   * and counts stored row heights before merged cells spread theirs.
    */
-  cellLayout?: 'hwp';
+  cellLayout?: CellLayout;
 }
 
 export interface CellAddress {

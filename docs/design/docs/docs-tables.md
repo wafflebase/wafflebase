@@ -79,7 +79,7 @@ interface TableData {
   columnWidths: number[];              // Proportional ratios (0–1), sum = 1.0
   rowHeights?: (number | undefined)[]; // Optional per-row pixel heights (row resize)
   keepTogether?: boolean;              // Never split across pages when it fits one
-  cellLayout?: 'hwp';                  // Hangul cell metrics (HWP import only)
+  cellLayout?: 'hwp' | 'word';         // Whose rules size the cells (imports only)
 }
 
 interface TableRow {
@@ -175,7 +175,7 @@ doc (root)
 - `cols` — comma-separated proportional widths (`"0.5,0.5"`).
 - `rowHeights` — comma-separated pixel heights, empty for auto.
 - `keepTogether` — `"true"` when set; absent otherwise.
-- `cellLayout` — `"hwp"` when set; absent otherwise.
+- `cellLayout` — `"hwp"` or `"word"` when set; absent otherwise.
 
 **Row-level attributes** (on each `row` node):
 - `cantSplit` — `"true"` when set; absent otherwise.
@@ -341,10 +341,9 @@ Hangul's, whose stored row heights are its own layout results:
 - A merged cell that is not top-aligned is painted centred across its
   span, so step 5c no longer grows its spanned rows line by line.
 
-Editor-authored and DOCX tables keep the editor's rules, but for a table with
-a stored `paddingY`, which only the DOCX import writes: its rows are as low as
-their content, and stored heights count before merged cells spread theirs, as
-in Word.
+`cellLayout: 'word'` (set only by the DOCX importer) makes rows as low as their
+content, and counts stored heights before merged cells spread theirs. All other
+tables, DOCX ones imported before it included, keep the editor's rules.
 
 ### Line placement
 

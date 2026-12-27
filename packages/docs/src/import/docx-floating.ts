@@ -13,7 +13,7 @@ import {
 } from '../model/types.js';
 import { LINE_EM, emPx, estimateHeight, lineSpans } from './docx-estimate.js';
 import { sectionEndedBy } from './docx-page-breaks.js';
-import { childElements, childNamed, intOr, wAttr, W } from './docx-xml.js';
+import { childElements, childNamed, intOr, own, wAttr, W } from './docx-xml.js';
 import { emusToPx, twipsToPx } from './units.js';
 
 /** Objects placed per document, and paragraphs looked at around each: the file is untrusted. */
@@ -135,14 +135,14 @@ function placeOf(anchor: Element, area: Area): Place | undefined {
     margin: [0, area.marginWidth],
     page: [-area.left, area.pageWidth],
   };
-  const span = spans[h?.getAttribute('relativeFrom') ?? ''];
+  const span = own(spans, h?.getAttribute('relativeFrom'));
   if (!width || !height || width < 0 || height < 0 || !span) return undefined;
   const align = childNamed(h, 'align')?.textContent?.trim();
   const offset = px(childNamed(h, 'posOffset')?.textContent);
   const x = align === 'left' ? 0 : align === 'center' ? (span[1] - width) / 2 : align === 'right' ? span[1] - width : offset;
   const y = px(childNamed(v, 'posOffset')?.textContent);
   const from = v?.getAttribute('relativeFrom') ?? '';
-  const base = { paragraph: 0, line: 0, page: 0, margin: area.top }[from];
+  const base = own({ paragraph: 0, line: 0, page: 0, margin: area.top }, from);
   if (x === undefined || y === undefined || base === undefined) return undefined;
   const wraps = childElements(anchor).find((el) => el.localName.startsWith('wrap'))?.localName;
   const wrap = wraps === 'wrapTopAndBottom' ? 'none'

@@ -9,7 +9,7 @@ import { textEms } from './docx-estimate.js';
 import type { DocxFloats, Place } from './docx-floating.js';
 import { parseParagraph } from './docx-parser.js';
 import type { DocxStyles } from './docx-styles.js';
-import { childElements, childNamed, intOr, wAttr, W } from './docx-xml.js';
+import { childElements, childNamed, intOr, wAttr, W, own } from './docx-xml.js';
 import {
   composeMatrix, countPoints, ellipsePath, linePath, polygonPath, rectPath, transformPath,
   type Matrix, type Point,
@@ -78,10 +78,10 @@ class Theme {
     if (!el) return undefined;
     let hex = el.getAttribute(el.localName === 'sysClr' ? 'lastClr' : 'val') ?? '';
     if (el.localName === 'schemeClr') {
-      const name = SCHEME[hex] ?? hex;
-      const own = childElements(childNamed(this.scheme, name))[0];
-      hex = own?.getAttribute('lastClr') ?? own?.getAttribute('val') ?? FALLBACK[name] ?? '808080';
-    } else if (el.localName === 'prstClr') hex = { black: '000000', white: 'FFFFFF', red: 'FF0000' }[hex] ?? '808080';
+      const name = own(SCHEME, hex) ?? hex;
+      const entry = childElements(childNamed(this.scheme, name))[0];
+      hex = entry?.getAttribute('lastClr') ?? entry?.getAttribute('val') ?? own(FALLBACK, name) ?? '808080';
+    } else if (el.localName === 'prstClr') hex = own({ black: '000000', white: 'FFFFFF', red: 'FF0000' }, hex) ?? '808080';
     if (!/^[0-9a-f]{6}$/i.test(hex)) return undefined;
     let rgb = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
     for (const mod of childElements(el)) {
@@ -213,9 +213,9 @@ function strokeOf(props: Element | null, style: Element | null, theme: Theme): H
   const color = theme.fill(ln) ?? (index > 0 ? theme.color(ref) : undefined);
   if (!color) return undefined;
   const width = (ln?.hasAttribute('w') ? num(ln, 'w') : theme.lineWidth(index)) / EMU;
-  const stroke: HwpShapeStroke = { color, width, lineType: DASHES[childNamed(ln, 'prstDash')?.getAttribute('val') ?? ''] ?? 'solid' };
+  const stroke: HwpShapeStroke = { color, width, lineType: own(DASHES, childNamed(ln, 'prstDash')?.getAttribute('val')) ?? 'solid' };
   const head = (name: string): HwpArrowHead | undefined => {
-    const kind = HEADS[childNamed(ln, name)?.getAttribute('type') ?? ''];
+    const kind = own(HEADS, childNamed(ln, name)?.getAttribute('type'));
     return kind && { style: kind, filled: true, size: 4 };
   };
   const [start, end] = [head('headEnd'), head('tailEnd')];

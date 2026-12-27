@@ -79,6 +79,9 @@ const MAX_ROW_PAGE_SPAN = 200;
 /** Most lines a `keepNext` paragraph moves whole; a longer one splits instead. */
 const MAX_KEPT_LINES = 3;
 
+/** Most paragraphs a `keepNext` chain is followed for: it is walked once per block of it. */
+const MAX_KEPT_BLOCKS = 200;
+
 /**
  * Height from the top of block `index` that has to share a page: the lines its
  * paragraph may not split after and, for `keepNext`, the start of what follows.
@@ -101,10 +104,13 @@ function heightKeptWith(blocks: LayoutBlock[], index: number, pageHeight: number
     return lines.slice(0, count).reduce((sum, line) => sum + line.height, 0);
   };
   const { style, type } = blocks[index].block;
+  // One endless page keeps everything together.
+  if (!Number.isFinite(pageHeight)) return 0;
   if (type === 'page-break' || !(style.keepNext || style.keepLines || style.widowControl)) return 0;
 
   let height = 0;
-  for (let i = index; i < blocks.length && height <= pageHeight; i++) {
+  const end = Math.min(blocks.length, index + MAX_KEPT_BLOCKS);
+  for (let i = index; i < end && height <= pageHeight; i++) {
     const { block, lines, spacing } = blocks[i];
     const next = blocks[i + 1];
     const whole = block.style.keepNext && lines.length <= MAX_KEPT_LINES

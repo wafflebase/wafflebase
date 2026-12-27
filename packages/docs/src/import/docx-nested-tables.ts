@@ -14,6 +14,7 @@ export function layoutRow(columns: { width: number; blocks: Block[] }[]): Block 
     style: { ...DEFAULT_BLOCK_STYLE },
     tableData: {
       columnWidths: columns.map((column) => column.width / total),
+      cellLayout: 'word',
       rows: [{
         cells: columns.map(({ blocks }) => ({
           blocks: blocks.length > 0 ? blocks : [createBlock()],

@@ -1,5 +1,6 @@
 import yorkie, { Document as YorkieDocument, Tree } from '@yorkie-js/sdk';
 import {
+  createTableBlock,
   DEFAULT_BLOCK_STYLE,
   DEFAULT_HEADER_MARGIN_FROM_EDGE,
   MAX_TABLE_NESTING_DEPTH,
@@ -79,6 +80,19 @@ describe('docs-tree', () => {
     expect(
       readDocsRoot(doc.getRoot()).blocks[0].inlines[0].style.image,
     ).toEqual(image);
+  });
+
+  it('keeps whose rules size the cells of a table', () => {
+    const original = makeDoc();
+    const table = createTableBlock(1, 1);
+    table.tableData!.cellLayout = 'word';
+    original.blocks.push(table);
+
+    doc.update((root) => writeDocsRoot(root, original));
+
+    expect(
+      readDocsRoot(doc.getRoot()).blocks.at(-1)!.tableData!.cellLayout,
+    ).toBe('word');
   });
 
   it('replaces existing tree content on subsequent writes', () => {

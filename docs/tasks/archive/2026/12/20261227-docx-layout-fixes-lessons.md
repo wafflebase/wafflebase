@@ -30,3 +30,7 @@
 - Round 1: four blocking findings, three fixed (clipped indented tables, two
   height estimators, untested column resizing), one disputed.
 - Round 2: the dispute was rejected, rightly; fixed. Other lenses passed.
+- Round 3 (the last): four blocking findings, all right and fixed after it: an
+  unbounded `keepNext` walk, file attributes as keys of plain objects, a test
+  that did not reach the bound it named, and Word's row heights keyed on a
+  field other writers set too (now `cellLayout: 'word'`).

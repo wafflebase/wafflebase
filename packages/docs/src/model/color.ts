@@ -160,7 +160,7 @@ const DARK_FILL_LUMA = 62;
 function opaqueLuma(c: StoredColor | undefined): number | undefined {
   const color = defaultColorResolver(c);
   const hex = toRgbHexColor(color);
-  if (!hex || /^\s*(rgba\(.*,\s*(0?\.\d+|\d?\d(\.\d+)?%)\s*\)|#[0-9a-f]{6}(?!ff)[0-9a-f]{2})\s*$/i.test(color!)) {
+  if (!hex || /^\s*(rgba\(.*,\s*(0?\.\d+|\d?\d(\.\d+)?%)\s*\)|#?[0-9a-f]{6}(?!ff)[0-9a-f]{2})\s*$/i.test(color!)) {
     return undefined;
   }
   const [r, g, b] = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));

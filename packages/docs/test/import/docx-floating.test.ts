@@ -195,9 +195,27 @@ describe('DOCX import: placing text boxes', () => {
       .toEqual([[[['[pic]'], ['name', 'address']]], 'text']);
   });
 
-  it('bounds the work on a file of nothing but floating boxes', async () => {
-    const many = p(box({ x: 0, y: 0, w: 100, h: 100000 }, p(t('x'))) + t('a')).repeat(300);
-    expect(await load(many)).toHaveLength(600);
+  it('leaves what floats past the first 2000 where it is anchored', async () => {
+    const one = p(picture({ x: 0, y: 0, w: 100, h: 100 }) + t('a'));
+    const blocks = await load(one.repeat(2001));
+    const inPlace = blocks.filter((b) => b.inlines.length > 1);
+    expect(inPlace.map(show)).toEqual(['[pic]a']);
+    expect(blocks[blocks.length - 1]).toBe(inPlace[0]);
+  });
+
+  it('moves a table past 300 paragraphs at most', async () => {
+    const blocks = await load(table('T', 'w:vertAnchor="text" w:tblpY="150000"') + p(t('a')).repeat(400));
+    expect(blocks.findIndex((b) => b.type === 'table')).toBe(300);
+  });
+
+  it('takes no place from the names every object has', async () => {
+    for (const name of ['constructor', 'toString', '__proto__']) {
+      for (const from of [{ fromV: name }, { fromH: name }]) {
+        const [block] = await load(p(picture({ x: 5, y: 5, w: 100, h: 100, ...from }) + t('a')));
+        expect(show(block)).toBe('[pic]a');
+        expect(block.style.marginTop).toBe(0);
+      }
+    }
   });
 });
 

@@ -37,3 +37,8 @@ export function intOr<T>(raw: string | null, fallback: T): number | T {
 export function isOn(el: Element | null): boolean {
   return !!el && !['0', 'false', 'off'].includes(wAttr(el, 'val') ?? '');
 }
+
+/** `table[key]` for a key from the file: `constructor` and the like are not in it. */
+export function own<T>(table: Record<string, T>, key: string | null | undefined): T | undefined {
+  return key != null && Object.prototype.hasOwnProperty.call(table, key) ? table[key] : undefined;
+}

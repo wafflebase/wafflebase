@@ -39,7 +39,7 @@ import type {
   TableRow,
 } from './types.js';
 import { BORDER_LINE_STYLES } from './types.js';
-import { parseBlockStyleAttrs, parseMarginFromEdgeAttr, parseMarkerAttrs } from './crdt-attrs.js';
+import { parseBlockStyleAttrs, parseCellLayout, parseMarginFromEdgeAttr, parseMarkerAttrs } from './crdt-attrs.js';
 import { normalizeListLevel } from './list-level.js';
 import { normalizeRowHeight } from './row-height.js';
 import {
@@ -274,7 +274,7 @@ export function treeNodeToBlock(node: DocsTreeNode, depth = 0): Block {
         columnWidths: cols,
         ...(rowHeights ? { rowHeights } : {}),
         ...(attrs.keepTogether === 'true' ? { keepTogether: true } : {}),
-        ...(attrs.cellLayout === 'hwp' ? { cellLayout: 'hwp' as const } : {}),
+        ...(parseCellLayout(attrs.cellLayout) && { cellLayout: parseCellLayout(attrs.cellLayout) }),
       },
     };
   }

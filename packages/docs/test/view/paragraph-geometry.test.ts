@@ -72,6 +72,22 @@ describe('paragraphs kept together', () => {
     expect(pages([lines(2), ...many]).map((page) => Object.keys(page).length)).toEqual([3, 5]);
   });
 
+  it('does not follow a long chain once per paragraph of it', () => {
+    // On one endless page, or in lines of next to no height, the height of the
+    // page never ends the walk.
+    const layout = lay([para('a', { keepNext: true })]);
+    let reads = 0;
+    const one = layout.blocks[0];
+    const block = { ...one.block, get style() { reads++; return { ...one.block.style, keepNext: true }; } };
+    const line = { ...one.lines[0], height: 0.001 };
+    const blocks = Array.from({ length: 3000 }, () => ({ ...one, block, lines: [line] }));
+    for (const continuous of [false, true]) {
+      reads = 0;
+      paginateLayout({ ...layout, blocks }, setup, { continuous });
+      expect(reads).toBeLessThan(3000 * 1000);
+    }
+  });
+
   it('does not end a page on one line of a cell either', () => {
     const table = createTableBlock(1, 1);
     const cell = table.tableData!.rows[0].cells[0];

@@ -12,6 +12,7 @@
  * Pure data-model code: no DOM, no Yorkie import. Exported from both the
  * browser (`src/index.ts`) and Node (`src/node.ts`) entries.
  */
+import type { CellLayout } from './types.js';
 import {
   DEFAULT_BLOCK_STYLE,
   DEFAULT_HEADER_MARGIN_FROM_EDGE,
@@ -53,6 +54,11 @@ export const BLOCK_STYLE_NUMERIC_FIELDS = [
   'marginLeft',
   'marginRight',
 ] as const;
+
+/** A stored or pasted `TableData.cellLayout`; `undefined` for one not known here. */
+export function parseCellLayout(raw: unknown): CellLayout | undefined {
+  return raw === 'hwp' || raw === 'word' ? raw : undefined;
+}
 
 /** The on/off block-style fields persisted as Tree attributes; absent is off. */
 export const BLOCK_STYLE_FLAGS = ['breakCjk', 'namedFontLines', 'widowControl', 'keepNext', 'keepLines'] as const;

@@ -317,6 +317,7 @@ describe('collectTableRenderRanges — split fragment + follow-up rows', () => {
     rows[1].cells[0].blocks = column([10, 20, 20], [0, 10, 0]);
     rows[1].cells[1].blocks = column([10, 20, 20, 20], [0, 0, 0, 0]);
     for (const cell of rows[1].cells) cell.style.paddingY = 0;
+    block.tableData!.cellLayout = 'word';
     const { layout } = computeLayout(
       [block], stubMeasurer(7), width - left - right, undefined, undefined, undefined, undefined, DOCS_LAYOUT_OPTIONS,
     );

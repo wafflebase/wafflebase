@@ -3749,11 +3749,13 @@ describe('YorkieDocStore', () => {
       expect(plain.tableData!.rows[0].cantSplit).toBeUndefined();
     });
 
-    it('round-trips the Hangul cellLayout flag', () => {
-      const flagged = writeTable((table) => {
-        table.tableData!.cellLayout = 'hwp';
-      });
-      expect(flagged.tableData!.cellLayout).toBe('hwp');
+    it('round-trips whose rules size the cells', () => {
+      for (const cellLayout of ['hwp', 'word'] as const) {
+        const flagged = writeTable((table) => {
+          table.tableData!.cellLayout = cellLayout;
+        });
+        expect(flagged.tableData!.cellLayout).toBe(cellLayout);
+      }
       expect(writeTable(() => {}).tableData!.cellLayout).toBeUndefined();
     });
 
