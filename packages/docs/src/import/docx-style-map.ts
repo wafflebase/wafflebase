@@ -94,7 +94,9 @@ export function mapRunProperties(rPr: Element): InlineStyle {
   }
 
   const shd = getW(rPr, 'shd');
-  if (shd && !style.backgroundColor) {
+  // Word writes invisible marks as shaded runs of no size.
+  const sizeless = sz !== null && parseInt(getWAttr(sz, 'val') ?? '', 10) === 0;
+  if (shd && !style.backgroundColor && !sizeless) {
     const fill = shadeColor(shd);
     if (fill) style.backgroundColor = fill;
   }

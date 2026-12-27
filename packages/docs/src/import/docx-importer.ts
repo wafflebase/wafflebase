@@ -14,6 +14,8 @@ import { DocxNumbering, applyListLabels, type ListLabel } from './docx-numbering
 import { DocxNotes, NOTE_KINDS, type NoteKind } from './docx-notes.js';
 import { pageBreakBlock, sectionEndedBy, sectionsEndingPage, splitAtPageBreaks } from './docx-page-breaks.js';
 import type { PageSize } from './docx-drawings.js';
+import { DocxFloats } from './docx-floating.js';
+import { loadDiagrams, type Diagram } from './docx-shapes.js';
 import { DocxStyles } from './docx-styles.js';
 import { activeHeaderFooterIds, wordPartPath } from './docx-header-footer.js';
 import { childNamed, isOn } from './docx-xml.js';
@@ -79,6 +81,10 @@ interface PartContext {
   /** Paragraphs Word does not show at all; `finishBlocks` takes them out. */
   hidden: Set<Block>;
   pageBreakBefore: Set<Block>;
+  /** Set for the body: what floats there is placed once all blocks are known. */
+  floats?: DocxFloats;
+  /** Paragraphs of the body that are a drawing of shapes. */
+  diagrams?: Map<Element, Diagram>;
   /** Set for the body and the notes, the parts that can refer to notes. */
   notes?: DocxNotes;
   /** Number of the note being converted. */
@@ -184,10 +190,11 @@ export class DocxImporter {
     const read = async (path: string) => zip.file(path)?.async('string');
     const themePath = [...rels.values()].find((rel) => rel.type === 'theme')?.target ?? 'theme/theme1.xml';
     const settings = await read('word/settings.xml');
+    const theme = await read(wordPartPath(themePath));
     const shared = {
       styles: new DocxStyles({
         styles: await read('word/styles.xml'),
-        theme: await read(wordPartPath(themePath)),
+        theme,
         settings,
       }),
       numberingXml: await read('word/numbering.xml'),
@@ -210,6 +217,15 @@ export class DocxImporter {
       ],
     );
     const part: PartContext = { ...DocxImporter.partContext(shared, imageUrls, rels), notes };
+    part.floats = new DocxFloats(DocxImporter.blockChildElements(body), parsePageSetup);
+    if (imageUploader) {
+      part.diagrams = await loadDiagrams(
+        DocxImporter.blockChildElements(body),
+        { styles: shared.styles, theme, floats: part.floats },
+        // Not in the progress count, which is of the pictures in the file.
+        { convertImage: options.convertImage, upload: imageUploader, onSkipped: options.onImageSkipped },
+      );
+    }
 
     // Walk body children
     const blocks: Block[] = [];
@@ -240,6 +256,7 @@ export class DocxImporter {
       }
     }
     DocxImporter.finishBlocks(blocks, part, false);
+    part.floats.place(blocks);
     blocks.push(...await DocxImporter.convertNotes(notes, noteParts));
     // Leave the caret somewhere to land after a trailing break.
     if (blocks[blocks.length - 1]?.type === 'page-break') blocks.push(createBlock());
@@ -404,18 +421,22 @@ export class DocxImporter {
         if (uploaded) {
           const width = ref && ref.cx > 0 ? Math.max(1, Math.round(emusToPx(ref.cx))) : uploaded.width;
           const height = ref && ref.cy > 0 ? Math.max(1, Math.round(emusToPx(ref.cy))) : uploaded.height;
-          resolvedInlines.push({
-            text: inline.text,
-            style: {
-              ...inline.style,
-              image: { src: uploaded.src, width, height },
-            },
-          });
+          const image = { src: uploaded.src, width, height };
+          part.floats?.addPicture(image, ref?.anchor);
+          resolvedInlines.push({ text: inline.text, style: { ...inline.style, image } });
         }
         // else: drop the pending inline (no uploader or rId not in scope).
         continue;
       }
       resolvedInlines.push(inline);
+    }
+
+    const diagram = part.diagrams?.get(pEl);
+    if (diagram) {
+      part.floats?.addPicture(diagram.image, diagram.place);
+      const drawn = { text: '\uFFFC', style: { image: diagram.image } };
+      if (diagram.breakAfter) resolvedInlines.unshift(drawn);
+      else resolvedInlines.push(drawn);
     }
 
     // Ensure the paragraph always has at least one inline so downstream
@@ -439,7 +460,9 @@ export class DocxImporter {
       const label = parsed.numberingRef && part.numbering.next(parsed.numberingRef);
       if (label) part.labels.set(block, label);
     }
-    return [block, ...parsed.textBoxes.flatMap((box) => DocxImporter.convertTextBox(box, part, depth + 1))];
+    const boxes = (diagram ? [] : parsed.textBoxes).map((content) => ({ content, blocks: DocxImporter.convertTextBox(content, part, depth + 1) }));
+    part.floats?.add(pEl, block, boxes);
+    return [block, ...boxes.flatMap((box) => box.blocks)];
   }
 
   /** The blocks of a `<w:txbxContent>`; none when it holds nothing to see. */
@@ -765,13 +788,15 @@ export class DocxImporter {
     if (hasRowHeight) tableData.rowHeights = rowHeights;
     if (keepTogether) tableData.keepTogether = true;
 
-    return {
+    const block: Block = {
       id: generateBlockId(),
       type: 'table',
       inlines: [],
       style: { ...DEFAULT_BLOCK_STYLE },
       tableData,
     };
+    part.floats?.add(tblEl, block);
+    return block;
   }
 
   /**

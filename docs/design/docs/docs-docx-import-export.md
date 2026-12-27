@@ -373,7 +373,8 @@ order; the document model has no floating objects to put it in.
 
 - A floating picture becomes an inline one at its anchor, at its own size (in a
   group, scaled with the group). Layout already fits a picture to the line, so
-  the importer does not cap its width. Position and text wrapping are lost.
+  the importer does not cap its width. `import/docx-floating.ts` then moves it
+  near its place, see below.
 - Left out: Word's picture watermarks, and pictures behind the text that cover
   at least half the page both ways. Inline, such a background would push the
   text that belongs on it off the page. Smaller pictures behind the text stay,
@@ -386,6 +387,23 @@ order; the document model has no floating objects to put it in.
   (`MAX_TABLE_NESTING_DEPTH`).
 - Word stores a shape twice in `mc:AlternateContent`. Only the first copy with
   text or a picture is read, for uploads as well.
+
+`DocxFloats` places the floating tables, pictures and text boxes of the body
+once its blocks are converted. It estimates paragraph heights and line widths
+to find the paragraph an object is drawn at. A picture or box with free room
+beside that text shares a borderless one-row table with it; otherwise it goes
+on a line of its own, aligned or indented to its place. Objects drawn over the
+text (`wrapNone`) take the room of the blank paragraphs they cover. Nothing
+moves across a page or section break, past a table, or when its place is not
+clear, and headers, footers and table cells are left alone.
+
+`import/docx-shapes.ts` draws a diagram as one picture: three or more shapes
+anchored to a paragraph with no text of its own, at least two of them without
+text. It builds an EMF, as the Hangul importer does, for the injected
+`convertImage` to rasterize, and keeps the shapes' text as the picture's `alt`.
+Without a converter, or past the Hangul importer's drawing limits, the diagram
+counts as a skipped image and its text boxes import as above. A shape it does
+not know, a picture or a table in the diagram leaves the paragraph as it was.
 
 ### 2.3 Style Mapping
 
@@ -641,6 +659,8 @@ packages/docs/src/
     docx-importer.ts            # Main importer entry point
     docx-parser.ts              # XML parsing utilities
     docx-drawings.ts            # Pictures and text boxes of a run
+    docx-floating.ts            # Place of floating tables, pictures and boxes
+    docx-shapes.ts              # Diagrams of shapes, drawn as one picture
     docx-header-footer.ts       # Which header and footer parts to show
     docx-notes.ts               # Footnotes and endnotes
     docx-page-breaks.ts         # Page breaks and sections

@@ -16,8 +16,8 @@ const MC = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
 /** Elements entered below a drawing; groups nest, and the file is untrusted. */
 const MAX_DRAWING_DEPTH = 64;
 
-/** An image placement parsed from a run: rId + EMU extent (0 = natural size). */
-export type ImageRef = { rId: string; cx: number; cy: number };
+/** An image placement parsed from a run: rId, EMU extent (0 = natural size), `wp:anchor` if it floats on its own. */
+export type ImageRef = { rId: string; cx: number; cy: number; anchor?: Element };
 
 export type Drawn = { image: ImageRef } | { textBox: Element };
 
@@ -35,6 +35,7 @@ interface Frame {
   scale?: { x: number; y: number };
   behind: boolean;
   watermark: boolean;
+  anchor?: Element;
 }
 
 /**
@@ -83,6 +84,7 @@ function drawingFrame(el: Element): Frame {
     cy: extent?.y ?? 0,
     behind: ['1', 'true'].includes(el.getAttribute('behindDoc') ?? ''),
     watermark: isWatermark(childNamed(el, 'docPr')?.getAttribute('name') ?? null),
+    ...(el.localName === 'anchor' && { anchor: el }),
   };
 }
 
@@ -95,7 +97,7 @@ function groupedFrame(props: Element, frame: Frame): Frame {
   if (props.localName !== 'grpSpPr') return { ...frame, cx: own.cx, cy: own.cy };
   const inner = sizeOf(childNamed(xfrm, 'chExt'), 'cx', 'cy') ?? ext;
   const scale = inner ? { x: ratio(own.cx, inner.x), y: ratio(own.cy, inner.y) } : { x: 1, y: 1 };
-  return { ...frame, cx: own.cx, cy: own.cy, scale };
+  return { ...frame, cx: own.cx, cy: own.cy, scale, anchor: undefined };
 }
 
 /** The frame of a VML shape or group, sized by its CSS. */
@@ -177,7 +179,7 @@ export function drawingsIn(root: Element, page?: PageSize): Drawn[] {
     if (ns === WP && (name === 'inline' || name === 'anchor')) frame = drawingFrame(el);
     else if (ns === V && name !== 'imagedata' && el.getAttribute('style')) frame = vmlFrame(el, outer);
     // A canvas draws its shapes at their own size.
-    else if (name === 'wpc') frame = { ...outer, scale: { x: 1, y: 1 } };
+    else if (name === 'wpc') frame = { ...outer, scale: { x: 1, y: 1 }, anchor: undefined };
     else {
       const props = childElements(el).find((child) => child.localName === 'spPr' || child.localName === 'grpSpPr');
       if (props) frame = groupedFrame(props, outer);
@@ -185,7 +187,7 @@ export function drawingsIn(root: Element, page?: PageSize): Drawn[] {
 
     const idName = ns === A && name === 'blip' ? 'embed' : ns === V && name === 'imagedata' ? 'id' : undefined;
     const rId = idName && (el.getAttributeNS(R_NS, idName) || el.getAttribute(`r:${idName}`));
-    if (rId && !isBackground(frame, page)) out.push({ image: { rId, cx: frame.cx, cy: frame.cy } });
+    if (rId && !isBackground(frame, page)) out.push({ image: { rId, cx: frame.cx, cy: frame.cy, anchor: frame.anchor } });
     for (const child of childElements(el)) visit(child, frame, depth + 1);
   };
   visit(root, { cx: 0, cy: 0, behind: false, watermark: false }, 0);

@@ -12,7 +12,7 @@
  * Logical units are HWPUNIT (device = 72000 units per 254 mm), so the
  * metafile's frame is the drawing's displayed size and nothing is rescaled.
  */
-import type { HwpArrowHead, HwpDrawItem, HwpLineType, HwpPathOp, HwpShapeStroke } from './ir.js';
+import type { HwpArrowHead, HwpDrawItem, HwpDrawText, HwpLineType, HwpPathOp, HwpShapeStroke } from './ir.js';
 
 const HWPUNIT_PER_PX = 75;
 /** Thinnest line Hangul draws (and the painter's 1 px floor), half of it. */
@@ -40,11 +40,13 @@ interface Box {
  * `undefined` when nothing would be drawn or the coordinates are unusable.
  */
 export function drawingToEmf(items: readonly HwpDrawItem[], frame?: { width: number; height: number }): DrawingEmf | undefined {
-  const painted = items.flatMap(withArrowHeads).filter((it) => it.path.length > 0 && (it.fill || it.stroke));
+  const painted = items.flatMap(withArrowHeads).filter((it) => it.text || (it.path.length > 0 && (it.fill || it.stroke)));
   if (painted.length === 0) return undefined;
 
   let box: Box | undefined;
   for (const item of painted) {
+    // How wide text comes out is not known here; what it is drawn in is.
+    if (item.text) continue;
     const pad = item.stroke ? Math.max(item.stroke.width / 2, MIN_HALF_LINE) : 0;
     const b = pathBounds(item.path);
     if (!b) return undefined;
@@ -66,6 +68,10 @@ export function drawingToEmf(items: readonly HwpDrawItem[], frame?: { width: num
   for (const item of painted) {
     const tx = (x: number) => Math.round(x - left);
     const ty = (y: number) => Math.round(y - top);
+    if (item.text) {
+      writeText(w, item.text, tx(item.text.x), ty(item.text.y));
+      continue;
+    }
     if (item.stroke) {
       w.record(95, penRecord(item.stroke));
       w.record(37, [1]);
@@ -252,6 +258,24 @@ function penRecord(stroke: HwpShapeStroke): number[] {
   const entries = (dash ?? []).map((m) => Math.max(1, Math.round(m * width)));
   // ih, offBmi, cbBmi, offBits, cbBits, style, width, brushStyle(BS_SOLID), color, hatch, numEntries, entries…
   return [1, 0, 0, 0, 0, style, width, 0, colorRef(stroke.color), 0, entries.length, ...entries];
+}
+
+/** Two UTF-16 units a word, padded to `words`. */
+function utf16Words(text: string, words = Math.ceil(text.length / 2)): number[] {
+  return Array.from({ length: words }, (_, i) => (text.charCodeAt(i * 2) || 0) | ((text.charCodeAt(i * 2 + 1) || 0) << 16));
+}
+
+/** One line of text on its baseline, in a font of its own (handle 1). */
+function writeText(w: EmfWriter, line: HwpDrawText, x: number, y: number): void {
+  // EXTCREATEFONTINDIRECTW: ih, height, width, escapement, orientation, weight, flags, precision, face.
+  w.record(82, [1, -Math.round(line.size), 0, 0, 0, line.bold ? 700 : 400, line.italic ? 1 : 0, 0, ...utf16Words((line.font ?? '').slice(0, 31), 16)]);
+  w.record(37, [1]);
+  w.record(18, [1]); // SETBKMODE: TRANSPARENT
+  w.record(24, [colorRef(line.color)]);
+  w.record(22, [24 | { left: 0, right: 2, center: 6 }[line.align]]); // SETTEXTALIGN: baseline
+  // EXTTEXTOUTW: bounds, graphics mode, scale, reference point, length, offsets, no rectangle.
+  w.record(84, [0, 0, 0, 0, 1, 0, 0, x, y, line.text.length, 76, 0, 0, 0, 0, 0, 0, ...utf16Words(line.text)]);
+  w.record(40, [1]);
 }
 
 class EmfWriter {
