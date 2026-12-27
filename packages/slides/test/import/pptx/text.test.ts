@@ -65,6 +65,22 @@ describe('parseTextBody — runs', () => {
     expect(inline.style.href).toBe('https://yorkie.dev/');
   });
 
+  it('gives the bullet of a link the fill below the link color', () => {
+    const rels = new Map<string, PptxRel>([['rId7', { type: 'hyperlink', target: 'https://yorkie.dev/', external: true }]]);
+    const markerColor = (fill: string, bullet = ''): unknown => {
+      const t = txBody(`<a:txBody><a:bodyPr/><a:p><a:pPr>${bullet}<a:buChar char="–"/></a:pPr><a:r><a:rPr>${fill}
+        <a:hlinkClick xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rId7"/>
+        </a:rPr><a:t>yorkie</a:t></a:r></a:p></a:txBody>`);
+      const [block] = parseTextBody(t, { rels, report: new ImportReport() });
+      expect(block.inlines[0].style.color).toEqual({ kind: 'role', role: 'hyperlink' });
+      return block.marker?.color;
+    };
+    const red = '<a:solidFill><a:srgbClr val="FF0000"/></a:solidFill>';
+    expect(markerColor(red)).toEqual({ kind: 'srgb', value: '#FF0000' });
+    expect(markerColor('')).toEqual({ kind: 'role', role: 'text' });
+    expect(markerColor(red, '<a:buClr><a:srgbClr val="00FF00"/></a:buClr>')).toEqual({ kind: 'srgb', value: '#00FF00' });
+  });
+
   it('drops unsafe schemes and internal-slide rels', () => {
     const xssTxt = txBody(`<a:txBody><a:bodyPr/><a:p><a:r>
       <a:rPr><a:hlinkClick xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rId1"/></a:rPr>

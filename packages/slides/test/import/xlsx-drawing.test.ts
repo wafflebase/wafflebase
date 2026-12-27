@@ -183,6 +183,7 @@ describe('parseXlsxDrawingObject', () => {
       kind: 'gradient',
       type: 'linear',
       angle: Math.PI / 2,
+      blend: 'bell',
       stops: [
         { pos: 0, color: srgb('#5B9BD5') },
         { pos: 1, color: srgb(resolveColor({ kind: 'role', role: 'accent2', lumMod: 0.75 }, OFFICE)) },

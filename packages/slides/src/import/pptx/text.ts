@@ -112,9 +112,8 @@ const TAB_ALIGN = new Map<string | undefined, TabAlign>([
 
 /**
  * Map the `<a:bodyPr>` autofit child to an AutofitMode. normAutofit's
- * fontScale is still baked into run sizes by `parseTextBody` (keeping
- * imported decks visually identical); this only tags the mode so the
- * live engine re-engages once the user edits the box.
+ * fontScale is baked into run sizes by `parseTextBody`; the live engine
+ * takes over once the text is edited (`TextBody.autofitSaved`).
  */
 export function detectAutofitMode(txBody: Element): AutofitMode {
   const bodyPr = child(txBody, 'bodyPr');
@@ -122,6 +121,23 @@ export function detectAutofitMode(txBody: Element): AutofitMode {
   if (child(bodyPr, 'normAutofit')) return 'shrink';
   if (child(bodyPr, 'spAutoFit')) return 'grow';
   return 'none';
+}
+
+/** Least font scale PowerPoint's autofit goes to: titles stay near their size. */
+const TITLE_MIN_SCALE = 0.9;
+const TEXT_MIN_SCALE = 0.25;
+
+/** The font scale PowerPoint saved in the body itself, which `parseTextBody` bakes in. */
+function savedFontScale(txBody: Element): number {
+  const bodyPr = child(txBody, 'bodyPr');
+  const autofit = bodyPr && child(bodyPr, 'normAutofit');
+  const raw = autofit && attrInt(autofit, 'fontScale');
+  return raw != null && raw > 0 ? raw / 100_000 : 1;
+}
+
+/** How far a shrinking body may go below its saved scale once it is edited. */
+export function detectAutofitMin(txBody: Element, title: boolean): number {
+  return Math.min(1, (title ? TITLE_MIN_SCALE : TEXT_MIN_SCALE) / savedFontScale(txBody));
 }
 
 /**
@@ -206,6 +222,12 @@ function parseSpacingPx(spc: Element | undefined, fontSize: number): number | un
     : undefined;
 }
 
+/** Whether the space above a body's first paragraph shows. PowerPoint leaves it out by default. */
+export function showsEdgeSpacing(txBody: Element): boolean {
+  const bodyPr = child(txBody, 'bodyPr');
+  return bodyPr !== undefined && attrBool(bodyPr, 'spcFirstLastPara') === true;
+}
+
 /**
  * Read `<a:bodyPr lIns/tIns/rIns/bIns>` and convert EMU → deck-canvas px via
  * the per-axis scale (horizontal insets use `sx`, vertical use `sy`), exactly
@@ -258,17 +280,13 @@ export function defaultBodyInset(scale: { sx: number; sy: number }): {
  * gap" section.
  */
 export function parseTextBody(txBody: Element, ctx: TextParseContext): Block[] {
-  let fontScale = 1;
+  const fontScale = savedFontScale(txBody);
+  if (fontScale !== 1) ctx.report.textBoxesPreScaled += 1;
   let lineReduction = 0;
   const bodyPr = child(txBody, 'bodyPr');
   if (bodyPr) {
     const autofit = child(bodyPr, 'normAutofit');
     if (autofit) {
-      const raw = attrInt(autofit, 'fontScale');
-      if (raw != null && raw > 0 && raw !== 100_000) {
-        fontScale = raw / 100_000;
-        ctx.report.textBoxesPreScaled += 1;
-      }
       lineReduction = Math.min(1, Math.max(0, (attrInt(autofit, 'lnSpcReduction') ?? 0) / 100_000));
     }
   }
@@ -285,6 +303,18 @@ export function parseTextBody(txBody: Element, ctx: TextParseContext): Block[] {
   return paragraphs.map((p) => parseParagraph(p, fontScale, lineReduction, ctx, levelDefaults));
 }
 
+const HANGUL = /[\u1100-\u11FF\u3130-\u318F\uAC00-\uD7FF]/;
+const HANGING_MARK = /[).,;）．，；。、]/;
+
+/** A run of `p` is marked as Korean, or none says what language it is in. */
+function isKorean(p: Element): boolean {
+  const runs = [...children(p, 'r'), ...children(p, 'fld')];
+  const marked = (runs.length ? runs.map((r) => child(r, 'rPr')) : [child(p, 'endParaRPr')])
+    .flatMap((rPr) => (rPr ? [attr(rPr, 'lang'), attr(rPr, 'altLang')] : []))
+    .filter((lang) => lang);
+  return !marked.length || marked.some((lang) => /^ko\b/i.test(lang!));
+}
+
 function parseParagraph(
   p: Element,
   fontScale: number,
@@ -299,14 +329,7 @@ function parseParagraph(
   const inherited = levelDefaults(level);
   const pPr = mergeProps([ownPPr, inherited]);
   const runDefaults = inherited && child(inherited, 'defRPr');
-  const defaultSize = runDefaults && attrInt(runDefaults, 'sz');
-  const { style, list, marker, buBlip } = parseParagraphProperties(
-    pPr,
-    level,
-    (defaultSize != null ? defaultSize / 100 : (ctx.defaultFontSize ?? 18)) * fontScale,
-    lineReduction,
-    ctx,
-  );
+  const { style, list, marker, buBlip } = parseParagraphProperties(pPr, level, lineReduction, ctx);
   const runStyle = (rPr: Element | undefined, text = ''): InlineStyle =>
     parseRunStyle(rPr, runDefaults, fontScale, ctx, text);
 
@@ -369,6 +392,31 @@ function parseParagraph(
     inlines.push({ text: '', style });
   }
 
+  // PowerPoint heeds these two in text marked as Korean only: a deck that marks
+  // its Korean `en-US` breaks inside words whatever they say. Nearly every
+  // paragraph has them, so only those keep them whose text they can matter to.
+  if (pPr && isKorean(p)) {
+    const text = inlines.map((i) => i.text).join('');
+    if (attrBool(pPr, 'latinLnBrk') === false && (!text || HANGUL.test(text))) style.keepWords = true;
+    if (attrBool(pPr, 'hangingPunct') && (!text || HANGING_MARK.test(text))) style.hangPunct = true;
+  }
+
+  // The line a trailing break opens holds the paragraph mark only.
+  if (inlines[inlines.length - 1].text === '\n') {
+    const { fontSize: mark } = runStyle(child(p, 'endParaRPr'));
+    if (mark !== undefined) style.markFontSize = mark;
+  }
+
+  // Paragraph spacing — `<a:spcBef>`/`<a:spcAft>` map to the block's top /
+  // bottom margins. A percentage is of the paragraph's own text, not of the
+  // size its level inherits.
+  const sizes = inlines.flatMap((i) => i.style.fontSize ?? []);
+  const fontSize = sizes.length ? Math.max(...sizes) : 18 * fontScale;
+  const before = parseSpacingPx(pPr && child(pPr, 'spcBef'), fontSize);
+  if (before != null) style.marginTop = before;
+  const after = parseSpacingPx(pPr && child(pPr, 'spcAft'), fontSize);
+  if (after != null) style.marginBottom = after;
+
   // Every master states a default tab distance, so it is only worth keeping
   // on a paragraph that has a tab to lay out.
   const tabbed = inlines.some((i) => i.text.includes('\t'));
@@ -400,11 +448,30 @@ function parseParagraph(
   // Marker style is only meaningful on list-items. Persist it only when
   // the paragraph is a list so non-list blocks don't carry a dead field
   // through Yorkie/snapshots.
-  if (list && marker) {
-    block.marker = marker;
-    if (buBlip) ctx.pictures?.push({ marker, buBlip });
+  // The link color is for the link's text only; the bullet keeps the fill below it.
+  const linked = list && !marker?.color && isLinkColored(inlines[0].style);
+  const listMarker = linked
+    ? { ...marker, color: colorBelowLink(p, runDefaults, ctx) ?? { kind: 'role' as const, role: 'text' as const } }
+    : marker;
+  if (list && listMarker) {
+    block.marker = listMarker;
+    if (buBlip) ctx.pictures?.push({ marker: listMarker, buBlip });
   }
   return block;
+}
+
+function isLinkColored({ href, color }: InlineStyle): boolean {
+  return href !== undefined && typeof color === 'object' && color.kind === 'role' && color.role === 'hyperlink';
+}
+
+/** The color the first run of `p` would have if it were no link. */
+function colorBelowLink(p: Element, runDefaults: Element | undefined, ctx: TextParseContext): InlineStyle['color'] {
+  const run = [...children(p, 'r'), ...children(p, 'fld')][0];
+  const rPr = run && (child(run, 'rPr')?.cloneNode(true) as Element | undefined);
+  const link = rPr && child(rPr, 'hlinkClick');
+  if (link) rPr.removeChild(link);
+  // Read a second time, so nothing is counted or uploaded again.
+  return parseRunStyle(rPr, runDefaults, 1, { ...ctx, report: new ImportReport(), pictures: undefined }).color;
 }
 
 /** PPTX bullet config extracted from `<a:pPr>`. */
@@ -416,7 +483,6 @@ interface ListInfo {
 function parseParagraphProperties(
   pPr: Element | undefined,
   level: number,
-  fontSize: number,
   lineReduction: number,
   ctx: TextParseContext,
 ): {
@@ -468,18 +534,11 @@ function parseParagraphProperties(
     // Hundredths of a point. `lineHeight` keeps the single-spacing default,
     // which is what the paragraph falls back to if the pitch is cleared.
     const pts = child(lnSpc, 'spcPts');
-    const exact = normalizeLineHeightPt((pts && attrInt(pts, 'val') || 0) / 100);
+    const pitch = pts && attrInt(pts, 'val');
+    // 0 puts every line in the same place. The model's 0 means "no pitch".
+    const exact = pitch != null && pitch >= 0 ? normalizeLineHeightPt(Math.max(1, pitch) / 100) : undefined;
     if (exact !== undefined) style.lineHeightPt = exact;
   }
-
-  // Paragraph spacing — `<a:spcBef>`/`<a:spcAft>` map to the block's top /
-  // bottom margins. Reading these is also what stops a source `spcAft="0"`
-  // from silently keeping the docs 8 px default. Absolute `<a:spcPts>` is the
-  // common form; `<a:spcPct>` (older Office masters) is a share of the line.
-  const before = parseSpacingPx(child(pPr, 'spcBef'), fontSize);
-  if (before != null) style.marginTop = before;
-  const after = parseSpacingPx(child(pPr, 'spcAft'), fontSize);
-  if (after != null) style.marginBottom = after;
 
   // Indent / left margin — PPTX values are in EMU; docs values are px.
   // We don't have the slide scale at parse time, so we approximate with
@@ -632,6 +691,9 @@ function parseRunStyle(
 ): InlineStyle {
   const style: InlineStyle = {};
   const rPr = mergeProps([own, inherited]);
+  // Pairs are kerned only where the file asks for it, from a size on.
+  const kern = rPr && attrInt(rPr, 'kern');
+  style.kerning = kern != null && kern >= 0 ? kern / 100 : 'none';
 
   // Apply the defaults first so an explicit `sz` / fill below overrides them.
   if (ctx.defaultFontSize != null) {

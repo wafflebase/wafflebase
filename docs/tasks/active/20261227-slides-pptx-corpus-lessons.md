@@ -11,3 +11,20 @@
   though sometimes stale or blank.
 - Fixing one bug can uncover the next: once fonts loaded, a duplicated bold part
   turned bold text regular. Repaint and look again after each fix.
+- Get the reference early. Saved heights and thumbnails suggested an autofit
+  floor; PowerPoint's pages showed it keeps the saved scale as it is.
+- A synthetic deck has to open in PowerPoint before it proves anything. Several
+  of ours are repaired with blank slides, or refused.
+- PowerPoint for the web replaces fonts too. Check `pdffonts` before calling a
+  width wrong.
+- The commit hook's timing and socket tests fail when other agents load the
+  machine. Run the named files alone before blaming the change.
+- A rule read off one deck is a guess. `latinLnBrk` held for 42 breaks in one
+  corpus and broke 26 lines in another: PowerPoint heeds it in text marked as
+  Korean only. Score a second, unrelated corpus before keeping a rule.
+- The comparison tool paints through the export path, which loads every font.
+  It could not show that the editor did not load a deck's catalog fonts.
+- With several agents in one tree, a score mixes their work. Ask each for its
+  change off and on in one snapshot, or a regression has no owner.
+- A reference can be wrong: PowerPoint for the web draws SmartArt without a
+  saved drawing as something else. Look at the page before chasing its score.

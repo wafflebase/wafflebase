@@ -1,5 +1,5 @@
 import type { Stroke } from '../../model/element';
-import { fillPaint, focusInsets, gradientAxis, gradientFocus, outlineLevels, PATTERN_PIXEL, patternBitmap } from '../../model/paint';
+import { blendedStops, fillPaint, focusInsets, followedGradient, gradientAxis, gradientFocus, outlineLevels, PATTERN_PIXEL, patternBitmap } from '../../model/paint';
 import { presetDashPattern, readDashes } from '../../model/stroke-dash';
 import { slideTheme, type Slide, type SlidesDocument } from '../../model/presentation';
 import {
@@ -18,9 +18,13 @@ export type PaintBox = { x?: number; y?: number; w: number; h: number; outline?:
 
 /**
  * What a `shape` gradient follows, in a box at the origin. `key` names the
- * geometry, for the cache. Left out for a rectangle, which needs none.
+ * geometry, for the cache. Left out for a rectangle, which needs none; `other`
+ * is a geometry it does not follow ({@link followedGradient}).
  */
-export type Outline = { path: Path2D; rule?: CanvasFillRule; key: () => string };
+export type Outline =
+  | { as: 'other' }
+  | { as: 'ellipse' | 'polygon'; path: Path2D; rule?: CanvasFillRule; key: () => string };
+type FollowedOutline = Extract<Outline, { path: Path2D }>;
 
 /**
  * Resolve a fill, stroke or cell color to a canvas `fillStyle` /
@@ -56,12 +60,11 @@ function gradientStyle(
   theme: Theme,
   box: PaintBox,
 ): CanvasGradient | CanvasPattern | undefined {
-  const { angle, stops } = gradient;
   if (gradient.type !== 'linear') return pathGradientStyle(ctx, gradient, theme, box);
-  const axis = gradientAxis(angle, box.w, box.h, box.x, box.y);
+  const axis = gradientAxis(gradient.angle, box.w, box.h, box.x, box.y);
   if (!axis) return undefined;
   const grad = ctx.createLinearGradient(axis.x1, axis.y1, axis.x2, axis.y2);
-  addStops(grad, stops, theme);
+  addStops(grad, blendedStops(gradient, theme), theme);
   return grad;
 }
 
@@ -79,10 +82,11 @@ function addStops(grad: CanvasGradient, stops: GradientStop[], theme: Theme, inn
 
 function pathGradientStyle(
   ctx: CanvasRenderingContext2D,
-  gradient: GradientFill,
+  stored: GradientFill,
   theme: Theme,
   { x = 0, y = 0, w, h, outline }: PaintBox,
 ): CanvasGradient | CanvasPattern | undefined {
+  const gradient = followedGradient(stored, outline?.as ?? 'rect');
   const f = gradientFocus(gradient, w, h, x, y);
   if (!f) return undefined;
   if (gradient.type === 'radial') {
@@ -98,7 +102,7 @@ function pathGradientStyle(
   const insets = { l: w > 0 ? l : 0, r: w > 0 ? r : 0, t: h > 0 ? t : 0, b: h > 0 ? b : 0 };
   const margins = [tileMargin(w, h), tileMargin(h, w)] as const;
   const colors = gradient.stops.map((s) => `${s.pos}:${resolveColor(s.color, theme)}`);
-  const follow = gradient.type === 'shape' ? outline : undefined;
+  const follow = gradient.type === 'shape' && outline && 'path' in outline ? outline : undefined;
   const kind = follow ? `${w}x${h} ${follow.key()}` : 'rect';
   const tile = cachedTile([kind, ...margins, ...Object.values(insets), ...colors].join('|'), () =>
     follow
@@ -182,7 +186,7 @@ const OUTLINE_BLEED = 2;
  * would pile up the opacity of translucent stops.
  */
 function outlineGradientTile(
-  { path, rule }: Outline,
+  { path, rule }: FollowedOutline,
   gradient: GradientFill,
   margins: readonly [number, number],
   theme: Theme,
@@ -358,6 +362,18 @@ export function dashArray(
   return (pattern ?? []).map((n, i) => (i % 2 ? n + capped : Math.max(0, n - capped)) * w);
 }
 
+/** The color of a line around `box`. A `shape` gradient is a circle around the line, whatever it outlines. */
+export function strokePaint(
+  ctx: CanvasRenderingContext2D,
+  { color, width }: Pick<Stroke, 'color' | 'width'>,
+  theme: Theme,
+  { x = 0, y = 0, w, h, outline }: PaintBox,
+): string | CanvasGradient | CanvasPattern {
+  const paint = typeof color === 'string' ? undefined : fillPaint(color);
+  if (paint?.kind !== 'gradient' || paint.type !== 'shape') return resolveFillStyle(ctx, color, theme, w, h, x, y, outline);
+  return resolveFillStyle(ctx, color, theme, w + width, h + width, x - width / 2, y - width / 2, { as: 'other' });
+}
+
 /**
  * Point `ctx` at a stroke: color, width, cap, join and dash. `box` is what
  * a gradient outline spans: the outlined shape's own box. `join` is the
@@ -372,7 +388,7 @@ export function applyStroke(
   box: PaintBox,
   join: CanvasLineJoin = 'miter',
 ): void {
-  ctx.strokeStyle = resolveFillStyle(ctx, stroke.color, theme, box.w, box.h, box.x, box.y, box.outline);
+  ctx.strokeStyle = strokePaint(ctx, stroke, theme, box);
   ctx.lineWidth = stroke.width;
   ctx.lineJoin = stroke.join ?? join;
   ctx.lineCap = stroke.cap ?? 'butt';

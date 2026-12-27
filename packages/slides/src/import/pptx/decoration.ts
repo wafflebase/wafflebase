@@ -1,4 +1,5 @@
-import type { Element as SlideElement } from '../../model/element';
+import type { Element as SlideElement, Frame } from '../../model/element';
+import type { Fill } from '../../model/theme';
 import type { ClrMap } from './color';
 import type { ImageParseContext } from './image';
 import type { Inheritance } from './inherit';
@@ -13,6 +14,8 @@ export interface DecorationContext {
   clrMap: ClrMap;
   inherit: Inheritance;
   theme?: ThemePart;
+  /** What `useBgFill` shapes show; see `backgroundFill`. */
+  backgroundFill?: (frame: Frame) => Fill;
 }
 
 /**
@@ -40,6 +43,7 @@ export async function parseDecoration(
     inherit: ctx.inherit,
     ...themeContext(ctx.theme),
     rasterizeSvg: ctx.imageCtx.rasterizeSvg,
+    backgroundFill: ctx.backgroundFill,
     skipPlaceholders: true,
   });
 }

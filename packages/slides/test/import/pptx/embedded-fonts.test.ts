@@ -156,6 +156,18 @@ describe('importPptx embedded fonts', () => {
     expect(document.meta.fonts?.[0].weight).toBe('1 1000');
   });
 
+  it('lets bold text in a light or medium face be emboldened', async () => {
+    const { document } = await importPptx(
+      await deckWith(['Brand Light', 'Brand Medium', 'Plain'], [
+        { family: 'Brand Light', slots: { regular: buildEot(buildSfnt({ weight: 300 })) } },
+        { family: 'Brand Medium', slots: { regular: buildEot(buildSfnt()) } },
+        { family: 'Plain', slots: { regular: buildEot(buildSfnt({ weight: 500 })) } },
+      ]),
+      { uploadFont: uploader() },
+    );
+    expect(document.meta.fonts?.map((f) => f.weight)).toEqual([undefined, undefined, undefined]);
+  });
+
   it('marks an italic face in the regular slot as italic', async () => {
     const { document } = await importPptx(
       await deckWith(['Brand Italics'], [

@@ -41,6 +41,40 @@ describe('computeTableLayout', () => {
     expect(Array.from(rowY)).toEqual([0, 50, 120]);
   });
 
+  it('keeps room for the line of an empty paragraph, but none for a cell without one', () => {
+    const height = (text: string) =>
+      computeTableLayout(
+        data({
+          columnWidths: [100],
+          rows: [
+            {
+              height: 0,
+              cells: [
+                {
+                  body: {
+                    blocks: [
+                      {
+                        id: 'b',
+                        type: 'paragraph',
+                        inlines: [{ text, style: { fontSize: 24 } }],
+                        style: { ...DEFAULT_BLOCK_STYLE },
+                      },
+                    ],
+                  },
+                  style: {},
+                },
+              ],
+            },
+          ],
+        }),
+      ).rowH[0];
+    expect(height('')).toBeCloseTo(height('x'), 5);
+    const { rowH } = computeTableLayout(
+      data({ columnWidths: [100], rows: [{ height: 20, cells: [{ body: { blocks: [] }, style: {} }] }] }),
+    );
+    expect(rowH[0]).toBe(20);
+  });
+
   it('grows a row to fit a tall rowSpan=1 cell', () => {
     // Tiny declared height (4 px) forces auto-grow.
     const { rowH } = computeTableLayout(

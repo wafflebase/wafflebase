@@ -879,7 +879,10 @@ export class Gdi {
     const [px, py] = this.map(origin).split(' ');
     const [a, b, c, d] = this.matrix();
     const linear = turned ? ` matrix(${[a, b, c, d].map((v) => String(+v.toPrecision(8))).join(' ')} 0 0)` : '';
-    const angle = -font.escapement / 10;
+    // Counterclockwise in logical units, so clockwise where the page is mirrored.
+    // A world transform mirrors the text along with it.
+    const mirrored = !turned && a * d - b * c < 0;
+    const angle = (mirrored ? font.escapement : -font.escapement) / 10;
     const transform = `transform="translate(${px} ${py})${linear}${angle ? ` rotate(${n(angle)})` : ''}"`;
 
     const anchor = total === undefined && side ? ` text-anchor="${side === 6 ? 'middle' : 'end'}"` : '';

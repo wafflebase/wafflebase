@@ -1,6 +1,6 @@
 import type { Block } from '@wafflebase/docs';
 import type { Element, SlidesDocument } from '@wafflebase/slides';
-import { defaultLight } from '@wafflebase/slides';
+import { defaultLight, savedAutofit as fitted } from '@wafflebase/slides';
 import {
   imageSources,
   renderPreview,
@@ -318,6 +318,24 @@ describe('render_preview SVG renderer', () => {
         });
         expect(shaded).toContain('operator="atop"');
         expect(shaded.match(/>Word gy</g)).toHaveLength(1);
+      });
+
+      it('keeps text PowerPoint fitted at its stored size', () => {
+        const long = 'word '.repeat(400);
+        const savedAutofit = (text: string) =>
+          fitted(
+            [{ ...para(''), inlines: [{ text, style: { fontSize: 40 } }] }],
+            { w: 1200, h: 300 },
+            0.25,
+          );
+        const size = (body: object) =>
+          /font-size="([\d.]+)"/.exec(
+            svg(box([{ text: long, style: { fontSize: 40 } }], body)),
+          )![1];
+        const full = size({ autofit: 'none' });
+        const saved = { autofit: 'shrink', autofitSaved: savedAutofit(long) };
+        expect(size(saved)).toBe(full);
+        expect(size({ autofit: 'shrink' })).not.toBe(full);
       });
 
       it('fills text with a picture, and asks for it', () => {
@@ -1122,6 +1140,15 @@ describe('presentation paragraphs', () => {
     expect(svg.lastIndexOf('fill="#ffff00"')).toBeLessThan(svg.indexOf('gyp'));
   });
 
+  it('stands imported text on the baselines the editor gives it', () => {
+    const block = para('gyp', { style: { lineHeight: 1.08 } as Block['style'] });
+    const y = (data: object) =>
+      Number(/<text [^>]*?\by="([^"]*)"/.exec(svgOf(data, [block]))![1]);
+    const px = (block.inlines[0].style.fontSize ?? 11) * (96 / 72);
+    // Centred: (1.08 + 0.8) / 2 em. By the descent of an ordinary font: 0.84.
+    expect(y({}) - y({ fontBaseline: true })).toBeCloseTo(0.1 * px - 0.9, 0);
+  });
+
   it('starts text after a tab at its stop', () => {
     const block = para('a\tb', {
       style: { tabStops: [{ pos: 200, align: 'left' }] } as Block['style'],
@@ -1206,6 +1233,43 @@ describe('presentation paragraphs', () => {
     expect(drawn[1].x).toBeCloseTo(400, 3);
     const spacing = Number(/letter-spacing="([^"]*)"/.exec(svg)![1]);
     expect(spacing).toBeGreaterThan(50);
+  });
+
+  it('draws ● as a Latin font has it, and text after a marker too wide', () => {
+    const item = (marker: Block['marker'], marginLeft: number) =>
+      para('x', {
+        type: 'list-item',
+        listKind: 'unordered',
+        listLevel: 0,
+        marker: { fontSize: 30, marginLevel: 0, ...marker },
+        style: { marginLeft, textIndent: -marginLeft } as Block['style'],
+      });
+    const svg = svgOf({}, [item({ char: '●', fontFamily: 'Corbel' }, 10)]);
+    const [text, bullet] = texts(svg);
+    // The estimate for the bullet is 0.6 em of its 40 px.
+    expect(text).toMatchObject({ text: 'x', x: 24 });
+    expect(bullet).toMatchObject({ text: '●', x: 0 });
+    expect(svg).toMatch(/font-size="24"[^>]*>●/);
+    expect(texts(svgOf({}, [item({ char: '●' }, 30)]))[0].x).toBe(30);
+  });
+
+  it('draws a PowerPoint number as bold as the text it starts', () => {
+    const svg = (marker: Block['marker'], listKind: 'ordered' | 'unordered') =>
+      svgOf({}, [
+        para('x', {
+          type: 'list-item',
+          listKind,
+          listLevel: 0,
+          marker,
+          inlines: [{ text: 'x', style: { bold: true } }],
+        }),
+      ]);
+    expect(svg({ numbering: 'arabicPeriod' }, 'ordered')).toMatch(
+      /font-weight="700"[^>]*>1\.</,
+    );
+    expect(svg({ char: '•' }, 'unordered')).not.toMatch(
+      /font-weight="700"[^>]*>•</,
+    );
   });
 
   it('asks for the picture of a bullet', () => {

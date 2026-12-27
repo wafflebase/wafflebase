@@ -87,17 +87,27 @@ export function authoredMarginLeft(block: Block): number {
 }
 
 /**
+ * Room between the left edges of an authored marker and of its text, in px.
+ * `undefined` for a list with the built-in indent.
+ */
+export function markerRoom(block: Block): number | undefined {
+  if (authoredShift(block) === undefined) return undefined;
+  return blockTextIndents(block).textIndent - (block.style.textIndent ?? 0);
+}
+
+/**
  * X of a list item's marker, relative to the block's left edge. `firstRunX` is
  * where alignment put the first line's text: an authored marker keeps its
- * distance to it, so it follows centred and right-aligned text.
+ * distance to it, so it follows centred and right-aligned text. `pushed` is
+ * how far the marker moved that text (`LayoutLine.markerShift`).
  */
-export function listMarkerX(block: Block, firstRunX?: number): number {
-  if (authoredShift(block) === undefined) {
+export function listMarkerX(block: Block, firstRunX?: number, pushed = 0): number {
+  const room = markerRoom(block);
+  if (room === undefined) {
     return LIST_INDENT_PX * normalizeListLevel(block.listLevel) + LIST_INDENT_PX / 2 - 4;
   }
   const text = blockTextIndents(block);
-  const markerFromText = (block.style.textIndent ?? 0) - text.textIndent;
-  return (firstRunX ?? text.marginLeft + text.textIndent) + markerFromText;
+  return (firstRunX ?? text.marginLeft + text.textIndent + pushed) - pushed - room;
 }
 
 /**

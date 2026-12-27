@@ -196,6 +196,20 @@ describe('EMF', () => {
     expect(svg).toContain(' x="0 8 17" y="0" xml:space="preserve" fill="#0000ff" font-size="20" font-family="\'Arial\', sans-serif" font-weight="bold">a&#60;b</text>');
   });
 
+  it('turns text the other way where the page has y upwards', async () => {
+    const turn = async (height: number) => {
+      const font = emfFont(1, -20, 'Arial', 400);
+      new DataView(font.buffer, font.byteOffset).setInt32(8 + 4 + 8, 2700, true);
+      const { svg } = await play([
+        emr(17, i32(8)), emr(9, i32(200, height)), emr(11, i32(200, 100)),
+        font, select(1), emfText('a', 10, height / 2, [8]),
+      ]);
+      return /<text transform="([^"]+)"/.exec(svg)?.[1];
+    };
+    expect(await turn(100)).toBe('translate(10 50) rotate(-270)');
+    expect(await turn(-100)).toBe('translate(10 50) rotate(270)');
+  });
+
   it('keeps bitmaps as inline PNGs, upright', async () => {
     const { svg, unsupported } = await play([emfStretchDib([[RED, BLUE]], [10, 20, 40, 30])]);
     expect(svg).toMatch(/<image transform="matrix\(20 0 0 30 10 20\)" width="2" height="1" [^>]*href="data:image\/png;base64,iVBOR/);

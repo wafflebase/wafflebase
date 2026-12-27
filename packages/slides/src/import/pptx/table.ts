@@ -29,7 +29,7 @@ import {
   type TableStyleSlot,
 } from './table-style';
 import { textInheritance } from './inherit';
-import { detectVerticalAnchor, parseTextBody } from './text';
+import { detectVerticalAnchor, parseTextBody, showsEdgeSpacing } from './text';
 import { placeTextPictures, type PendingPictures } from './text-picture';
 import { mapTextDirection } from './text-flow';
 import { attr, attrBool, attrInt, child, children, descendant } from './xml';
@@ -177,6 +177,16 @@ const BORDER_ELEMENTS: ReadonlyArray<readonly [BorderSlot, string]> = [
   ['blToTr', 'lnBlToTr'],
 ];
 
+/**
+ * What a cell's text falls back to. Unlike a text box, PowerPoint gives it the
+ * master's `otherStyle` and none of the presentation's defaults: a deck whose
+ * default text is bold still has regular text in its tables.
+ */
+function cellListStyles(ctx: SlideParseContext): Element[] {
+  const style = ctx.inherit?.master?.otherStyle ?? ctx.inherit?.defaultTextStyle;
+  return style ? [style] : [];
+}
+
 async function parseCell(
   tc: Element,
   ctx: SlideParseContext,
@@ -207,18 +217,22 @@ async function parseCell(
   const body: TextBody = txBody
     ? {
         ...(direction ? { direction } : {}),
+        ...(ctx.inherit ? { fontBaseline: true } : {}),
         blocks: parseTextBody(txBody, {
           pictures,
           rels: ctx.rels,
           report: ctx.report,
           clrMap: ctx.clrMap,
           ...textInheritance(ctx),
+          listStyles: cellListStyles(ctx),
           tableText: tableStyle,
         }),
       }
     : { blocks: [] };
-  // PowerPoint leaves out the space below the last paragraph of a cell, which
-  // would make its row taller.
+  // As in a shape, PowerPoint leaves out the space at both ends of a cell,
+  // which would make its row taller.
+  const first = body.blocks[0];
+  if (first && txBody && !showsEdgeSpacing(txBody)) first.style.marginTop = 0;
   const last = body.blocks[body.blocks.length - 1];
   if (last) last.style.marginBottom = 0;
   await placeTextPictures(pictures, imageContext(ctx));

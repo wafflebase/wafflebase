@@ -13,19 +13,23 @@ import {
   type DocStyles,
   type StyleSurface,
 } from '../model/named-styles.js';
-import { emptyLineCaretX, listMarkerX, withTextIndents } from '../model/list-geometry.js';
+import {
+  emptyLineCaretX, isEmptyListItem, listMarkerText, listMarkerX, markerRoom, withTextIndents,
+} from '../model/list-geometry.js';
+import { listMarkerFont } from './list-marker.js';
 import { formatListNumber, isListNumbering, normalizeListStart, toRoman } from '../model/list-numbering.js';
 import { normalizeListLevel } from '../model/list-level.js';
 import { laidOutLineHeight, normalizeFontSize, normalizeLineHeightPt } from '../model/numeric-attrs.js';
+import { kerningOf } from '../model/run-extras.js';
 import { tabRuler, type TabRuler, type TabStop } from '../model/tab-stops.js';
-import { Theme, ptToPx } from './theme.js';
+import { Theme, lineContentBottom, ptToPx } from './theme.js';
 import type { ResolvedFont, TextMeasurer } from './measurer.js';
 import { computeTableLayout, type LayoutTable } from './table-layout.js';
-import { docsSingleLineMetrics } from './font-metrics.js';
+import { docsSingleLineMetrics, namedDescentShare } from './font-metrics.js';
 import type { SingleLineMetricsFn } from '../model/line-metrics.js';
 import { decimalLead, hasRtlText, lineLevels, orderLine } from './bidi-line.js';
 import { centerLines, columnWidth, flowColumns, type FlowedColumns, type TextColumns } from './flow-lines.js';
-import { canBreakBefore } from './line-break.js';
+import { canBreakBefore, HANGING, type CjkBreaks } from './line-break.js';
 import { measureDrawnText, type VerticalGlyphs } from './drawn-text.js';
 import { withWordWidths } from './word-widths.js';
 
@@ -38,7 +42,7 @@ const scriptFaces = ({ eaFontFamily: ea, csFontFamily: cs }: ResolvedFont): stri
  * keys remain readable when debugging.
  */
 function fontKey(font: ResolvedFont): string {
-  return `${font.style}|${font.weight}|${font.size}|${font.family}|${font.letterSpacing ?? 0}|${font.wordSpacing ?? 0}|${font.charScale ?? 1}|${font.caps ?? ''}|${font.vertical ?? ''}${scriptFaces(font)}`;
+  return `${font.style}|${font.weight}|${font.size}|${font.family}|${font.letterSpacing ?? 0}|${font.wordSpacing ?? 0}|${font.charScale ?? 1}|${font.kerning ?? ''}|${font.caps ?? ''}|${font.vertical ?? ''}${scriptFaces(font)}`;
 }
 
 /**
@@ -192,6 +196,8 @@ export function resolveInlineFont(style: InlineStyle, vertical?: VerticalGlyphs)
     resolved.wordSpacing = ptToPx(isSuperOrSub ? style.wordSpacing * 0.6 : style.wordSpacing);
   }
   if (style.charScale) resolved.charScale = style.charScale;
+  const kerning = kerningOf(style);
+  if (kerning) resolved.kerning = kerning;
   if (style.caps) resolved.caps = style.caps;
   if (style.eaFontFamily) resolved.eaFontFamily = style.eaFontFamily;
   if (style.csFontFamily) resolved.csFontFamily = style.csFontFamily;
@@ -285,6 +291,8 @@ export interface LayoutLine {
   bidi?: true;
   /** Right edge of a right-to-left item's marker, before `x` is added. */
   markerRight?: number;
+  /** How far a marker too wide for its indent pushed this first line, in px. */
+  markerShift?: number;
   y: number;
   height: number;
   width: number;
@@ -552,7 +560,8 @@ export interface LayoutOptions {
   singleLineMetrics?: SingleLineMetricsFn;
   /**
    * Break lines between CJK characters — Hangul syllables included — as
-   * PowerPoint does, instead of only at spaces. Slides-only: every slides
+   * PowerPoint does, instead of only at spaces. `BlockStyle.keepWords` takes
+   * the Hangul ones out for a paragraph. Slides-only: every slides
    * layout must pass it ({@link SLIDES_LAYOUT_OPTIONS}) or the caret, the
    * autofit scale and the painted text disagree about the lines.
    */
@@ -563,6 +572,18 @@ export interface LayoutOptions {
    * one before it, as Docs has always drawn them.
    */
   bidi?: boolean;
+  /**
+   * Start the first line of a list item after its marker when the authored
+   * indent has no room for it, as PowerPoint does. Slides-only.
+   */
+  fitMarkers?: boolean;
+  /**
+   * Place baselines by the font's descent, as PowerPoint does
+   * ({@link assignFontBaselines}), instead of centring the glyphs in the line.
+   * Lines also break after a hyphen beside a digit, as they do there.
+   * Imported slides text bodies only; glyphs standing `vertical` stay centred.
+   */
+  fontBaseline?: boolean;
   /**
    * `'none'` breaks lines only at soft breaks. Alignment still works against
    * `contentWidth`, so a longer line runs out on the side(s) it is not aligned
@@ -616,6 +637,7 @@ export const DOCS_LAYOUT_OPTIONS: LayoutOptions = Object.freeze({
 export const SLIDES_LAYOUT_OPTIONS: LayoutOptions = Object.freeze({
   breakCjkBySyllable: true,
   bidi: true,
+  fitMarkers: true,
 });
 
 const leadingKeys = new WeakMap<SingleLineMetricsFn, number>();
@@ -665,7 +687,7 @@ export function computeLayout(
   // another on the same cache (a deck converted mid-session).
   const leadingKey = leadingCacheKey(opts?.singleLineMetrics);
   const breakKey = opts?.breakCjkBySyllable ? 'cjk' : 'word';
-  const docStylesKey = `${surface ?? 'light'}|${leadingKey}|${breakKey}|${opts?.wrap ?? ''}|${opts?.vertical ?? ''}|${opts?.bidi ? 'bidi' : ''}|${JSON.stringify(docStyles ?? {})}`;
+  const docStylesKey = `${surface ?? 'light'}|${leadingKey}|${breakKey}|${opts?.wrap ?? ''}|${opts?.vertical ?? ''}|${opts?.bidi ? 'bidi' : ''}|${opts?.fitMarkers ? 'fit' : ''}|${opts?.fontBaseline ? 'base' : ''}|${JSON.stringify(docStyles ?? {})}`;
   const canUseCache = cache != null
     && dirtyBlockIds != null
     && cache.contentWidth === contentWidth
@@ -676,6 +698,7 @@ export function computeLayout(
   const layoutBlocks: LayoutBlock[] = [];
   const blockParentMap = new Map<string, BlockCellInfo>();
   let y = 0;
+  const labels = opts?.fitMarkers ? computeListCounters(blocks.filter((b) => !isEmptyListItem(b))) : undefined;
 
   // Indexed rather than `for…of` because the contextual list rule needs each
   // block's neighbours — see `BlockSpacingContext`.
@@ -701,12 +724,18 @@ export function computeLayout(
       singleLineMetrics: opts?.singleLineMetrics,
       breakCjkBySyllable: opts?.breakCjkBySyllable,
       descentShare,
+      fontBaseline: opts?.fontBaseline && !opts.vertical,
     };
     const spacing = effectiveBlockSpacing(block, docStyles, ctx);
     y += spacing.marginTop;
 
     // Apply list indent for list items
     const effectiveBlock = withTextIndents(block);
+    // Its number, and so its width, can change without the block.
+    const pushed = labels ? markerShift(block, labels.get(block.id), measurer) : 0;
+    if (pushed > 0) {
+      effectiveBlock.style = { ...effectiveBlock.style, textIndent: effectiveBlock.style.textIndent + pushed };
+    }
 
     let lines: LayoutLine[];
 
@@ -747,17 +776,19 @@ export function computeLayout(
     if (block.type === 'horizontal-rule' || block.type === 'page-break') {
       const HR_HEIGHT = 20;
       lines = [{ runs: [], y: 0, height: HR_HEIGHT, width: availableWidth }];
-    } else if (canUseCache && !dirtyBlockIds!.has(block.id) && cache!.blocks.has(block.id)) {
+    } else if (canUseCache && !dirtyBlockIds!.has(block.id) && cache!.blocks.has(block.id)
+      && (cache!.blocks.get(block.id)!.lines[0]?.markerShift ?? 0) === pushed) {
       lines = cache!.blocks.get(block.id)!.lines;
     } else {
       const wrapWidth = opts?.wrap === 'none' ? NO_WRAP_WIDTH : availableWidth;
       lines = layoutBlock(
         effectiveBlock, measurer, wrapWidth, composingContext, docStyles, surface,
-        opts?.breakCjkBySyllable, opts?.vertical,
+        opts?.breakCjkBySyllable, opts?.vertical, opts?.fontBaseline,
       );
       // Hand over the already-resolved spacing so the leading is not resolved
       // a second time (and cannot drift from the one this loop accumulated).
       assignLineHeights(lines, effectiveBlock, docStyles, spacing, ctx);
+      if (pushed > 0) lines[0].markerShift = pushed;
 
       const { rtl, justifyKind } = effectiveBlock.style;
       const levels = rtl || opts?.bidi ? lineLevels(lines, rtl === true) : undefined;
@@ -797,6 +828,11 @@ export function computeLayout(
     y += blockHeight + spacing.marginBottom;
   }
 
+  if (opts?.fontBaseline && !opts.reverseLines) {
+    // PowerPoint leaves the wide spacing under the last line out of the text's height.
+    const last = layoutBlocks[layoutBlocks.length - 1]?.lines.at(-1);
+    if (last) y -= last.height - lineContentBottom(last);
+  }
   let layout: DocumentLayout = { blocks: layoutBlocks, totalHeight: y, blockParentMap };
   if (columns) layout = flowColumns(layout, columns, boxWidth);
   else if (opts?.centerText) layout = centerLines(layout, boxWidth);
@@ -869,6 +905,12 @@ export function caretOffsetX(
   );
 }
 
+/** The CJK breaks of a block, for `canBreakBefore`. */
+function cjkBreaks({ style }: Block, bySyllable: boolean): CjkBreaks {
+  if (bySyllable) return style.keepWords ? 'hanja' : true;
+  return style.breakCjk ? 'word' : false;
+}
+
 /**
  * Layout a single block into wrapped lines.
  */
@@ -881,6 +923,7 @@ export function layoutBlock(
   surface?: StyleSurface,
   breakCjkBySyllable = false,
   vertical?: VerticalGlyphs,
+  hyphenDigits = false,
 ): LayoutLine[] {
   // Resolve named-style inline defaults into inlines before measurement
   const resolved = withWordWidths(
@@ -906,7 +949,7 @@ export function layoutBlock(
   // Measure all segments (word-level)
   const ruler = tabRuler(block);
   const segments = measureSegments(
-    inlines, measurer, breakCjkBySyllable || (block.style.breakCjk ? 'word' : false), vertical, ruler !== undefined,
+    inlines, measurer, cjkBreaks(block, breakCjkBySyllable), vertical, ruler !== undefined, hyphenDigits,
   );
 
   if (segments.length === 0) {
@@ -936,6 +979,14 @@ export function layoutBlock(
     const last = currentRuns[currentRuns.length - 1];
     const gap = effectiveWidth - (lineWidth - (last ? trailingSpaceWidth({ runs: [last] }) : 0));
     return over <= gap && over <= spaceWidth * MAX_SPACE_SHRINK;
+  };
+
+  const hangs = breakCjkBySyllable && block.style.hangPunct === true;
+  const hangingWidth = ({ text, font }: MeasuredSegment): number => {
+    const ink = text.slice(0, trimmedLength(text));
+    return HANGING.test(ink)
+      ? cachedMeasureText(measurer, ink, font) - cachedMeasureText(measurer, ink.slice(0, -1), font)
+      : 0;
   };
 
   const pushLine = () => {
@@ -1129,13 +1180,14 @@ export function layoutBlock(
       unitWidth += segments[end].width;
     }
     const visibleWidth = unitWidth - segments[end].trailingWidth;
-    if (lineWidth + visibleWidth > effectiveWidth && lineHasContent()) {
+    const heldWidth = visibleWidth - (hangs ? hangingWidth(segments[end]) : 0);
+    if (lineWidth + heldWidth > effectiveWidth && lineHasContent()) {
       if (fitsShrunk(visibleWidth)) shrunk = true;
       else flushLine();
     }
     for (let i = si; i <= end; i++) spaceWidth += segments[i].trailingWidth;
     // A unit wider than a whole line falls back to breaking anywhere.
-    const breakAnywhere = visibleWidth > effectiveWidth;
+    const breakAnywhere = heldWidth > effectiveWidth;
     for (; si < end; si++) pushText(segments[si], breakAnywhere);
     pushText(segments[end], breakAnywhere);
   }
@@ -1209,6 +1261,10 @@ export function assignLineHeights(
     return;
   }
   const lineHeightMultiplier = laidOutLineHeight(resolved.lineHeight, block.style.tightLines);
+  if (spacingCtx?.fontBaseline) {
+    assignFontBaselines(lines, block, docStyles, lineHeightMultiplier, spacingCtx.descentShare);
+    return;
+  }
   let blockY = 0;
   for (const line of lines) {
     const maxFontSize = getLineMaxFontSizePx(line, block, docStyles);
@@ -1242,6 +1298,74 @@ const EXACT_BASELINE_RATIO = 0.75;
  */
 function deepDescentLift(share: number | undefined): number {
   return share === undefined ? 0 : 1.2 * Math.max(0, share - (1 - EXACT_BASELINE_RATIO));
+}
+
+/** PowerPoint's single line, in em, whatever the font. */
+const POWERPOINT_SINGLE = 1.2;
+
+/** Descent of an ordinary font as a share of its height, where the measurer cannot tell. */
+const ORDINARY_DESCENT = 0.2;
+
+/**
+ * How much lower, in slide px, every baseline is than the font says: PowerPoint
+ * rounds to whole px of its own page. The same in all 28 decks measured, for
+ * any size, spacing and anchor.
+ */
+const ROUNDED_DOWN_THE_PAGE = 0.9;
+
+/**
+ * Percentage line spacing as PowerPoint draws it, measured over 28 decks.
+ * Lines are as tall as ever; what differs is where the text stands in them:
+ *
+ * - Up to single spacing the font's share of descent in the 1.2 em line stays
+ *   under the baseline. What a tighter line lacks is all taken from above it,
+ *   on the first line too.
+ * - A wider line has its baseline 3/4 of the way down, as an exact pitch does.
+ *   Its `textHeight` ends at the descent.
+ */
+function assignFontBaselines(
+  lines: LayoutLine[],
+  block: Block,
+  docStyles: DocStyles | undefined,
+  multiplier: number,
+  descentShare: BlockSpacingContext['descentShare'],
+): void {
+  let blockY = 0;
+  const mark = normalizeFontSize(block.style.markFontSize);
+  for (const line of lines) {
+    // Only the paragraph mark is on an empty line after a line break.
+    const markOnly = line.runs.length === 0 && lines.length > 1 && mark !== undefined;
+    const em = markOnly ? ptToPx(mark) : getLineMaxFontSizePx(line, block, docStyles);
+    let height = multiplier * em;
+    let below = 0;
+    let lift = 0;
+    let imageHeight = 0;
+    const addFont = (style: InlineStyle, size: number) => {
+      const share = namedDescentShare(style.fontFamily) ?? descentShare?.(style) ?? ORDINARY_DESCENT;
+      below = Math.max(below, size * POWERPOINT_SINGLE * share);
+      lift = Math.max(lift, size * deepDescentLift(share));
+    };
+    for (const run of line.runs) {
+      if (run.imageHeight !== undefined) imageHeight = Math.max(imageHeight, run.imageHeight);
+      else if (!run.floating) addFont(run.inline.style, ptToPx(run.inline.style.fontSize ?? Theme.defaultFontSize));
+    }
+    if (below === 0) addFont(block.inlines[0]?.style ?? {}, em);
+    const wide = multiplier > POWERPOINT_SINGLE;
+    let baseline = height - below;
+    if (wide) {
+      baseline = Math.max(POWERPOINT_SINGLE * em - below, height * EXACT_BASELINE_RATIO - lift);
+    }
+    // An image stands on the text's bottom and pushes the baseline down.
+    const push = Math.max(0, imageHeight - (wide ? baseline + below : height));
+    height += push;
+    baseline += push;
+    line.y = blockY;
+    line.height = height;
+    line.maxFontSizePx = em;
+    line.baseline = baseline + ROUNDED_DOWN_THE_PAGE;
+    if (wide) line.textHeight = Math.min(height, baseline + below);
+    blockY += height;
+  }
 }
 
 /**
@@ -1360,9 +1484,10 @@ function assignFontRelativeLineHeights(
 function measureSegments(
   inlines: Inline[],
   measurer: TextMeasurer,
-  breakCjk: boolean | 'word',
+  breakCjk: CjkBreaks,
   vertical: VerticalGlyphs | undefined,
   tabs: boolean,
+  hyphenDigits: boolean,
 ): MeasuredSegment[] {
   const segments: MeasuredSegment[] = [];
   // Breaks are found in the block's whole text, so a run boundary inside a
@@ -1402,7 +1527,7 @@ function measureSegments(
 
     // Split where the text may break (spaces stay attached to the preceding
     // word) and around `\n` (each newline becomes its own zero-width word).
-    let words = splitWords(text, inlineStart, inlineStart + inline.text.length, breakCjk);
+    let words = splitWords(text, inlineStart, inlineStart + inline.text.length, breakCjk, hyphenDigits);
     if (tabs) words = words.flatMap((word) => word.split(/(\t)/).filter((part) => part !== ''));
     let charPos = 0;
 
@@ -1448,7 +1573,7 @@ function measureSegments(
           charEnd: charPos + word.length,
           font,
           trailingWidth: width - cachedMeasureText(measurer, word.slice(0, trimmedLength(word)), font),
-          breakAfter: canBreakBefore(text, inlineStart + charPos + word.length, breakCjk)
+          breakAfter: canBreakBefore(text, inlineStart + charPos + word.length, breakCjk, hyphenDigits)
             || (tabs && text[inlineStart + charPos + word.length] === '\t'),
         });
       }
@@ -1472,11 +1597,11 @@ function trimmedLength(text: string): number {
  * (`canBreakBefore`). Trailing spaces stay with their word, and each `\n` is
  * its own piece so `measureSegments` can tag it as a soft line break.
  */
-function splitWords(text: string, from: number, to: number, breakCjk: boolean | 'word'): string[] {
+function splitWords(text: string, from: number, to: number, breakCjk: CjkBreaks, hyphenDigits: boolean): string[] {
   const words: string[] = [];
   let start = from;
   for (let i = from + 1; i <= to; i++) {
-    if (i === to || canBreakBefore(text, i, breakCjk)) {
+    if (i === to || canBreakBefore(text, i, breakCjk, hyphenDigits)) {
       if (i > start) words.push(text.slice(start, i));
       start = i;
     }
@@ -1634,13 +1759,26 @@ export const MIRRORED_ALIGN = {
   left: 'right', right: 'left', center: 'center', justify: 'justify',
 } as const satisfies Record<Block['style']['alignment'], Block['style']['alignment']>;
 
+/** How much wider the marker of a list item is than the room its indent leaves. */
+function markerShift(block: Block, label: string | undefined, measurer: TextMeasurer): number {
+  const room = markerRoom(block);
+  if (room === undefined || isEmptyListItem(block)) return 0;
+  if (block.listKind === 'unordered' && block.marker?.image?.src) return 0;
+  const { family, sizePt, widthPt, bold, italic } = listMarkerFont(block);
+  const width = widthPt !== undefined ? ptToPx(widthPt) : cachedMeasureText(measurer, listMarkerText(block, label), {
+    family: family ?? Theme.defaultFontFamily, size: ptToPx(sizePt),
+    weight: bold ? 'bold' : 'normal', style: italic ? 'italic' : 'normal',
+  });
+  return Math.max(0, width - room);
+}
+
 /** Mirror the marker and the empty lines of a right-to-left block. */
 function mirrorEdges(block: Block, lines: LayoutLine[], width: number): void {
   lines.forEach((line, i) => {
     // An empty line has no run to move; its caret starts at the indent.
     if (line.runs.length === 0) line.x = width - 2 * emptyLineCaretX(block);
     if (i === 0 && block.type === 'list-item') {
-      line.markerRight = width - listMarkerX(block, line.runs[0]?.x) - (line.x ?? 0);
+      line.markerRight = width - listMarkerX(block, line.runs[0]?.x, line.markerShift) - (line.x ?? 0);
     }
   });
 }
@@ -1751,15 +1889,18 @@ export function applyAlignment(
     const isWordGap = (i: number) => /\s$/.test(runs[i - 1].text) || /^\s/.test(runs[i].text);
     // Text up to a tab stop stays where the stop put it.
     const first = runs.reduce((from, run, i) => (run.tab ? i + 2 : from), 1);
-    if (first >= runs.length) return;
+    // The spaces that hang past the end take no share of the room.
+    const isInk = (run: LayoutRun) => run.imageHeight !== undefined || trimmedLength(run.text) > 0;
+    const end = runs.reduce((last, run, i) => (isInk(run) ? i + 1 : last), 0);
+    if (first >= end) return;
     let gaps = 0;
-    for (let i = first; i < runs.length; i++) if (isWordGap(i)) gaps++;
+    for (let i = first; i < end; i++) if (isWordGap(i)) gaps++;
     const everyGap = gaps === 0;
-    if (everyGap) gaps = runs.length - first;
+    if (everyGap) gaps = end - first;
     const perGap = extraSpace / gaps;
     let shift = 0;
     for (let i = first; i < runs.length; i++) {
-      if (everyGap || isWordGap(i)) shift += perGap;
+      if (i < end && (everyGap || isWordGap(i))) shift += perGap;
       runs[i].x += shift;
     }
     line.width = maxWidth;

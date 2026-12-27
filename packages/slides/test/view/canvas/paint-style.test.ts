@@ -6,9 +6,9 @@ import type { ShapeElement, TableElement } from '../../../src/model/element';
 import type { GradientFill, PaintedColor } from '../../../src/model/theme';
 import { defaultLight } from '../../../src/themes/default-light';
 import { drawConnector } from '../../../src/view/canvas/connector-renderer';
-import { resolveFillStyle } from '../../../src/view/canvas/render-context';
+import { resolveFillStyle, strokePaint } from '../../../src/view/canvas/render-context';
 import { asCtx, createCtxSpy } from '../../../src/view/canvas/ctx-spy';
-import { drawShape } from '../../../src/view/canvas/shape-renderer';
+import { drawShape, shapeOutline } from '../../../src/view/canvas/shape-renderer';
 import { drawTable } from '../../../src/view/canvas/table-renderer';
 import { drawText } from '../../../src/view/canvas/text-renderer';
 
@@ -219,7 +219,7 @@ describe('gradients that follow the outline', () => {
 
   it('nest copies of it, once for each shape', () => {
     const { greys, t } = stubLevels();
-    const { fills, tile } = shape({ kind: 'ellipse', fill: follow, stroke: { color: follow, width: 2 } });
+    const { fills, tile } = shape({ kind: 'ellipse', fill: follow });
     expect(fills).toEqual([tile]);
     expect(greys).toHaveLength(128);
     expect(greys[0]).toBe('rgb(254, 254, 254)');
@@ -229,6 +229,20 @@ describe('gradients that follow the outline', () => {
     expect(greys).toHaveLength(128);
     shape({ kind: 'star5', fill: follow });
     expect(greys).toHaveLength(256);
+  });
+
+  it('are circles on a line, around its outside, and on what they do not follow', () => {
+    const { greys } = stubLevels();
+    const createRadialGradient = vi.fn((..._: number[]) => ({ addColorStop: vi.fn() }));
+    const ctx = { createRadialGradient } as never;
+    strokePaint(ctx, { color: follow, width: 20 }, defaultLight, { w: 40, h: 60 });
+    expect(createRadialGradient.mock.calls[0]).toEqual([20, 30, 0, 20, 30, 50]);
+    for (const kind of ['donut', 'freeform'] as const) {
+      const outline = shapeOutline({ kind }, new Path2D());
+      resolveFillStyle(ctx, follow, defaultLight, 60, 80, 0, 0, outline);
+      expect(createRadialGradient.mock.lastCall).toEqual([30, 40, 0, 30, 40, 50]);
+    }
+    expect(greys).toEqual([]);
   });
 
   it('are rectangular on a rectangle, and solid without a canvas', () => {

@@ -336,6 +336,8 @@ function pieElement(
     PIE_POSITIONS[dataLabels?.position ?? 'outsideEnd'] ?? 'outEnd';
   const content = dataLabels?.content ?? ['percent'];
   const labels: ChartLabels = {
+    // On one line; a presentation has a line for each.
+    ...(content.length > 1 && { separator: ', ' }),
     ...(content.includes('percent') && { percent: true }),
     ...(content.includes('category') && { category: true }),
     ...(content.includes('series') && { series: true }),

@@ -26,7 +26,7 @@ import { drawShape, isSingleDraw, paintShapeText } from './shape-renderer';
 import { createLayer, drawLayer, isLayerContext } from './paint-layer';
 import { paintWithEffects } from './silhouette-effects';
 import { planeBody, solidBody, type SolidSource, type StandingText } from './solid-renderer';
-import { pictureOutline, sideColor, solidOutline } from './shapes/outline';
+import { growth, pictureOutline, sideColor, solidOutline } from './shapes/outline';
 import { drawTable } from './table-renderer';
 import { drawText, paintTextBoxDecorations } from './text-renderer';
 import { getOrLoadImage } from './image-cache';
@@ -499,7 +499,7 @@ function drawElementBody(
             if (shadow) applyShadow(ctx, shadow, theme);
             if (shadow && !solid && (data.clip || data.stroke)) {
               // One silhouette: the outline must not shade the picture.
-              if (paintShadowOnly(ctx, size, paintImage, (data.stroke?.width ?? 0) / 2)) clearShadow(ctx);
+              if (paintShadowOnly(ctx, size, paintImage, growth(data.stroke))) clearShadow(ctx);
             }
             paintImage(ctx);
           }

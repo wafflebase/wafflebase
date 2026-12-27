@@ -32,6 +32,8 @@ export interface ResolvedFont {
   wordSpacing?: number;
   /** Horizontal glyph scale (`InlineStyle.charScale`); absent = 1. */
   charScale?: number;
+  /** Pairs kerned or not, both without ligatures (`kerningOf`); absent = the font's own way. */
+  kerning?: 'pairs' | 'none';
   /**
    * `InlineStyle.caps`, and which glyphs stand upright in vertical text. A
    * `TextMeasurer` never sees them: `measureDrawnText` resolves both to the
@@ -42,6 +44,20 @@ export interface ResolvedFont {
   eaFontFamily?: string;
   csFontFamily?: string;
   vertical?: VerticalGlyphs;
+}
+
+/** Any letter spacing switches ligatures off, which a canvas has no property for. */
+const NO_LIGATURES = '0.001px';
+
+/**
+ * Set the kerning and ligatures of `ctx`. Every canvas measurer and painter
+ * goes through here, or widths and glyphs disagree. Leaves a letter spacing
+ * behind that the caller resets, or overwrites with the run's own.
+ */
+export function setKerning(ctx: CanvasRenderingContext2D, kerning: ResolvedFont['kerning']): void {
+  // Not `normal`: Chrome then kerns across spaces too, and PowerPoint does not.
+  ctx.fontKerning = kerning === 'none' ? 'none' : 'auto';
+  (ctx as { letterSpacing?: string }).letterSpacing = kerning === undefined ? '0px' : NO_LIGATURES;
 }
 
 /**
@@ -92,7 +108,8 @@ export interface TextMeasurer {
   measureWidth(text: string, font: ResolvedFont): number;
   /**
    * The font's descent as a fraction of its ascent + descent. Only exact line
-   * spacing needs it; without it a line falls back to an ordinary font's.
+   * spacing and `LayoutOptions.fontBaseline` need it; without it a line falls
+   * back to an ordinary font's.
    */
   descentShare?(font: ResolvedFont): number | undefined;
 }

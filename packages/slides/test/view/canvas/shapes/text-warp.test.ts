@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { DocumentLayout } from '@wafflebase/docs';
 import type { Affine } from '../../../../src/model/effects';
 import { TEXT_WARP_PRESETS } from '../../../../src/view/canvas/shapes/preset';
-import { readTextWarp, warpText, type InkOf } from '../../../../src/view/canvas/shapes/text-warp';
+import { readTextWarp, warpText, warpWraps, type InkOf } from '../../../../src/view/canvas/shapes/text-warp';
 
 const SIZE = { w: 400, h: 200 };
 /** Lines of ten 10 px characters each, 20 px high, with ink from 4 to 16. */
@@ -79,6 +79,25 @@ describe('warpText', () => {
     expect(turns[9]).toBeCloseTo(-turns[0], 3);
     // Not bent: the same scale both ways.
     for (const { m } of arch.glyphs) expect(m.a * m.d - m.b * m.c).toBeCloseTo(m.a ** 2 + m.b ** 2, 9);
+  });
+
+  it('keeps the size of glyphs on a path, which run just under it', () => {
+    for (const [preset, y] of [['textArchUp', 0], ['textArchDown', SIZE.h]] as const) {
+      const text = warp(preset, lines(1, 'abc', 'center'));
+      if (text?.kind !== 'glyphs') throw new Error('no glyphs');
+      const { m } = text.glyphs[1];
+      expect(Math.hypot(m.a, m.b)).toBeCloseTo(1, 6);
+      expect(map(m, 5, 16)[1]).toBeCloseTo(y + 0.186 * 16, 1);
+    }
+    // Longer than its half of the ellipse, it does shrink.
+    const long = warp('textArchUp', lines(1, 'x'.repeat(90), 'center'));
+    if (long?.kind !== 'glyphs') throw new Error('no glyphs');
+    expect(Math.hypot(long.glyphs[0].m.a, long.glyphs[0].m.b)).toBeLessThan(1);
+  });
+
+  it('does not wrap text on a path', () => {
+    const paths = TEXT_WARP_PRESETS.filter((preset) => !warpWraps({ preset }));
+    expect(paths.sort()).toEqual(TEXT_WARP_PRESETS.filter((preset) => warp(preset)?.kind === 'glyphs').sort());
   });
 
   it('stacks the lines on a path away from its inside', () => {

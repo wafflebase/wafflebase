@@ -17,7 +17,7 @@ import { OPEN_KIND_ENDS } from '../../model/arrowhead';
 import { turnEffects } from '../../model/effects';
 import { combinedBoundingBox } from '../../model/frame';
 import { freeformParts, freeformSubpaths } from '../../model/freeform-parts';
-import { orientPaint } from '../../model/paint';
+import { isTwoColorGradient, orientPaint } from '../../model/paint';
 import type { Picture } from '../../model/picture';
 import { isPresetDash, readDashes, type StrokeDash } from '../../model/stroke-dash';
 import type {
@@ -85,12 +85,15 @@ import { placeTextPictures, type PendingPictures } from './text-picture';
 import { detectTextPlacement, detectTextWrap, mapTextDirection, parseTextWarp } from './text-flow';
 import {
   parseTextBody,
+  showsEdgeSpacing,
+  detectAutofitMin,
   detectAutofitMode,
   detectVerticalAnchor,
   detectBodyInset,
   defaultBodyInset,
 } from './text';
 import type { PptxArchive } from './unzip';
+import { savedAutofit } from '../../model/autofit';
 import type { PptxRel } from './rels';
 import type { CustomShow } from '../../model/links';
 import type { UploadImage, UploadMedia } from './index';
@@ -151,6 +154,8 @@ export interface SlideParseContext {
   fillStyles?: FillStyles;
   /** Deck palette, for paints that must be computed at parse time. Optional. */
   themeColors?: ColorScheme;
+  /** What a shape at `frame` (slide px) shows of the slide background; for `useBgFill`. */
+  backgroundFill?: (frame: Frame) => Fill;
   /** Fill of the enclosing `<p:grpSp>`, which `<a:grpFill/>` refers to. */
   groupFill?: Fill;
   /** Definitions in `ppt/tableStyles.xml`. Optional; absent ⇒ built-ins only. */
@@ -549,8 +554,9 @@ function applyTransformToElement(
 function addPictureLook(img: ImageElement, pic: Element, ctx: SlideParseContext): void {
   const spPr = child(pic, 'spPr');
   const stroke = parseShapeStroke(spPr, ctx, parseStyleRefs(pic, ctx));
-  if (stroke) img.data.stroke = stroke;
   const effects = parseEffects(spPr, ctx.scale, effectContext(pic, ctx));
+  // PowerPoint keeps the line of a flat picture off it, but not that of a shape filled with one.
+  if (stroke) img.data.stroke = { ...(!effects?.threeD && { align: 'outside' }), ...stroke };
   if (effects) img.data.effects = effects;
 }
 
@@ -697,7 +703,12 @@ async function parseSp(
   const spPr = child(sp, 'spPr');
   const xfrm = spPr ? child(spPr, 'xfrm') : undefined;
   const frame = resolveFrame(xfrm, placeholder, ctx.scale);
-  const styleRefs = parseStyleRefs(sp, ctx);
+  const shownBackground = attrBool(sp, 'useBgFill') === true
+    ? ctx.backgroundFill?.(applyGroupTransform(frame, transform))
+    : undefined;
+  const styleRefs: StyleRefs | undefined = shownBackground
+    ? { ...parseStyleRefs(sp, ctx), fill: shownBackground, picture: undefined }
+    : parseStyleRefs(sp, ctx);
   const ownBlipFill = spPr ? child(spPr, 'blipFill') : undefined;
   const blipFill = ownBlipFill ?? (spPr && !hasFillElement(spPr) ? styleRefs?.picture : undefined);
   const context = blipFill && imageContext(ctx, transform);
@@ -714,7 +725,7 @@ async function parseSp(
     ? { ...styleRefs, fill: pictureFill, pictureFill }
     : styleRefs;
   const textBody = (body: Element, inShape = false): Promise<TextBody> =>
-    buildTextBody(body, ctx, placeholder, fontRefListStyle(sp), inShape);
+    buildTextBody(body, ctx, placeholder, fontRefListStyle(sp), inShape, applyGroupTransform(frame, transform));
 
   // Drop shadow / reflection (effects) and alt text are attached to every
   // element this `<p:sp>` emits by `parseChild`, which has the source
@@ -952,6 +963,7 @@ async function buildTextBody(
   placeholder: ResolvedPlaceholder | undefined,
   fontRef: Element | undefined,
   inShape: boolean,
+  frame: SlideElement['frame'],
 ): Promise<TextBody> {
   const props = effectiveBody(txBody, placeholder);
   // OOXML's defaults differ from the renderer's (no inset on a text box, a
@@ -972,23 +984,29 @@ async function buildTextBody(
     ...(type ? { defaultFontSize: PLACEHOLDER_DEFAULT_FONT_SIZE[type] } : {}),
     listStyles: [...(fontRef ? [fontRef] : []), ...inherited.listStyles],
   });
-  // PowerPoint paints no space above a body's first paragraph. Only an
-  // inherited one is dropped: one the paragraph sets may come from our own
-  // export of a deck where it does show.
-  const firstP = child(txBody, 'p');
-  const firstPPr = firstP && child(firstP, 'pPr');
-  if (ctx.inherit && !(firstPPr && child(firstPPr, 'spcBef'))) blocks[0].style.marginTop = 0;
+  // PowerPoint leaves out the space above the first paragraph and below the
+  // last. With `spcFirstLastPara` it shows the first one only; the last is kept
+  // here for the round trip of our own decks, where it does show.
+  if (ctx.inherit && !showsEdgeSpacing(props)) {
+    blocks[0].style.marginTop = 0;
+    blocks[blocks.length - 1].style.marginBottom = 0;
+  }
   await placeTextPictures(pictures, imageContext(ctx));
   const bodyPr = child(props, 'bodyPr');
   const warp = bodyPr && parseTextWarp(bodyPr, ctx.report);
   const threeD = bodyPr && parseTextThreeD(bodyPr, ctx.scale, ctx.clrMap, ctx.report);
   const direction = bodyPr && mapTextDirection(attr(bodyPr, 'vert'));
   const wrap = detectTextWrap(props);
+  const autofit = detectAutofitMode(props);
   return {
     ...(direction ? { direction } : {}),
     ...(wrap ? { wrap } : {}),
     ...detectTextPlacement(props, ctx.scale.sx),
-    autofit: detectAutofitMode(props),
+    ...(ctx.inherit ? { fontBaseline: true } : {}),
+    autofit,
+    ...(autofit === 'shrink'
+      ? { autofitSaved: savedAutofit(blocks, frame, detectAutofitMin(txBody, type === 'title')) }
+      : {}),
     ...(verticalAnchor !== undefined ? { verticalAnchor } : {}),
     ...(inset !== undefined ? { inset } : {}),
     ...(warp ? { warp } : {}),
@@ -1150,7 +1168,9 @@ export function parseGradientFill(grad: Element, clrMap: ClrMap): GradientFill |
   // usual PowerPoint linear default.
   const lin = child(grad, 'lin');
   const angDeg = lin ? (attrInt(lin, 'ang') ?? 0) / 60_000 : 90;
-  return { kind: 'gradient', type: 'linear', angle: (angDeg * Math.PI) / 180, stops };
+  const gradient: GradientFill = { kind: 'gradient', type: 'linear', angle: (angDeg * Math.PI) / 180, stops };
+  if (isTwoColorGradient(gradient)) gradient.blend = 'bell';
+  return gradient;
 }
 
 /**

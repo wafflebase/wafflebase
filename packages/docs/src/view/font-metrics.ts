@@ -30,7 +30,11 @@ for (const family of ['malgun gothic', 'hy헤드라인m']) PAINTED.set(family, t
 for (const family of [
   'gulim', 'gulimche', 'dotum', 'dotumche', 'batangche', 'gungsuh', 'gungsuhche',
   'hcr batang', 'hcr dotum', 'nanumgothic', 'nanummyeongjo', 'hyheadline m',
+  'arial black', 'nanumbarungothic', 'bm jua', 'bm dohyeon',
 ]) PAINTED.set(family, FALLBACK);
+/** Their substitute is of the same width, not of the same height. */
+NAMED.set('arial black', FALLBACK);
+for (const family of ['nanumbarungothic', 'bm jua', 'bm dohyeon']) NAMED.set(family, KOREAN_FALLBACK);
 
 function toMap(table: Readonly<Record<string, readonly [number, number]>>): Map<string, SingleLineMetrics> {
   return new Map(Object.entries(table).map(([family, entry]) => [family, toMetrics(entry)]));
@@ -94,4 +98,15 @@ export function hasOwnLine(fontFamily: string | undefined): boolean {
   const named = docsSingleLineMetrics(fontFamily, true);
   const painted = docsSingleLineMetrics(fontFamily);
   return named.above !== painted.above || named.below !== painted.below;
+}
+
+/** Korean faces PowerPoint has itself; all share one frame, 0.859 em over 0.141. */
+const WINDOWS_KOREAN = /^(?:(?:굴림|돋움|바탕|궁서)체?|(?:gulim|dotum|batang|gungsuh)(?:che)?|HY견고딕)$/i;
+
+/**
+ * Descent, as a share of the font's height, of a face PowerPoint has and we
+ * paint another one for. Its lines stand on the face that is named.
+ */
+export function namedDescentShare(fontFamily: string | undefined): number | undefined {
+  return fontFamily && WINDOWS_KOREAN.test(primaryFamily(fontFamily)) ? 0.141 : undefined;
 }

@@ -15,6 +15,8 @@ import {
   TEXT_OVERHANG,
   addSolidCell,
   arrowheadGeometry,
+  autofitLimit,
+  blocksToFit,
   buildConnectorPath,
   connectorEnds,
   pathCurves,
@@ -39,6 +41,8 @@ import {
   paintOverhang,
   presetTextInset,
   readChartData,
+  readPaint,
+  gradientPathOf,
   chartLook,
   readEffects,
   readPicture,
@@ -48,10 +52,12 @@ import {
   scaleBlocks,
   shadeFill,
   solidCellsOutline,
+  frameLine,
   strokePasses,
   textBodyFrame,
   textLayoutOptions,
   warpText,
+  warpWraps,
 } from '@wafflebase/slides';
 import type {
   ArrowheadPair,
@@ -394,7 +400,19 @@ function strokeAttrs(
           )
             .map(n)
             .join(' ') || undefined;
-  const server = paintServer(stroke.color, box, ctx.theme, ctx.defs);
+  // As `strokePaint` of the slides package has it.
+  const own = readPaint(stroke.color);
+  const around: Box =
+    own?.kind === 'gradient' && own.type === 'shape'
+      ? {
+          x: box.x - stroke.width / 2,
+          y: box.y - stroke.width / 2,
+          w: box.w + stroke.width,
+          h: box.h + stroke.width,
+          as: 'other',
+        }
+      : box;
+  const server = paintServer(stroke.color, around, ctx.theme, ctx.defs);
   return {
     stroke: server ?? paint.color,
     'stroke-opacity': !server && paint.opacity < 1 ? paint.opacity : undefined,
@@ -596,7 +614,8 @@ function outlinedBox(
   h: number,
 ): Box {
   // A rectangle's own gradient is exact, and lighter.
-  return { x: 0, y: 0, w, h, outline: kind === 'rect' ? undefined : d };
+  const as = gradientPathOf(kind);
+  return { x: 0, y: 0, w, h, as, outline: as === 'rect' ? undefined : d };
 }
 
 /** The mirror transform of a flipped frame, about its own box. */
@@ -706,6 +725,8 @@ export function layoutBlocks(
   ctx: Pick<SceneContext, 'fontScale' | 'measurer'>,
   shrinkToHeight?: number,
   options: LayoutOptions = SLIDES_LAYOUT_OPTIONS,
+  /** `autofitLimit`; it comes from stored content. */
+  shrinkMin?: number,
 ): DocumentLayout {
   const lay = (bs: Block[]) =>
     computeLayout(
@@ -729,19 +750,22 @@ export function layoutBlocks(
   }));
   prepared = scaleBlocks(prepared, ctx.fontScale);
   let { layout } = lay(prepared);
-  if (shrinkToHeight !== undefined && layout.totalHeight > shrinkToHeight) {
-    let lo = 0.25;
+  const fits = (scale: number): boolean =>
+    lay(blocksToFit(scaleBlocks(prepared, scale), shrinkMin)).layout
+      .totalHeight <= shrinkToHeight!;
+  if (
+    shrinkToHeight !== undefined &&
+    layout.totalHeight > shrinkToHeight &&
+    !fits(1)
+  ) {
+    let lo = Math.min(1, Math.max(0.25, Number(shrinkMin) || 0));
     let hi = 1;
-    let best = lay(scaleBlocks(prepared, lo));
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 6 && lo < hi; i++) {
       const mid = (lo + hi) / 2;
-      const attempt = lay(scaleBlocks(prepared, mid));
-      if (attempt.layout.totalHeight <= shrinkToHeight) {
-        lo = mid;
-        best = attempt;
-      } else hi = mid;
+      if (fits(mid)) lo = mid;
+      else hi = mid;
     }
-    layout = best.layout;
+    layout = lay(scaleBlocks(prepared, lo)).layout;
   }
   return layout;
 }
@@ -819,12 +843,16 @@ function textBody(
     body,
     rotation,
   );
+  const warp = readTextWarp(body.warp);
+  const flow: TextBody =
+    warp && !warpWraps(warp) ? { ...body, wrap: 'none' } : body;
   const layout = layoutBlocks(
     body.blocks,
     box.w,
     ctx,
     body.autofit === 'shrink' ? box.h : undefined,
-    textLayoutOptions(body, box.h),
+    textLayoutOptions(flow, box.h),
+    autofitLimit(body.autofitSaved, body.blocks, { w, h }),
   );
   const anchor = flowAnchor(
     body.verticalAnchor ?? defaultAnchor,
@@ -834,7 +862,6 @@ function textBody(
   const originY =
     box.y + (anchor === 'middle' ? slack / 2 : anchor === 'bottom' ? slack : 0);
   const paint = textPaint(ctx, backdrop);
-  const warp = readTextWarp(body.warp);
   const text =
     (warp && warpedText(layout, warp, box, originY - box.y, paint, ctx)) ??
     paintLayout(layout, box.x, originY, paint);
@@ -988,7 +1015,7 @@ function image(
 ): string {
   const { w, h } = el.frame;
   const data = el.data;
-  if (!data || (data.opacity ?? 1) <= 0) return '';
+  if (!data || (data.opacity ?? 1) <= 0 || !(w > 0 && h > 0)) return '';
   const frame = { x: 0, y: 0, w, h };
   const transform = flipTransform(el.frame);
   const src = data.src ?? '';
@@ -1038,20 +1065,24 @@ function image(
     // Neither cut nor mirrored: the label has to stay readable.
     picture = imageMarkup(frame, src, data.alt, data.fit, ctx);
   }
+  const around = data.stroke && !outline && frameLine(data.stroke, { w, h });
+  const stored = around ? around.stroke : data.stroke;
   const stroke = strokeAttrs(
-    data.stroke,
+    stored,
     ctx,
     data.clip ? outlinedBox(data.clip.kind, outline, w, h) : frame,
   );
   if (stroke.stroke === 'none') return picture;
-  const d = outline ?? `M0 0H${n(w)}V${n(h)}H0Z`;
+  const d = around
+    ? `M${n(around.x)} ${n(around.y)}h${n(around.w)}v${n(around.h)}h${n(-around.w)}Z`
+    : outline!;
   const joined = { ...stroke, 'stroke-linejoin': 'round' };
-  if (!data.stroke?.compound && !data.stroke?.align) {
+  if (!stored?.compound && !stored?.align) {
     return `${picture}<path ${attrs({ transform, d, fill: 'none', ...joined })}/>`;
   }
   const line = outlineMarkup(
     d,
-    data.stroke,
+    stored,
     stroke,
     { fill: 'none' },
     ctx,
@@ -1105,6 +1136,7 @@ function chartMarks(
     {
       theme: ctx.theme,
       pxPerPt: ctx.fontScale * PX_PER_PT,
+      office: true,
       measure: (text, { px, bold, italic, family }) =>
         ctx.measurer.measureWidth(text, {
           family,
@@ -1198,7 +1230,13 @@ function table(
       const pad = { ...CELL_PAD, ...(cell.style?.padding ?? {}) };
       const inner = spanW(c, cell.gridSpan ?? 1) - pad.left - pad.right;
       if (!hasText(cell.body?.blocks)) return;
-      const lay = layoutBlocks(cell.body.blocks, inner, ctx);
+      const lay = layoutBlocks(
+        cell.body.blocks,
+        inner,
+        ctx,
+        undefined,
+        textLayoutOptions(cell.body, Infinity),
+      );
       hgt = Math.max(hgt, lay.totalHeight + pad.top + pad.bottom);
     });
     return hgt;

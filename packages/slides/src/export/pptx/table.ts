@@ -31,6 +31,12 @@ import { areaFillXml, type PictureResolver } from './picture.js';
 import { cellThreeDXml } from './effects.js';
 import { compoundAttr, dashXml } from './connector.js';
 
+/**
+ * "No Style, No Grid". PowerPoint draws a black grid on a table that names no
+ * style, and our cells say themselves which borders they have.
+ */
+const NO_STYLE = '{2D5ABB26-0587-4C30-8999-92F81FD0307C}';
+
 export function tableToXml(
   el: TableElement,
   resolveHyperlinkRId?: HyperlinkRIdResolver,
@@ -46,10 +52,8 @@ export function tableToXml(
     .map((row) => rowToXml(row, resolveHyperlinkRId, resolvePicture))
     .join('');
 
-  const tblPrContent = el.data.tableStyleId
-    ? `<a:tableStyleId>${escapeXmlText(el.data.tableStyleId)}</a:tableStyleId>`
-    : '';
-  const tbl = `<a:tbl><a:tblPr>${tblPrContent}</a:tblPr><a:tblGrid>${grid}</a:tblGrid>${rows}</a:tbl>`;
+  const styleId = `<a:tableStyleId>${escapeXmlText(el.data.tableStyleId ?? NO_STYLE)}</a:tableStyleId>`;
+  const tbl = `<a:tbl><a:tblPr>${styleId}</a:tblPr><a:tblGrid>${grid}</a:tblGrid>${rows}</a:tbl>`;
 
   const xfrm =
     `<p:xfrm>` +

@@ -114,7 +114,8 @@ describe('YorkieSlidesStore ≡ MemSlidesStore (single client, local doc)', () =
   it('keeps every text body property of an added text box', () => {
     const data = {
       blocks: [],
-      autofit: 'none' as const,
+      autofit: 'shrink' as const,
+      autofitSaved: { key: 'a1', w: 100, h: 40, min: 0.9 },
       verticalAnchor: 'middle' as const,
       inset: { left: 1, top: 2, right: 3, bottom: 4 },
       direction: 'vert270' as const,

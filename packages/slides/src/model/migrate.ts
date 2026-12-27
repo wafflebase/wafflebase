@@ -303,5 +303,6 @@ export function migrateGradientFill(raw: any): GradientFill {
     stops: Array.isArray(raw?.stops)
       ? raw.stops.filter((s: any) => Number.isFinite(s?.pos) && s.color?.kind)
       : [],
+    ...(raw?.blend === 'bell' ? { blend: raw.blend } : {}),
   };
 }

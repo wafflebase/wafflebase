@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { migrateDocument } from '../../src/model/migrate';
 import {
+  blendedStops,
   gradientAxis,
+  followedGradient,
   gradientFocus, outlineLevels,
   orientPaint,
   PATTERN_PRESETS,
@@ -16,6 +18,7 @@ import {
   type PaintedColor,
 } from '../../src/model/theme';
 import { defaultLight } from '../../src/themes/default-light';
+import { gradientPathOf } from '../../src/view/canvas/shapes/preset';
 
 const red = { kind: 'srgb', value: '#FF0000' } as const;
 const blue = { kind: 'srgb', value: '#0000FF' } as const;
@@ -25,6 +28,48 @@ const gradient: GradientFill = {
 };
 const pattern = { kind: 'pattern', preset: 'dkHorz', fg: red, bg: blue } as const;
 const painted = (paint: unknown) => ({ kind: 'srgb', value: '#800080', paint }) as PaintedColor;
+
+describe('blendedStops', () => {
+  const hex = (value: string) => ({ kind: 'srgb', value }) as const;
+  const two: GradientFill = { ...gradient, blend: 'bell', stops: [{ pos: 0, color: hex('#C00000') }, { pos: 1, color: hex('#0070C0') }] };
+  const near = (g: GradientFill, pos: number, rgb: number[]) => {
+    const { color } = blendedStops(g, defaultLight).find((s) => Math.abs(s.pos - pos) < 1e-9)!;
+    const got = [1, 3, 5].map((i) => parseInt((color as { value: string }).value.slice(i, i + 2), 16));
+    got.forEach((v, i) => expect(Math.abs(v - rgb[i])).toBeLessThanOrEqual(4));
+  };
+
+  it('blends two colors in linear light along a bell curve', () => {
+    near(two, 0, [192, 0, 0]);
+    near(two, 0.25, [179, 46, 80]);
+    near(two, 0.5, [141, 81, 140]);
+    near(two, 1, [0, 112, 192]);
+  });
+
+  it('does so to the middle and back', () => {
+    const [a, b] = two.stops.map((s) => s.color);
+    const back: GradientFill = { ...two, stops: [{ pos: 0.5, color: b }, { pos: 0, color: a }, { pos: 1, color: a }] };
+    near(back, 0.25, [141, 81, 140]);
+    near(back, 0.75, [141, 81, 140]);
+    const { length } = blendedStops(back, defaultLight);
+    expect(new Set(blendedStops(back, defaultLight).map((s) => s.pos)).size).toBe(length);
+  });
+
+  it('leaves every other gradient alone, also one edited since', () => {
+    const [a, b] = two.stops;
+    for (const g of [
+      gradient,
+      { ...two, stops: [a, { ...b, pos: 0.99 }] },
+      { ...two, stops: [a, { ...b, color: { ...b.color, alpha: 0.5 } }] },
+      { ...two, stops: [a, { pos: 0.5, color: red }, b] },
+      { ...two, type: 'radial' as const },
+    ]) expect(blendedStops(g, defaultLight)).toBe(g.stops);
+  });
+
+  it('survives storage', () => {
+    expect(readPaint(painted(two))).toEqual(two);
+    expect(readPaint(painted({ ...two, blend: 'constructor' }))).not.toHaveProperty('blend');
+  });
+});
 
 describe('PaintedColor', () => {
   it('is its solid color to a reader that knows no paint', () => {
@@ -98,6 +143,16 @@ describe('gradient geometry', () => {
   it('spans the box along the angle, and is absent without extent', () => {
     expect(gradientAxis(0, 100, 40, 10, 20)).toEqual({ x1: 10, y1: 40, x2: 110, y2: 40 });
     expect(gradientAxis(0, 0, 0)).toBeUndefined();
+  });
+
+  it('follows an outline only from a point, and not every outline', () => {
+    const g: GradientFill = { ...gradient, type: 'shape', center: { x: 0.25, y: 0.5 }, size: { w: 0.1, h: 0.2 } };
+    expect(followedGradient(g, 'polygon')).toEqual({ ...gradient, type: 'shape', center: { x: 0.25, y: 0.5 } });
+    expect(followedGradient(g, 'ellipse')).toEqual({ ...gradient, type: 'shape' });
+    expect(followedGradient(g, 'other')).toEqual({ ...gradient, type: 'radial' });
+    const rect: GradientFill = { ...g, type: 'rect' };
+    expect(followedGradient(rect, 'other')).toBe(rect);
+    expect(['rect', 'ellipse', 'star5', 'donut', 'freeform'].map(gradientPathOf)).toEqual(['rect', 'ellipse', 'polygon', 'other', 'other']);
   });
 
   it('turns and mirrors a gradient, leaving other colors alone', () => {

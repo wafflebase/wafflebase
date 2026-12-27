@@ -492,6 +492,28 @@ Double, both exactly 1.2).
   it literally would move those decks further from PowerPoint. The exporter
   writes what is drawn.
 
+**Where the text stands in the line** differs too. Our own text is centred in
+it; imported bodies carry `TextBody.fontBaseline`, which `textLayoutOptions`
+hands to docs as `LayoutOptions.fontBaseline` for the renderer, the in-place
+editor, autofit, lint and the server preview alike. Measured against the PDFs
+PowerPoint exported from 28 decks (`assignFontBaselines`):
+
+- Up to 100% the font's share of descent in the 1.2 em line (Arial 0.23 em,
+  Calibri 0.26) stays under the baseline, and a tighter line is cut only from
+  above the text, the first line included. A 90% title sits 0.1 em higher than
+  when centred.
+- Gulim, Batang, Dotum, Gungsuh and HY견고딕, which PowerPoint has and we
+  replace, keep their own descent of 0.17 em.
+- Every baseline is 0.9 px lower than that, PowerPoint's own rounding.
+- Over 100% the baseline is 3/4 of the way down the line, as with exact spacing.
+- The spacing a wide last line has under its descent is not part of the text's
+  height: a one-line `spAutoFit` box at 150% is 1.54 em tall, not 1.8.
+
+Documents, boards, connector labels and decks made here do not set the field
+and lay out as before; a deck imported before it existed does so once
+re-imported. Glyphs standing upright in turned text stay centred: nothing was
+measured for them.
+
 A per-deck unit marker (`meta.lineSpacing`) with a conversion of every stored
 deck was planned and dropped. Both units draw the same pixels, so it would have
 bought nothing visible for a migration, a two-editor race and a unit that every
@@ -515,20 +537,48 @@ Measured against PowerPoint for the web's PDF export (13 decks, 174 slides).
   painter goes through `layoutSlideText` (`model/autofit.ts`), the in-place
   editor passes the same constant to docs' text-box editor, and the MCP preview
   passes it too; one that forgot would re-wrap text when editing starts.
+  Imported text also breaks after a hyphen beside a digit.
+- **Korean words and hanging marks.** `latinLnBrk="0"` (`BlockStyle.keepWords`)
+  breaks Hangul at spaces only; `hangingPunct="1"` (`BlockStyle.hangPunct`) lets
+  a line's last `)`, `.`, `,` or `;` stand past its end. PowerPoint heeds both
+  only in text whose `lang` or `altLang` is Korean: Canva marks its Korean
+  `en-US` and breaks inside words under the same `latinLnBrk="0"`. So the
+  importer sets the fields for Korean text only, and the exporter writes
+  `lang="ko-KR"` with them.
+- **Kerning.** `@kern` is `InlineStyle.kerning`: pairs are kerned from that font
+  size on, and not at all (`'none'`) where nothing sets it. Imported text has no
+  ligatures and no kerning across spaces. Measurers and painters share
+  `setKerning`. Text without the field, all of our own, keeps what the browser
+  does.
+- **Empty line after a last `<a:br>`.** It has the size of the paragraph mark
+  (`endParaRPr`, own or inherited), not of the break: `BlockStyle.markFontSize`.
+- **`spcPts val="0"`.** Lines all stand at one place, with the baseline at the
+  top; it is kept as a pitch of 0.01 pt, as 0 means absent.
 - **Bullets.** `BlockMarker.char` is `<a:buChar>`. `BlockMarker.marginLevel`
   says the block's own margins place the list (marker at `marL + indent`, text
   at `marL`) and which list level they were authored for, so a later indent
   still moves the item one step. Without it a list keeps the built-in indent,
   which is why existing decks do not move. The rule lives in docs'
   `model/list-geometry.ts`, shared by layout, painters, caret and exporters.
+- **Bullet size and room.** An authored `●`, `○` or `■` its font lacks is taken
+  from Arial or Roboto, 0.6 em wide, before the full-width Noto Sans KR
+  (`view/list-marker.ts`); every Latin font that has them is that wide. Korean
+  bullet fonts keep the chain they had. Bullets of Wingdings that a stand-in
+  draws at another size are scaled to their own ink and take their own width
+  (`STAND_INS`, measured on the font itself). A PowerPoint number is bold or
+  italic when the first run of its text is; a bullet character never is. The marker
+  of a link keeps the fill the text has below the link color. A marker wider than its authored indent
+  pushes the text of the first line to its end (`LayoutOptions.fitMarkers`,
+  `LayoutLine.markerShift`), so wrapping, caret and preview agree. Docs does
+  neither, nor do lists made in the app.
 - **Numbering.** `BlockMarker.numbering` is an `ST_TextAutonumberScheme` name
   (`model/list-numbering.ts`) and `startAt` its first number. Only items that
   carry a scheme count as PowerPoint does: deeper paragraphs do not restart a
   level, another scheme or start does, and so does a plain paragraph at the
   same level, which is why plain paragraphs keep their `listLevel`. Lists made
   in the app carry none and count as in Docs.
-- **Picture bullets.** `BlockMarker.image` is drawn whole in a square of one em
-  on the baseline. `picturesOf` lists it, so it preloads and exports with the
+- **Picture bullets.** `BlockMarker.image` is drawn whole in a square of 0.7 em
+  on the baseline, as PowerPoint does. `picturesOf` lists it, so it preloads and exports with the
   other pictures.
 - **Tabs.** A paragraph with `tabStops` or `defaultTab` gives each tab a run of
   its own (`LayoutRun.tab`) as wide as its stop asks; the hanging indent is a

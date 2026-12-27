@@ -37,6 +37,12 @@ describe('applyAlignment justify', () => {
     expect(l.runs.map((r) => r.x)).toEqual([0, 40]);
   });
 
+  it('ends at the margin when more than one run of spaces follows the text', () => {
+    const l = line(['a ', 'b', ' ', ' ']);
+    applyAlignment(l, 100, 'justify', false);
+    expect(l.runs.map((r) => r.x)).toEqual([0, 90, 100, 110]);
+  });
+
   it('leaves the last line alone', () => {
     const l = line(['a ', 'b']);
     applyAlignment(l, 100, 'justify', true);

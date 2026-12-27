@@ -130,19 +130,21 @@ function uprightGlyphs(direction: TextDirection | undefined): LayoutOptions['ver
  * `height` is that of the box the lines go in, which columns are filled to.
  */
 export function textLayoutOptions(
-  body: Pick<TextBody, 'wrap' | 'direction' | 'columns' | 'anchorCenter'>,
+  body: Pick<TextBody, 'wrap' | 'direction' | 'columns' | 'anchorCenter' | 'fontBaseline'>,
   height: number,
 ): LayoutOptions {
   const vertical = uprightGlyphs(body.direction);
   const columns = readTextColumns(body.columns);
   const centerText = body.anchorCenter === true;
-  if (!body.wrap && !vertical && !columns && !centerText) return SLIDES_LAYOUT_OPTIONS;
+  const fontBaseline = body.fontBaseline === true;
+  if (!body.wrap && !vertical && !columns && !centerText && !fontBaseline) return SLIDES_LAYOUT_OPTIONS;
   return {
     ...SLIDES_LAYOUT_OPTIONS,
     ...(body.wrap && { wrap: body.wrap }),
     ...(vertical && { vertical }),
     ...(columns && { columns: { ...columns, height } }),
     ...(centerText && { centerText }),
+    ...(fontBaseline && { fontBaseline }),
     ...(columnsFromLeft(body.direction) && { reverseLines: true }),
   };
 }

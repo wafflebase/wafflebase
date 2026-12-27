@@ -248,8 +248,11 @@ export type Stroke = {
   dashes?: number[];
   /** Parallel lines sharing `width` ↔ `<a:ln cmpd>`. Absent ⇒ one line. */
   compound?: 'double' | 'thickThin' | 'thinThick' | 'triple';
-  /** Drawn within a closed outline instead of centered on it ↔ `<a:ln algn="in">`. */
-  align?: 'inside';
+  /**
+   * Drawn within a closed outline instead of centered on it ↔ `<a:ln algn="in">`,
+   * or around it, as PowerPoint draws the line of a `<p:pic>`.
+   */
+  align?: 'inside' | 'outside';
 };
 
 /** @deprecated Use {@link Stroke} instead. Kept for type-level compatibility with ConnectorElement. */
@@ -365,6 +368,17 @@ export type TextInset = {
  */
 export type AutofitMode = 'none' | 'shrink' | 'grow';
 
+/** See `autofitLimit`. */
+export type SavedAutofit = {
+  /** Hash of the text and its sizes. */
+  key: string;
+  /** The element's size. */
+  w: number;
+  h: number;
+  /** Least scale PowerPoint would still apply to the stored sizes, 0..1. */
+  min: number;
+};
+
 /**
  * Direction of a text body, in OOXML's `<a:bodyPr vert>` names. `'vert'` turns
  * the text 90° clockwise, `'vert270'` 90° counter-clockwise. The others turn
@@ -408,6 +422,11 @@ export type TextBody = {
    * `docs/design/slides/slides-text-autofit.md`.
    */
   autofit?: AutofitMode;
+  /**
+   * What PowerPoint's autofit left an imported `'shrink'` body at; its scale is
+   * in the font sizes already. **Absent ⇒ fitted by our own rules alone.**
+   */
+  autofitSaved?: SavedAutofit;
   /**
    * Vertical position of the laid-out content inside the text frame.
    * Mirrors OOXML `<a:bodyPr anchor>`:
@@ -455,6 +474,12 @@ export type TextBody = {
    * its lines keeping their own alignment inside it. Ignored with `columns`.
    */
   anchorCenter?: boolean;
+  /**
+   * Set on imported text: baselines sit where PowerPoint has them
+   * (`LayoutOptions.fontBaseline`). **Absent ⇒ glyphs centred in their line**,
+   * as text of our own always was.
+   */
+  fontBaseline?: boolean;
   /** `<a:bodyPr rot>`: extra turn of the text about its box's centre, in radians. */
   rotation?: number;
   /** `<a:bodyPr upright>`: the text does not turn with its shape. */

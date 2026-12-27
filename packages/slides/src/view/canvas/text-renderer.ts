@@ -15,7 +15,7 @@ import {
   type TextPaintResolver,
 } from '@wafflebase/docs';
 import { aliasBlockFonts, aliasFontFamily, type FontAliases } from '../../model/deck-fonts';
-import { computeAutofitScale, layoutSlideText, scaleBlocks } from '../../model/autofit';
+import { autofitLimit, computeAutofitScale, layoutSlideText, scaleBlocks } from '../../model/autofit';
 import {
   isBlocksEmpty,
   type TextBody,
@@ -31,7 +31,7 @@ import { applyStroke, resetStroke, resolveFillStyle } from './render-context';
 import { paintFill, pictureStyle } from './picture-renderer';
 import { paintReflection } from './effects-renderer';
 import { paintWithEffects } from './silhouette-effects';
-import { readTextWarp } from './shapes/text-warp';
+import { readTextWarp, warpWraps } from './shapes/text-warp';
 import { paintAcrossLine, warpedText } from './warped-text';
 import { effectsOfText, liftTextEffects, TEXT_OVERHANG } from '../../model/effects';
 import { readPicture } from '../../model/picture';
@@ -286,7 +286,8 @@ export function paintTextBody(
     return look ? blockWithLook(block, look, theme) : block;
   });
   if (body.autofit === 'shrink') {
-    const scale = computeAutofitScale(toLayout, measurer, innerW, innerH, 0, textLayoutOptions(body, innerH));
+    const min = autofitLimit(body.autofitSaved, body.blocks, size);
+    const scale = computeAutofitScale(toLayout, measurer, innerW, innerH, 0, textLayoutOptions(body, innerH), min);
     if (scale !== 1) toLayout = scaleBlocks(toLayout, scale);
   }
 
@@ -295,7 +296,7 @@ export function paintTextBody(
   const lifted = warp && liftTextEffects(toLayout);
   if (lifted) toLayout = lifted.blocks;
 
-  const layout = layoutBody(toLayout, innerW, innerH, body);
+  const layout = layoutBody(toLayout, innerW, innerH, warp && !warpWraps(warp) ? { ...body, wrap: 'none' } : body);
   const paintOpts = {
     colorResolver: makeColorResolver(theme),
     textPaint: makeTextPaint(ctx, theme),
@@ -408,8 +409,8 @@ function layoutBody(blocks: Block[], width: number, height: number, body: TextBo
 }
 
 /**
- * Internal shared pre-layout pipeline used by both `paintTextBody` and
- * `measureTextBodyHeight`: normalize per-block styles + apply the
+ * Internal shared pre-layout pipeline (`measureTextBodyHeight` uses its
+ * second half): normalize per-block styles + apply the
  * deck-level `fontScale`. Returns `null` when the body has no visible
  * content (callers should short-circuit).
  *
@@ -424,6 +425,10 @@ function prepareBlocksForLayout(
   fonts?: FontAliases,
 ): Block[] | null {
   if (isTextBodyEmpty(body)) return null;
+  return normalizeBlocks(body, fontScale, fonts);
+}
+
+function normalizeBlocks(body: TextBody, fontScale: number, fonts?: FontAliases): Block[] {
   const normalized: Block[] = aliasBlockFonts(body.blocks, fonts).map((b) => ({
     ...b,
     style: normalizeBlockStyle(b.style),
@@ -437,8 +442,8 @@ function prepareBlocksForLayout(
  * would, but **does NOT apply `autofit: 'shrink'`** — measurement is
  * driven by table row auto-grow, which expects to learn the *natural*
  * (un-shrunken) height of the content so the row can grow to fit it.
- * Returns 0 for empty bodies so callers can treat "no text" and "text
- * that lays out to zero" identically.
+ * An empty paragraph counts as a line of its own size, as in PowerPoint; a
+ * body without any paragraph, such as a new cell's, is 0 high.
  *
  * Tables consume this output to grow row heights when cell content
  * exceeds the declared `<a:tr h>`. The painter — which IS allowed to
@@ -456,8 +461,8 @@ export function measureTextBodyHeight(
   innerW: number,
   opts: { fontScale?: number; fonts?: FontAliases } = {},
 ): number {
-  const toLayout = prepareBlocksForLayout(body, opts.fontScale ?? 1, opts.fonts);
-  if (toLayout === null) return 0;
+  if (body.blocks.length === 0) return 0;
+  const toLayout = normalizeBlocks(body, opts.fontScale ?? 1, opts.fonts);
   // Intentionally skip the `body.autofit === 'shrink'` branch from
   // paintTextBody — see the doc-comment above for why.
   return layoutBody(toLayout, innerW, Infinity, body).totalHeight;

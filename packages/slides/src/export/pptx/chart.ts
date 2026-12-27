@@ -504,7 +504,12 @@ export class ChartWriter {
             `${this.labelBody(p, l!, l!.custom !== undefined)}</c:dLbl>`,
       )
       .join('');
-    return `<c:dLbls>${single}${labels?.hidden ? v('delete', true) : this.labelBody(p, labels ?? {})}</c:dLbls>`;
+    return `<c:dLbls>${single}${labels?.hidden ? v('delete', true) : this.labelBody(p, labels ?? {}) + this.leaderLines(p, labels)}</c:dLbls>`;
+  }
+
+  private leaderLines(p: ChartPlot, labels: ChartLabels | undefined): string {
+    if (!isRound(p) || !labels?.leaderLines) return '';
+    return v('showLeaderLines', true) + this.lines('leaderLines', labels.leaderLines);
   }
 
   private labelBody(p: ChartPlot, l: ChartLabels, custom = false): string {

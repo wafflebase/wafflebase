@@ -30,9 +30,9 @@ const EOT_XOR_KEY = 0x50;
 const SLOTS = ['regular', 'bold', 'italic', 'boldItalic'] as const;
 type Slot = (typeof SLOTS)[number];
 
-/** A family name ending in a weight: "X Bold", "X Semi-Bold", "X Light Italics". */
-const WEIGHT_NAME =
-  /(?:^|[\s_-]|semi|demi|extra|ultra)(?:thin|hairline|light|medium|bold|black|heavy)(?:[\s_-]*(?:italics?|oblique))?(?:\s*\(?\d+\)?)?$/i;
+/** A family name ending in a bold weight: "X Bold", "X Semi-Bold", "X Black Italics". */
+const BOLD_NAME =
+  /(?:^|[\s_-]|semi|demi|extra|ultra)(?:bold|black|heavy)(?:[\s_-]*(?:italics?|oblique))?(?:\s*\(?\d+\)?)?$/i;
 
 /**
  * The sfnt inside a `.fntdata` part, or `null` when it is malformed or declares
@@ -155,11 +155,11 @@ async function sameFile(archive: PptxArchive, a?: string, b?: string): Promise<b
 }
 
 /**
- * `@font-face` descriptors for one face. A family that is itself a weight
- * ("X Bold", or an OS/2 weight other than 400) and has no separate bold part
+ * `@font-face` descriptors for one face. A family that is bold by itself
+ * ("X Bold", or an OS/2 weight of 600 or more) and has no separate bold part
  * claims every weight: PowerPoint draws `b="1"` in it as is, while a browser
- * would embolden a face registered as normal. A plain regular face stays
- * normal, so bold still looks bold.
+ * would embolden a face registered as normal. Any lighter face stays normal:
+ * PowerPoint emboldens it, "X Light" too.
  */
 function descriptors(
   family: string,
@@ -170,11 +170,11 @@ function descriptors(
   const bold = slot === 'bold' || slot === 'boldItalic';
   const hasBold = slots.has('bold') || slots.has('boldItalic');
   const hasItalic = slots.has('italic') || slots.has('boldItalic');
-  const isWeight = info.weight !== 400 || WEIGHT_NAME.test(family);
+  const isBold = info.weight >= 600 || BOLD_NAME.test(family);
   const italic =
     slot === 'italic' || slot === 'boldItalic' || (slot === 'regular' && !hasItalic && info.italic);
   return {
-    ...(bold ? { weight: '700' } : !hasBold && isWeight ? { weight: '1 1000' } : {}),
+    ...(bold ? { weight: '700' } : !hasBold && isBold ? { weight: '1 1000' } : {}),
     ...(italic && { style: 'italic' as const }),
   };
 }

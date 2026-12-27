@@ -248,8 +248,10 @@ async function readBlips(doc: Document, images: ImageParseContext, frame: { w: n
 export function parseLines(el: Element | undefined, c: ChartContext): Stroke | undefined {
   const line = el && parsePaint(el, c).line;
   if (!el || line === null) return undefined;
-  return line ?? { color: AXIS_COLOR, width: emuToStrokePx(LINE_WIDTH, c.ctx.scale) };
+  return line ?? autoLine(c);
 }
+
+const autoLine = (c: ChartContext): Stroke => ({ color: AXIS_COLOR, width: emuToStrokePx(LINE_WIDTH, c.ctx.scale) });
 
 /** Chart text is of one color: of a gradient or a pattern, its first. */
 function textColor(fill: Element, { ctx }: ChartContext): ThemeColor | undefined {
@@ -370,6 +372,7 @@ function parseLabels(
   const tx = child(el, 'tx');
   const rich = tx && child(tx, 'rich');
   const index = numVal(el, 'idx') ?? 0;
+  const leaders = child(el, 'leaderLines');
   return compact<ChartLabels>({
     ...parsePaint(el, c),
     value: boolVal(el, 'showVal'),
@@ -383,6 +386,7 @@ function parseLabels(
     text: parseText(rich ?? child(el, 'txPr'), c),
     custom: rich && richText(rich, (type) => names?.field(type, index, numberFormat)),
     offset: parseManualLayout(el, true),
+    leaderLines: boolVal(el, 'showLeaderLines') ? (leaders ? parseLines(leaders, c) : autoLine(c)) : undefined,
   });
 }
 
@@ -737,6 +741,8 @@ export function parseChartXml(
   chartDoc: Document,
   ctx: SlideParseContext,
   blips?: ChartBlips,
+  /** The chart comes with a palette (its colors part). */
+  palette = false,
 ): ChartElement['data'] | undefined {
   const c = chartContext(ctx, blips);
   const chart = descendant(chartDoc, 'chart');
@@ -883,11 +889,25 @@ export function parseChartXml(
     area: Object.keys(area).length > 0 ? area : undefined,
     plotArea: Object.keys(plotPaint).length > 0 ? plotPaint : undefined,
     blanks: blanks === 'zero' || blanks === 'span' ? blanks : undefined,
+    shades: (!palette && hasStyle2(space) && takesRounds(formatted, series)) || undefined,
   });
   data.format = writeChartFormat(format);
   if (c.pictures.length > 0) data.pictures = c.pictures;
   if (c.simplified || reducesDepth(data, format)) ctx.report.chartsSimplified++;
   return data;
+}
+
+/** Chart style 2, the default; newer files name it 102 as well. */
+function hasStyle2(space: Element | undefined): boolean {
+  const style = space && descendant(space, 'style');
+  return !style || [2, 102].includes(Number(attr(style, 'val')));
+}
+
+/** Whether there are more automatic colors than one round through the accents before the last. */
+function takesRounds(plots: ChartPlot[], series: ChartSeries[]): boolean {
+  return plots.some((p) =>
+    p.series.some((s) => (s.autoColor ?? s.index) >= 5 || (p.varyColors && series[s.index].values.length >= 6)),
+  );
 }
 
 /**
@@ -960,7 +980,8 @@ export async function parseChartFrame(
     doc = xml ? parseXml(xml) : undefined;
     own = await partContext(partPath, ctx);
     const parse = graphicData?.getAttribute('uri') === CHARTEX_URI ? parseChartExXml : parseChartXml;
-    data = doc && parse(doc, ctx, await readBlips(doc, imageContext(own), xfrm));
+    const palette = [...own.rels.values()].some((r) => r.type === 'chartColorStyle');
+    data = doc && parse(doc, ctx, await readBlips(doc, imageContext(own), xfrm), palette);
   } catch {
     data = undefined;
   }

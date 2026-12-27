@@ -2,7 +2,8 @@ import { clone } from '../../model/clone';
 import type { Element as SlideElement } from '../../model/element';
 import { importedLayoutId, scaleLayoutsToHeight } from '../../model/layout';
 import type { Master } from '../../model/master';
-import type { Layout } from '../../model/presentation';
+import { SLIDE_WIDTH, type Background, type Layout } from '../../model/presentation';
+import { backgroundFill } from './background';
 import { tagTextPictures } from './text-picture';
 import type { ClrMap } from './color';
 import { parseDecoration, type DecorationContext } from './decoration';
@@ -72,6 +73,7 @@ export async function loadMasterAndLayouts(
   const decoration = (
     part: Element,
     imageCtx: ImageParseContext,
+    background: Background,
     over: Partial<DecorationContext> = {},
   ): Promise<SlideElement[]> =>
     parseDecoration(part, {
@@ -79,10 +81,12 @@ export async function loadMasterAndLayouts(
       clrMap: inheritance.clrMap,
       inherit: { master: inheritance, defaultTextStyle: opts.defaultTextStyle },
       theme,
+      backgroundFill: (frame) =>
+        clone(backgroundFill(background, frame, { w: SLIDE_WIDTH, h: opts.logicalHeight }, imageCtx)),
       ...over,
     });
   const decorateMaster = once(async () => {
-    const shapes = root ? await decoration(root, masterCtx) : [];
+    const shapes = root ? await decoration(root, masterCtx, master.background) : [];
     if (shapes.length > 0) master.staticElements = shapes;
   });
   const resolution: MasterResolution = {
@@ -120,7 +124,9 @@ export async function loadMasterAndLayouts(
 
     const decorated = once(async (): Promise<Layout | undefined> => {
       if (!layoutRoot) return undefined;
-      const staticElements = await decoration(layoutRoot, layoutCtx, { clrMap });
+      const staticElements = await decoration(
+        layoutRoot, layoutCtx, imported.background ?? master.background, { clrMap },
+      );
       const hides = attrBool(layoutRoot, 'showMasterSp') === false && !!master.staticElements;
       if (staticElements.length === 0 && !hides) return undefined;
       const cSld = child(layoutRoot, 'cSld');

@@ -94,6 +94,12 @@ export type GradientFill = {
   center?: { x: number; y: number };
   size?: { w: number; h: number };
   stops: GradientStop[];
+  /**
+   * How PowerPoint blends two colors, from end to end or to the middle and
+   * back: in linear light along a bell curve (`blendedStops`). Set by the PPTX
+   * import. Absent ⇒ evenly in sRGB, as it blends any other gradient.
+   */
+  blend?: 'bell';
 };
 
 /**

@@ -199,6 +199,36 @@ describe('body properties', () => {
     expect(body.data.inset!.top).toBeCloseTo(7.2, 5);
   });
 
+  it('records how far text may shrink below the scale PowerPoint saved', async () => {
+    const min = async (ph: string, fit: string) =>
+      texts(await load(slide(sp(ph, '', tx(para('x'), `<a:bodyPr>${fit}</a:bodyPr>`)))))[0].data.autofitSaved?.min;
+    const title = '<p:ph type="title"/>';
+    const body = '<p:ph idx="1"/>';
+    expect(await min(title, '<a:normAutofit fontScale="90000"/>')).toBe(1);
+    expect(await min(title, '<a:normAutofit/>')).toBe(0.9);
+    expect(await min(body, '<a:normAutofit fontScale="62500"/>')).toBeCloseTo(0.4, 6);
+    expect(await min(body, '<a:normAutofit/>')).toBe(0.25);
+    expect(await min(title, '<a:spAutoFit/>')).toBeUndefined();
+  });
+
+  it('records the size a box has once its group has scaled it', async () => {
+    const child = sp('', BOX, tx(para('x'), '<a:bodyPr><a:normAutofit/></a:bodyPr>'));
+    const group =
+      '<p:grpSp><p:nvGrpSpPr><p:cNvPr id="9" name="g"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/>' +
+      `<a:ext cx="1500000" cy="250000"/><a:chOff x="0" y="0"/><a:chExt cx="3000000" cy="1000000"/></a:xfrm></p:grpSpPr>${child}</p:grpSp>`;
+    const [outer] = (await load(slide(group))).slides[0].elements;
+    const el = (outer.type === 'group' ? outer.data.children[0] : outer) as ShapeElement;
+    expect(el.data.text!.autofitSaved!.w).toBeCloseTo(el.frame.w, 5);
+    expect(el.data.text!.autofitSaved!.h).toBeCloseTo(el.frame.h, 5);
+  });
+
+  it('counts only a scale baked into the text, not an inherited one', async () => {
+    const doc = await load({
+      masterBodyPr: '<a:bodyPr><a:normAutofit fontScale="90000"/></a:bodyPr>',
+    });
+    expect(texts(doc)[0].data).toMatchObject({ autofit: 'shrink', autofitSaved: { min: 0.9 } });
+  });
+
   it('lets the slide body override one inherited property at a time', async () => {
     const doc = await load(
       slide(sp('<p:ph type="title"/>', '', tx(para('x'), '<a:bodyPr anchor="t"><a:noAutofit/></a:bodyPr>'))),

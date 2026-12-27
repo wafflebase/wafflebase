@@ -99,12 +99,15 @@ export { applyShade, resolveColor, resolveFont, representativeColor } from './mo
 export {
   focusInsets,
   gradientAxis,
+  followedGradient,
   gradientFocus,
   PATTERN_PIXEL,
   patternBitmap,
   readPaint,
+  blendedStops,
   shadeFill,
   outlineLevels,
+  type GradientPath,
 } from './model/paint';
 export {
   colorChangeRgb,
@@ -158,7 +161,7 @@ export { isWire, wireLines } from './model/three-d-wire';
 export { addSolidCell, solidCellsOutline, type SolidCells } from './model/table-solids';
 export { lineOutline, pictureOutline, sideColor, solidOutline } from './view/canvas/shapes/outline';
 export { freeformParts, freeformSubpaths, freeformTextRect } from './model/freeform-parts';
-export { compoundGaps, compoundLines, strokePasses } from './model/stroke-compound';
+export { compoundGaps, compoundLines, frameLine, strokePasses } from './model/stroke-compound';
 export type {
   Master,
   PlaceholderStyle,
@@ -295,8 +298,9 @@ export {
   siteWorldPos,
 } from './view/canvas/connection-sites';
 export { presetLayers, presetTextInset, type PresetLayer } from './view/canvas/shapes/preset';
-export { scaleTextEffects } from './model/autofit';
-export { readTextWarp, warpText, type InkOf, type WarpedText } from './view/canvas/shapes/text-warp';
+export { autofitLimit, blocksToFit, savedAutofit, scaleTextEffects } from './model/autofit';
+export { gradientPathOf } from './view/canvas/shapes/preset';
+export { readTextWarp, warpText, warpWraps, type InkOf, type WarpedText } from './view/canvas/shapes/text-warp';
 
 export type { Point } from './model/frame';
 export { flowAnchor, readTextColumns, textBodyFrame, textFlowFrame, textLayoutOptions } from './model/text-flow';

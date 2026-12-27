@@ -77,6 +77,8 @@ export interface ChartLabels extends ChartPaint {
   custom?: string;
   /** Moved by hand: shares of the chart, from where it would stand. */
   offset?: ChartRect;
+  /** From a slice to a label far outside it. Absent ⇒ none. */
+  leaderLines?: Stroke;
 }
 
 export const MARKER_SYMBOLS = [
@@ -375,6 +377,8 @@ export interface ChartFormat {
   plotArea?: ChartPaint & { at?: ChartRect; /** `at` excludes the axis labels. */ inner?: boolean };
   /** How missing values are drawn. Absent ⇒ as a gap. */
   blanks?: 'zero' | 'span';
+  /** Further rounds through the accents are shades and tints of them, see {@link autoChartColor}. */
+  shades?: boolean;
 }
 
 /** Numbers past this are dropped: sums of them must stay finite. */
@@ -502,6 +506,7 @@ function readLabels(v: unknown): ChartLabels | undefined {
     text: readText(v.text),
     custom: str(v.custom),
     offset: readRect(v.offset),
+    leaderLines: readStroke(v.leaderLines) ?? undefined,
   });
 }
 
@@ -817,6 +822,7 @@ export function readChartFormat(raw: unknown, pictures?: ChartElement['data']['p
       ? compact({ ...readBox(v.plotArea), at: readRect(v.plotArea.at), inner: bool(v.plotArea.inner) })
       : undefined,
     blanks: oneOf(v.blanks, ['zero', 'span']),
+    shades: v.shades === true || undefined,
   });
 }
 
@@ -892,9 +898,23 @@ const ROUNDS: readonly { lumMod?: number; lumOff?: number }[] = [
   { lumMod: 0.5 }, { lumMod: 0.7, lumOff: 0.3 }, { lumMod: 0.7 }, { lumMod: 0.5, lumOff: 0.5 },
 ];
 
-/** Color of the `i`th series, or point, that has none of its own. */
-export function autoChartColor(i: number): ThemeColor {
+/** How far the first and the last shade of the accents are from them at most. */
+const SHADE_RANGE = 0.7;
+
+/**
+ * Color of the `i`th series, or point, that has none of its own. A chart
+ * without a palette of its own (`ChartFormat.shades`) takes chart style 2,
+ * where `of` says how many share the colors: Office spreads the rounds through
+ * the accents evenly from dark to light.
+ */
+export function autoChartColor(i: number, of?: number): ThemeColor {
   const role = `accent${(i % 6) + 1}` as ColorRole;
+  if (of !== undefined) {
+    const rounds = Math.floor(of / 6) + 1;
+    const at = (2 * (Math.floor(i / 6) + 1)) / (rounds + 1) - 1;
+    const keep = Math.round((1 - SHADE_RANGE * Math.abs(at)) * 100_000);
+    return Math.abs(at) < 1e-9 ? { kind: 'role', role } : { kind: 'role', role, mods: `${at < 0 ? 'shade' : 'tint'} ${keep}` };
+  }
   return { kind: 'role', role, ...ROUNDS[Math.floor(i / 6) % ROUNDS.length] };
 }
 

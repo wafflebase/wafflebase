@@ -6,6 +6,9 @@ import {
   type TextMeasurer,
 } from '@wafflebase/docs';
 import {
+  autofitLimit,
+  blocksToFit,
+  savedAutofit,
   scaleBlocks,
   computeAutofitScale,
 } from '../../src/model/autofit';
@@ -44,6 +47,67 @@ describe('text PowerPoint fitted with reduced line spacing', () => {
 
   it('keeps the mark while shrinking', () => {
     expect(scaleBlocks(body(true), 0.5)[0].style).toMatchObject({ lineHeight: 0.84, tightLines: true });
+  });
+});
+
+describe('a body with a limit of its own', () => {
+  const body = Array.from({ length: 10 }, (_, i) => para(`line ${i}`));
+  const fit = (min?: number, h = 40) =>
+    computeAutofitScale(body, fakeMeasurer, 1000, h, 0, undefined, min);
+
+  it('does not shrink below it, even when the text still overflows', () => {
+    expect(fit()).toBeLessThan(0.3);
+    expect(fit(0.9)).toBe(0.9);
+    expect(fit(1)).toBe(1);
+    expect(fit(0.9, 0)).toBe(0.9);
+  });
+
+  it('shrinks no further than it has to', () => {
+    expect(fit(0.25, 250)).toBeCloseTo(fit(undefined, 250), 1);
+  });
+
+  it('leaves blank paragraphs at the end out, as PowerPoint does', () => {
+    const blanks = [...body, para(''), para(' ')];
+    const scale = (min?: number) => computeAutofitScale(blanks, fakeMeasurer, 1000, 250, 0, undefined, min);
+    expect(scale(0.25)).toBeCloseTo(fit(0.25, 250), 6);
+    expect(scale()).toBeLessThan(scale(0.25) - 0.05);
+    const between = [para('a'), para(''), para('b')];
+    expect(blocksToFit(between, 0.25)).toBe(between);
+    expect(blocksToFit([para(''), para('')], 0.25)).toHaveLength(1);
+  });
+
+  it('ignores a stored value that is no limit', () => {
+    for (const min of [NaN, 0, -1]) expect(fit(min)).toBe(fit());
+    expect(fit(7)).toBe(1);
+  });
+});
+
+describe('text PowerPoint fitted', () => {
+  const body = [para('one'), para('two', 30)];
+  const size = { w: 200, h: 100 };
+  const saved = savedAutofit(body, size, 0.4);
+
+  it('stays at its stored size while text and box are as saved', () => {
+    expect(autofitLimit(saved, body, size)).toBe(1);
+    expect(autofitLimit(saved, body, { w: 300, h: 100 })).toBe(1);
+    const split = [{ ...body[0], inlines: [{ text: 'on', style: { fontSize: 20 } }, { text: 'e', style: { fontSize: 20, bold: true } }] }, body[1]];
+    expect(autofitLimit(saved, split, size)).toBe(1);
+  });
+
+  it('is fitted again once the text, a size or the box changes', () => {
+    expect(autofitLimit(saved, [para('one!'), body[1]], size)).toBe(0.4);
+    expect(autofitLimit(saved, [para('one', 24), body[1]], size)).toBe(0.4);
+    expect(autofitLimit(saved, body, { w: 200, h: 80 })).toBe(0.4);
+    expect(autofitLimit(saved, [...body, para('')], size)).toBe(0.4);
+  });
+
+  it('does not depend on the text of a field', () => {
+    const field = (text: string) => [{ ...para('p'), inlines: [{ text, style: { fontSize: 20, field: { type: 'slidenum' } } }] }] as Block[];
+    expect(autofitLimit(savedAutofit(field('#'), size, 0.4), field('12'), size)).toBe(1);
+  });
+
+  it('has no say over native text', () => {
+    expect(autofitLimit(undefined, body, size)).toBeUndefined();
   });
 });
 

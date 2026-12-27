@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { freeformEnds, OPEN_KIND_ENDS } from '../../src/model/arrowhead';
 import type { FreeformCommand, FreeformPath, Stroke } from '../../src/model/element';
 import { freeformParts, freeformSubpaths, freeformTextRect } from '../../src/model/freeform-parts';
-import { compoundGaps, strokePasses } from '../../src/model/stroke-compound';
+import { compoundGaps, frameLine, strokePasses } from '../../src/model/stroke-compound';
 import { readDashes } from '../../src/model/stroke-dash';
 
 const stroke = (s: Partial<Stroke>): Stroke => ({ color: { kind: 'srgb', value: '#000000' }, width: 6, ...s });
@@ -40,6 +40,16 @@ describe('strokePasses', () => {
     const s = { compound: compound as Stroke['compound'] };
     expect(bands(s, 0.5)).toBe(expected);
     expect(bands({ ...s, align: 'inside' }, 0)).toBe(expected);
+    expect(bands({ ...s, align: 'outside' }, 1)).toBe(expected);
+  });
+});
+
+describe('frameLine', () => {
+  it('centers a line around a picture on a larger frame', () => {
+    const { stroke: line, ...box } = frameLine(stroke({ align: 'outside' }), { w: 40, h: 20 });
+    expect(line).not.toHaveProperty('align');
+    expect(box).toEqual({ x: -3, y: -3, w: 46, h: 26 });
+    expect(frameLine(stroke({}), { w: 40, h: 20 })).toMatchObject({ x: 0, y: 0, w: 40, h: 20 });
   });
 });
 

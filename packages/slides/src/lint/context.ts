@@ -10,7 +10,7 @@ import {
   type DocumentLayout,
   type TextMeasurer,
 } from '@wafflebase/docs';
-import { computeAutofitScale, layoutSlideText, scaleBlocks } from '../model/autofit';
+import { autofitLimit, computeAutofitScale, layoutSlideText, scaleBlocks } from '../model/autofit';
 import {
   isBlocksEmpty,
   type Element,
@@ -34,6 +34,9 @@ import {
 import type { Theme } from '../model/theme';
 import { estimateMeasurer } from './estimate-measurer';
 import type { LintOptions } from './types';
+
+/** Top of the em box over a baseline that layout placed. */
+const ASCENT_EM = 0.9;
 
 export type Box = { x: number; y: number; w: number; h: number };
 
@@ -243,7 +246,8 @@ function computeTextLayout(el: Element, ctx: DeckContext): TextLayout | undefine
   if (ctx.fontScale !== 1) blocks = scaleBlocks(blocks, ctx.fontScale);
   let shrinkScale = 1;
   if (body.autofit === 'shrink') {
-    shrinkScale = computeAutofitScale(blocks, ctx.measurer, innerW, innerH, 0, layoutOptions);
+    const min = autofitLimit(body.autofitSaved, body.blocks, el.frame);
+    shrinkScale = computeAutofitScale(blocks, ctx.measurer, innerW, innerH, 0, layoutOptions, min);
     if (shrinkScale !== 1) blocks = scaleBlocks(blocks, shrinkScale);
   }
   const layout = layoutSlideText(blocks, ctx.measurer, innerW, layoutOptions);
@@ -283,7 +287,9 @@ function computeTextLayout(el: Element, ctx: DeckContext): TextLayout | undefine
       // shorter than its font (`BlockStyle.tightLines`, exact spacing); the
       // glyphs then reach past it on both sides.
       const em = line.maxFontSizePx ?? line.height;
-      const glyphTop = lb.y + line.y + (line.height - em) / 2;
+      const lead =
+        line.baseline === undefined ? (line.height - em) / 2 : line.baseline - ASCENT_EM * em;
+      const glyphTop = lb.y + line.y + lead;
       minY = Math.min(minY, glyphTop);
       maxY = Math.max(maxY, glyphTop + em);
     }

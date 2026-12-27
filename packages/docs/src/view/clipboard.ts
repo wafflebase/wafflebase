@@ -568,6 +568,8 @@ export function dropPresentationFields({ blocks, tableCells }: ClipboardData): v
     delete style.justifyKind;
     delete style.rtl;
     delete style.tightLines;
+    delete style.keepWords;
+    delete style.hangPunct;
     if (marker?.image) {
       delete marker.image;
       if (Object.keys(marker).length === 0) delete block.marker;

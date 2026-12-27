@@ -37,6 +37,7 @@ export type GradientFill = {
   center?: { x: number; y: number };   // radial / rect: origin, 0..1 of the box
   size?: { w: number; h: number };     // radial / rect: what the first stop fills
   stops: GradientStop[];
+  blend?: 'bell';                      // see Two-color gradients
 };
 export type Fill = ThemeColor | GradientFill;                  // discriminated on `kind`
 export function representativeColor(fill: Fill): ThemeColor;    // gradient → first stop
@@ -106,6 +107,18 @@ export type PaintedColor = ThemeColor & { paint?: Paint }; // the colour is the 
 - **Pickers** show the average. Width and dash edits keep the paint, opacity
   fades the paint's own colours too, and picking a colour replaces it.
 
+### Two-color gradients
+
+PowerPoint blends most gradients evenly in sRGB, as a canvas does. A linear one
+of two opaque colors, from 0% to 100% or to exactly 50% and back, it blends in
+linear light along a normal distribution cut at two deviations. The shading
+functions in its PDFs show both, for fills, lines and text alike. The importer
+marks such a gradient `blend: 'bell'`, and `blendedStops` (`model/paint.ts`)
+turns it into 24 plain stops per color step for the canvas and the SVG preview.
+It checks the stops again, so a third color added in the editor goes back to an
+even blend. Gradients made in the app carry no mark and look as before.
+Path gradients of two colors are blended evenly for want of a reference.
+
 ### Path gradients
 
 `<a:path path="circle|rect|shape">` with `<a:fillToRect>` becomes `radial` /
@@ -120,9 +133,14 @@ included, because a client that knows only `linear` would paint a plain
 - Canvas has no rectangular gradient, so `rect` is a 256 px tile stretched over
   the box and cached; the SVG preview builds it from four linear ones.
 - `shape` follows the outline: copies of it whose box shrinks steadily from the
-  element's box (last stop) to `fillToRect` (first stop), clipped to the shape.
-  [MS-OI29500] 2.1.1296 fixes the two ends; the steady steps between them are
-  our reading. `outlineLevels` is the shared geometry. Canvas paints 128 grey
+  element's box (last stop) to the middle of `fillToRect` (first stop), clipped
+  to the shape. PowerPoint does not do so everywhere (`followedGradient`): an
+  ellipse has its gradient about its own middle whatever `fillToRect` says; a
+  freeform, a shape with a hole (`donut`) and every line have a circle about the
+  middle that reaches the corners, those of a line outside it. This was measured
+  on 12 geometries with four `fillToRect`s each. It ignores the size of
+  `fillToRect`, unlike [MS-OI29500] 2.1.1296. Where the outline is concave and
+  the focus outside of it, PowerPoint's fans of triangles still differ. `outlineLevels` is the shared geometry. Canvas paints 128 grey
   copies into a cached 256 px tile and maps them through the stops, so
   translucent stops do not add up. The SVG preview does the same with 64
   `<use>` copies and a filter, up to 300 definitions per drawing, then `rect`.

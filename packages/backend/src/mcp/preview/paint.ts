@@ -1,8 +1,11 @@
 import { createHash } from 'node:crypto';
 import {
   PATTERN_PIXEL,
+  blendedStops,
   gradientAxis,
+  followedGradient,
   gradientFocus,
+  type GradientPath,
   LUMA,
   blurSigma,
   colorChangeRgb,
@@ -40,6 +43,8 @@ export interface Box {
   h: number;
   /** Path data a `shape` gradient follows, for a box at the origin. */
   outline?: string;
+  /** What a `shape` gradient is on. Absent: a rectangle. */
+  as?: GradientPath;
 }
 
 /** Register `body(id)` under an id derived from it and return `url(#id)`. */
@@ -86,7 +91,7 @@ export function paintServer(
 }
 
 function stopsMarkup(gradient: GradientFill, theme: Theme, inner = 0): string {
-  return gradient.stops
+  return blendedStops(gradient, theme)
     .map((s) => {
       const c = resolvePaint(s.color, theme);
       const offset = `${n((inner + s.pos * (1 - inner)) * 100)}%`;
@@ -189,12 +194,13 @@ function outlineGradient(
  * as a tile of four linear ones.
  */
 function pathGradient(
-  gradient: GradientFill,
+  stored: GradientFill,
   box: Box,
   theme: Theme,
   defs: Defs,
 ): string | undefined {
   const { x, y, w, h, outline } = box;
+  const gradient = followedGradient(stored, box.as ?? 'rect');
   const f = gradientFocus(gradient, w, h, x, y);
   if (!f) return undefined;
   if (gradient.type === 'shape' && outline && defs.size < MAX_OUTLINE_DEFS) {

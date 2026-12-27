@@ -1,4 +1,4 @@
-import { advanceWidth, type ResolvedFont, type TextMeasurer } from './measurer.js';
+import { advanceWidth, setKerning, type ResolvedFont, type TextMeasurer } from './measurer.js';
 import { resolveFontFamily } from './fonts.js';
 
 /**
@@ -43,6 +43,7 @@ function fontToCss(font: ResolvedFont): string {
 export class CanvasTextMeasurer implements TextMeasurer {
   private ctx: CanvasRenderingContext2D | null = null;
   private lastFont: string | null = null;
+  private lastKerning: ResolvedFont['kerning'];
 
   /**
    * Production constructor: the measurer creates and owns its own
@@ -74,6 +75,10 @@ export class CanvasTextMeasurer implements TextMeasurer {
     if (this.lastFont !== fontStr) {
       ctx.font = fontStr;
       this.lastFont = fontStr;
+    }
+    if (this.lastKerning !== font.kerning) {
+      setKerning(ctx, font.kerning);
+      this.lastKerning = font.kerning;
     }
     const base = ctx.measureText(text).width;
     return advanceWidth(base, text, font);

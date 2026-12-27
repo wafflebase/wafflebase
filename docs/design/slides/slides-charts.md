@@ -137,10 +137,37 @@ that list, so there is one layout. The preview draws at most 20,000 marks per
 scene and shows a placeholder for the charts past that.
 
 Automatic axis limits follow Microsoft KB 214075. What no document specifies is
-a named constant in `chart-layout.ts`: the room around titles, legend and
-labels, when category labels wrap or slant, the size of legend keys, and where
-"best fit" pie labels go. Expect differences of a few pixels from PowerPoint
-there; a chart whose file states a manual layout does not depend on them.
+a named constant in `chart-layout.ts`: when category labels wrap or slant, and
+the room below.
+
+**Automatic layout.** A file without `c:layout` leaves the room around the plot
+to the application. `OFFICE` in `chart-layout.ts` has what PowerPoint leaves,
+measured in its PDFs on charts of two sizes, in three fonts, with text of 10 to
+20 pt. Room is in points whatever the size of the chart, plus a share of the
+text next to it. A value axis has at most ten steps, no closer than 1.25 em
+(3.4 em when it lies down). Radar, 3-D and surface charts have no free twentieth
+above the data, and a logarithmic axis starts at 1 where a linear one would
+start at 0. This is behind `ChartEnv.office`, which the canvas and the preview
+of slides set, for charts made in Slides as well: they export without a layout.
+Sheets do not set it and keep the constants they had.
+
+**Colors nobody chose.** With a palette (the chart's colors part) further rounds
+through the accents take its lightness steps. Without one, chart style 2 spreads
+`floor(n / 6) + 1` rounds evenly from shades to tints, at most 70% away in linear
+light, `n` being the slices or series. So from six colors on even the first six
+are darker. The importer marks such a chart `shades`. The rule reproduces two
+pies PowerPoint drew, with six and eight slices, and its known tables for more.
+
+**Labels of pies**, after pages PowerPoint drew. The parts of a label are below
+each other unless `c:separator` says otherwise, and a label wraps at a fifth of
+the chart's width. Whole percents add up to 100 (largest remainders). "Best
+fit", which is also what a pie without `c:dLblPos` has, is inside the edge when
+the label stays between the sides of its slice, else outside; one that would
+cover another moves straight out from its slice, or at another angle when the
+chart ends there. A label outside the pie never leaves the chart. The offset of
+a "best fit" label moved by hand counts from outside the pie. With
+`leaderLines`, a label apart from its slice has a line to it. Doughnut labels
+are in the middle of the ring.
 
 `ChartLayout` in that file draws the flat kinds. Others are beside it:
 
@@ -158,10 +185,15 @@ fits its corners into the plot area. With right-angle axes the front is not
 distorted and depth is a slant; otherwise `perspective` is twice the angle of
 view. It paints polygons from the back to the front, with no depth buffer:
 correct for the boxes, ribbons and prisms of a chart, which stand in a grid.
+A face is its color times 0.4 plus the cosine to one light, which was fitted to
+PowerPoint's pictures (0.01 off on average) and is in another place for solids,
+surfaces and pies. Of a surface each cell is two triangles, folded along the
+lower diagonal and lit one by one, in a contour too. The lowest band has the
+first accent, and a legend beside the plot lists the highest first.
 Known differences from PowerPoint: the size of the box when the file states no
-`hPercent` (it fills the area), light and gradients on faces, bevels, the length
+`hPercent` (it fills the area), bevels, the thickness of the walls, the length
 of the slant of right-angle axes, and the height of a pie. A 3-D chart of more
-than 5,000 points is drawn flat and a surface of more than 10,000 cells is
+than 5,000 points is drawn flat and a surface of more than 5,000 cells is
 sampled. A picture lies on the four-sided faces of a solid through the `matrix`
 of its mark; a cone or cylinder has the color of the series.
 
@@ -189,7 +221,7 @@ left out, as in PowerPoint.
 
 Sheets paint their charts with `paintChart`, from a `ChartFormat` they build
 ([charts.md](../sheets/charts.md)). Four hooks of `ChartEnv` are for such a
-host and unused by slides: `number` formats values, `onPoint` tells where each
+host and unused by slides (a fifth, `office`, is the other way round): `number` formats values, `onPoint` tells where each
 value of a flat plot is drawn, `onRegion` tells where each part is (title,
 legend and its entries, axes and their titles, the plot, bars, data labels), and
 `sparseLabels` leaves out labels that would cover others.

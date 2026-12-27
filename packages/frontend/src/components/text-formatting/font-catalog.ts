@@ -15,8 +15,9 @@
  * only as long as the list that asked for it (`releasePreviewFontLinks`).
  */
 import { useEffect } from 'react';
-import { MAX_FONT_SIZE, setSubstituteFontLoader, setSymbolFontLoader, SUBSTITUTE_FONTS, SYMBOL_FONTS } from '@wafflebase/docs';
+import { derivedFace, MAX_FONT_SIZE, setUsedFontLoader, setSymbolFontLoader, SUBSTITUTE_FONTS, SYMBOL_FONTS } from '@wafflebase/docs';
 import { FONT_CATALOG_DATA } from './font-catalog.data';
+import { derivedFaceCss } from './derived-face-css';
 import { BRAND_FONT_FAMILIES, loadBrandFonts } from '@/lib/brand-fonts';
 
 export type FontGroup =
@@ -108,7 +109,7 @@ const CATALOG_INDEX: ReadonlyMap<string, FontEntry> = new Map(
 
 /** Whether the curated catalog serves `family` as a web font. */
 export function isCatalogWebFont(family: string): boolean {
-  return CATALOG_INDEX.get(family)?.webFont === true || SYMBOL_WEIGHTS.has(family)
+  return CATALOG_INDEX.get(family)?.webFont === true || SYMBOL_WEIGHTS.has(family) || derivedFace(family) !== undefined
     || (SUBSTITUTE_FONTS as readonly string[]).includes(family);
 }
 
@@ -132,7 +133,57 @@ let symbolFonts: Promise<void> | undefined;
 setSymbolFontLoader(() => {
   symbolFonts ??= loadThenRepaint(SYMBOL_FONTS);
 });
-setSubstituteFontLoader((family) => void loadThenRepaint([family]));
+setUsedFontLoader((family) => {
+  // The bootstrap link brings the eager ones.
+  if (isCatalogWebFont(family) && !CATALOG_INDEX.get(family)?.eager) void loadThenRepaint([family]);
+});
+
+const derivedLoads = new Map<string, Promise<void>>();
+
+/**
+ * Register a face of ours (`derivedFace`) from the stylesheet of its source.
+ * The files are the source's own, so one the page already has is not fetched
+ * twice. Without the stylesheet, or for a family we do not serve, text goes on
+ * to the next family of its chain.
+ */
+function loadDerivedFace(name: string): Promise<void> {
+  let pending = derivedLoads.get(name);
+  if (!pending) {
+    pending = (async () => {
+      const face = derivedFace(name);
+      const entry = face?.sources
+        .map((source) => FONT_CATALOG.find((e) => e.webFont && e.family.toLowerCase() === source.toLowerCase()))
+        .find((e) => e !== undefined);
+      if (!face || !entry) return;
+      const loaded = (face.weight === undefined || entry.weights !== '400')
+        && await addDerivedCss(name, entry, face.weight);
+      // The family has no such weight: the plain one is next in the chain.
+      if (!loaded) await ensureFontLink(entry.family);
+    })();
+    derivedLoads.set(name, pending);
+  }
+  return pending;
+}
+
+async function addDerivedCss(name: string, entry: FontEntry, weight?: number): Promise<boolean> {
+  const face = derivedFace(name)!;
+  // The bootstrap stylesheet is in the browser's cache by then.
+  const shared = entry.eager && (weight === undefined || weight === 400 || weight === 700);
+  const url = shared ? buildGoogleFontsHref() : css2Url([familyParam(entry.family, weight?.toString())]);
+  try {
+    const res = await fetch(url, { cache: 'force-cache' });
+    if (!res.ok) return false;
+    const css = derivedFaceCss(await res.text(), entry.family, name, face);
+    if (!css) return false;
+    const style = document.createElement('style');
+    style.dataset.wafflebaseDerivedFont = name;
+    style.textContent = css;
+    document.head.appendChild(style);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /** A single `family=Name:wght@…` query segment for the css2 endpoint. */
 function familyParam(family: string, weights?: string): string {
@@ -213,6 +264,7 @@ const fullLinkSettled = new WeakMap<HTMLLinkElement, Promise<void>>();
  */
 export function ensureFontLink(family: string, weights?: string): Promise<void> {
   if (typeof document === 'undefined') return Promise.resolve();
+  if (derivedFace(family)) return loadDerivedFace(family);
   const entry = CATALOG_INDEX.get(family);
   if (entry && !entry.webFont) return Promise.resolve(); // system font: nothing to fetch
   // An eager face rides the bootstrap link. Callers that await this (a PDF

@@ -20,7 +20,7 @@ import {
 import { formatNumber } from '../../model/chart-number-format';
 import { shadeFill } from '../../model/paint';
 import { readPicture, type PictureTile } from '../../model/picture';
-import { representativeColor, resolveFont, type Fill, type Theme, type ThemeColor } from '../../model/theme';
+import { representativeColor, resolveColor, resolveFont, type Fill, type Theme, type ThemeColor } from '../../model/theme';
 import { categoryScale, keepsUnit, minorTicks, valueScale, type Scale } from './chart-scale';
 import { drawBoxes } from './chart-boxes';
 import { drawDeep, drawDeepPie, surfaceBands } from './chart-deep';
@@ -93,6 +93,8 @@ export interface ChartEnv {
   number?: (value: number, code: string | undefined) => string | undefined;
   /** Leave out data labels that would cover an earlier one. Office draws them all. */
   sparseLabels?: boolean;
+  /** Leave the room, and take the axis limits and steps, that PowerPoint does. Without it a sheet keeps its own. */
+  office?: boolean;
   /** Told where each value of a flat bar, line, area, scatter, pie or doughnut plot is drawn. */
   onPoint?: (hit: ChartHit) => void;
   /** Told where each part of the chart is drawn, from the back to the front. */
@@ -145,9 +147,54 @@ export const LINE_HEIGHT = 1.2;
 const GAP = 0.6;
 /** Between an axis and its labels, and a point and its label, in ems. */
 export const LABEL_GAP = 0.4;
+/**
+ * What PowerPoint leaves around the parts of a chart without a stated layout,
+ * measured on its pages with text of 10 to 20 points in three fonts. Lengths
+ * are points whatever the size of the chart, and `em`s of the text they are
+ * next to. See "Automatic layout" in slides-charts.md.
+ */
+export const OFFICE = {
+  /** The plot, or the end of its longest label, to the edge of the chart. */
+  edge: 10.9,
+  /** Labels beside an axis may come this much closer to the edge than the plot. */
+  labels: 4.8,
+  /** An axis title to the edge, past `edge`. */
+  title: 1.1,
+  /** The chart's title to the top. */
+  top: 8,
+  /** A title or a legend above to the plot, and to the legend. */
+  above: { pt: 8, em: 0.42 },
+  legendTop: 8.4,
+  /** A legend to the edge below and beside, and to the plot. */
+  legendBottom: 8.8,
+  legendSide: 10,
+  toLegendBelow: 13.6,
+  toLegendBeside: 16,
+  /** An axis to its labels: one on its left or right, and one below or above. */
+  besideAxis: { pt: 1.7, em: 0.75 },
+  belowAxis: { pt: 1.8, em: 0.53 },
+  /** A bar or a marker to its label, sideways and up. */
+  labelAcross: 6.5,
+  labelUp: 4.5,
+  /** Share of the plot a doughnut or a solid pie with labels fills. */
+  round: 0.865,
+  /** The steps of a value axis are no closer than this, in ems. */
+  stepUp: 1.25,
+  stepAcross: 3.4,
+} as const;
 /** Length of a tick mark, in ems. */
 const TICK = 0.3;
 const MAX_LABEL_LINES = 3;
+/** The label of a slice wraps past this share of the chart's width. */
+const SLICE_LABEL_WIDTH = 0.2;
+/** Between a slice and its label, in ems. */
+const SLICE_LABEL_GAP = 0.25;
+/** A corner of the label is at the edge where the slice points this much up or sideways (sine). */
+const CORNER_FROM = 0.35;
+/** Labels moved out of each other's way; more are never legible. */
+const MAX_MOVED = 200;
+/** A label at least this far from its slice, in ems, has a line to it. */
+const LEADER_MIN = 0.5;
 /** Steps of an automatic value axis, however long it is. */
 export const MAX_STEPS = 10;
 /** Most of the chart that axis labels or a legend may take. */
@@ -200,6 +247,26 @@ export interface Group {
   xRange: [number, number];
   /** Whether both axes hold values. */
   numeric: boolean;
+}
+
+/** Lines of a label and how large they are. */
+type LabelBlock = NonNullable<ReturnType<ChartLayout['labelBlock']>>;
+
+/** The label of a slice, before labels in the way of each other are moved. */
+export interface SliceLabel {
+  labels: ChartLabels;
+  block: LabelBlock;
+  x: number;
+  y: number;
+  of?: { series: number; point: number };
+  /** Outside its slice, where it fits best, so another may move it. */
+  free: boolean;
+  /** Away from the pie. */
+  out: Point;
+  /** The pie: its center, radii and the height of its rim. */
+  pie: { c: Point; rx: number; ry: number; rim: number };
+  /** The middle of the slice's edge. */
+  edge: Point;
 }
 
 export interface PieParts {
@@ -259,8 +326,12 @@ export class ChartLayout {
   /** Labels stand above every series. */
   readonly labelMarks: ChartMark[] = [];
   private readonly labelBoxes: Rect[] = [];
+  /** Whole percents of the slices, by series. */
+  private readonly percents = new Map<SeriesLook, number[]>();
   private readonly labelRegions: ChartRegion[] = [];
   readonly em: number;
+  /** Canvas px per point. */
+  readonly pt: number;
   /** Room left for the plot. */
   free: Rect;
   readonly looks = new Map<ChartSeriesFormat, SeriesLook>();
@@ -274,8 +345,11 @@ export class ChartLayout {
     readonly rows: number[] = [],
   ) {
     this.em = (format.text?.size ?? CHART_TEXT_SIZE) * env.pxPerPt;
-    const gap = GAP * this.em;
+    this.pt = env.pxPerPt;
+    const gap = env.office ? OFFICE.edge * this.pt : GAP * this.em;
     this.free = { x: gap, y: gap, w: size.w - 2 * gap, h: size.h - 2 * gap };
+    const all = format.plots.flatMap((p) => p.series.map((s) => s.autoColor ?? s.index));
+    const count = format.shades ? largest(all, 0) + 1 : undefined;
     for (const plot of format.plots) {
       for (const s of plot.series) {
         const stored = data.series[s.index];
@@ -283,7 +357,7 @@ export class ChartLayout {
           series: s,
           name: stored?.name ?? slidesCanvasMessages().series(s.index + 1),
           values: stored?.values ?? [],
-          color: stored?.color ?? autoChartColor(s.autoColor ?? s.index),
+          color: stored?.color ?? autoChartColor(s.autoColor ?? s.index, count),
         });
       }
     }
@@ -415,6 +489,16 @@ export class ChartLayout {
     return shadeFill(readPicture(fill) ? representativeColor(fill) : fill, by, this.env.theme) as Fill;
   }
 
+  /** `fill` in a light that multiplies its colors by `k`. */
+  lit(fill: Fill, k: number): Fill {
+    if (k <= 1 || fill.kind === 'gradient' || readPicture(fill)) return this.shade(fill, Math.min(0, k - 1));
+    const color = representativeColor(fill);
+    const value = resolveColor({ ...color, alpha: undefined }, this.env.theme);
+    if (!/^#[0-9a-f]{6}$/i.test(value)) return fill;
+    const bright = [1, 3, 5].map((i) => Math.min(255, Math.round(parseInt(value.slice(i, i + 2), 16) * k)).toString(16).padStart(2, '0'));
+    return { kind: 'srgb', value: `#${bright.join('')}`, ...(color.alpha == null ? {} : { alpha: color.alpha }) };
+  }
+
   /**
    * `paint` with its picture repeated as it asks for, from the foot of what
    * fills `box` on. `value` is what the box is worth on its axis.
@@ -455,10 +539,19 @@ export class ChartLayout {
     const w = this.width(lines, style);
     const pad = GAP * em;
     const x = title.at?.x !== undefined ? title.at.x * size.w : (size.w - w) / 2;
-    const y = title.at?.y !== undefined ? title.at.y * size.h : pad;
+    const y = title.at?.y !== undefined ? title.at.y * size.h : this.env.office ? OFFICE.top * this.pt : pad;
     this.box({ x: x - pad / 2, y: y - pad / 4, w: w + pad, h: h + pad / 2 }, title);
     this.text(lines, x + w / 2, y + h / 2, style);
-    if (!title.overlay) this.reserve('top', h + pad);
+    if (title.overlay) return;
+    if (this.env.office) this.plotFrom(OFFICE.top * this.pt + h);
+    else this.reserve('top', h + pad);
+  }
+
+  /** The plot starts below what ends at `y`. */
+  private plotFrom(y: number): void {
+    const { free } = this;
+    const top = y + OFFICE.above.pt * this.pt + OFFICE.above.em * this.em;
+    this.free = { ...free, y: top, h: free.y + free.h - top };
   }
 
   private reserve(side: 'top' | 'bottom' | 'left' | 'right', by: number): void {
@@ -473,7 +566,9 @@ export class ChartLayout {
     const out: LegendEntry[] = [];
     for (const plot of format.plots) {
       if (plot.type === 'surface') {
-        out.push(...surfaceBands(this, plot).map((b) => ({ label: b.label, wide: false, paint: (at: Rect) => this.box(at, b.paint) })));
+        const bands = surfaceBands(this, plot).map((b) => ({ label: b.label, wide: false, paint: (at: Rect) => this.box(at, b.paint) }));
+        // Beside the plot the highest is at the top, as it is in the plot.
+        out.push(...(this.data.legend === 'left' || this.data.legend === 'right' ? bands.reverse() : bands));
         continue;
       }
       if (plot.type === 'treemap' || plot.type === 'sunburst') {
@@ -531,8 +626,13 @@ export class ChartLayout {
     if (entries.length === 0) return;
     const style = this.inherited(legend.text);
     const lh = style.px * LINE_HEIGHT * 1.1;
-    const keyW = entries.some((e) => e.wide) ? 2 * style.px : 0.55 * style.px;
-    const keyGap = 0.35 * style.px;
+    const { office } = this.env;
+    const lined = entries.some((e) => e.wide);
+    // Office draws a line without markers longer, and a bar next to a line as long as the line.
+    const bare = lined && entries.every((e) => e.wide) && this.format.plots.some((p) => isLined(p) && p.type !== 'scatter' && p.series.some((s) => (s.marker ? s.marker.symbol === 'none' : !p.markers)));
+    const small = (office ? 0.6 : 0.55) * style.px;
+    const keyW = lined ? (office ? (bare ? 2.55 : 1.95) : 2) * style.px : small;
+    const keyGap = (office ? 0.28 : 0.35) * style.px;
     const pad = GAP * em;
     const at = legend.at ?? {};
     const boxW = at.w !== undefined && at.w > 0 ? at.w * size.w : undefined;
@@ -546,7 +646,7 @@ export class ChartLayout {
 
     // Rows of entries: one each beside the plot, as many as fit above or below.
     const rows: number[][] = [];
-    const between = style.px;
+    const between = (office ? 0.8 : 1) * style.px;
     let used = Infinity;
     const maxRow = boxW ?? size.w - 2 * pad;
     widths.forEach((w, i) => {
@@ -559,26 +659,37 @@ export class ChartLayout {
       }
     });
     const maxH = at.h !== undefined && at.h > 0 ? at.h * size.h : (beside ? this.free.h : size.h * MAX_LABEL_SHARE);
-    const shown = rows.slice(0, Math.max(1, Math.floor(maxH / lh + 1e-6)));
+    const line = office && beside ? Math.max(lh, Math.min(1.8 * style.px, maxH / rows.length)) : lh;
+    const shown = rows.slice(0, Math.max(1, Math.floor(maxH / line + 1e-6)));
     const rowWidth = (row: number[]) => sum(row.map((i) => widths[i])) + between * (row.length - 1);
     const w = largest(shown.map(rowWidth));
-    const h = shown.length * lh;
+    const h = shown.length * line;
 
     const free = this.free;
+    const pt = this.pt;
     let x = side === 'left' ? free.x : side === 'right' ? free.x + free.w - w : (size.w - w) / 2;
     let y = side === 'top' ? free.y : side === 'bottom' ? free.y + free.h - h : free.y + (free.h - h) / 2;
     if (legend.corner) y = free.y;
+    if (office) {
+      // From where the title ends rather than from where the plot starts.
+      const titled = free.y > OFFICE.edge * pt + 0.01;
+      const top = titled ? free.y - (OFFICE.above.pt - OFFICE.legendTop) * pt - OFFICE.above.em * em : OFFICE.legendBottom * pt;
+      if (side === 'bottom') y = size.h - OFFICE.legendBottom * pt - h;
+      else if (side === 'top') y = top;
+      else x = side === 'left' ? OFFICE.legendSide * pt : size.w - OFFICE.legendSide * pt - w;
+      if (legend.corner) y = top - (line - lh) / 2;
+    }
     if (at.x !== undefined) x = at.x * size.w + (boxW !== undefined ? Math.max(0, boxW - w) / 2 : 0);
     if (at.y !== undefined) y = at.y * size.h + (at.h !== undefined ? Math.max(0, at.h * size.h - h) / 2 : 0);
     const first = this.marks.length;
     const parts: ChartRegion[] = [];
     this.box({ x: x - keyGap, y, w: w + 2 * keyGap, h }, legend);
     shown.forEach((row, r) => {
-      const cy = y + (r + 0.5) * lh;
+      const cy = y + (r + 0.5) * line;
       let left = beside ? x : x + (w - rowWidth(row)) / 2;
       for (const i of row) {
-        const key = entries[i].wide ? 2 * style.px : 0.55 * style.px;
-        const keyH = 0.55 * style.px;
+        const key = entries[i].wide || office ? keyW : small;
+        const keyH = small;
         const from = this.marks.length;
         entries[i].paint({ x: left + (keyW - key) / 2, y: cy - keyH / 2, w: key, h: keyH });
         this.text([labels[i]], left + keyW + keyGap, cy, style, 'left');
@@ -589,7 +700,13 @@ export class ChartLayout {
     });
     this.region({ part: 'legend' }, this.marks, first);
     for (const part of parts) this.env.onRegion?.(part);
-    if (!legend.overlay) this.reserve(side, (beside ? w : h) + pad);
+    if (legend.overlay) return;
+    if (!office) return this.reserve(side, (beside ? w : h) + pad);
+    if (side === 'top') return this.plotFrom(y + h);
+    if (side === 'bottom') this.reserve('bottom', size.h - y + OFFICE.toLegendBelow * pt - OFFICE.edge * pt);
+    else this.reserve(side, w + (OFFICE.legendSide + OFFICE.toLegendBeside - OFFICE.edge) * pt);
+    // One in the corner has the room above the plot too.
+    if (legend.corner) this.reserve('top', y + h + 0.5 * em - this.free.y);
   }
 
   // ------------------------------------------------------------ series paint
@@ -604,7 +721,7 @@ export class ChartLayout {
     const point = points.get(i);
     const auto =
       plot.type === 'waterfall' && i >= 0 ? autoChartColor(plot.totals?.includes(i) ? 2 : (look.values[i] ?? 0) < 0 ? 1 : 0)
-      : this.varies(plot) && i >= 0 ? autoChartColor(i) : look.color;
+      : this.varies(plot) && i >= 0 ? autoChartColor(i, this.format.shades ? look.values.length : undefined) : look.color;
     const fill = point?.fill !== undefined ? point.fill : series.fill !== undefined ? series.fill : auto;
     const line = point?.line !== undefined ? point.line : series.line;
     const picture = point?.fill !== undefined ? point.picture : series.picture;
@@ -672,7 +789,9 @@ export class ChartLayout {
     }
     if (labels.value && value != null) parts.push(this.number(value / unit, code));
     if (labels.percent && share !== undefined) {
-      parts.push(this.number(share, labels.numberFormat?.includes('%') ? labels.numberFormat : '0%'));
+      const code = labels.numberFormat?.includes('%') ? labels.numberFormat : '0%';
+      const whole = code === '0%' ? this.percents.get(look)?.[i] : undefined;
+      parts.push(this.number(whole === undefined ? share : whole / 100, code));
     }
     const size = look.series.sizes?.[i];
     if (labels.size && size != null) parts.push(this.number(size, code));
@@ -717,7 +836,7 @@ export class ChartLayout {
     // Right for bars that lie down, up for the others.
     const dir = (forward ? 1 : -1) * (lying ? 1 : -1);
     const length = lying ? bar.w : bar.h;
-    const half = (lying ? block.w : block.h) / 2 + LABEL_GAP * block.style.px * 0.5;
+    const half = (lying ? block.w : block.h) / 2 + this.labelGap(block.style, lying, 0.5);
     const [cx, cy] = [bar.x + bar.w / 2, bar.y + bar.h / 2];
     const from =
       position === 'ctr' ? 0
@@ -727,13 +846,19 @@ export class ChartLayout {
     this.label(labels, block.lines, block.style, cx + (lying ? dir * from : 0), cy + (lying ? 0 : dir * from), { series: look.series.index, point: i });
   }
 
+  /** From a bar or a marker to its label; `em` where Office is not followed. */
+  labelGap(style: TextStyle, across: boolean, em: number): number {
+    if (!this.env.office) return LABEL_GAP * style.px * em;
+    return (across ? OFFICE.labelAcross : OFFICE.labelUp) * this.pt;
+  }
+
   /** The label of a point on a line, beside its marker. */
   pointLabel(plot: ChartPlot, look: SeriesLook, point: ChartPoint | undefined, i: number, at: Point, r: number, share?: number, unit?: number): void {
     const labels = this.labelOf(plot, look, point);
     const block = labels && this.labelBlock(labels, this.labelText(labels, look, i, share, unit));
     if (!labels || !block) return;
-    const dx = r + block.w / 2 + LABEL_GAP * block.style.px;
-    const dy = r + block.h / 2;
+    const dx = r + block.w / 2 + this.labelGap(block.style, true, 1);
+    const dy = r + block.h / 2 + this.labelGap(block.style, false, 0);
     const position = labels.position ?? (plot.type === 'radar' ? 'outEnd' : plot.type === 'area' ? 'ctr' : 'r');
     const [x, y] =
       position === 'ctr' ? [0, 0]
@@ -767,8 +892,8 @@ export class ChartLayout {
       if (manual && format.plotArea?.inner) break;
       const inset = { left: 0, right: 0, top: 0, bottom: 0 };
       for (const { category, value } of axes) {
-        this.insets(category, value, inner, inset);
-        this.insets(value, category, inner, inset);
+        this.insets(category, value, inner, inset, !!manual);
+        this.insets(value, category, inner, inset, !!manual);
       }
       const table = this.table(inner);
       if (table) {
@@ -818,14 +943,15 @@ export class ChartLayout {
     const { table, plots } = this.format;
     if (!table || plots.some((p) => p.type === 'scatter' || p.type === 'bubble' || p.type === 'boxWhisker')) return undefined;
     const style = this.inherited(table.text);
-    const row = style.px * LINE_HEIGHT * 1.1;
+    const row = style.px * (this.env.office ? 1.57 : LINE_HEIGHT * 1.1);
     const count = sum(plots.map((p) => p.series.length));
     if (count * this.data.categories.length > MAX_LABELS) return undefined;
     const names = largest(plots.flatMap((p) => p.series.map((s) => this.env.measure(this.looks.get(s)!.name, style))));
     const key = table.keys ? 2 * style.px : 0;
+    const around = this.env.office ? 0.7 * style.px + OFFICE.labels * this.pt : style.px;
     return {
       style, row, height: (count + 1) * row,
-      names: Math.min(this.size.w * MAX_LABEL_SHARE, names + key + style.px, inner.w),
+      names: Math.min(this.size.w * MAX_LABEL_SHARE, names + key + around, inner.w),
     };
   }
 
@@ -917,20 +1043,24 @@ export class ChartLayout {
     const length = Math.max(1, vertical ? inner.h : inner.w);
     const none = axis.hidden || axis.tickLabels === 'none';
     const lh = style.px * LINE_HEIGHT;
-    const gap = (LABEL_GAP + TICK) * style.px;
+    const gap = this.axisGap(style, vertical);
+    const { office } = this.env;
 
     if (isValue) {
       const [lo, hi] = axis === group.value ? group.range : group.xRange;
       const percent = axis === group.value && group.percent;
       const code = axis.numberFormat ?? (percent ? '0%' : undefined);
       const unit = axis.displayUnit ?? 1;
-      const make = (maxSteps: number) => valueScale(lo, hi, axis, { percent, maxSteps });
+      // Office goes past the data only where bars and lines are flat.
+      const tight = !!office && group.plots.some((p) => p.solid || p.type === 'surface');
+      const make = (maxSteps: number) => valueScale(lo, hi, axis, { percent, maxSteps, tight, fromOne: office });
       const toLabels = (scale: Scale) =>
         scale.ticks.map((v) => {
           const text = this.number(v / unit, code);
           return { at: scale.at(v), lines: [text], width: this.env.measure(text, style) };
         });
-      let scale = make(vertical ? Math.min(MAX_STEPS, Math.floor(length / (2 * style.px))) : MAX_STEPS);
+      const most = office ? length / ((vertical ? OFFICE.stepUp : OFFICE.stepAcross) * style.px) : vertical ? length / (2 * style.px) : MAX_STEPS;
+      let scale = make(Math.min(MAX_STEPS, Math.floor(most)));
       let labels = toLabels(scale);
       const rotation = vertical ? 0 : (axis.text?.rotation ?? 0);
       const rad = (Math.abs(rotation) * Math.PI) / 180;
@@ -963,7 +1093,7 @@ export class ChartLayout {
     const own = this.categoryLabels(axis, vertical, scale, style, length, gap);
     const outer = axis.flatLevels ? [] : (axis.levels ?? []);
     if (outer.length === 0) return { axis, vertical, scale, style, ...own };
-    return { axis, vertical, scale, style, ...own, outer: own.depth, depth: own.depth + outer.length * lh };
+    return { axis, vertical, scale, style, ...own, outer: own.depth, depth: own.depth + outer.length * this.levelHeight(style) };
   }
 
   /** The labels of a category axis, with those of the levels around it when they share a line. */
@@ -984,7 +1114,7 @@ export class ChartLayout {
   outerLevels(look: AxisLook, side: { at: number; dir: 1 | -1 }, place: (t: number, across: number, off: number) => Point, line: Stroke | null, inner: Rect): void {
     const { axis, scale, style, vertical, outer } = look;
     if (outer === undefined || !axis.levels) return;
-    const lh = style.px * LINE_HEIGHT;
+    const lh = this.levelHeight(style);
     const count = this.data.categories.length;
     const lines: FreeformCommand[] = [];
     axis.levels.forEach((level, row) => {
@@ -995,7 +1125,8 @@ export class ChartLayout {
         const half = (axis.reversed ? -1 : 1) * (scale.slot / 2);
         const [from, to] = [scale.at(group.index) - half, scale.at(last) + half];
         for (const t of [from, to]) lines.push(...linePath([place(t, side.at, 0), place(t, side.at, side.dir * (depth + lh))]));
-        const p = place((from + to) / 2, side.at, side.dir * (depth + lh / 2));
+        // At the far side of its level.
+        const p = place((from + to) / 2, side.at, side.dir * (depth + lh - (style.px * LINE_HEIGHT) / 2));
         const room = Math.abs(to - from) * (vertical ? inner.h : inner.w);
         this.text([this.ellipsis(group.label, room, style)], p.x, p.y, style, 'center', vertical ? -90 : 0);
       });
@@ -1082,6 +1213,23 @@ export class ChartLayout {
     return { at: crossing, dir: crossing > 0.999 ? 1 : -1 };
   }
 
+  /** Between the labels of an axis and its title. */
+  titleGap({ vertical }: AxisLook): number {
+    return this.env.office ? (vertical ? 3.4 : 0.5) * this.pt : GAP * this.em * 0.5;
+  }
+
+  /** From an axis to its labels. */
+  axisGap(style: TextStyle, vertical: boolean): number {
+    if (!this.env.office) return (LABEL_GAP + TICK) * style.px;
+    const { pt, em } = vertical ? OFFICE.besideAxis : OFFICE.belowAxis;
+    return pt * this.pt + em * style.px;
+  }
+
+  /** How high an outer level of the categories is. */
+  levelHeight(style: TextStyle): number {
+    return (LINE_HEIGHT + (this.env.office ? 0.7 : 0)) * style.px;
+  }
+
   axisTitle({ axis: { title, hidden }, vertical }: AxisLook): TurnedText | undefined {
     return title?.content && !hidden ? this.turned(title.content, title.text, vertical) : undefined;
   }
@@ -1126,6 +1274,7 @@ export class ChartLayout {
   private insets(
     look: AxisLook, other: AxisLook, inner: Rect,
     inset: { left: number; right: number; top: number; bottom: number },
+    stated: boolean,
   ): void {
     const { at, dir } = this.labelSide(look, other);
     const across = look.vertical ? inner.w : inner.h;
@@ -1133,7 +1282,10 @@ export class ChartLayout {
     const inside = (dir < 0 ? at : 1 - at) * across;
     let depth = Math.max(0, look.depth - inside);
     const title = this.axisTitle(look);
-    if (title && !look.axis.title?.overlay) depth += title.depth + GAP * this.em;
+    const office = !!this.env.office && !stated;
+    if (title && !look.axis.title?.overlay) depth += title.depth + (office ? this.titleGap(look) + OFFICE.title * this.pt : GAP * this.em);
+    // A plot may not grow into the edge for it.
+    else if (office) depth = Math.max(0, depth - OFFICE.labels * this.pt);
     const side = look.vertical ? (dir < 0 ? 'left' : 'right') : dir < 0 ? 'bottom' : 'top';
     inset[side] += depth;
     // Labels at the ends of the axis stand half outside.
@@ -1141,7 +1293,8 @@ export class ChartLayout {
     const reach = (l: AxisLabel) => (look.vertical ? lh * l.lines.length : look.rotation ? 0 : l.width) / 2;
     const length = look.vertical ? inner.h : inner.w;
     const [low, high] = look.vertical ? (['bottom', 'top'] as const) : (['left', 'right'] as const);
-    for (const l of look.labels) {
+    // The room above and below a plot has space for half a line.
+    for (const l of office && look.vertical ? [] : look.labels) {
       inset[low] = Math.max(inset[low], reach(l) - l.at * length);
       inset[high] = Math.max(inset[high], reach(l) - (1 - l.at) * length);
     }
@@ -1214,7 +1367,7 @@ export class ChartLayout {
     const side = this.labelSide(look, other);
     const labelled = this.marks.length;
     this.outerLevels(look, side, place, line, inner);
-    const gap = (LABEL_GAP + TICK) * style.px;
+    const gap = this.axisGap(style, vertical);
     const lh = style.px * LINE_HEIGHT;
     for (const l of look.labels) {
       if (!(l.at >= -1e-6 && l.at <= 1 + 1e-6)) continue;
@@ -1241,7 +1394,7 @@ export class ChartLayout {
     const w = vertical && title.rotation ? title.depth : this.width(title.lines, title.style);
     const h = vertical && title.rotation ? this.width(title.lines, title.style) : title.lines.length * title.style.px * LINE_HEIGHT;
     const inside = (side.dir < 0 ? side.at : 1 - side.at) * (vertical ? inner.w : inner.h);
-    const off = Math.max(0, look.depth - inside) + GAP * this.em * 0.5 + title.depth / 2;
+    const off = Math.max(0, look.depth - inside) + this.titleGap(look) + title.depth / 2;
     const p = place(0.5, side.dir < 0 ? 0 : 1, side.dir * off);
     if (stated?.x !== undefined) p.x = stated.x * this.size.w + w / 2;
     if (stated?.y !== undefined) p.y = stated.y * this.size.h + h / 2;
@@ -1505,21 +1658,37 @@ export class ChartLayout {
       const look = this.looks.get(s)!;
       const amounts = look.values.map((v) => Math.abs(v ?? 0));
       const total = sum(amounts) || 1;
+      if (!plot.second) this.percents.set(look, wholePercents(amounts));
       const own = pointsOf(s);
       return { s, look, own, shares: amounts.map((v) => v / total) };
     });
     let [mx, my] = [0, 0];
     if (!ring && !this.format.plotArea?.at) {
+      const r = Math.min(area.w, area.h) / 2;
+      // Office leaves room for a line, however many the label has.
+      const aLine = ({ style }: LabelBlock) => (LINE_HEIGHT + 0.5) * style.px;
       for (const { look, own, shares } of slices) {
+        let angle = (((plot.firstAngle ?? 0) + (plot.solid ? (this.format.view3d?.rotY ?? 0) : 0) - 90) * Math.PI) / 180;
         shares.forEach((share, i) => {
+          const mid = angle + share * Math.PI;
+          angle += share * 2 * Math.PI;
           const labels = this.labelOf(plot, look, own.get(i));
+          if (share > 0 && !plot.second && labels && !labels.offset && (labels.position ?? 'bestFit') === 'bestFit') {
+            const block = this.sliceBlock(labels, look, i, share);
+            if (!block || fitsSlice(block, r, mid, share)) return;
+            // Only as far as it stands out: one above the pie takes no width.
+            const at = besideEdge(block, r, mid, 1);
+            mx = Math.max(mx, Math.abs(at.x) + block.w / 2 - r);
+            my = Math.max(my, Math.min(Math.abs(at.y) + block.h / 2 - r, aLine(block)));
+            return;
+          }
           // Beside a second pie there is no space to spare for a label that turns out not to fit.
           const beside = labels?.position === 'outEnd' || (plot.second && (labels?.position ?? 'bestFit') === 'bestFit');
           if (!labels || !beside) return;
-          const block = this.labelBlock(labels, this.labelText(labels, look, i, share));
+          const block = this.sliceBlock(labels, look, i, share);
           if (!block) return;
           mx = Math.max(mx, block.w + block.style.px);
-          my = Math.max(my, block.h + 0.5 * block.style.px);
+          my = Math.max(my, aLine(block));
         });
       }
       mx = Math.min(mx, area.w * 0.25);
@@ -1529,6 +1698,13 @@ export class ChartLayout {
     return { slices, mx, my, explosion };
   }
 
+  /** Share of the plot area a doughnut or a solid pie takes: labels keep it from the edge. */
+  roundShare(plot: ChartPlot): number {
+    if (!this.env.office || this.format.plotArea?.at) return 1;
+    const labelled = plot.series.some((s) => plot.labels || s.labels || s.points?.some((p) => p.labels));
+    return labelled ? OFFICE.round : 1;
+  }
+
   private pie(plot: ChartPlot): void {
     const area = this.roundArea();
     this.box(area, this.format.plotArea ?? {});
@@ -1536,12 +1712,15 @@ export class ChartLayout {
     const ring = plot.type === 'doughnut';
     const { slices, mx, my, explosion } = this.pieParts(plot, area);
     if (slices.length === 0) return;
-    const reach = Math.max(1, Math.min(area.w / 2 - mx, area.h / 2 - my));
+    const fills = ring ? this.roundShare(plot) : 1;
+    const closer = this.env.office && !this.format.plotArea?.at ? OFFICE.labels * this.pt : 0;
+    const reach = Math.max(1, Math.min(area.w / 2 - Math.max(0, mx - closer), area.h / 2 - Math.max(0, my - closer)) * fills);
     const outer = reach / (1 + explosion);
     // `CT_HoleSize` defaults to 10%.
     const hole = ring ? (outer * (plot.holeSize ?? 10)) / 100 : 0;
     const thick = (outer - hole) / slices.length;
     const center = { x: area.x + area.w / 2, y: area.y + area.h / 2 };
+    const labels: (SliceLabel | undefined)[] = [];
     slices.forEach(({ s, look, own, shares }, k) => {
       let angle = (((plot.firstAngle ?? 0) - 90) * Math.PI) / 180;
       const [r0, r1] = [hole + k * thick, hole + (k + 1) * thick];
@@ -1558,11 +1737,23 @@ export class ChartLayout {
             slice: { cx: c.x, cy: c.y, inner: r0, outer: r1, start: angle, sweep },
           });
           this.path(slicePath(c, r0, r1, angle, sweep), { x: c.x - r1, y: c.y - r1, w: 2 * r1, h: 2 * r1 }, this.pointPaint(plot, look, i, own));
-          this.sliceLabel(plot, look, own.get(i), i, share, c, r0, r1, mid, ring);
+          labels.push(this.sliceLabel(plot, look, own.get(i), i, share, c, r0, r1, mid, ring));
         }
         angle += sweep;
       });
     });
+    this.sliceLabels(labels);
+  }
+
+  /** The label of a slice, in lines short enough to stand beside the pie. */
+  sliceBlock(labels: ChartLabels, look: SeriesLook, i: number, share: number): LabelBlock | undefined {
+    // Its parts are below each other, unless the file says otherwise.
+    const whole = this.labelBlock(labels, this.labelText({ separator: '\n', ...labels }, look, i, share));
+    const max = this.size.w * SLICE_LABEL_WIDTH;
+    if (!whole || whole.w <= max) return whole;
+    // Never through a word.
+    const lines = whole.lines.flatMap((l) => this.wrap(l, Math.max(max, this.width(l.split(' '), whole.style)), whole.style) ?? [l]);
+    return this.labelBlock(labels, lines.join('\n'));
   }
 
   sliceLabel(
@@ -1572,24 +1763,89 @@ export class ChartLayout {
     tilt = { flat: 1, rim: 0 },
     /** What it covers of its circle: another share in the second pie of a pie of pie. */
     part = share,
-  ): void {
+  ): SliceLabel | undefined {
     const labels = this.labelOf(plot, look, point);
-    const block = labels && this.labelBlock(labels, this.labelText(labels, look, i, share));
-    if (!labels || !block) return;
+    const block = labels && this.sliceBlock(labels, look, i, share);
+    if (!labels || !block) return undefined;
     const [cos, sin] = [Math.cos(mid), Math.sin(mid)];
-    // How far the block reaches from its center towards the pie's.
-    const reach = Math.abs(cos) * (block.w / 2) + Math.abs(sin) * (block.h / 2) + 0.25 * block.style.px;
-    let position = ring ? 'ctr' : (labels.position ?? 'bestFit');
-    if (position === 'bestFit') {
-      const r = r1 - reach;
-      const room = 2 * r * Math.sin(Math.min(Math.PI / 2, part * Math.PI));
-      position = r > 0 && (part >= 0.5 || room >= Math.hypot(block.w, block.h) * 0.9) ? 'inEnd' : 'outEnd';
-    }
-    const r = position === 'ctr' ? (r0 + r1) / 2 : position === 'inEnd' ? r1 - reach : r1 + reach;
+    const stated = ring ? 'ctr' : (labels.position ?? 'bestFit');
+    // One moved by hand was moved from outside the pie, whether it fits in it or not.
+    const position =
+      stated !== 'bestFit' ? stated
+      : !labels.offset && fitsSlice(block, r1, mid, part, tilt.flat) ? 'inEnd'
+      : 'outEnd';
+    const middle = (r0 + r1) / 2;
+    const at = position === 'ctr' ? { x: cos * middle, y: sin * middle * tilt.flat } : besideEdge(block, r1, mid, position === 'inEnd' ? -1 : 1, tilt.flat);
     const rim = position === 'outEnd' && sin > 0 ? sin * tilt.rim : 0;
     // The slice that stands for a second pie is no value of the data.
     const of = plot.second && i === look.values.length - 1 ? undefined : { series: look.series.index, point: i };
-    this.label(labels, block.lines, block.style, c.x + cos * r, c.y + sin * r * tilt.flat + rim, of);
+    const label = { labels, block, of, x: c.x + at.x, y: c.y + at.y + rim };
+    if (position === 'outEnd') Object.assign(label, this.inChart(label));
+    return {
+      ...label,
+      free: stated === 'bestFit' && position === 'outEnd' && !labels.offset,
+      out: { x: cos, y: sin * tilt.flat },
+      pie: { c, rx: r1, ry: r1 * tilt.flat, rim: tilt.rim },
+      edge: { x: c.x + cos * r1, y: c.y + sin * r1 * tilt.flat },
+    };
+  }
+
+  /** The center of a label, moved so that it does not leave the chart. */
+  private inChart({ x, y, block: { w, h } }: Pick<SliceLabel, 'x' | 'y' | 'block'>): Point {
+    return {
+      x: Math.max(w / 2, Math.min(this.size.w - w / 2, x)),
+      y: Math.max(h / 2, Math.min(this.size.h - h / 2, y)),
+    };
+  }
+
+  /** Draws the labels of a pie. One that would cover another moves away from the pie. */
+  sliceLabels(all: readonly (SliceLabel | undefined)[]): void {
+    const list = all.filter((l) => !!l).slice(0, MAX_LABELS);
+    const placed: Rect[] = [];
+    const boxOf = (l: SliceLabel, { x, y }: Point = l): Rect => ({ x: x - l.block.w / 2, y: y - l.block.h / 2, w: l.block.w, h: l.block.h });
+    for (const l of list.filter((x) => x.free).slice(0, MAX_MOVED)) {
+      const clear = (p: Point) => !placed.some((b) => overlaps(b, boxOf(l, p)));
+      if (!clear(l)) Object.assign(l, this.roomFor(l, clear));
+      placed.push(boxOf(l));
+    }
+    for (const l of list) {
+      this.leaderLine(l);
+      this.label(l.labels, l.block.lines, l.block.style, l.x, l.y, l.of);
+    }
+  }
+
+  /** The nearest free place straight out from the slice, else at another angle; its own when there is none. */
+  private roomFor(l: SliceLabel, clear: (p: Point) => boolean): Point {
+    const step = l.block.h / 4;
+    const steps = Math.min(100, Math.ceil(Math.max(this.size.w, this.size.h) / step));
+    const { c, rx, ry } = l.pie;
+    const { w, h } = l.block;
+    const offPie = ({ x, y }: Point) =>
+      Math.hypot(Math.max(0, Math.abs(x - c.x) - w / 2) / rx, Math.max(0, Math.abs(y - c.y) - h / 2) / ry) >= 1;
+    for (const turn of [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6, 7, -7]) {
+      const a = Math.atan2(l.out.y, l.out.x) + (turn * Math.PI) / 12;
+      for (let n = 1; n <= steps; n++) {
+        const p = { x: l.x + Math.cos(a) * n * step, y: l.y + Math.sin(a) * n * step };
+        const inside = this.inChart({ ...p, block: l.block });
+        if (Math.hypot(inside.x - p.x, inside.y - p.y) > 0.01) break;
+        if (offPie(p) && clear(p)) return p;
+      }
+    }
+    return { x: l.x, y: l.y };
+  }
+
+  /** From a slice to its label, when that is well outside the pie. */
+  private leaderLine({ labels, block: { w, h, style }, pie: { c, rx, ry, rim }, edge, ...l }: SliceLabel): void {
+    if (!labels.leaderLines) return;
+    const x = l.x + (labels.offset?.x ?? 0) * this.size.w;
+    const y = l.y + (labels.offset?.y ?? 0) * this.size.h;
+    if (Math.hypot((x - c.x) / rx, (y - c.y) / ry) <= 1) return;
+    const to = {
+      x: Math.max(x - w / 2, Math.min(x + w / 2, edge.x)),
+      y: Math.max(y - h / 2, Math.min(y + h / 2, edge.y)),
+    };
+    if (Math.hypot(to.x - edge.x, to.y - edge.y) < LEADER_MIN * style.px + (edge.y > c.y ? rim : 0)) return;
+    this.path(linePath([edge, to]), { x: 0, y: 0, ...this.size }, { line: labels.leaderLines });
   }
 
   private radar(plot: ChartPlot): void {
@@ -1603,7 +1859,7 @@ export class ChartLayout {
     const shown = !group.category.hidden && group.category.tickLabels !== 'none' && count <= MAX_LABELS;
     const labels = shown ? this.data.categories.map((n) => this.ellipsis(n, this.size.w * 0.25, style)) : [];
     const mx = this.format.plotArea?.inner ? 0 : this.width(labels, style);
-    const my = this.format.plotArea?.inner || !shown ? 0 : lh * 1.3;
+    const my = this.format.plotArea?.inner || !shown ? 0 : this.env.office ? 1.05 * style.px : lh * 1.3;
     const r = Math.max(1, Math.min(area.w / 2 - mx, area.h / 2 - my));
     const c = { x: area.x + area.w / 2, y: area.y + area.h / 2 };
     const range: [number, number] = [Infinity, -Infinity];
@@ -1611,7 +1867,9 @@ export class ChartLayout {
       for (const v of this.looks.get(s)!.values) if (v !== null) { range[0] = Math.min(range[0], v); range[1] = Math.max(range[1], v); }
     }
     const axisStyle = this.inherited(group.value.text);
-    const scale = valueScale(range[0], range[1], group.value, { maxSteps: Math.min(MAX_STEPS, Math.floor(r / (1.5 * axisStyle.px))) });
+    const scale = valueScale(range[0], range[1], group.value, {
+      maxSteps: Math.min(MAX_STEPS, Math.floor(r / ((this.env.office ? OFFICE.stepUp : 1.5) * axisStyle.px))), tight: this.env.office,
+    });
     const spoke = (i: number, t: number): Point => {
       const a = (i / count) * Math.PI * 2 - Math.PI / 2;
       return { x: c.x + Math.cos(a) * r * t, y: c.y + Math.sin(a) * r * t };
@@ -1672,6 +1930,41 @@ function unitName(unit: number): string {
 
 export const along = (r: Rect, t: number): number => r.x + t * r.w;
 export const up = (r: Rect, t: number): number => r.y + (1 - t) * r.h;
+
+/**
+ * The center of a label just outside (`dir` 1) or inside (-1) the edge of a
+ * round slice, from the center of the pie. A corner touches the edge, or the
+ * middle of a side where the edge is upright or level. `flat` is how flat a pie
+ * seen at a slant is.
+ */
+function besideEdge({ w, h, style }: LabelBlock, r: number, mid: number, dir: 1 | -1, flat = 1): Point {
+  const shift = (d: number, half: number) => dir * Math.max(-1, Math.min(1, d / CORNER_FROM)) * half;
+  const [cos, sin] = [Math.cos(mid), Math.sin(mid)];
+  const at = r + dir * SLICE_LABEL_GAP * style.px;
+  return { x: cos * at + shift(cos, w / 2), y: sin * at * flat + shift(sin, h / 2) };
+}
+
+/** Whether a label at the edge of a slice, `part` of a pie of radius `r`, stays between its sides. */
+function fitsSlice(block: LabelBlock, r: number, mid: number, part: number, flat = 1): boolean {
+  const { x, y } = besideEdge(block, r, mid, -1, flat);
+  // Towards the middle of the slice, and across.
+  const [cos, sin] = [Math.cos(mid), Math.sin(mid)];
+  return [-1, 1].every((sx) => [-1, 1].every((sy) => {
+    const [cx, cy] = [x + (sx * block.w) / 2, (y + (sy * block.h) / 2) / flat];
+    return Math.abs(Math.atan2(cy * cos - cx * sin, cx * cos + cy * sin)) <= part * Math.PI;
+  }));
+}
+
+/** The whole percents of `values`, which add up to 100: the largest remainders are rounded up. */
+function wholePercents(values: readonly number[]): number[] {
+  const total = sum(values) || 1;
+  const exact = values.map((v) => (v / total) * 100);
+  const out = exact.map(Math.floor);
+  const left = Math.round(sum(exact)) - sum(out);
+  exact.map((v, i) => ({ i, rest: v - out[i] })).sort((a, b) => b.rest - a.rest).slice(0, left).forEach(({ i }) => out[i]++);
+  return out;
+}
+
 const overlaps = (a: Rect, b: Rect): boolean =>
   a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 export const inside = (r: Rect, p: Point): boolean =>

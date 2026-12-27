@@ -22,9 +22,19 @@ export function unpackMtx(data: Uint8Array): Uint8Array | null {
     const [tables, pushed, code] = [0, 1, 2].map((i) =>
       bounds[i] === bounds[i + 1] ? new Uint8Array(0) : unpackLz(data.subarray(bounds[i], bounds[i + 1]), version),
     );
-    return rebuildFont(tables, new Reader(pushed), new Reader(code));
+    const rebuild = (lenient: boolean) => rebuildFont(tables, new Reader(pushed), new Reader(code), lenient);
+    // As the format says first: only a font that does not add up is read leniently.
+    return orNull(() => rebuild(false)) ?? rebuild(true);
   } catch {
     // It reads outside itself, or is over a limit.
+    return null;
+  }
+}
+
+function orNull<T>(read: () => T | null): T | null {
+  try {
+    return read();
+  } catch {
     return null;
   }
 }
@@ -251,7 +261,7 @@ const HEAD_LOCA_FORMAT = 50;
 /** Screen metrics no browser reads, in forms of their own; the signature no longer fits. */
 const LEFT_OUT = new Set(['hdmx', 'VDMX', 'DSIG', 'loca']);
 
-function rebuildFont(bytes: Uint8Array, pushed: Reader, code: Reader): Uint8Array | null {
+function rebuildFont(bytes: Uint8Array, pushed: Reader, code: Reader, lenient: boolean): Uint8Array | null {
   const file = new Reader(bytes);
   const magic = file.u32();
   const count = file.u16();
@@ -282,7 +292,7 @@ function rebuildFont(bytes: Uint8Array, pushed: Reader, code: Reader): Uint8Arra
     const total = new Reader(maxp.subarray(4)).u16();
     for (let i = 0; i <= total; i++) {
       loca.u16(glyf.length >>> 16, glyf.length);
-      if (i < total) unpackGlyph(glyphs, pushed, code, glyf);
+      if (i < total) unpackGlyph(glyphs, pushed, code, glyf, lenient);
       glyf.pad(4);
     }
     // Every program found its bytes and none is left, so we read it right.
@@ -348,7 +358,7 @@ function unpackCvt(cvt: Reader): Uint8Array {
 const BOXED = 0x7fff;
 const COMPOSITE = { words: 0x1, scale: 0x8, more: 0x20, xyScale: 0x40, twoByTwo: 0x80, program: 0x100 } as const;
 
-function unpackGlyph(glyphs: Reader, pushed: Reader, code: Reader, out: Writer): void {
+function unpackGlyph(glyphs: Reader, pushed: Reader, code: Reader, out: Writer, lenient: boolean): void {
   let contours = glyphs.i16();
   if (contours === 0) return;
   if (contours < 0) {
@@ -362,7 +372,10 @@ function unpackGlyph(glyphs: Reader, pushed: Reader, code: Reader, out: Writer):
       const turn = flags & scale ? 2 : flags & xyScale ? 4 : flags & twoByTwo ? 8 : 0;
       out.put(glyphs.take(2 + (flags & words ? 4 : 2) + turn));
     }
-    if (flags & COMPOSITE.program) writeProgram(glyphs, pushed, code, out);
+    if (flags & COMPOSITE.program) {
+      if (lenient && startsGlyph(glyphs)) out.u16(0);
+      else writeProgram(glyphs, pushed, code, out);
+    }
     return;
   }
   const boxed = contours === BOXED;
@@ -401,6 +414,23 @@ function unpackGlyph(glyphs: Reader, pushed: Reader, code: Reader, out: Writer):
       else if (d !== 0) out.u8(Math.abs(d));
     }
   }
+}
+
+/**
+ * Most contours that tell a glyph from a program. A guess: a program that pushes
+ * nothing starts with a 0 too, but nearly always has more code than this. A
+ * wrong one leaves values or code over, which refuses the font.
+ */
+const FEW_CONTOURS = 8;
+
+/**
+ * Whether a glyph comes next where a composite's program should be. A font may
+ * flag a program its glyph does not have, and the compressor then stores none.
+ */
+function startsGlyph(glyphs: Reader): boolean {
+  const contours = glyphs.i16();
+  glyphs.at -= 2;
+  return contours === -1 || contours === BOXED || (contours >= 0 && contours <= FEW_CONTOURS);
 }
 
 /** The step to the next point, whose form `kind` numbers (5.11). */

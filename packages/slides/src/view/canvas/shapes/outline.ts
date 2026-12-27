@@ -106,9 +106,11 @@ function loopsOf(
   return loops;
 }
 
-/** Half of a line lies outside the outline it follows. */
-const growth = (stroke: Stroke | undefined): number =>
-  stroke && stroke.width > 0 && stroke.align !== 'inside' ? Math.min(stroke.width, 2000) / 2 : 0;
+/** How far a line reaches outside the outline it follows: half its width, unless aligned. */
+export const growth = (stroke: Stroke | undefined): number =>
+  stroke && stroke.width > 0 && stroke.align !== 'inside'
+    ? Math.min(stroke.width, 2000) / (stroke.align === 'outside' ? 1 : 2)
+    : 0;
 
 /** What a shape's bevels and walls follow; `undefined` when it paints nothing. */
 export function solidOutline(data: ShapeElement['data'], size: FrameSize): SolidOutline | undefined {

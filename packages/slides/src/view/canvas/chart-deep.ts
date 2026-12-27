@@ -5,8 +5,8 @@ import { readPicture } from '../../model/picture';
 import type { Fill } from '../../model/theme';
 import { representativeColor } from '../../model/theme';
 import {
-  AXIS_COLOR, LABEL_GAP, largest, linePath, LINE_HEIGHT, MAX_STEPS, pointsOf, sum,
-  type AxisLook, type ChartLayout, type Group, type Point, type Rect, type SeriesLook,
+  AXIS_COLOR, LABEL_GAP, largest, linePath, LINE_HEIGHT, MAX_STEPS, OFFICE, pointsOf, sum,
+  type AxisLook, type ChartLayout, type Group, type Point, type Rect, type SeriesLook, type SliceLabel,
 } from './chart-layout';
 import { minorTicks, valueScale, type Scale } from './chart-scale';
 
@@ -30,14 +30,27 @@ const PIE_TILT = 30;
 const PERSPECTIVE = 30;
 /** Height of a pie of 100%, in radii. */
 const PIE_HEIGHT = 0.25;
-/** Faces are shaded as those of the `cube` in `presetShapeDefinitions.xml`: `lightenLess` on top, `darkenLess` beside. */
-const TOP = 0.2;
-const SIDE = -0.2;
+/**
+ * How PowerPoint lights a chart: a color is multiplied by `AMBIENT`, and by the
+ * cosine to a light on top of that. Fitted to the faces of its own pictures
+ * (0.01 off on average); each kind has its light in another place. Of solids
+ * and ribbons it is right of, above and in front of the box, wherever that is
+ * seen from; of a surface right of, above and behind it.
+ */
+const AMBIENT = 0.4;
+const SOLID_LIGHT = { x: 0.24, y: 0.364, z: 0.6 };
+const SURFACE_LIGHT = { x: 0.424, y: 0.443, z: 0.422 };
+/** Of a pie it is left of it, and in front of it by what depends on the tilt. */
+const PIE_LIGHT = { left: 0.42, front: 0.385, down: 0.366 };
+/** How high the box of a contour is lit as, in widths. */
+const CONTOUR_HEIGHT = 0.9;
+/** The gap between bars that lines and areas are as deep as if they had, percent. */
+const FLAT_GAP = 150;
 /** Corners a round solid is drawn with. */
 const ROUND = 32;
 /** More solids than this are told apart no better than flat ones, which cost a third. {@link reducesDepth} says so. */
 const MAX_SOLIDS = 5_000;
-/** Pieces a surface is cut into: it is sampled if it has more cells. */
+/** Triangles a surface is cut into, two a cell: it is sampled if it has more. */
 const MAX_PATCHES = 10_000;
 const FAR = 1e6;
 
@@ -103,14 +116,23 @@ function hull(points: readonly Point[]): Point[] {
   return [...half(sorted), ...half(sorted.reverse())];
 }
 
-/** The scale of a surface, whose steps are its bands: the legend lists them before the plot has a size. */
-function surfaceScale({ data, format }: Pick<ChartLayout, 'data' | 'format'>, plot: ChartPlot): Scale {
+/** Height of the value axis of a surface, as a share of the chart's. */
+const SURFACE_HEIGHT = 0.5;
+
+/** The most bands a surface has room for. The legend lists them before the plot has a size. */
+const surfaceSteps = (l: ChartLayout, plot: ChartPlot): number => {
+  const { px } = l.inherited(l.format.axes[plot.axes ?? 0].value.text);
+  return Math.max(1, Math.min(MAX_STEPS, Math.floor((SURFACE_HEIGHT * l.size.h) / (OFFICE.stepUp * px))));
+};
+
+/** The scale of a surface, whose steps are its bands. */
+function surfaceScale({ data, format }: Pick<ChartLayout, 'data' | 'format'>, plot: ChartPlot, maxSteps = MAX_STEPS): Scale {
   const axis = format.axes[plot.axes ?? 0].value;
   let [lo, hi] = [Infinity, -Infinity];
   for (const s of plot.series) {
     for (const v of data.series[s.index]?.values ?? []) if (v !== null) [lo, hi] = [Math.min(lo, v), Math.max(hi, v)];
   }
-  return valueScale(lo, hi, axis, { maxSteps: MAX_STEPS });
+  return valueScale(lo, hi, axis, { maxSteps, tight: true });
 }
 
 /** The heights a surface changes color at. */
@@ -118,7 +140,7 @@ const bandEdges = ({ ticks, min, max }: Scale): number[] => [...new Set([min, ..
 
 /** Of how many points along each side of a surface one is drawn. */
 const sampled = (count: number, slots: number, bands: number): number =>
-  Math.max(1, Math.ceil(Math.sqrt(((count - 1) * (slots - 1) * Math.max(1, bands / 10)) / MAX_PATCHES)));
+  Math.max(1, Math.ceil(Math.sqrt((2 * (count - 1) * (slots - 1) * Math.max(1, bands / 10)) / MAX_PATCHES)));
 
 /** Whether a chart with depth is so large that it is drawn flat, or a surface with only some of its points. */
 export function reducesDepth(data: ChartElement['data'], format: ChartFormat): boolean {
@@ -132,7 +154,7 @@ export function reducesDepth(data: ChartElement['data'], format: ChartFormat): b
 
 export function surfaceBands(l: ChartLayout, plot: ChartPlot): { label: string; paint: ChartPaint; from: number; to: number }[] {
   const { numberFormat } = l.format.axes[plot.axes ?? 0].value;
-  const edges = bandEdges(surfaceScale(l, plot));
+  const edges = bandEdges(surfaceScale(l, plot, surfaceSteps(l, plot)));
   const own = new Map((plot.bands ?? []).map((b) => [b.index, b]));
   return edges.slice(1).map((to, i) => {
     const from = edges[i];
@@ -166,6 +188,7 @@ class DeepPlot {
   private readonly contour: boolean;
   private size: Vec = { x: 1, y: 1, z: 1 };
   private camera!: Camera;
+  private rightAngles = false;
   private toArea: (p: Point) => Point = (p) => p;
   private category!: AxisLook;
   private value!: AxisLook;
@@ -190,19 +213,31 @@ class DeepPlot {
     const beside = named ? Math.min(0.25 * outer.w, l.width(seriesNames.slice(0, 200), names) + 2 * LABEL_GAP * names.px) : 0;
 
     let area = outer;
-    for (let pass = 0; pass < 2; pass++) {
-      this.value = l.axisLook(group, group.value, area);
-      this.category = l.axisLook(group, group.category, area);
+    /** As long as the upright axis is drawn, which is less than the area is high. */
+    let height: number | undefined;
+    for (let pass = 0; pass < 3; pass++) {
+      const inner = { ...area, h: height ?? area.h };
+      this.value = l.axisLook(group, group.value, inner);
+      this.category = l.axisLook(group, group.category, inner);
       if (plot.type === 'surface') this.value = this.surfaceLook(this.value);
       const [vertical, level] = flipped ? [this.category, this.value] : [this.value, this.category];
-      const title = (look: AxisLook) => (l.axisTitle(look)?.depth ?? 0) + (look.axis.title ? 0.6 * l.em : 0);
-      const left = Math.max(this.contour ? 0 : vertical.depth + title(vertical), l.table(area)?.names ?? 0);
-      const bottom = level.depth + title(level);
-      const top = 0.5 * l.em;
+      const office = l.env.office && outer === l.free;
+      const room = (look: AxisLook) => {
+        const title = l.axisTitle(look)?.depth;
+        if (!office) return look.depth + (title ?? 0) + (look.axis.title ? 0.6 * l.em : 0);
+        return title === undefined ? Math.max(0, look.depth - OFFICE.labels * l.pt) : look.depth + title + l.titleGap(look) + OFFICE.title * l.pt;
+      };
+      const left = Math.max(this.contour && !office ? 0 : room(vertical), l.table(area)?.names ?? 0);
+      const bottom = room(level);
+      const top = office ? (this.contour ? 1.3 * l.em : 0) : 0.5 * l.em;
       area = {
         x: outer.x + Math.min(left, 0.4 * outer.w), y: outer.y + top,
         w: outer.w - Math.min(left, 0.4 * outer.w) - beside, h: outer.h - top - Math.min(bottom, 0.5 * outer.h),
       };
+      if (!office || this.contour || !(area.w > 1) || !(area.h > 1)) continue;
+      this.fit(area);
+      const near = this.near('z');
+      height = Math.abs(this.px(this.vec(0, 0, near)).y - this.px(this.vec(0, 1, near)).y);
     }
     if (!(area.w > 1) || !(area.h > 1)) return;
     this.fit(area);
@@ -216,7 +251,7 @@ class DeepPlot {
 
   private surfaceLook(look: AxisLook): AxisLook {
     const { l, plot } = this;
-    const scale = surfaceScale(l, plot);
+    const scale = surfaceScale(l, plot, surfaceSteps(l, plot));
     if (look.labels.length === 0) return { ...look, scale };
     const labels = scale.ticks.map((v) => {
       const text = formatNumber(v / (look.axis.displayUnit ?? 1), look.axis.numberFormat);
@@ -236,10 +271,11 @@ class DeepPlot {
       : stated
         ? { rotX: stated.rotX ?? 0, rotY: stated.rotY ?? 0, rightAngles: stated.rightAngles ?? false, perspective: stated.perspective ?? PERSPECTIVE }
         : { ...VIEW, perspective: PERSPECTIVE };
+    this.rightAngles = view.rightAngles;
     const share = (stated?.depth ?? 100) / 100;
     // A bar of 100% is as deep as it is wide, and the chart no deeper than that share of its width.
     const n = plot.type === 'bar' && !isStacked(plot) && slots === 1 ? plot.series.length : 1;
-    const width = this.category.scale.slot / (plot.type === 'bar' ? n + (plot.gapWidth ?? 150) / 100 : 1);
+    const width = this.category.scale.slot / (n + (plot.type === 'bar' ? (plot.gapWidth ?? 150) : FLAT_GAP) / 100);
     const z = plot.type === 'surface' ? share : Math.min(share, share * slots * width * (1 + (plot.gapDepth ?? 150) / 100));
     const aim = (y: number, deep = z) => {
       this.size = { x: 1, y, z: Math.max(0.01, deep) };
@@ -321,11 +357,22 @@ class DeepPlot {
     return this.camera.eye[axis] >= 0 ? 1 : 0;
   }
 
-  /** Lightness of a face with this outward normal. */
-  private shadeOf(n: Vec): number {
-    const [x, y, z] = [Math.abs(n.x), Math.abs(n.y), Math.abs(n.z)];
-    if (z >= x && z >= y) return 0;
-    return y > x ? (n.y > 0 ? TOP : SIDE) : SIDE;
+  /** What the color of a face with this outward normal is multiplied by. */
+  private lightOn(n: Vec): number {
+    const { eye } = this.camera;
+    const { x, y, z } = SOLID_LIGHT;
+    const cos = (n.x * x * (eye.x < 0 ? -1 : 1) + n.y * y + n.z * z * (eye.z < 0 ? -1 : 1)) / (Math.hypot(n.x, n.y, n.z) || 1);
+    return AMBIENT + Math.max(0, cos);
+  }
+
+  /** The same for a piece of a surface, with its normal in shares of the box. */
+  private lightOnSurface(p: Vec, q: Vec, r: Vec): number {
+    const height = this.contour ? CONTOUR_HEIGHT / this.size.y : 1;
+    const flat = (v: Vec) => ({ ...v, y: v.y * height });
+    const n = cross(minus(flat(q), flat(p)), minus(flat(r), flat(p)));
+    const { x, y, z } = SURFACE_LIGHT;
+    const up = n.y < 0 ? -1 : 1;
+    return AMBIENT + Math.max(0, (up * (n.x * x + n.y * y + n.z * z)) / (Math.hypot(n.x, n.y, n.z) || 1));
   }
 
   /** A face of a solid around `center`, if it looks at the viewer. */
@@ -335,15 +382,15 @@ class DeepPlot {
     const own = middle(points);
     if (dot(n, minus(own, center)) < 0) n = { x: -n.x, y: -n.y, z: -n.z };
     if (dot(n, minus(this.camera.eye, own)) <= 0) return;
-    const shade = this.shadeOf(n);
+    const light = this.lightOn(n);
     const [x, y, z] = [Math.abs(n.x), Math.abs(n.y), Math.abs(n.z)];
     const side = z >= x && z >= y ? 'front' : y > x === this.group.flipped ? 'sides' : 'end';
     if (points.length === 4 && picture?.[side] !== false && readPicture(fill)) {
       // The end of a bar shows it once.
       const once = side === 'end' ? { ...paint, picture: undefined } : paint;
-      return this.pictured(points.map((p) => this.px(p)), once, shade, { lying: this.group.flipped, ...foot });
+      return this.pictured(points.map((p) => this.px(p)), once, light - 1, { lying: this.group.flipped, ...foot });
     }
-    this.path(points, { fill: fill && this.l.shade(fill, shade), line });
+    this.path(points, { fill: fill && this.l.lit(fill, light), line });
   }
 
   // -------------------------------------------------------- walls and axes
@@ -399,13 +446,14 @@ class DeepPlot {
       return { x: p.x, y: p.y - off };
     };
     if (!this.contour) this.axis(vertical, upright, area);
-    this.axis(level, lying, area);
+    // The names of a surface's categories are where its points are.
+    this.axis(this.plot.type === 'surface' ? { ...level, labels: level.labels.map((n) => ({ ...n, at: this.across(n.at * (this.count - 1)) })) } : level, lying, area);
     if (names) {
       const side = this.near('x');
       const right = this.px(this.vec(side, 0, 0.5)).x >= this.px(this.vec(0.5, 0, 0.5)).x;
       // Only as many names as have a line's room between them.
       const [a, b] = [0, 1].map((z) => this.px(this.vec(side, 0, z)));
-      const every = Math.max(1, Math.ceil((names.px * LINE_HEIGHT * series.length) / Math.max(1, Math.abs(a.y - b.y))));
+      const every = Math.max(1, Math.ceil((names.px * (l.env.office ? 1.5 : LINE_HEIGHT) * series.length) / Math.max(1, Math.abs(a.y - b.y))));
       const place = (i: number) => (this.plot.type === 'surface' && this.slots > 1 ? i / (this.slots - 1) : (i + 0.5) / this.slots);
       series.forEach((name, i) => {
         if (i % every) return;
@@ -413,7 +461,15 @@ class DeepPlot {
         l.text([l.ellipsis(name, 0.25 * l.size.w, names)], p.x + (right ? 1 : -1) * LABEL_GAP * names.px, p.y + 0.3 * names.px, names, right ? 'left' : 'right');
       });
       const depth = l.format.axes[this.plot.axes ?? 0]?.depth;
-      this.lines([[this.vec(side, 0, 0), this.vec(side, 0, 1)]], l.line(depth?.line, AXIS_COLOR));
+      const line = l.line(depth?.line, AXIS_COLOR);
+      this.lines([[this.vec(side, 0, 0), this.vec(side, 0, 1)]], line);
+      if (depth?.tickMarks === 'out' || depth?.tickMarks === 'cross') {
+        const surface = this.plot.type === 'surface' && this.slots > 1;
+        const count = surface ? this.slots - 1 : this.slots;
+        const reach = (right ? 0.3 : -0.3) * names.px;
+        const ticks = Array.from({ length: Math.min(500, count) + 1 }, (_, i) => this.px(this.vec(side, 0, i / count)));
+        l.path(ticks.flatMap((p) => linePath([p, { x: p.x + reach, y: p.y }])), boundsOf(ticks), { line });
+      }
     }
     const [a, b] = [lying(0, 0, 0), lying(1, 0, 0)];
     const left = Math.min(a.x, b.x);
@@ -429,7 +485,7 @@ class DeepPlot {
     l.path(linePath(ends), boundsOf(ends), { line });
     const side = { at: 0, dir: -1 as const };
     l.outerLevels(look, side, place, line, area);
-    const gap = 0.7 * style.px;
+    const gap = l.axisGap(style, vertical);
     const lh = style.px * LINE_HEIGHT;
     for (const label of look.labels) {
       if (!(label.at >= -1e-6 && label.at <= 1 + 1e-6)) continue;
@@ -447,7 +503,7 @@ class DeepPlot {
     l.drawUnits(look, -1, (t, off) => place(t, 0, off));
     const title = l.axisTitle(look);
     if (!title) return;
-    const p = place(0.5, 0, -(look.depth + 0.3 * l.em + title.depth / 2));
+    const p = place(0.5, 0, -(look.depth + l.titleGap(look) + title.depth / 2));
     if (axis.title?.at?.x !== undefined) p.x = axis.title.at.x * l.size.w + l.width(title.lines, title.style) / 2;
     if (axis.title?.at?.y !== undefined) p.y = axis.title.at.y * l.size.h + (title.lines.length * title.style.px * LINE_HEIGHT) / 2;
     l.text(title.lines, p.x, p.y, title.style, 'center', title.rotation);
@@ -555,15 +611,18 @@ class DeepPlot {
     if (o.sb > 1e-6) this.face(high, center, paint);
   }
 
-  /** Light along the middle of a round solid. */
+  /** The light around a round solid, from one side of it to the other. */
   private rounded(fill: Fill): Fill {
     if (fill.kind === 'gradient') return fill;
-    const color = representativeColor(fill);
-    const dark = representativeColor(this.l.shade(color, SIDE));
-    return {
-      kind: 'gradient', type: 'linear', angle: this.group.flipped ? Math.PI / 2 : 0,
-      stops: [{ pos: 0, color: dark }, { pos: 0.4, color }, { pos: 1, color: dark }],
-    };
+    const { eye } = this.camera;
+    const { flipped } = this.group;
+    // Its middle faces the viewer.
+    const turned = this.rightAngles ? 0 : flipped ? Math.atan2(eye.y, Math.abs(eye.z)) : Math.atan2(eye.x, Math.abs(eye.z));
+    const front = eye.z < 0 ? -1 : 1;
+    return aroundOf(fill, (t) => {
+      const a = Math.asin(flipped ? -t : t) + turned;
+      return this.lightOn(flipped ? { x: 0, y: Math.sin(a), z: front * Math.cos(a) } : { x: Math.sin(a), y: 0, z: front * Math.cos(a) });
+    }, flipped, this.l);
   }
 
   private depthOrder(): number[] {
@@ -607,10 +666,11 @@ class DeepPlot {
       for (const { quad, center, i } of this.sorted(pieces)) {
         const n = cross(minus(quad[1], quad[0]), minus(quad[3], quad[0]));
         const up = n.y < 0 ? { x: -n.x, y: -n.y, z: -n.z } : n;
-        const above = dot(up, minus(this.camera.eye, center)) > 0;
+        // From below it is the other side that shows.
+        const seen = dot(up, minus(this.camera.eye, center)) > 0 ? up : { x: -up.x, y: -up.y, z: -up.z };
         const { fill, line } = l.pointPaint(plot, look, i, own);
         const color: Fill = fill ?? (line && typeof line.color !== 'string' ? line.color : look.color);
-        this.path(quad, { fill: l.shade(color, above ? 0 : SIDE) });
+        this.path(quad, { fill: l.lit(color, this.lightOn(seen)) });
       }
       this.pointLabels(look, at.map((p) => p && this.at(p.x, p.y, (from + to) / 2)));
     }
@@ -633,22 +693,23 @@ class DeepPlot {
       }).filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.base));
       if (points.length === 0) continue;
       const side = (z: number) => [...points.map((p) => this.at(p.x, p.y, z)), ...[...points].reverse().map((p) => this.at(p.x, p.base, z))];
-      const strips: { center: Vec; quad: Vec[] }[] = [];
-      const strip = (x0: number, y0: number, x1: number, y1: number) => {
+      const strips: { center: Vec; quad: Vec[]; end: number }[] = [];
+      /** `end`: which way it faces, of the two that close the ends. */
+      const strip = (x0: number, y0: number, x1: number, y1: number, end = 0) => {
         const quad = [this.at(x0, y0, from), this.at(x1, y1, from), this.at(x1, y1, to), this.at(x0, y0, to)];
-        strips.push({ center: middle(quad), quad });
+        strips.push({ center: middle(quad), quad, end });
       };
       const ends = [points[0], points[points.length - 1]];
-      for (const p of ends) strip(p.x, p.base, p.x, p.y);
+      for (const p of ends) strip(p.x, p.base, p.x, p.y, p.x < 0.5 ? -1 : 1);
       points.forEach((p, i) => {
         const q = points[i - 1];
         if (q) strip(q.x, q.y, p.x, p.y);
       });
-      this.path(side(this.near('z') === 1 ? from : to), { fill: paint.fill && l.shade(paint.fill, 0) });
-      for (const { quad } of this.sorted(strips)) {
+      this.path(side(this.near('z') === 1 ? from : to), { fill: paint.fill && l.lit(paint.fill, 1) });
+      for (const { quad, end } of this.sorted(strips)) {
         const n = cross(minus(quad[1], quad[0]), minus(quad[3], quad[0]));
         const up = n.y < 0 ? { x: -n.x, y: -n.y, z: -n.z } : n;
-        this.path(quad, { fill: paint.fill && l.shade(paint.fill, this.shadeOf(up)), line: paint.line });
+        this.path(quad, { fill: paint.fill && l.lit(paint.fill, this.lightOn(end ? { x: end, y: 0, z: 0 } : up)), line: paint.line });
       }
       this.path(side(this.near('z') === 1 ? to : from), paint);
       this.drops(points.map((p) => this.at(p.x, p.y, (from + to) / 2)));
@@ -675,10 +736,10 @@ class DeepPlot {
     type Corner = { u: number; w: number; v: number };
     const corner = (i: number, k: number): Corner => {
       const v = looks[k].values[i] ?? 0;
-      return { u: count > 1 ? i / (count - 1) : 0.5, w: slots > 1 ? k / (slots - 1) : 0.5, v: Math.max(scale.min, Math.min(scale.max, v)) };
+      return { u: this.across(i), w: slots > 1 ? k / (slots - 1) : 0.5, v: Math.max(scale.min, Math.min(scale.max, v)) };
     };
     const reversed = this.group.category.reversed;
-    const vec = (p: Corner) => this.at(reversed ? 1 - p.u : p.u, this.contour ? 0 : scale.at(p.v), p.w);
+    const vec = (p: Corner, flat = this.contour) => this.at(reversed ? 1 - p.u : p.u, flat ? 0 : scale.at(p.v), p.w);
     /** `polygon` where it is on one side of the height `v`. */
     const cut = (polygon: Corner[], v: number, above: boolean): Corner[] => {
       const inside = (p: Corner) => (above ? p.v >= v : p.v <= v);
@@ -697,13 +758,20 @@ class DeepPlot {
       const quad = [corner(i0, k0), corner(i1, k0), corner(i1, k1), corner(i0, k1)];
       return { quad, center: vec({ u: (quad[0].u + quad[1].u) / 2, w: (quad[0].w + quad[2].w) / 2, v: scale.min }) };
     }));
-    /** Seen from the top nothing hides anything, so a band is one path. */
-    const whole = bands.map((): FreeformCommand[] => []);
+    const line = plot.series[0]?.line;
+    /** Seen from the top nothing hides anything, so what is of one color is one path. */
+    const whole = new Map<string, { path: FreeformCommand[]; paint: ChartPaint }>();
     for (const { quad } of this.sorted(cells)) {
-      const c: Corner = { u: (quad[0].u + quad[2].u) / 2, w: (quad[0].w + quad[2].w) / 2, v: sum(quad.map((p) => p.v)) / 4 };
       const [lo, hi] = [quad.reduce((m, p) => Math.min(m, p.v), Infinity), largest(quad.map((p) => p.v), -Infinity)];
-      bands.forEach((band, b) => {
-        if (band.to < lo || band.from > hi || (band.to === lo && b < bands.length - 1)) return;
+      // Folded along the lower of its diagonals.
+      const [a, b, c, d] = quad;
+      const triangles = (a.v + c.v > b.v + d.v ? [[a, b, d], [c, d, b]] : [[a, b, c], [a, c, d]])
+        .map((corners) => {
+          const [p, q, r] = corners.map((x) => vec(x, false));
+          return { corners, light: Math.round(this.lightOnSurface(p, q, r) * 100) / 100 };
+        });
+      bands.forEach((band, k) => {
+        if (band.to < lo || band.from > hi || (band.to === lo && k < bands.length - 1)) return;
         if (plot.wireframe) {
           // Only the sides of the cell, not how it is cut.
           const sides = quad.flatMap((p, i) => {
@@ -713,16 +781,30 @@ class DeepPlot {
           this.patch(sides, band.paint);
           return;
         }
-        const parts = quad.flatMap((p, i) => {
-          const piece = cut(cut([p, quad[(i + 1) % 4], c], band.from, true), band.to, false);
-          return piece.length > 2 ? closed(piece.map((x) => this.px(vec(x)))) : [];
-        });
-        if (this.contour) whole[b].push(...parts);
-        else this.patch(parts, band.paint);
+        for (const { corners, light } of triangles) {
+          const piece = cut(cut(corners, band.from, true), band.to, false);
+          if (piece.length < 3) continue;
+          const path = closed(piece.map((x) => this.px(vec(x))));
+          const { fill } = band.paint;
+          const key = `${k} ${light}`;
+          const same = whole.get(key);
+          const paint = same?.paint ?? { ...band.paint, fill: fill && l.lit(fill, light) };
+          if (!this.contour) this.patch(path, paint);
+          else if (same) same.path.push(...path);
+          if (!same) whole.set(key, { path: this.contour ? path : [], paint });
+        }
       });
-      if (!this.contour && !plot.wireframe) this.lines([quad.map(vec).concat(vec(quad[0]))], plot.series[0]?.line ?? SEAM);
+      if (!this.contour && !plot.wireframe && line) this.lines([quad.map((p) => vec(p)).concat(vec(quad[0]))], line);
     }
-    whole.forEach((path, b) => this.patch(path, bands[b].paint));
+    for (const { path, paint } of whole.values()) this.patch(path, paint);
+  }
+
+  /** Where point `i` of a surface is along its categories. */
+  private across(i: number): number {
+    const { count } = this;
+    // From the middle of the first category to that of the last, when the file has the points between the ticks.
+    if (this.l.env.office && this.group.value.between) return (i + 0.5) / count;
+    return count > 1 ? i / (count - 1) : 0.5;
   }
 
   private patch(path: FreeformCommand[], { fill, line }: ChartPaint): void {
@@ -733,8 +815,14 @@ class DeepPlot {
   }
 }
 
-/** The grid of a surface without a line of its own. */
-const SEAM: Stroke = { color: { kind: 'srgb', value: '#000000', alpha: 0.25 }, width: 0.5 };
+/** `fill` as lit around a round solid: `light` tells it from one side (-1) to the other (1). */
+function aroundOf(fill: Fill, light: (t: number) => number, down: boolean, l: ChartLayout): Fill {
+  const color = representativeColor(fill);
+  return {
+    kind: 'gradient', type: 'linear', angle: down ? Math.PI / 2 : 0,
+    stops: Array.from({ length: 9 }, (_, i) => ({ pos: i / 8, color: representativeColor(l.lit(color, light(i / 4 - 1))) })),
+  };
+}
 
 
 // --------------------------------------------------------------------- pies
@@ -749,7 +837,8 @@ export function drawDeepPie(l: ChartLayout, plot: ChartPlot): void {
   const tilt = (Math.max(1, Math.min(90, Math.abs(view?.rotX ?? PIE_TILT))) * Math.PI) / 180;
   const flat = Math.sin(tilt);
   const height = PIE_HEIGHT * ((view?.height ?? 100) / 100) * Math.cos(tilt);
-  const full = Math.max(1, Math.min(area.w / 2 - mx, (area.h - 2 * my) / (2 * flat + height)));
+  const fills = l.roundShare(plot);
+  const full = Math.max(1, Math.min(area.w / 2 - mx, (area.h - 2 * my) / (2 * flat + height)) * fills);
   const r = full / (1 + explosion);
   const rim = height * r;
   const c = { x: area.x + area.w / 2, y: area.y + area.h / 2 - rim / 2 };
@@ -769,29 +858,37 @@ export function drawDeepPie(l: ChartLayout, plot: ChartPlot): void {
     c: 'A', cx: p.c.x, cy: p.c.y + down, rx: r, ry: r * flat, start: from, sweep: by,
   });
   const box = (p: Piece): Rect => ({ x: p.c.x - r, y: p.c.y - r * flat, w: 2 * r, h: 2 * r * flat + rim });
-  const dark = (p: Piece): ChartPaint => ({ ...p.paint, fill: p.paint.fill && l.shade(p.paint.fill, SIDE) });
+  const front = PIE_LIGHT.front * Math.cos(tilt) - PIE_LIGHT.down * Math.sin(tilt);
+  const lit = (t: number, ahead: number) => AMBIENT + Math.max(0, front * ahead - PIE_LIGHT.left * t);
+  /** All around, as every piece shows its part of one round rim. */
+  const rimOf = ({ paint }: Piece): ChartPaint => ({
+    ...paint, fill: paint.fill && paint.fill.kind !== 'gradient' ? aroundOf(paint.fill, (t) => lit(t, Math.sqrt(1 - t * t)), false, l) : paint.fill,
+  });
+  /** A cut, by the way it faces. PowerPoint lights cuts from behind. */
+  const cutOf = ({ paint }: Piece, a: number): ChartPaint => ({ ...paint, fill: paint.fill && l.lit(paint.fill, lit(-Math.cos(a), -Math.sin(a))) });
   const walls = (p: Piece) => {
     const end = p.start + p.sweep;
     if (explosion > 0 && p.sweep < 2 * Math.PI - 1e-6) {
       const cutAt = (a: number) => [p.c, on(p, a), on(p, a, rim), { x: p.c.x, y: p.c.y + rim }];
-      if (Math.cos(p.start) < 0) l.path(closed(cutAt(p.start)), box(p), dark(p));
-      if (Math.cos(end) > 0) l.path(closed(cutAt(end)), box(p), dark(p));
+      if (Math.cos(p.start) < 0) l.path(closed(cutAt(p.start)), box(p), cutOf(p, p.start - Math.PI / 2));
+      if (Math.cos(end) > 0) l.path(closed(cutAt(end)), box(p), cutOf(p, end + Math.PI / 2));
     }
     // Only the front half of the rim is seen.
     for (let turn = Math.floor(p.start / (2 * Math.PI)); turn * 2 * Math.PI < end; turn++) {
       const from = Math.max(p.start, turn * 2 * Math.PI);
       const to = Math.min(end, turn * 2 * Math.PI + Math.PI);
       if (to - from < 1e-6) continue;
-      l.path([{ c: 'M', ...on(p, from) }, arc(p, from, to - from), { c: 'L', ...on(p, to, rim) }, arc(p, to, from - to, rim), { c: 'Z' }], box(p), dark(p));
+      l.path([{ c: 'M', ...on(p, from) }, arc(p, from, to - from), { c: 'L', ...on(p, to, rim) }, arc(p, to, from - to, rim), { c: 'Z' }], box(p), rimOf(p));
     }
   };
+  const labels: (SliceLabel | undefined)[] = [];
   const top = (p: Piece) => {
     const whole = p.sweep > 2 * Math.PI - 1e-6;
     const path: FreeformCommand[] = whole
       ? [{ c: 'M', ...on(p, p.start) }, arc(p, p.start, 2 * Math.PI), { c: 'Z' }]
       : [{ c: 'M', ...p.c }, { c: 'L', ...on(p, p.start) }, arc(p, p.start, p.sweep), { c: 'Z' }];
     l.path(path, box(p), p.paint);
-    l.sliceLabel(plot, look, own.get(p.i), p.i, p.share, p.c, 0, r, p.mid, false, { flat, rim });
+    labels.push(l.sliceLabel(plot, look, own.get(p.i), p.i, p.share, p.c, 0, r, p.mid, false, { flat, rim }));
   };
   if (explosion > 0) {
     // Pieces that stand apart hide each other from the front to the back.
@@ -803,4 +900,5 @@ export function drawDeepPie(l: ChartLayout, plot: ChartPlot): void {
     pieces.forEach(walls);
     pieces.forEach(top);
   }
+  l.sliceLabels(labels);
 }

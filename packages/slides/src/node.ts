@@ -98,12 +98,15 @@ export type {
 export {
   focusInsets,
   gradientAxis,
+  followedGradient,
   gradientFocus,
   PATTERN_PIXEL,
   patternBitmap,
   readPaint,
+  blendedStops,
   shadeFill,
   outlineLevels,
+  type GradientPath,
 } from './model/paint';
 export {
   colorChangeRgb,
@@ -157,7 +160,7 @@ export { isWire, wireLines } from './model/three-d-wire';
 export { addSolidCell, solidCellsOutline, type SolidCells } from './model/table-solids';
 export { lineOutline, pictureOutline, sideColor, solidOutline } from './view/canvas/shapes/outline';
 export { freeformParts, freeformSubpaths, freeformTextRect } from './model/freeform-parts';
-export { compoundGaps, compoundLines, strokePasses } from './model/stroke-compound';
+export { compoundGaps, compoundLines, frameLine, strokePasses } from './model/stroke-compound';
 export type { Master, MasterBackground, MasterBackgroundImage } from './model/master';
 // Default master + placeholder-block seeding — pure data-model helpers
 // (sources import only model types). `YorkieSlidesStore` imports these from
@@ -273,7 +276,8 @@ export {
 } from './view/canvas/connection-sites';
 export { presetLayers, presetTextInset, type PresetLayer } from './view/canvas/shapes/preset';
 export { scaleTextEffects } from './model/autofit';
-export { readTextWarp, warpText, type InkOf, type WarpedText } from './view/canvas/shapes/text-warp';
+export { gradientPathOf } from './view/canvas/shapes/preset';
+export { readTextWarp, warpText, warpWraps, type InkOf, type WarpedText } from './view/canvas/shapes/text-warp';
 export type {
   ArrowheadKind,
   ArrowheadPair,
@@ -413,6 +417,6 @@ export type {
 } from './lint/index';
 
 // Text sizes at the deck's scale — the server preview lays text out as the canvas does.
-export { scaleBlocks } from './model/autofit';
+export { autofitLimit, blocksToFit, savedAutofit, scaleBlocks } from './model/autofit';
 export { blurSigma, filterColor, opacityAfter, readPictureFilters } from './model/picture-filters';
 export type { PictureFilter } from './model/picture-filters';

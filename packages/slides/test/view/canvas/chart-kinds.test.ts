@@ -116,7 +116,9 @@ describe('charts with depth', () => {
 
   it('colors a contour by bands, which its legend lists', () => {
     const marks = lay({ type: 'surface', bands: [{ index: 0, fill: RED }] }, {}, { legend: 'right', series: [{ values: [0, 4] }, { values: [2, 6] }] });
-    expect(filled(marks, '#FF0000').length).toBe(2);
+    // The key is plain, the band as light as its slope is.
+    expect(filled(marks, '#FF0000').length).toBe(1);
+    expect(paths(marks).filter((m) => m.fill && 'value' in m.fill && /^#(?!FF)..0000$/i.test(m.fill.value))).toHaveLength(1);
     expect(texts(marks)).toContain('0-1');
   });
 });

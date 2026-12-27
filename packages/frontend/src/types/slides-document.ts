@@ -158,12 +158,14 @@ export interface YorkieTextElement {
   data: {
     blocks: Block[];
     autofit?: AutofitMode;
+    autofitSaved?: TextBody['autofitSaved'];
     direction?: TextDirection;
     wrap?: 'none';
     verticalAnchor?: TextBody['verticalAnchor'];
     inset?: TextBody['inset'];
     columns?: TextBody['columns'];
     anchorCenter?: boolean;
+    fontBaseline?: boolean;
     rotation?: number;
     upright?: boolean;
     warp?: TextBody['warp'];

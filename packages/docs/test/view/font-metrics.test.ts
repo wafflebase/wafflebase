@@ -84,6 +84,8 @@ describe('docsSingleLineMetrics', () => {
   for (const [family, single] of Object.entries({
     '맑은 고딕': 1.8824, HY헤드라인M: 1.8824, 'HYHeadLine M': 1.1499, 바탕: 1.8681, Cambria: 1.1362,
     굴림: 1.1499, 돋움체: 1.1499, 궁서: 1.1499, 함초롬바탕: 1.1499, 휴먼명조: 1.1499, NanumGothic: 1.1499, 'MS Gothic': 1.1499, Calibri: 1.1499,
+    Corbel: 1.1499, Consolas: 1.1499, 'Arial Black': 1.1499, 'Helvetica Neue': 1.1499,
+    나눔고딕: 1.1499, 나눔바른고딕: 1.1499, '배달의민족 주아': 1.1499, '배달의민족 도현': 1.1499,
   })) {
     it(`keeps the line of ${family} for stored paragraphs`, () => {
       const m = docsSingleLineMetrics(family);

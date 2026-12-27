@@ -1,7 +1,7 @@
 import type { ChartPaint, ChartPlot, ChartSecondPie } from '../../model/chart';
 import {
   largest, linePath, LABEL_GAP, pointsOf, slicePath, sum,
-  type ChartLayout, type Point, type Rect,
+  type ChartLayout, type Point, type Rect, type SliceLabel,
 } from './chart-layout';
 
 /** `ST_SecondPieSize` and `ST_GapAmount` when a file states none, percent. */
@@ -55,6 +55,7 @@ export function drawOfPie(l: ChartLayout, plot: ChartPlot, { kind, points = [], 
   const paint = (i: number): ChartPaint => l.pointPaint(plot, look, i, own);
   const pie = (center: Point, radius: number, start: number, list: readonly number[], whole: number) => {
     let angle = start;
+    const labels: (SliceLabel | undefined)[] = [];
     for (const i of list) {
       const part = amounts[i] / whole;
       const sweep = part * 2 * Math.PI;
@@ -62,9 +63,10 @@ export function drawOfPie(l: ChartLayout, plot: ChartPlot, { kind, points = [], 
       const away = ((own.get(i)?.explosion ?? s.explosion ?? 0) / 100) * radius;
       const c = { x: center.x + Math.cos(mid) * away, y: center.y + Math.sin(mid) * away };
       l.path(slicePath(c, 0, radius, angle, sweep), { x: c.x - radius, y: c.y - radius, w: 2 * radius, h: 2 * radius }, paint(i));
-      l.sliceLabel(plot, look, own.get(i), i, amounts[i] / total, c, 0, radius, mid, false, undefined, part);
+      labels.push(l.sliceLabel(plot, look, own.get(i), i, amounts[i] / total, c, 0, radius, mid, false, undefined, part));
       angle += sweep;
     }
+    l.sliceLabels(labels);
   };
   pie(c1, r, half, [...main, other], total);
   if (kind === 'pie') return pie({ x: box2.x + box2.w / 2, y: cy }, r * (height / 2), -Math.PI / 2, points, amounts[other]);
@@ -75,7 +77,7 @@ export function drawOfPie(l: ChartLayout, plot: ChartPlot, { kind, points = [], 
     y += bar.h;
     l.box(bar, paint(i));
     const labels = l.labelOf(plot, look, own.get(i));
-    const block = labels && l.labelBlock(labels, l.labelText(labels, look, i, amounts[i] / total));
+    const block = labels && l.sliceBlock(labels, look, i, amounts[i] / total);
     if (!labels || !block) continue;
     const beside = labels.position === 'outEnd' || ((labels.position ?? 'bestFit') === 'bestFit' && (block.w > bar.w || block.h > bar.h));
     l.label(labels, block.lines, block.style, beside ? bar.x + bar.w + block.w / 2 + LABEL_GAP * block.style.px : bar.x + bar.w / 2, bar.y + bar.h / 2, { series: s.index, point: i });

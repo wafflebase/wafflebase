@@ -244,6 +244,7 @@ export async function importPptx(
       morphKeys,
       scale,
       report,
+      slideHeight: logicalHeight,
       clrMap: primary?.clrMap ?? new Map(),
       defaultTextStyle,
       theme: primary?.theme ?? defaultTheme,

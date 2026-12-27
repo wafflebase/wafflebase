@@ -426,6 +426,25 @@ describe('paints, clips and outlines', () => {
     expect(svg.match(/<linearGradient/g)).toHaveLength(1);
   });
 
+  it('blends an imported two-color gradient as the canvas does', () => {
+    const stops = [
+      { pos: 0, color: solid('#C00000') },
+      { pos: 1, color: solid('#0070C0') },
+    ];
+    const paint = { ...gradient.paint, stops, blend: 'bell' };
+    const svg = draw(shape({ fill: paint }));
+    expect(svg.match(/<stop /g)).toHaveLength(25);
+  });
+
+  it('keeps an imported line around a picture off it', () => {
+    const stroke = { width: 6, color: solid('#112233'), align: 'outside' };
+    expect(draw(image({ stroke }))).toContain('d="M-3 -3h206v106h-206Z"');
+  });
+
+  it('draws nothing for a picture without area', () => {
+    expect(draw(image({ src: 'missing' }, { w: 0, h: 0 }))).toBe(draw());
+  });
+
   it('tiles a pattern', () => {
     const svg = draw(shape({ fill: pattern }));
     expect(svg).toMatch(/fill="url\(#\w+\)"/);

@@ -97,15 +97,16 @@ New pure module `packages/slides/src/model/autofit.ts`, built on docs
 `computeLayout` (which returns `layout.totalHeight`):
 
 ```ts
-/** Largest font scale in [FLOOR, 1] whose laid-out height fits the box. */
-export function computeAutofitScale(blocks, measurer, frameW, frameH, padding): number;
+/** Largest font scale in [floor, 1] whose laid-out height fits the box. */
+export function computeAutofitScale(blocks, measurer, frameW, frameH, padding, layoutOptions?, min?): number;
 /** Multiply every inline fontSize + letterSpacing, block margin, indent and exact line pitch by `scale`. */
 export function scaleBlocks(blocks, scale): Block[];
 ```
 
 `computeAutofitScale` cannot solve scale analytically (smaller fonts wrap
 differently, so height is non-linear in scale): it **binary-searches**
-(~8 iterations, floor `0.1`, cap `1.0`), re-laying-out per probe.
+(~8 iterations, floor `min` or else `0.1`, cap `1.0`), re-laying-out per probe.
+`min` is set for imported text only (see [PPTX import](#pptx-import)).
 `scaleBlocks` preserves block/inline identity (ids, text, counts) so the
 editor cursor/selection stay valid against the scaled layout;
 `lineHeight` (a ratio) is left unscaled. Renderer text inset is currently
@@ -181,8 +182,31 @@ Yorkie equivalence test asserts the field survives all three paths.
 
 `import/pptx/text.ts` `detectAutofitMode(txBody)` maps the `<a:bodyPr>`
 child: `normAutofit`→`shrink`, `spAutoFit`→`grow`, `noAutofit`/absent→
-`none`. The existing `normAutofit` fontScale baking is kept (imported
-decks render visually identical); the live engine re-engages on edit.
+`none`. The `normAutofit` fontScale is baked into the run sizes.
+
+PowerPoint paints a file at the scale it saved and fits again only after an
+edit: in ten decks with PowerPoint's own pages, all 112 `normAutofit` bodies are
+at their saved scale, also those it saved at 100% that overflow. So the import
+records what it saved, `TextBody.autofitSaved`: a hash of the text and font
+sizes, the element's size, and the limit below. `autofitLimit` compares them at
+layout. While the text is the same and the box is no smaller, the text stays at
+its stored sizes, even if our layout of it is taller. Nothing has to be cleared
+on an edit, whoever makes it, and undo restores the saved look.
+
+Once edited or squeezed, the text is fitted live, by PowerPoint's rules where
+the corpus shows them:
+
+- A title is not shrunk below 90% of its authored size (106 of 106 titles that
+  store a scale store 90%), other text not below 25%. `min` is that limit over
+  the saved scale, as the stored sizes include it.
+- Blank paragraphs at the end do not count (`blocksToFit`). Of 93 bodies that
+  end in one and that PowerPoint saved at 100%, 40 would shrink with them and 11
+  without, the rate of bodies that end in text.
+
+Without the field (native text, decks imported before) nothing changes, and a
+client that does not know it shrinks as before. The canvas, the in-place editor,
+lint and the server preview all honour it. PPTX export writes the scaled sizes
+with a plain `<a:normAutofit/>`.
 
 ### Grow mode wiring (formerly slides-textbox-autogrow.md)
 
@@ -245,7 +269,7 @@ gating matrix.
 
 - **Shrink algorithm drift vs PowerPoint.** Our binary search won't
   reproduce PowerPoint's exact `fontScale`. *Mitigation:* import keeps the
-  baked sizes; the engine only recomputes after a user edit.
+  baked sizes and paints them as they are until the text is edited (`autofitSaved`).
 - **Determinism.** Shrink scale is a pure function of `(blocks, frame,
   font metrics)`, so all clients agree with nothing persisted.
 - **Built-in list indent not scaled.** `scaleBlocks` scales what is stored on
