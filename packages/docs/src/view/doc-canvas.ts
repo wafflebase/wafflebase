@@ -1,3 +1,4 @@
+import { drawCropped } from '../model/image-crop.js';
 import { CanvasTextMeasurer } from './canvas-measurer.js';
 import { layoutForPage } from './header-footer-layout.js';
 import type { TextMeasurer } from './measurer.js';
@@ -734,8 +735,10 @@ export class DocCanvas {
           this.ctx.shadowBlur = 16;
           this.ctx.shadowOffsetX = 0;
           this.ctx.shadowOffsetY = 4;
-          this.ctx.drawImage(
+          drawCropped(
+            this.ctx,
             img,
+            imgStyle,
             imageSelectionRect.x,
             imageSelectionRect.y,
             imageSelectionRect.width,

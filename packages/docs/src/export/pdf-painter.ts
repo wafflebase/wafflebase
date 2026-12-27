@@ -1,3 +1,4 @@
+import { visiblePart } from '../model/image-crop.js';
 import {
   PDFDocument, PDFPage, PDFFont, rgb,
   pushGraphicsState, popGraphicsState, concatTransformationMatrix,
@@ -786,12 +787,24 @@ export class PdfPainter {
       const imageBottomYpx = lineYpx
         + lineContentBottom({ height: lineHeightPx, textHeight: lineTextHeight });
       const xPx = lineXpx + run.x;
+      const x = px2pt(xPx);
+      const y = pageHeightPt - px2pt(imageBottomYpx);
+      const width = px2pt(drawWidthPx);
+      const height = px2pt(drawHeightPx);
+      const part = visiblePart(style.image);
+      if (!part) {
+        page.drawImage(entry.embedded, { x, y, width, height });
+        return;
+      }
+      // The whole picture at the size that makes the part fit, clipped to it.
+      const full = { width: width / part.width, height: height / part.height };
+      page.pushOperators(pushGraphicsState(), rectangle(x, y, width, height), clip(), endPath());
       page.drawImage(entry.embedded, {
-        x: px2pt(xPx),
-        y: pageHeightPt - px2pt(imageBottomYpx),
-        width: px2pt(drawWidthPx),
-        height: px2pt(drawHeightPx),
+        x: x - part.x * full.width,
+        y: y - (1 - part.y - part.height) * full.height,
+        ...full,
       });
+      page.pushOperators(popGraphicsState());
       return;
     }
 

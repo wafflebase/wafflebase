@@ -59,6 +59,9 @@ import {
   normalizeTableSpan,
   parseColumnWidthsAttr,
   MAX_TABLE_NESTING_DEPTH,
+  IMAGE_CROP_ATTRS,
+  parseCropAttrs,
+  serializeCropAttrs,
   sanitizeDocStyles,
 } from '@wafflebase/docs';
 import type { YorkieDocsRoot } from '@/types/docs-document';
@@ -162,6 +165,7 @@ function serializeInlineStyle(style: InlineStyle): Record<string, string> {
     if (style.image.alt !== undefined) {
       attrs['image.alt'] = style.image.alt;
     }
+    Object.assign(attrs, serializeCropAttrs(style.image));
   }
   return attrs;
 }
@@ -195,7 +199,7 @@ function removedInlineStyleAttrs(style: Partial<InlineStyle>): string[] {
   clear('backgroundColor', 'backgroundColor');
   clear('href', 'href');
   clear('pageNumber', 'pageNumber');
-  clear('image', 'image.src', 'image.width', 'image.height', 'image.alt');
+  clear('image', 'image.src', 'image.width', 'image.height', 'image.alt', ...IMAGE_CROP_ATTRS);
   return toRemove;
 }
 
@@ -240,6 +244,7 @@ function parseInlineStyle(attrs: Record<string, string> | undefined): InlineStyl
       if ('image.alt' in attrs) {
         image.alt = attrs['image.alt'];
       }
+      Object.assign(image, parseCropAttrs(attrs));
       style.image = image;
     }
   }

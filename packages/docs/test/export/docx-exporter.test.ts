@@ -663,7 +663,7 @@ describe('DocxExporter', () => {
           id: generateBlockId(),
           type: 'paragraph',
           inlines: [
-            { text: '\uFFFC', style: { image: { src: 'https://example.com/stamp.png', width: 40, height: 40 } } },
+            { text: '\uFFFC', style: { image: { src: 'https://example.com/stamp.png', width: 40, height: 40, cropTop: 0.25 } } },
           ],
           style: { ...DEFAULT_BLOCK_STYLE },
         }],
@@ -698,6 +698,8 @@ describe('DocxExporter', () => {
     const footerXml = await zip.file('word/footer1.xml')?.async('string');
     expect(headerXml!).toContain('a:blip');
     expect(footerXml!).toContain('a:blip');
+    expect(headerXml!).not.toContain('a:srcRect');
+    expect(footerXml!).toMatch(/<a:blip [^>]*\/><a:srcRect t="25000"\/><a:stretch>/);
 
     // Media files from header and footer should not collide in word/media/.
     const mediaFiles: string[] = [];

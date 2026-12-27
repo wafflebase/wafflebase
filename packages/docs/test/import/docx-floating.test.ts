@@ -158,6 +158,17 @@ describe('DOCX import: placing floating pictures', () => {
   });
 });
 
+describe('DOCX import: cropped pictures', () => {
+  it('reads what a file hides of a picture', async () => {
+    const at = { x: 0, y: 0, w: 100, h: 20 };
+    const cropped = (rect: string) => picture(at).replace('</pic:blipFill>', `<a:srcRect ${rect}/></pic:blipFill>`);
+    const image = async (rect: string) => (await load(p(cropped(rect)) + p(t('x'))))[0].inlines[0].style.image!;
+    expect(await image('t="92329"')).toMatchObject({ width: 100, height: 20, cropTop: 0.92329 });
+    expect(await image('l="-5000" b="25%"')).not.toHaveProperty('cropLeft');
+    expect(await image('l="-5000" b="25%"')).toMatchObject({ cropBottom: 0.25 });
+  });
+});
+
 describe('DOCX import: placing text boxes', () => {
   it('puts a box drawn over the empty lines above its anchor in their place', async () => {
     const at = { x: 0, y: -60, w: 600, h: 40 };

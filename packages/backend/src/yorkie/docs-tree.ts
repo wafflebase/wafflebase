@@ -36,6 +36,7 @@ import {
   docsTreeToDocument,
   type DocsTreeNode,
   MAX_TABLE_NESTING_DEPTH,
+  serializeCropAttrs,
   serializeBlockStyleAttrs,
   serializeMarkerAttrs,
   serializeMarginFromEdgeAttrs,
@@ -106,6 +107,7 @@ function serializeInlineStyle(
     if (style.image.alt !== undefined) {
       attrs['image.alt'] = style.image.alt;
     }
+    Object.assign(attrs, serializeCropAttrs(style.image));
   }
   return attrs;
 }

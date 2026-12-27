@@ -564,7 +564,7 @@ export class DocxImporter {
         if (uploaded) {
           const width = ref && ref.cx > 0 ? Math.max(1, Math.round(emusToPx(ref.cx))) : uploaded.width;
           const height = ref && ref.cy > 0 ? Math.max(1, Math.round(emusToPx(ref.cy))) : uploaded.height;
-          const image = { src: uploaded.src, width, height };
+          const image = { src: uploaded.src, width, height, ...ref?.crop };
           part.floats?.addPicture(image, ref?.anchor);
           resolvedInlines.push({ text: inline.text, style: { ...inline.style, image } });
         }

@@ -1,3 +1,4 @@
+import { drawCropped } from '../model/image-crop.js';
 import type { Block, InlineStyle } from '../model/types.js';
 import { listMarkerText, listMarkerX, markerFontSize } from '../model/list-geometry.js';
 import type { ColorResolver, StoredColor } from '../model/color.js';
@@ -783,7 +784,7 @@ export function renderRun(
       opts.requestRender?.();
     });
     if (img) {
-      ctx.drawImage(img, x, y, run.width, drawHeight);
+      drawCropped(ctx, img, style.image, x, y, run.width, drawHeight);
     }
     return;
   }

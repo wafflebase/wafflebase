@@ -4,6 +4,7 @@
  * objects, so an anchored picture and an inline one come out alike; a text box
  * comes out as its `w:txbxContent`, for the importer to read as paragraphs.
  */
+import { normalizeCrop, type ImageCrop } from '../model/image-crop.js';
 import { childElements, childNamed, W } from './docx-xml.js';
 import { emusToPx, pointsToEmus, pxToEmus } from './units.js';
 
@@ -17,7 +18,7 @@ const MC = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
 const MAX_DRAWING_DEPTH = 64;
 
 /** An image placement parsed from a run: rId, EMU extent (0 = natural size), `wp:anchor` if it floats on its own. */
-export type ImageRef = { rId: string; cx: number; cy: number; anchor?: Element };
+export type ImageRef = { rId: string; cx: number; cy: number; anchor?: Element; crop?: ImageCrop };
 
 export type Drawn = { image: ImageRef } | { textBox: Element };
 
@@ -124,6 +125,26 @@ function vmlFrame(el: Element, frame: Frame): Frame {
   return next;
 }
 
+const EDGES = [['cropLeft', 'l', 'cropleft'], ['cropTop', 't', 'croptop'], ['cropRight', 'r', 'cropright'], ['cropBottom', 'b', 'cropbottom']] as const;
+
+/**
+ * What a DrawingML `a:blip` or VML `v:imagedata` hides of its picture. An edge
+ * under 0 adds room around the picture instead, which has no counterpart.
+ */
+function cropOf(el: Element): ImageCrop {
+  const crop: ImageCrop = {};
+  const rect = el.localName === 'blip' ? childNamed(el.parentElement, 'srcRect') : null;
+  for (const [field, drawing, vml] of EDGES) {
+    // In thousandths of a percent, or with a % sign (ECMA-376 Transitional and Strict).
+    const raw = rect?.getAttribute(drawing);
+    if (raw) crop[field] = parseFloat(raw) / (raw.endsWith('%') ? 100 : 100000);
+    // A fraction, or 65536ths of one with an `f`.
+    const old = el.localName === 'imagedata' && el.getAttribute(vml);
+    if (old) crop[field] = parseFloat(old) / (old.endsWith('f') ? 65536 : 1);
+  }
+  return normalizeCrop(crop);
+}
+
 /**
  * Whether a picture is decoration that must not take room in the text: a
  * watermark, or a background behind the text over half the page or more each
@@ -187,7 +208,7 @@ export function drawingsIn(root: Element, page?: PageSize): Drawn[] {
 
     const idName = ns === A && name === 'blip' ? 'embed' : ns === V && name === 'imagedata' ? 'id' : undefined;
     const rId = idName && (el.getAttributeNS(R_NS, idName) || el.getAttribute(`r:${idName}`));
-    if (rId && !isBackground(frame, page)) out.push({ image: { rId, cx: frame.cx, cy: frame.cy, anchor: frame.anchor } });
+    if (rId && !isBackground(frame, page)) out.push({ image: { rId, cx: frame.cx, cy: frame.cy, anchor: frame.anchor, crop: cropOf(el) } });
     for (const child of childElements(el)) visit(child, frame, depth + 1);
   };
   visit(root, { cx: 0, cy: 0, behind: false, watermark: false }, 0);

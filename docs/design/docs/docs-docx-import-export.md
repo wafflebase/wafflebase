@@ -86,7 +86,8 @@ During word-wrap, when an inline has `style.image`:
 1. Maintain an `ImageCache` (`Map<string, HTMLImageElement>`) to avoid
    re-fetching on every repaint.
 2. When rendering an inline with `style.image`, call
-   `ctx.drawImage(cachedImg, x, y, width, height)`.
+   `drawCropped` (`model/image-crop.ts`), which draws the part of the picture
+   that `ImageData.crop*` leaves.
 3. Images load asynchronously — trigger a re-render when the `onload` fires.
 
 #### Editing Behavior
@@ -426,6 +427,12 @@ horizontal rule at the end of the document: footnotes, then endnotes. Numbers
 follow the file's `w:numFmt` but run through the whole document, even where
 Word restarts them. Text hidden with `w:vanish` is left out, along with
 paragraphs whose mark is hidden too.
+
+#### Cropped pictures
+
+`a:srcRect` and the VML `crop*` attributes become `ImageData.crop*`, stored as
+`image.crop*` attributes and exported as `a:srcRect`. The whole picture is
+uploaded. A negative edge, which adds room around the picture, is ignored.
 
 #### Floating pictures and text boxes
 

@@ -318,3 +318,5 @@ export { MAX_TEXT_COLUMNS } from './view/flow-lines.js';
 export type { TextColumns } from './view/flow-lines.js';
 export { lineTextX } from './view/bidi-line.js';
 export { bulletPictureBox } from './view/bullet-picture.js';
+
+export { IMAGE_CROP_ATTRS, normalizeCrop, parseCropAttrs, serializeCropAttrs } from './model/image-crop.js';

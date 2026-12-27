@@ -1,3 +1,4 @@
+import { normalizeCrop, type ImageCrop } from '../model/image-crop.js';
 import JSZip from 'jszip';
 import type { Document, Block, Inline, TableData, PageSetup, HeaderFooter } from '../model/types.js';
 import { DEFAULT_CELL_STYLE, DEFAULT_HEADER_MARGIN_FROM_EDGE, getEffectiveDimensions, resolvePageSetup } from '../model/types.js';
@@ -16,6 +17,15 @@ import { CONTENT_TYPES, ROOT_RELS, STYLES, DOC_RELS } from './docx-templates.js'
 import type { ImageErrorReporter } from './pdf-image-painter.js';
 
 export type ImageFetcher = (url: string) => Promise<Blob>;
+
+/** What is cropped off a picture, in thousandths of a percent. */
+function srcRect(image: ImageCrop): string {
+  const crop = normalizeCrop(image);
+  const edges = ([['l', crop.cropLeft], ['t', crop.cropTop], ['r', crop.cropRight], ['b', crop.cropBottom]] as const)
+    .filter(([, value]) => value !== undefined)
+    .map(([edge, value]) => ` ${edge}="${Math.round(value! * 100000)}"`);
+  return edges.length > 0 ? `<a:srcRect${edges.join('')}/>` : '';
+}
 
 /**
  * One image collected into the zip — or, when `rId` is empty, one image the
@@ -256,7 +266,7 @@ ${bodyXml}
           <wp:docPr id="1" name="Image"/>
           <a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
             <pic:pic><pic:nvPicPr><pic:cNvPr id="1" name="Image"/><pic:cNvPicPr/></pic:nvPicPr>
-            <pic:blipFill><a:blip r:embed="${entry.rId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>
+            <pic:blipFill><a:blip r:embed="${entry.rId}"/>${srcRect(inline.style.image)}<a:stretch><a:fillRect/></a:stretch></pic:blipFill>
             <pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm>
             <a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic>
           </a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;

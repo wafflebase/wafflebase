@@ -1,3 +1,4 @@
+import { drawCropped } from '../model/image-crop.js';
 import type { LayoutTable, LayoutTableCell } from './table-layout.js';
 import type { LayoutRun } from './layout.js';
 import type { TableCell, TableData, BorderStyle } from '../model/types.js';
@@ -384,7 +385,7 @@ export function renderTableContent(
               requestRender?.();
             });
             if (img) {
-              ctx.drawImage(img, imgX, imgY, run.width, drawHeight);
+              drawCropped(ctx, img, style.image, imgX, imgY, run.width, drawHeight);
             }
             // Re-draw selection overlay on top of the opaque image,
             // mirroring the body path in DocCanvas.render — including

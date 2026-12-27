@@ -29,6 +29,7 @@
  * must therefore normalize first; see `normalizeYsonTreeNode` in the
  * frontend's `snapshot-adapters.ts`.
  */
+import { parseCropAttrs } from './image-crop.js';
 import type {
   Block,
   BorderLineStyle,
@@ -109,6 +110,7 @@ function parseInlineStyle(
         height,
       };
       if ('image.alt' in attrs) image.alt = attrs['image.alt'];
+      Object.assign(image, parseCropAttrs(attrs));
       style.image = image;
     }
   }

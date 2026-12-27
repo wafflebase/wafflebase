@@ -228,6 +228,13 @@ describe('YorkieDocStore', () => {
     });
   });
 
+  it('stores what is cropped off a picture', () => {
+    const image = { src: 'a.png', width: 10, height: 10, cropTop: 0.25 };
+    const block = { ...makeBlock('x'), inlines: [{ text: '\uFFFC', style: { image } }] };
+    store.setDocument({ blocks: [block] });
+    expect(store.getDocument().blocks[0].inlines[0].style.image).toEqual(image);
+  });
+
   it('stores a right indent and the flags that keep a paragraph together', () => {
     const style = { marginRight: 12, breakCjk: true, widowControl: true, keepNext: true, keepLines: true };
     store.setDocument({ blocks: [makeBlock('Hello', style)] });
