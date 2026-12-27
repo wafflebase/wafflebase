@@ -231,7 +231,7 @@ describe('SampleSeedService.seedWelcome', () => {
 
     const seeding = service(prisma, yorkie).seedWelcome(WS);
     await jest.advanceTimersByTimeAsync(SAMPLE_SEED_TIMEOUT_MS);
-    await seeding;
+    await expect(seeding).resolves.toBe(false);
     expect(documents).toHaveLength(0);
 
     finish();

@@ -44,14 +44,21 @@ const SHELL_KEY = MANIFEST.base + "index.html";
 const NAVIGATION_TIMEOUT_MS = 2000;
 const TIMED_OUT = Symbol("timed out");
 const ASSET_PREFIX = MANIFEST.base + "assets/";
+// The server addresses of a `VITE_SAME_ORIGIN` build (`same-origin/`). Its
+// shell cannot start without this file, so it is kept beside the shell.
+const CONFIG_KEY = MANIFEST.base + "config.js";
 
 // Same-origin paths that are never the app: the VitePress site published
 // under /docs, and backend routes on a deployment that serves the API from
 // the frontend's own origin. Passed through, so a sign-in redirect or a
 // cookie-setting response never runs through this worker's fetch.
-const PASSTHROUGH_PREFIXES = ["docs/", "auth/", "api/", "internal/"].map(
-  (p) => MANIFEST.base + p,
-);
+const PASSTHROUGH_PREFIXES = [
+  "docs/",
+  "backend/",
+  "auth/",
+  "api/",
+  "internal/",
+].map((p) => MANIFEST.base + p);
 
 function isPassthroughPath(pathname) {
   if (pathname === MANIFEST.base + "docs") return true;
@@ -60,7 +67,8 @@ function isPassthroughPath(pathname) {
 
 /**
  * What to do with a request: "navigate" (network-first, cached shell when
- * offline), "asset" (cache-first), or null (do not touch it at all).
+ * offline), "config" (the same for `config.js`), "asset" (cache-first), or
+ * null (do not touch it at all).
  */
 function classify(request) {
   if (request.method !== "GET") return null;
@@ -68,6 +76,7 @@ function classify(request) {
   if (url.origin !== self.location.origin) return null;
   if (isPassthroughPath(url.pathname)) return null;
   if (request.mode === "navigate") return "navigate";
+  if (url.pathname === CONFIG_KEY) return "config";
   if (url.pathname.startsWith(ASSET_PREFIX)) return "asset";
   return null;
 }
@@ -103,6 +112,7 @@ async function precache() {
       await assets.add(path);
     }),
   );
+  if (html.includes(`"${CONFIG_KEY}"`)) await shell.add(CONFIG_KEY);
   // Last, so a worker whose boot set failed to download never answers an
   // offline navigation with a page that cannot start.
   await shell.put(SHELL_KEY, response);
@@ -125,7 +135,7 @@ async function cleanup() {
   }
 }
 
-async function handleNavigate(request) {
+async function networkFirst(request, key) {
   const shell = await caches.open(SHELL_CACHE);
   const network = fetch(request);
   // Answered from cache after a timeout, the network's late result has no one
@@ -139,11 +149,11 @@ async function handleNavigate(request) {
       ),
     ]);
     if (first !== TIMED_OUT) return first;
-    const cached = await shell.match(SHELL_KEY);
-    // No cached shell: nothing better than waiting for the network.
+    const cached = await shell.match(key);
+    // Nothing cached: nothing better than waiting for the network.
     return cached ?? (await network);
   } catch (error) {
-    const cached = await shell.match(SHELL_KEY);
+    const cached = await shell.match(key);
     if (cached) return cached;
     throw error;
   }
@@ -179,6 +189,11 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   const kind = classify(event.request);
-  if (kind === "navigate") event.respondWith(handleNavigate(event.request));
-  else if (kind === "asset") event.respondWith(handleAsset(event.request));
+  if (kind === "navigate") {
+    event.respondWith(networkFirst(event.request, SHELL_KEY));
+  } else if (kind === "config") {
+    event.respondWith(networkFirst(event.request, CONFIG_KEY));
+  } else if (kind === "asset") {
+    event.respondWith(handleAsset(event.request));
+  }
 });

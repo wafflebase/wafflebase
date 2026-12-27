@@ -77,10 +77,13 @@ services:
   yorkie:
     <<: *defaults
     image: yorkieteam/yorkie:0.7.29
-    # The administrator's password has no environment variable.
-    command: ["server", "--backend-admin-password", "${YORKIE_ADMIN_PASSWORD:?run ./install.sh, or set it in .env}"]
+    # A file, because the only other way to set the administrator's password is
+    # a flag, which any user of the machine could read in the process list.
+    command: ["server", "--config", "/etc/yorkie.yaml"]
+    configs:
+      - source: yorkie
+        target: /etc/yorkie.yaml
     environment:
-      YORKIE_MONGO_CONNECTION_URI: mongodb://wafflebase:${MONGO_PASSWORD}@mongo:27017/?authSource=admin
       YORKIE_BACKEND_SECRET_KEY: ${YORKIE_BACKEND_SECRET_KEY:?run ./install.sh, or set it in .env}
     depends_on:
       mongo:
@@ -97,7 +100,10 @@ services:
     image: &backend-image yorkieteam/wafflebase:${WAFFLEBASE_VERSION:-latest}
     command: ["npx", "prisma@6.6.0", "migrate", "deploy"]
     restart: "no"
+    # Not root, as on Kubernetes.
+    user: "1000:1000"
     environment:
+      HOME: /tmp
       DATABASE_URL: &database-url postgresql://wafflebase:${POSTGRES_PASSWORD}@postgres:5432/wafflebase
       # The image carries the CLI. Asked first, an unreachable registry costs
       # a minute of retries.
@@ -110,12 +116,14 @@ services:
     <<: *defaults
     image: *backend-image
     command: ["node", "dist/selfhost/start.js"]
+    user: "1000:1000"
     # Optional settings of your own, such as GOOGLE_CLIENT_ID. The values
     # below win over it.
     env_file:
       - path: backend.env
         required: false
     environment:
+      HOME: /tmp
       DATABASE_URL: *database-url
       FRONTEND_URL: &public-url ${PUBLIC_URL:?run ./install.sh, or set it in .env}
       PUBLIC_API_URL: ${PUBLIC_URL}/backend
@@ -193,3 +201,13 @@ volumes:
   minio-data:
   web-data:
   web-config:
+
+configs:
+  yorkie:
+    # With a config file Yorkie ignores YORKIE_MONGO_CONNECTION_URI, and
+    # without MongoDB it would keep documents in memory only.
+    content: |
+      Backend:
+        AdminPassword: "${YORKIE_ADMIN_PASSWORD:?run ./install.sh, or set it in .env}"
+      Mongo:
+        ConnectionURI: "mongodb://wafflebase:${MONGO_PASSWORD}@mongo:27017/?authSource=admin"

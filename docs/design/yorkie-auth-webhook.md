@@ -296,7 +296,9 @@ contributors can opt in. Leaving the URL unset keeps today's behavior.
 - **Spoofed identity** → authorization uses only the backend-signed token;
   `metadata.userID` is never trusted for access decisions.
 - **Forged webhook calls** → mandatory HMAC via `YorkieSignatureGuard`; endpoint
-  refuses when `YORKIE_SECRET_KEY` is unset (same posture as the event webhook).
+  refuses when no key is set (same posture as the event webhook). The key is
+  `YORKIE_WEBHOOK_SIGNING_KEY`, else `YORKIE_SECRET_KEY`: Yorkie 0.7.34 signs
+  with a key of its own, earlier versions with the project's secret key.
 - **Read-only viewers and the attach/PushPull verb** → for `PushPull` yorkie
   derives the verb from the client's change pack, not the sync mode:
   `AccessAttributes(pack)` is `r` when `pack.HasChanges()` is false, `rw`

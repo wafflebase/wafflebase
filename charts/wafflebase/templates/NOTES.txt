@@ -7,7 +7,7 @@ Wafflebase {{ .Values.image.tag | default .Chart.AppVersion }} is starting. The 
 {{- if eq .Values.web.service.type "ClusterIP" }}
 Open a tunnel to it. Use the port of publicUrl, or sign-in is refused:
 
-  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ $name }}-web {{ regexFind "[0-9]+$" $url | default "8080" }}:{{ .Values.web.service.port }}
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ $name }}-web {{ regexFind ":[0-9]+$" $url | trimPrefix ":" | default "8080" }}:{{ .Values.web.service.port }}
 {{ end }}
 {{- end }}
 Then open {{ $url }}

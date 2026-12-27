@@ -40,3 +40,10 @@
   two accounts, and stale design docs.
 - `/impeccable harden` on the sign-in form, plus phone width and keyboard only:
   the invite page said "create an account" above the sign-in form. Fixed.
+- Round 2 fixed: the service worker did not know `/backend/`, so a slow
+  sign-in could get the cached app shell; it did not keep `config.js`, so a
+  same-origin build could not open offline; Yorkie's password was in the
+  process list; Compose never ran the image as a non-root user, as Helm does.
+  Disputed or deferred, with reasons in the PR: `execCommand` after `await`,
+  sign-up with any address, per-account limits, `curl | sh`, and a cluster test
+  for `lookup`.

@@ -106,6 +106,9 @@ databases, and prints the address and the first account:
 curl -fsSL https://raw.githubusercontent.com/wafflebase/wafflebase/main/docker/selfhost/install.sh | sh
 ```
 
+The script writes only to a new `wafflebase` directory. To read it first, or
+to install without it, see the guide below.
+
 From a checkout, `docker/selfhost/install.sh --build` does the same with images
 built from source. Domains, backups, upgrades, and Kubernetes are in the
 [self-hosting guide](https://wafflebase.io/docs/developers/self-hosting/).
