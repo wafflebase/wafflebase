@@ -47,3 +47,6 @@
   Disputed or deferred, with reasons in the PR: `execCommand` after `await`,
   sign-up with any address, per-account limits, `curl | sh`, and a cluster test
   for `lookup`.
+- Round 3 (the bound) fixed: an image copied from a page pasted as HTML over
+  plain http. The rest repeated earlier findings, one of them (the cookie)
+  already fixed. Left for the human reviewer in the PR.

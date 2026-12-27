@@ -50,8 +50,14 @@ function clipboardEvent(type: string, clipboardData: object): ClipboardEvent {
   return event as ClipboardEvent;
 }
 
-function pasteEvent(data: Record<string, string>): ClipboardEvent {
-  return clipboardEvent('paste', { getData: (t: string) => data[t] ?? '' });
+function pasteEvent(
+  data: Record<string, string>,
+  files: File[] = [],
+): ClipboardEvent {
+  return clipboardEvent('paste', {
+    getData: (t: string) => data[t] ?? '',
+    files,
+  });
 }
 
 function createContext() {
@@ -168,6 +174,12 @@ describe('grid paste keys in an insecure context', () => {
     expect(firePaste({}).defaultPrevented).toBe(false);
     pressPaste({ shiftKey: true });
     expect(firePaste({ 'text/html': '<b>a</b>' }).defaultPrevented).toBe(false);
+    pressPaste();
+    const image = pasteEvent({ 'text/html': '<img src="x">' }, [
+      new File(['x'], 'x.png', { type: 'image/png' }),
+    ]);
+    target().dispatchEvent(image);
+    expect(image.defaultPrevented).toBe(false);
     // The key brought no event; this one is a later menu paste.
     pressPaste();
     expect(firePaste(both, 5000).defaultPrevented).toBe(false);

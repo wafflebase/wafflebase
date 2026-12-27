@@ -6264,7 +6264,9 @@ export class Worksheet {
     if (!pending || e.timeStamp - pending.at > PENDING_PASTE_MS) return;
     const text = e.clipboardData?.getData('text/plain') || undefined;
     const html = e.clipboardData?.getData('text/html') || undefined;
-    if (!text && (!html || pending.what === 'values')) return;
+    // An image copied from a page brings an `<img>` as HTML: still an image.
+    const image = !text && !!e.clipboardData?.files?.length;
+    if (image || (!text && (!html || pending.what === 'values'))) return;
     e.preventDefault();
     e.stopPropagation();
     try {

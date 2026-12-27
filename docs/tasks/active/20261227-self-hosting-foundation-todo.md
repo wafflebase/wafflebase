@@ -14,15 +14,15 @@ and joins, and a `VITE_SAME_ORIGIN` build takes its addresses from
 - [x] Login page: password form, invite sign-up form, en + ko
 - [x] `VITE_SAME_ORIGIN` build and `/config.js`
 - [x] Env vars documented (backend README, self-hosting docs)
-- [ ] `pnpm verify:fast`, backend lint, real run with two accounts
+- [x] `pnpm verify:fast`, backend lint, real run with two accounts
 - [x] Shared start script (`src/selfhost/`)
 - [x] Web image and `docker/selfhost/`: one command, generated secrets
 - [x] Helm chart: bundled databases by default, external by value
 - [x] Ids, clipboard and hashing work over plain http
-- [ ] CI installs the Compose stack and signs in; the chart is linted
+- [x] CI installs the Compose stack and signs in; the chart is linted
 - [x] Operator docs for both; false claims in PRODUCT.md and deploy.md fixed
 - [x] Checked by hand: Compose (two browsers, upload, restart) and minikube
-- [ ] `/self-review`, PR
+- [x] `/self-review`, PR
 
 ## Review
 
