@@ -1,3 +1,4 @@
+import { colorOpacity, toRgbHexColor } from '@wafflebase/docs';
 import { resolveColor } from '@wafflebase/slides';
 import type { Fill, Theme, ThemeColor } from '@wafflebase/slides';
 
@@ -44,6 +45,12 @@ export interface Paint {
   opacity: number;
 }
 
+/** `fill-opacity` of a stored text or cell background; `undefined` when opaque. */
+export function fillOpacity(value: unknown): number | undefined {
+  const opacity = typeof value === 'string' ? colorOpacity(value) : 1;
+  return opacity < 1 ? opacity : undefined;
+}
+
 /**
  * Resolve a stored colour: a `ThemeColor` object, a CSS hex string, or a
  * docs `StoredColor` (same `{ kind: 'role' | 'srgb' }` shape).
@@ -52,8 +59,11 @@ export function resolvePaint(value: unknown, theme: Theme): Paint | undefined {
   if (value == null) return undefined;
   if (typeof value === 'string') {
     if (value === 'transparent' || value === 'none') return undefined;
-    const rgb = parseHex(value);
-    return rgb ? { color: toHex(rgb), opacity: 1 } : undefined;
+    // Pasted HTML keeps the browser's `rgb(…)`.
+    const rgb = parseHex(value) ?? parseHex(toRgbHexColor(value) ?? '');
+    return rgb
+      ? { color: toHex(rgb), opacity: colorOpacity(value) }
+      : undefined;
   }
   if (typeof value !== 'object') return undefined;
   const c = value as ThemeColor;

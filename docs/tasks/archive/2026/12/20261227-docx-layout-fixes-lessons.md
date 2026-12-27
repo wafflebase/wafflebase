@@ -24,6 +24,12 @@
 - **Prove "nothing else changed" against the old code.** Running main's metrics
   next to the new ones over every known font name found one name, HYHeadLine M,
   that hand-picked test cases had missed.
+- **Test a theory against the files that already match.** Two Korean files had
+  lines that were too tall, so the 1.3 factor for Korean fonts looked wrong.
+  Turning it off fixed four files, broke six and made two worse.
+- **Ask where Word broke the page.** `w:lastRenderedPageBreak` in the files
+  that differed showed at once that a section break's own paragraph takes no
+  page, where page counts and pictures had not.
 
 ## Self-review
 

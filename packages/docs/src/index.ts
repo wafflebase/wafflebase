@@ -9,6 +9,7 @@ export type {
   BlockMarker,
   InlineStyle,
   ImageData,
+  ImageFloat,
   DocPosition,
   DocRange,
   PageSetup,
@@ -62,6 +63,9 @@ export {
   BLOCK_ALIGNMENTS,
   BLOCK_STYLE_NUMERIC_FIELDS,
   BLOCK_STYLE_FLAGS,
+  TABLE_ROW_FLAGS,
+  serializeRowFlags,
+  parseRowFlags,
   parseCellLayout,
   AUTHORED_SPACING_ATTRS,
   AUTHORED_SPACING_FIELDS,
@@ -128,6 +132,7 @@ export type { EditContext } from './model/document.js';
 export type { StoredColor, ColorResolver } from './model/color.js';
 export {
   automaticColor,
+  colorOpacity,
   defaultColorResolver,
   storedColorsEqual,
   toRgbHexColor,
@@ -191,7 +196,8 @@ export type {
   LayoutOptions,
   LayoutRun,
 } from './view/layout.js';
-export { bodyPageSetup, pushBodyMargins } from './view/header-footer-layout.js';
+export { REGION_KEYS, isRegionKey, regionSide, regionKeyAt, regionTreeIndex, regionsOf, type RegionKey } from './model/page-regions.js';
+export { bodyPageSetup, layoutRegions, pushPageMargins, regionOnPage, type RegionLayouts } from './view/header-footer-layout.js';
 export {
   paginateLayout,
   getPageYOffset,
@@ -314,10 +320,13 @@ export { withFontFace } from './model/font-face.js';
 export { authoredMarginLeft, isMarkerCollapsed, listMarkerText, listMarkerX, markerFontSize } from './model/list-geometry.js';
 export { isListNumbering, normalizeListStart, MAX_LIST_START } from './model/list-numbering.js';
 export { DEFAULT_TAB_PX, readDefaultTab, readTabStops, scaleTabStops } from './model/tab-stops.js';
-export type { TabAlign, TabStop } from './model/tab-stops.js';
+export type { TabAlign, TabLeader, TabStop } from './model/tab-stops.js';
+export { MAX_TAB_STOPS, isTabStops } from './model/tab-stops.js';
+export { tabLeaderText } from './view/tab-leader.js';
 export { MAX_TEXT_COLUMNS } from './view/flow-lines.js';
 export type { TextColumns } from './view/flow-lines.js';
 export { lineTextX } from './view/bidi-line.js';
 export { bulletPictureBox } from './view/bullet-picture.js';
 
 export { IMAGE_CROP_ATTRS, normalizeCrop, parseCropAttrs, serializeCropAttrs } from './model/image-crop.js';
+export { IMAGE_FLOAT_ATTRS, normalizeFloat, parseFloatAttrs, serializeFloatAttrs } from './model/image-float.js';

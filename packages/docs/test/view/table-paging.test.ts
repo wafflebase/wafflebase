@@ -1,0 +1,253 @@
+import { describe, it, expect } from 'vitest';
+import {
+  createTableBlock, DEFAULT_BLOCK_STYLE, DEFAULT_PAGE_SETUP, getEffectiveDimensions, type Block, type TableData,
+} from '../../src/model/types.js';
+import { computeLayout } from '../../src/view/layout.js';
+import { getPageYOffset, paginateLayout, type PaginatedLayout } from '../../src/view/pagination.js';
+import { repeatedRowTarget } from '../../src/view/table-paging.js';
+import { capIndents } from '../../src/view/reflow.js';
+import { stubMeasurer } from './_stub-measurer.js';
+
+const { margins } = DEFAULT_PAGE_SETUP;
+const page = getEffectiveDimensions(DEFAULT_PAGE_SETUP);
+/** Height of the text area of a page. */
+const ROOM = page.height - margins.top - margins.bottom;
+
+/** `lines` paragraphs of one 20 px line each. */
+const paras = (lines: number): Block[] => Array.from({ length: lines }, (_, i) => ({
+  id: `p${Math.random()}-${i}`,
+  type: 'paragraph',
+  inlines: [{ text: 'x', style: {} }],
+  style: { ...DEFAULT_BLOCK_STYLE, lineHeightPt: 15, marginTop: 0, marginBottom: 0 },
+}));
+
+/** A one-column Word table whose rows are at least `heights` px high. */
+function table(heights: number[], change: (data: TableData) => void = () => {}): Block {
+  const block = createTableBlock(heights.length, 1);
+  const data = block.tableData!;
+  data.cellLayout = 'word';
+  data.rowHeights = [...heights];
+  for (const { cells } of data.rows) {
+    cells[0].blocks = paras(1);
+    cells[0].style = { padding: 0, paddingY: 0 };
+  }
+  change(data);
+  return block;
+}
+
+function paginate(...blocks: Block[]): PaginatedLayout {
+  const { layout } = computeLayout(blocks, stubMeasurer(7), page.width - margins.left - margins.right);
+  return paginateLayout(layout, DEFAULT_PAGE_SETUP);
+}
+
+/** The rows on every page. */
+const rows = ({ pages }: PaginatedLayout) =>
+  pages.map(({ lines }) => lines.map((line) => line.lineIndex));
+const header = (count: number) => (data: TableData) => {
+  for (let r = 0; r < count; r++) data.rows[r].repeatHeader = true;
+};
+
+describe('rows repeated on every page', () => {
+  it('shows the header rows above the rows of the next pages', () => {
+    const result = paginate(table([40, 60, ...Array(5).fill(300)], header(2)));
+    expect(rows(result)).toEqual([[0, 1, 2, 3], [4, 5], [6]]);
+    expect(result.pages[0].repeatedRows).toBeUndefined();
+    for (const { repeatedRows, lines } of result.pages.slice(1)) {
+      expect(repeatedRows).toEqual([{ blockIndex: 0, count: 2, y: margins.top, height: 100 }]);
+      expect(lines[0].y).toBe(margins.top + 100);
+    }
+  });
+
+  it('repeats them above the rest of a split row too', () => {
+    const result = paginate(table([40, 20], (data) => {
+      header(1)(data);
+      data.rows[1].cells[0].blocks = paras(60);
+    }));
+    expect(result.pages).toHaveLength(2);
+    const [rest] = result.pages[1].lines;
+    expect(rest).toMatchObject({ lineIndex: 1, y: margins.top + 40 });
+    expect(rest.rowSplitOffset).toBeGreaterThan(0);
+    expect(result.pages[0].lines[1].rowSplitHeight! + rest.rowSplitHeight!).toBeCloseTo(1200);
+  });
+
+  it('counts only rows from the first one, and never all of them', () => {
+    const later = paginate(table([40, 500, 500], (data) => { data.rows[1].repeatHeader = true; }));
+    expect(later.pages[1].repeatedRows).toBeUndefined();
+    const all = paginate(table([500, 500], header(2)));
+    expect(rows(all)).toEqual([[0], [1]]);
+    expect(all.pages[1].repeatedRows).toBeUndefined();
+  });
+
+  it('leaves them out where a row would not fit below', () => {
+    const whole = (data: TableData) => { header(1)(data); data.rows[2].cantSplit = true; };
+    const result = paginate(table([ROOM / 2, 300, ROOM / 2 + 10, 20], whole));
+    expect(rows(result)).toEqual([[0, 1], [2, 3]]);
+    expect(result.pages[1].repeatedRows).toBeUndefined();
+    // A header as high as the page leaves room for nothing.
+    const high = paginate(table([ROOM, 20, 20], header(1)));
+    expect(rows(high)).toEqual([[0], [1, 2]]);
+    expect(high.pages[1].repeatedRows).toBeUndefined();
+  });
+
+  it('takes a click on a repeat to the row itself', () => {
+    const result = paginate(table([40, 60, ...Array(3).fill(400)], header(2)));
+    const second = getPageYOffset(result, 1);
+    const first = getPageYOffset(result, 0) + margins.top;
+    expect(repeatedRowTarget(result, second + margins.top + 10)).toBe(first + 10);
+    expect(repeatedRowTarget(result, second + margins.top + 70)).toBe(first + 70);
+    // Below the repeat, and on the first page, a y is what it is.
+    for (const y of [second + margins.top + 100, first + 10]) expect(repeatedRowTarget(result, y)).toBe(y);
+  });
+});
+
+describe('rows of an exact height', () => {
+  const exact = (data: TableData) => {
+    data.rows[1].exactHeight = true;
+    data.rows[1].cells[0].blocks = paras(10);
+  };
+
+  it('does not grow with the content, nor split', () => {
+    const result = paginate(table([ROOM - 30, 50, 20], exact));
+    expect(rows(result)).toEqual([[0], [1, 2]]);
+    expect(result.pages[1].lines[0]).toMatchObject({ y: margins.top });
+    expect(result.pages[1].lines[0].line.height).toBe(50);
+    expect(result.pages[1].lines[0].rowSplitHeight).toBeUndefined();
+  });
+
+  it('means nothing without a stored height', () => {
+    const result = paginate(table([20, 20], (data) => { exact(data); data.rowHeights = undefined; }));
+    expect(result.pages[0].lines[1].line.height).toBe(200);
+  });
+
+  it('gives the rest of a merged cell to a row that may grow', () => {
+    const merged = (data: TableData) => {
+      data.rows[0].cells[0] = { ...data.rows[0].cells[0], blocks: paras(10), rowSpan: 2 };
+      data.rows[1].cells[0].colSpan = 0;
+      data.rows[1].exactHeight = true;
+    };
+    const { layout } = computeLayout([table([20, 30], merged)], stubMeasurer(7), 400);
+    expect(layout.blocks[0].layoutTable!.rowHeights).toEqual([170, 30]);
+  });
+
+  it('is let go in the reflow view, where text wraps more', () => {
+    const block = table([20, 30], exact);
+    const inner = table([30], (data) => { data.rows[0].exactHeight = true; });
+    block.tableData!.rows[0].cells[0].blocks = [inner];
+    const [out] = capIndents([block], 200);
+    expect(out.tableData!.rows[1].exactHeight).toBeUndefined();
+    expect(out.tableData!.rows[0].cells[0].blocks[0].tableData!.rows[0].exactHeight).toBeUndefined();
+    // The document itself keeps them.
+    expect(block.tableData!.rows[1].exactHeight).toBe(true);
+    expect(inner.tableData!.rows[0].exactHeight).toBe(true);
+  });
+});
+
+describe('rows of a Word table', () => {
+  const keep = (...kept: number[]) => (data: TableData) => {
+    for (const r of kept) data.rows[r].cells[0].blocks[0].style.keepNext = true;
+  };
+
+  it('keeps a row with the next one when its first paragraph asks for it', () => {
+    const heights = [ROOM - 100, 40, 40, 40];
+    expect(rows(paginate(table(heights)))).toEqual([[0, 1, 2], [3]]);
+    expect(rows(paginate(table(heights, keep(1, 2))))).toEqual([[0], [1, 2, 3]]);
+    // Only Word's tables do.
+    expect(rows(paginate(table(heights, (data) => {
+      keep(1, 2)(data);
+      data.cellLayout = undefined;
+    })))[0].slice(0, 3)).toEqual([0, 1, 2]);
+  });
+
+  it('keeps the last row with what follows the table', () => {
+    const result = paginate(table([ROOM - 60, 50], keep(1)), ...paras(1));
+    expect(result.pages[0].lines).toHaveLength(1);
+    expect(result.pages[1].lines.map((line) => line.blockIndex)).toEqual([0, 1]);
+  });
+
+  it('follows a chain no page can hold only so far', () => {
+    const count = 3000;
+    const data = table(Array(count).fill(1), keep(...Array(count).keys()));
+    for (const { cells } of data.tableData!.rows) cells[0].blocks[0].style.lineHeightPt = 0.75;
+    let reads = 0;
+    const { layout } = computeLayout([data], stubMeasurer(7), 400);
+    const { rowHeights } = layout.blocks[0].layoutTable!;
+    layout.blocks[0].layoutTable!.rowHeights = new Proxy(rowHeights, {
+      get: (target, key) => { reads++; return Reflect.get(target, key); },
+    });
+    paginateLayout(layout, DEFAULT_PAGE_SETUP);
+    // Followed to its end from every row it would be read 4.5 million times.
+    expect(reads).toBeLessThan(count * 700);
+  });
+
+  it('moves a row whole when only its blank rest does not fit', () => {
+    const heights = [ROOM - 50, 80];
+    expect(rows(paginate(table(heights)))).toEqual([[0], [1]]);
+    const other = paginate(table(heights, (data) => { data.cellLayout = undefined; }));
+    expect(rows(other)).toEqual([[0, 1], [1]]);
+    // Text that does not fit still splits it.
+    const split = paginate(table(heights, (data) => { data.rows[1].cells[0].blocks = paras(4); }));
+    expect(rows(split)).toEqual([[0, 1], [1]]);
+  });
+
+  it('runs the text of a merged cell through its rows', () => {
+    const { layout } = computeLayout([table([30, 30, 30], (data) => {
+      data.rows[0].cells[0] = { ...data.rows[0].cells[0], blocks: paras(4), rowSpan: 3 };
+      data.rows[1].cells[0].colSpan = 0;
+      data.rows[2].cells[0].colSpan = 0;
+    })], stubMeasurer(7), 400);
+    // Four lines of 20 px fit in three rows of 30.
+    expect(layout.blocks[0].layoutTable!.rowHeights).toEqual([30, 30, 30]);
+  });
+});
+
+describe('room for the borders of a Word table', () => {
+  const heights = (change: (data: TableData) => void) => {
+    const { layout } = computeLayout([table([0, 0], change)], stubMeasurer(7), 400);
+    const { rowHeights, cells } = layout.blocks[0].layoutTable!;
+    return { rowHeights, tops: cells.map(([cell]) => cell.lines[0].y) };
+  };
+  const line = (width: number, style: 'solid' | 'double' | 'none' = 'solid') => ({ width, style, color: '#000000' });
+
+  it('starts the text of a row below the line over it', () => {
+    const { rowHeights, tops } = heights((data) => {
+      data.rows[0].cells[0].style.borderTop = line(0.75);
+      data.rows[0].cells[0].style.borderBottom = line(1.5);
+      data.rows[1].cells[0].style.borderTop = line(0.75);
+    });
+    expect(tops).toEqual([1, 2]);
+    expect(rowHeights).toEqual([21, 22]);
+  });
+
+  it('counts both lines of a double one, none for no line, and no more than Word can draw', () => {
+    const top = (border: ReturnType<typeof line>) =>
+      heights((data) => { data.rows[0].cells[0].style.borderTop = border; }).tops[0];
+    expect(top(line(0.75, 'double'))).toBe(3);
+    expect(top(line(3, 'none'))).toBe(0);
+    for (const width of [1e9, Infinity]) expect(top(line(width))).toBe(16);
+    for (const width of [NaN, -3]) {
+      expect(top(line(width))).toBe(0);
+      // Nor does it hide the line of the row above.
+      const { tops } = heights((data) => {
+        data.rows[0].cells[0].style.borderBottom = line(0.75);
+        data.rows[1].cells[0].style.borderTop = line(width);
+      });
+      expect(tops[1]).toBe(1);
+    }
+  });
+
+  it('takes none in any other table', () => {
+    const { tops } = heights((data) => {
+      data.cellLayout = undefined;
+      data.rows[0].cells[0].style.borderTop = line(3);
+    });
+    expect(tops[0]).toBe(0);
+  });
+
+  it('is part of a least height, not on top of it', () => {
+    const { rowHeights } = heights((data) => {
+      data.rows[0].cells[0].style.borderTop = line(3);
+      data.rowHeights = [40, 22];
+    });
+    expect(rowHeights).toEqual([40, 22]);
+  });
+});

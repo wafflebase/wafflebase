@@ -17,8 +17,11 @@ const MC = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
 /** Elements entered below a drawing; groups nest, and the file is untrusted. */
 const MAX_DRAWING_DEPTH = 64;
 
-/** An image placement parsed from a run: rId, EMU extent (0 = natural size), `wp:anchor` if it floats on its own. */
-export type ImageRef = { rId: string; cx: number; cy: number; anchor?: Element; crop?: ImageCrop };
+/**
+ * An image placement parsed from a run: rId, EMU extent (0 = natural size), `wp:anchor` if it floats on its own.
+ * A `backdrop` is to be left out where it cannot be put behind the text.
+ */
+export type ImageRef = { rId: string; cx: number; cy: number; anchor?: Element; crop?: ImageCrop; backdrop?: true };
 
 export type Drawn = { image: ImageRef } | { textBox: Element };
 
@@ -146,12 +149,10 @@ function cropOf(el: Element): ImageCrop {
 }
 
 /**
- * Whether a picture is decoration that must not take room in the text: a
- * watermark, or a background behind the text over half the page or more each
- * way. Inline, either would push the text it lies under off the page.
+ * Whether a picture is a background behind the text over half the page or more
+ * each way. Inline, it would push the text it lies under off the page.
  */
 function isBackground(frame: Frame, page: PageSize | undefined): boolean {
-  if (frame.watermark) return true;
   return frame.behind && !!page
     && emusToPx(frame.cx) >= page.width / 2 && emusToPx(frame.cy) >= page.height / 2;
 }
@@ -208,7 +209,11 @@ export function drawingsIn(root: Element, page?: PageSize): Drawn[] {
 
     const idName = ns === A && name === 'blip' ? 'embed' : ns === V && name === 'imagedata' ? 'id' : undefined;
     const rId = idName && (el.getAttributeNS(R_NS, idName) || el.getAttribute(`r:${idName}`));
-    if (rId && !isBackground(frame, page)) out.push({ image: { rId, cx: frame.cx, cy: frame.cy, anchor: frame.anchor, crop: cropOf(el) } });
+    const backdrop = isBackground(frame, page);
+    // A watermark is left out, and so is a backdrop with no place of its own.
+    if (rId && !frame.watermark && (!backdrop || (childNamed(frame.anchor, 'positionH') && childNamed(frame.anchor, 'positionV')))) {
+      out.push({ image: { rId, cx: frame.cx, cy: frame.cy, anchor: frame.anchor, crop: cropOf(el), ...(backdrop && { backdrop }) } });
+    }
     for (const child of childElements(el)) visit(child, frame, depth + 1);
   };
   visit(root, { cx: 0, cy: 0, behind: false, watermark: false }, 0);

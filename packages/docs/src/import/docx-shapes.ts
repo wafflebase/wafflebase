@@ -293,6 +293,7 @@ function textItems(shape: Shape, content: Element, styles: DocxStyles, color: st
 function anchorsOf(pEl: Element, styles: DocxStyles): { anchors: Element[]; breakAfter: boolean } | undefined {
   const anchors: Element[] = [];
   let breakAfter = false;
+  let breakBefore = false;
   const { runBase } = styles.paragraph(childNamed(pEl, 'pPr'));
   let shown = true;
   const visit = (el: Element, depth: number): void => {
@@ -310,7 +311,12 @@ function anchorsOf(pEl: Element, styles: DocxStyles): { anchors: Element[]; brea
       // Drawings on two pages are not one.
       if (breakAfter) shown = false;
       anchors.push(el);
-    } else if (name === 'br' && wAttr(el, 'type') === 'page') breakAfter = anchors.length > 0;
+    } else if (name === 'br' && wAttr(el, 'type') === 'page') {
+      if (anchors.length > 0) breakAfter = true;
+      else breakBefore = true;
+      // The picture goes before or after all breaks, not between two.
+      if (breakBefore && breakAfter) shown = false;
+    }
     else if (['inline', 'pict', 'object', 'br'].includes(name) || (name === 't' && (el.textContent ?? '').trim())) shown = false;
     else for (const child of childElements(el)) visit(child, depth + 1);
   };
@@ -325,6 +331,8 @@ interface Drawing {
   /** Top left corner and size, in px. */
   x: number;
   y: number;
+  /** All of it lies over the text. */
+  over: boolean;
   breakAfter: boolean;
 }
 
@@ -335,11 +343,13 @@ function drawingOf(pEl: Element, styles: DocxStyles, theme: Theme, floats: DocxF
   const own = anchorsOf(pEl, styles);
   if (!own) return undefined;
   const shapes: Shape[] = [];
+  let over = true;
   for (const anchor of own.anchors) {
     const place = floats.placeFor(pEl, anchor);
     const drawn = childElements(childNamed(childNamed(anchor, 'graphic'), 'graphicData'))[0];
     // Shapes behind the text frame or underline the text around them.
     if (!place || place.onPage || !drawn || ['1', 'true'].includes(anchor.getAttribute('behindDoc') ?? '')) return undefined;
+    if (place.wrap !== 'over') over = false;
     const at: Matrix = [1, 0, place.x * UNITS_PER_PX, 0, 1, place.y * UNITS_PER_PX];
     const size = { w: place.width * UNITS_PER_PX, h: place.height * UNITS_PER_PX };
     if (!collectShapes(drawn, at, size, shapes)) return undefined;
@@ -357,7 +367,8 @@ function drawingOf(pEl: Element, styles: DocxStyles, theme: Theme, floats: DocxF
     const outline = geometry && presetPath(geometry, shape.width, shape.height);
     const content = childNamed(childNamed(shape.el, 'txbx'), 'txbxContent');
     if (!outline || childNamed(props, 'blipFill')) return undefined;
-    if (content?.getElementsByTagNameNS(W, 'tbl').length || content?.getElementsByTagNameNS(A, 'blip').length) return undefined;
+    if (content && (['tbl', 'pict', 'object'].some((name) => content.getElementsByTagNameNS(W, name).length > 0)
+      || content.getElementsByTagNameNS(A, 'blip').length > 0)) return undefined;
     const path = transformPath(outline, shape.matrix);
     const open = !path.some((op) => op[0] === 'Z');
     const ref = childNamed(style, 'fillRef');
@@ -369,7 +380,11 @@ function drawingOf(pEl: Element, styles: DocxStyles, theme: Theme, floats: DocxF
     if (length > MAX_TEXT) return undefined;
     const text = content && textItems(shape, content, styles, theme.color(childNamed(style, 'fontRef')) ?? '#000000');
     if (text?.text) {
-      items.push(...text.items);
+      // Text is only ever drawn level.
+      const [xx, xy, , yx, yy] = shape.matrix;
+      if (xx <= 0 || yy <= 0 || Math.abs(xy) > xx * 0.01 || Math.abs(yx) > yy * 0.01) return undefined;
+      // The picture has room for the whole shape, painted or not.
+      items.push(...text.items.map((item) => ({ ...item, path })));
       texts.push(text.text);
     } else if (fill || stroke) bare++;
   }
@@ -382,7 +397,7 @@ function drawingOf(pEl: Element, styles: DocxStyles, theme: Theme, floats: DocxF
     for (const op of path) for (let i = 1; i + 1 < op.length; i += 2) { xs.push(op[i] as number); ys.push(op[i + 1] as number); }
   }
   const low = (values: number[]) => values.reduce((a, b) => Math.min(a, b), Infinity) / UNITS_PER_PX;
-  return { items, text: texts.join('\n'), x: low(xs), y: low(ys), breakAfter: own.breakAfter };
+  return { items, text: texts.join('\n'), x: low(xs), y: low(ys), over, breakAfter: own.breakAfter };
 }
 
 /** Draw and upload every diagram among the block elements of the body. */
@@ -421,7 +436,7 @@ export async function loadDiagrams(
     out.set(el, {
       breakAfter: drawing.breakAfter,
       image: { src, ...shown, ...(drawing.text && { alt: drawing.text }) },
-      place: { x: drawing.x, y: drawing.y, onPage: false, wrap: 'over', ...shown },
+      place: { x: drawing.x, y: drawing.y, onPage: false, wrap: 'over', floats: drawing.over && scale === 1, ...shown },
     });
   }
   return out;

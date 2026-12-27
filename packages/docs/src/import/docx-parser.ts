@@ -9,6 +9,8 @@ import {
 import { mapParagraphProperties } from './docx-style-map.js';
 import type { DocxNumbering } from './docx-numbering.js';
 import { followsGrid } from './docx-line-grid.js';
+import { DEFAULT_GEOMETRY, resolveRelativeLengths, shownMarkSize, type ParagraphGeometry } from './docx-geometry.js';
+import { tabStyle } from './docx-tabs.js';
 import { DocxStyles, type NumberingRef } from './docx-styles.js';
 import { childElements, childNamed, isOn, wAttr } from './docx-xml.js';
 import { externalHref, hyperlinkFieldTarget, isPageField } from './docx-links.js';
@@ -232,6 +234,7 @@ export interface ParagraphContext {
   noteLabel?: string;
   /** Size of the page the part is laid out on. */
   page?: PageSize;
+  geometry?: ParagraphGeometry;
 }
 
 /**
@@ -285,7 +288,6 @@ export function parseParagraph(
   const pPr = firstDirectChildNS(pEl, 'pPr');
   const resolved = styles.paragraph(pPr, ctx.tableStyleId, (ref) => numbering?.levelProperties(ref) ?? null);
   const mapped = mapParagraphProperties(resolved.pPr);
-  const blockStyle: BlockStyle = mapped.blockStyle;
   const blockType = resolved.kind?.type ?? mapped.blockType ?? 'paragraph';
   const headingLevel = resolved.kind ? resolved.kind.headingLevel : mapped.headingLevel;
   /** Named styles bring their own weight and slant; Word's answer replaces it. */
@@ -301,6 +303,7 @@ export function parseParagraph(
   const simplePages = new Map<Element, OpenField>();
 
   const inlines: Inline[] = [];
+  const alignmentTabs: Element[] = [];
   if (ctx.livePageNumbers) {
     // A simple field may hold no run at all; its number still needs a place.
     for (const simple of Array.from(pEl.getElementsByTagNameNS(W, 'fldSimple'))) {
@@ -381,13 +384,16 @@ export function parseParagraph(
       if (childEl.namespaceURI !== W) continue;
       const local = childEl.localName;
       const page = pageField();
-      if (page && ['t', 'tab', 'br', 'cr', 'noBreakHyphen', 'sym'].includes(local)) {
+      if (page && ['t', 'tab', 'ptab', 'br', 'cr', 'noBreakHyphen', 'sym'].includes(local)) {
         flush();
         placePageNumber(page);
       } else if (local === 't') {
         text += childEl.textContent || '';
       } else if (local === 'tab') {
         text += '\t';
+      } else if (local === 'ptab') {
+        text += '\t';
+        alignmentTabs.push(childEl);
       } else if (local === 'br') {
         const type = ctx.pageBreaks ? wAttr(childEl, 'type') : null;
         text += type === 'page' ? PAGE_BREAK_CHAR : type === 'column' ? COLUMN_BREAK_CHAR : '\n';
@@ -428,10 +434,16 @@ export function parseParagraph(
   // Ensure at least one inline (empty paragraphs)
   const mark = pPr && firstDirectChildNS(pPr, 'rPr');
   const hidden = inlines.length === 0 && styles.isHidden(resolved.runBase, mark);
-  if (inlines.length === 0) {
-    // The paragraph mark sizes an empty line.
-    inlines.push({ text: '', style: runStyle(mark, '') });
-  }
+  const markStyle = runStyle(mark, '');
+  // The paragraph mark sizes an empty line.
+  if (inlines.length === 0) inlines.push({ text: '', style: markStyle });
+
+  const geometry = ctx.geometry ?? DEFAULT_GEOMETRY;
+  resolveRelativeLengths(resolved.pPr, geometry, inlines[0].style, styles);
+  const { blockStyle } = mapParagraphProperties(resolved.pPr);
+  Object.assign(blockStyle, tabStyle(resolved.pPr, inlines, alignmentTabs, geometry, resolved.numbering !== undefined));
+  const markFontSize = styles.isHidden(resolved.runBase, mark) ? undefined : shownMarkSize(inlines, markStyle);
+  if (markFontSize !== undefined) blockStyle.markFontSize = markFontSize;
 
   return {
     inlines,

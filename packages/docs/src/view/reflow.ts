@@ -1,4 +1,5 @@
-import type { Block, PageSetup } from '../model/types.js';
+import type { Block, PageSetup, TableData } from '../model/types.js';
+import { MAX_TABLE_NESTING_DEPTH } from '../model/table-nesting.js';
 import { blockTextIndents } from '../model/list-geometry.js';
 
 /**
@@ -34,9 +35,30 @@ export function reflowPageSetup(
   };
 }
 
+/** A table whose rows grow with their text again: in a narrow column it wraps more. */
+function growingRows(tableData: TableData, depth = 0): TableData {
+  if (depth >= MAX_TABLE_NESTING_DEPTH) return tableData;
+  let changed = false;
+  const rows = tableData.rows.map((row) => {
+    const cells = row.cells.map((cell) => {
+      const blocks = cell.blocks.map((block) => {
+        const inner = block.tableData && growingRows(block.tableData, depth + 1);
+        return inner === block.tableData ? block : { ...block, tableData: inner };
+      });
+      return blocks.every((block, i) => block === cell.blocks[i]) ? cell : { ...cell, blocks };
+    });
+    if (!row.exactHeight && cells.every((cell, i) => cell === row.cells[i])) return row;
+    changed = true;
+    return { ...row, cells, exactHeight: undefined };
+  });
+  return changed ? { ...tableData, rows } : tableData;
+}
+
 /** A table with a width or a place of its own on the page, as wide as the column. */
-function fillColumn(block: Block): Block {
-  const { columnWidths } = block.tableData!;
+function fillColumn(original: Block): Block {
+  const tableData = growingRows(original.tableData!);
+  const block = tableData === original.tableData ? original : { ...original, tableData };
+  const { columnWidths } = tableData;
   const sum = columnWidths.reduce((total, ratio) => total + ratio, 0);
   if (!block.style.marginLeft && (Math.abs(sum - 1) < 0.001 || !(sum > 0))) return block;
   return {
@@ -47,13 +69,43 @@ function fillColumn(block: Block): Block {
 }
 
 /**
+ * A picture placed on the page stands in the line here, where there is no page
+ * to place it on.
+ */
+function inlineFloats(block: Block): Block {
+  if (block.tableData) {
+    const { tableData } = block;
+    let changed = false;
+    const rows = tableData.rows.map((row) => ({
+      ...row,
+      cells: row.cells.map((cell) => {
+        const blocks = cell.blocks.map(inlineFloats);
+        if (blocks.every((b, i) => b === cell.blocks[i])) return cell;
+        changed = true;
+        return { ...cell, blocks };
+      }),
+    }));
+    return changed ? { ...block, tableData: { ...tableData, rows } } : block;
+  }
+  if (!block.inlines.some((inline) => inline.style.image?.float)) return block;
+  return {
+    ...block,
+    inlines: block.inlines.map((inline) => {
+      if (!inline.style.image?.float) return inline;
+      const { float: _, ...image } = inline.style.image;
+      return { ...inline, style: { ...inline.style, image } };
+    }),
+  };
+}
+
+/**
  * `blocks` with indents a page has room for, but the column does not, cut
- * down. Copies the few blocks it changes and shares the rest; the document
+ * down, and pictures in the line (`inlineFloats`). Copies the few blocks it changes and shares the rest; the document
  * keeps its own.
  */
 export function capIndents(blocks: Block[], contentWidth: number): Block[] {
   const max = contentWidth * MAX_INDENT_SHARE;
-  return blocks.map((block) => {
+  return blocks.map(inlineFloats).map((block) => {
     if (block.tableData) return fillColumn(block);
     const { marginLeft, textIndent } = blockTextIndents(block);
     const marginRight = block.style.marginRight ?? 0;

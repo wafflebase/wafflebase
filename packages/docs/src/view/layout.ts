@@ -16,8 +16,8 @@ import {
 import { emptyLineCaretX, listMarkerX, withTextIndents } from '../model/list-geometry.js';
 import { formatListNumber, isListNumbering, normalizeListStart, toRoman } from '../model/list-numbering.js';
 import { normalizeListLevel } from '../model/list-level.js';
-import { laidOutLineHeight, normalizeLineHeightPt } from '../model/numeric-attrs.js';
-import { tabRuler, type TabRuler } from '../model/tab-stops.js';
+import { laidOutLineHeight, normalizeFontSize, normalizeLineHeightPt } from '../model/numeric-attrs.js';
+import { tabRuler, type TabRuler, type TabStop } from '../model/tab-stops.js';
 import { Theme, ptToPx } from './theme.js';
 import type { ResolvedFont, TextMeasurer } from './measurer.js';
 import { computeTableLayout, type LayoutTable } from './table-layout.js';
@@ -256,6 +256,13 @@ export interface LayoutRun {
   vertical?: VerticalGlyphs;
   /** A tab laid out to a tab stop (`model/tab-stops.ts`); it has no glyph. */
   tab?: true;
+  /** What the stop of a `BlockStyle.wordTabs` tab does. */
+  tabStop?: Pick<TabStop, 'align' | 'leader'>;
+  /**
+   * A picture behind or in front of the text (`ImageData.float`): no room in
+   * its line, and drawn by `floats.ts` instead of with the runs.
+   */
+  floating?: true;
   /** Reads right to left: `charOffsets` count from its right edge. */
   rtl?: true;
 }
@@ -316,6 +323,8 @@ export interface LayoutLine {
    */
   spaceBefore?: number;
   spaceAfter?: number;
+  /** Set in a merged cell of a Word table: its lines ignore where its rows end. */
+  acrossRows?: true;
   nestedTable?: LayoutTable;
 }
 
@@ -921,6 +930,9 @@ export function layoutBlock(
     effectiveWidth = textEnd - marginLeft;
   };
 
+  // A floating picture is on the line but leaves it empty.
+  const lineHasContent = () => currentRuns.some((run) => !run.floating);
+
   const pushText = (seg: MeasuredSegment, breakAnywhere: boolean) => {
     const pushSlice = (from: number, to: number, width: number) => {
       const text = seg.text.slice(from, to);
@@ -938,7 +950,7 @@ export function layoutBlock(
       lineWidth += width;
     };
     const length = seg.text.length;
-    if (!breakAnywhere || (length === 1 && currentRuns.length === 0)) {
+    if (!breakAnywhere || (length === 1 && !lineHasContent())) {
       pushSlice(0, length, seg.width);
       return;
     }
@@ -961,7 +973,7 @@ export function layoutBlock(
         endIdx++;
       }
       // If even a single char exceeds effectiveWidth and line is not empty, flush first
-      if (inkWidth > 0 && lineWidth + inkWidth > effectiveWidth && currentRuns.length > 0) {
+      if (inkWidth > 0 && lineWidth + inkWidth > effectiveWidth && lineHasContent()) {
         flushLine();
         continue; // Re-measure from charIdx on fresh line
       }
@@ -1006,6 +1018,20 @@ export function layoutBlock(
     }
     lastWasSoftBreak = false;
     if (seg.tab) {
+      if (ruler!.word) {
+        // Where text ends at a stop, the right indent does not hold it, and
+        // one past the edge puts it against the edge.
+        const farEdge = Math.max(textEnd, maxWidth);
+        let x = lineStartX + lineWidth;
+        let { pos, align } = ruler!.next(x);
+        const fits = align === 'left' ? pos <= textEnd + 0.01 : x < farEdge;
+        if (!fits && currentRuns.length > 0) {
+          flushLine();
+          x = lineStartX;
+          ({ pos, align } = ruler!.next(x));
+        }
+        if (align !== 'left' && pos > textEnd) effectiveWidth = farEdge - lineStartX;
+      }
       const width = tabWidth(
         ruler!, lineStartX + lineWidth, lineStartX + effectiveWidth, segments, si,
         (piece, end) => measureDrawnText(measurer, piece.text.slice(0, end), piece.font),
@@ -1020,8 +1046,23 @@ export function layoutBlock(
         charEnd: seg.charEnd,
         charOffsets: [width],
         tab: true,
+        ...(ruler!.word && { tabStop: stopOf(ruler!, lineStartX + lineWidth) }),
       });
       lineWidth += width;
+      continue;
+    }
+    if (seg.image && inlines[seg.inlineIndex].style.image?.float) {
+      currentRuns.push({
+        inline: inlines[seg.inlineIndex],
+        text: seg.text,
+        x: lineStartX + lineWidth,
+        width: 0,
+        inlineIndex: seg.inlineIndex,
+        charStart: seg.charStart,
+        charEnd: seg.charEnd,
+        charOffsets: Array(seg.text.length).fill(0),
+        floating: true,
+      });
       continue;
     }
     // Image segments are unbreakable. Scale down to fit the effective line
@@ -1035,7 +1076,7 @@ export function layoutBlock(
         displayHeight = seg.image.height * scale;
       }
       // Wrap to next line if the scaled image won't fit next to existing runs.
-      if (lineWidth + displayWidth > effectiveWidth && currentRuns.length > 0) {
+      if (lineWidth + displayWidth > effectiveWidth && lineHasContent()) {
         flushLine();
       }
       currentRuns.push({
@@ -1064,7 +1105,7 @@ export function layoutBlock(
       unitWidth += segments[end].width;
     }
     const visibleWidth = unitWidth - segments[end].trailingWidth;
-    if (lineWidth + visibleWidth > effectiveWidth && currentRuns.length > 0) {
+    if (lineWidth + visibleWidth > effectiveWidth && lineHasContent()) {
       flushLine();
     }
     // A unit wider than a whole line falls back to breaking anywhere.
@@ -1190,7 +1231,7 @@ function assignExactLineHeights(
     let height = pitch;
     let lift = 0;
     for (const run of line.runs) {
-      if (descentShare && run.imageHeight === undefined) {
+      if (descentShare && run.imageHeight === undefined && !run.floating) {
         const size = ptToPx(run.inline.style.fontSize ?? Theme.defaultFontSize);
         lift = Math.max(lift, size * deepDescentLift(descentShare(run.inline.style)));
       }
@@ -1227,12 +1268,13 @@ function assignFontRelativeLineHeights(
   minHeight: number,
 ): void {
   let blockY = 0;
+  const mark = normalizeFontSize(block.style.markFontSize);
   for (const line of lines) {
     let above = 0;
     let below = 0;
     let maxFontSize = 0;
     for (const run of line.runs) {
-      if (run.imageHeight !== undefined) continue;
+      if (run.imageHeight !== undefined || run.floating) continue;
       const size = ptToPx(run.inline.style.fontSize ?? Theme.defaultFontSize);
       const m = metricsFor(run.inline.style.fontFamily ?? Theme.defaultFontFamily, block.style.namedFontLines);
       above = Math.max(above, m.above * size);
@@ -1241,8 +1283,10 @@ function assignFontRelativeLineHeights(
     }
     if (maxFontSize === 0) {
       // An empty (or image-only) line takes the block's own font: its first
-      // inline, else its named style, else the theme default.
-      maxFontSize = getLineMaxFontSizePx(line, block, docStyles);
+      // inline, else its named style, else the theme default. Only the
+      // paragraph mark is on one after a line break.
+      const markOnly = line.runs.length === 0 && lines.length > 1 && mark !== undefined;
+      maxFontSize = markOnly ? ptToPx(mark) : getLineMaxFontSizePx(line, block, docStyles);
       const family = block.inlines[0]?.style.fontFamily
         ?? resolveStyleInline(blockStyleId(block), docStyles).fontFamily
         ?? Theme.defaultFontFamily;
@@ -1438,7 +1482,7 @@ function joinSplitWords(
   startX: number,
   measurer: TextMeasurer,
 ): number | undefined {
-  const isText = (run: LayoutRun) => run.imageHeight === undefined && run.text !== '\n' && !run.tab;
+  const isText = (run: LayoutRun) => run.imageHeight === undefined && !run.floating && run.text !== '\n' && !run.tab;
   const joined: LayoutRun[] = [];
   const grown = new Set<LayoutRun>();
   for (const run of runs) {
@@ -1476,6 +1520,12 @@ function joinSplitWords(
 /** A segment that can continue a word: not past the end, an image or a break. */
 function isTextSegment(seg: { image?: unknown; softBreak?: boolean; tab?: boolean } | undefined): boolean {
   return seg !== undefined && !seg.image && !seg.softBreak && !seg.tab;
+}
+
+/** What the stop a tab at `x` goes to does with it. */
+function stopOf(ruler: TabRuler, x: number): Pick<TabStop, 'align' | 'leader'> {
+  const { align, leader } = ruler.next(x);
+  return leader ? { align, leader } : { align };
 }
 
 /**
@@ -1540,6 +1590,7 @@ function settleTabs(
         leadOf,
       );
       run.charOffsets = [run.width];
+      if (ruler.word) run.tabStop = stopOf(ruler, x);
     }
     x += run.width;
   });
@@ -1570,7 +1621,7 @@ function mirrorEdges(block: Block, lines: LayoutLine[], width: number): void {
 function distributeLine(line: LayoutLine, maxWidth: number): void {
   const { runs } = line;
   const text = runs.map((run) => run.text).join('');
-  if (hasRtlText(text) || runs.some((run) => run.tab || run.imageHeight !== undefined)) {
+  if (hasRtlText(text) || runs.some((run) => run.tab || run.floating || run.imageHeight !== undefined)) {
     applyAlignment(line, maxWidth, 'justify', false);
     return;
   }
@@ -1616,7 +1667,7 @@ function trailingSpaceWidth(line: LayoutLine): number {
   for (let i = line.runs.length - 1; i >= 0; i--) {
     const run = line.runs[i];
     if (run.imageHeight !== undefined) break;
-    if (run.text === '\n') continue;
+    if (run.text === '\n' || run.floating) continue;
     const ink = trimmedLength(run.text);
     width += run.width - (ink > 0 ? run.charOffsets[ink - 1] ?? run.width : 0);
     if (ink > 0) break;
@@ -1682,6 +1733,7 @@ export function applyAlignment(
 function getLineMaxFontSizePx(line: LayoutLine, block: Block, docStyles?: DocStyles): number {
   let max = 0;
   for (const run of line.runs) {
+    if (run.floating) continue;
     const size = ptToPx(run.inline.style.fontSize ?? Theme.defaultFontSize);
     if (size > max) max = size;
   }

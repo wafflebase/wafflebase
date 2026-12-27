@@ -2,6 +2,7 @@
  * Rough sizes of imported blocks, for the importer to place content by. Text
  * is not measured: there may be no canvas, and the fonts are not loaded yet.
  */
+import { tabRuler } from '../model/tab-stops.js';
 import type { Block, Inline } from '../model/types.js';
 import { EAST_ASIAN } from '../view/drawn-text.js';
 
@@ -17,16 +18,21 @@ export function textEms(text: string): number {
   return ems;
 }
 
+/** The picture of an inline, unless it takes no room in the line. */
+export const inLineImage = ({ style: { image } }: Inline) => (image?.float ? undefined : image);
+
 export const emPx = (inline: Inline) => ((inline.style.fontSize ?? 11) * 96) / 72;
 
 /** Where each line of a paragraph starts and ends, as broken by its line breaks only. */
 export function lineSpans(block: Block): [number, number][] {
   const { marginLeft, textIndent } = block.style;
+  // Half-inch stops, the default.
+  const nextStop = tabRuler(block)?.next ?? ((x: number) => ({ pos: (Math.floor(x / 48) + 1) * 48, align: 'left' }));
   const starts = [marginLeft + textIndent];
   const widths = [0];
   for (const inline of block.inlines) {
     if (inline.style.image) {
-      widths[widths.length - 1] += inline.style.image.width;
+      widths[widths.length - 1] += inLineImage(inline)?.width ?? 0;
       continue;
     }
     inline.text.split('\n').forEach((part, i) => {
@@ -36,9 +42,13 @@ export function lineSpans(block: Block): [number, number][] {
       }
       part.split('\t').forEach((piece, tab) => {
         const at = widths.length - 1;
-        // Half-inch stops, the default.
-        if (tab > 0) widths[at] = (Math.floor((starts[at] + widths[at]) / 48) + 1) * 48 - starts[at];
-        widths[at] += textEms(piece) * emPx(inline);
+        const width = textEms(piece) * emPx(inline);
+        if (tab > 0) {
+          const { pos, align } = nextStop(starts[at] + widths[at]);
+          const share = align === 'right' ? 1 : align === 'center' ? 0.5 : 0;
+          widths[at] = Math.max(widths[at], pos - width * share - starts[at]);
+        }
+        widths[at] += width;
       });
     });
   }
@@ -61,7 +71,7 @@ export function estimateHeight(block: Block, columnWidth: number): number {
   if (style.lineHeightPt) line = (style.lineHeightPt * 96) / 72;
   else if (style.minLineHeightPt) line = Math.max(line, (style.minLineHeightPt * 96) / 72);
   const lines = lineSpans(block).reduce((n, [, end]) => n + Math.max(1, Math.ceil((end - style.marginLeft) / room - 0.05)), 0);
-  const pictures = style.lineHeightPt ? 0 : Math.max(0, ...block.inlines.map((i) => i.style.image?.height ?? 0));
+  const pictures = style.lineHeightPt ? 0 : Math.max(0, ...block.inlines.map((i) => inLineImage(i)?.height ?? 0));
   return Math.max(lines * line, pictures) + style.marginTop + style.marginBottom;
 }
 

@@ -11,7 +11,8 @@
  *
  * Paths are resolved against the live tree, not the `readDocsRoot` model: the
  * tree's top-level children are an optional `header`, the body `block`s, and
- * an optional `footer`, and a path is a child index in that list.
+ * the optional `footer` and other regions, and a path is a child index in that
+ * list.
  *
  * Scope: the document body, including blocks inside table cells for text
  * replacement. Header and footer are page chrome and are left alone.
@@ -24,6 +25,7 @@ import {
   getCellText,
   treeNodeToBlock,
   type DocsTreeNode,
+  isRegionKey,
 } from '@wafflebase/docs';
 import { buildBlockNode, type DocsYorkieRoot } from './docs-tree';
 import type { DocsBlock } from './yorkie.types';
@@ -156,8 +158,11 @@ export function insertDocsBlocks(
   } else if (where.position === 'start') {
     index = children[0]?.type === 'header' ? 1 : 0;
   } else {
-    const footer = children.findIndex((c) => c.type === 'footer');
-    index = footer === -1 ? children.length : footer;
+    // Behind the body come the footer and the other regions.
+    const after = children.findIndex(
+      (c) => c.type !== 'header' && isRegionKey(c.type),
+    );
+    index = after === -1 ? children.length : after;
   }
   tree.editBulkByPath([index], [index], nodes as TreeNode[]);
   return ids;

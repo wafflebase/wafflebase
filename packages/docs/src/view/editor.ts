@@ -14,7 +14,8 @@ import { Cursor } from './cursor.js';
 import { Selection, computeSelectionRects, type LineRect } from './selection.js';
 import { TextEditor } from './text-editor.js';
 import { computeLayout, DOCS_LAYOUT_OPTIONS, caretOffsetX, clearMeasureCache, disposeMeasureCache, type ComposingContext, type DocumentLayout, type LayoutCache, type LayoutOptions, type LayoutRun } from './layout.js';
-import { layoutForPage, pushBodyMargins } from './header-footer-layout.js';
+import { layoutForPage, layoutRegions, pushPageMargins, regionOnPage, type RegionLayouts } from './header-footer-layout.js';
+import { isOverText } from './floats.js';
 import { capIndents, reflowPageSetup, type DocViewMode } from './reflow.js';
 import { TouchSelectionHandles, type SelectionEdge } from './touch-selection-handles.js';
 import { paginateLayout, getTotalHeight, findPageForPosition, getPageXOffset, getPageYOffset, getHeaderYStart, getFooterYStart, paginatedPixelToPosition, getBlockIndex, getBlockYExtent, type PaginatedLayout } from './pagination.js';
@@ -51,6 +52,7 @@ import { planListLevelChanges } from '../model/list-level.js';
 import {
   collectImageRects,
   findImageAtPoint,
+  moveRect,
   hitTestImageHandle,
   cursorForHandle,
   computeResizeDelta,
@@ -528,7 +530,7 @@ function computeHFTableCellCaretPixel(
   position: DocPosition,
   lineAffinity: 'forward' | 'backward',
   hfLayout: DocumentLayout,
-  hf: HeaderFooter,
+  hf: Pick<HeaderFooter, 'marginFromEdge'>,
   region: 'header' | 'footer',
   paginatedLayout: PaginatedLayout,
   measurer: TextMeasurer,
@@ -621,7 +623,7 @@ export function computeHFCursorPixel(
   position: DocPosition,
   lineAffinity: 'forward' | 'backward',
   hfLayout: DocumentLayout,
-  hf: HeaderFooter,
+  hf: Pick<HeaderFooter, 'marginFromEdge'>,
   region: 'header' | 'footer',
   paginatedLayout: PaginatedLayout,
   measurer: TextMeasurer,
@@ -717,7 +719,7 @@ function computeHFTableCellSelectionRects(
   anchorCell: BlockCellInfo | undefined,
   focusCell: BlockCellInfo | undefined,
   hfLayout: DocumentLayout,
-  hf: HeaderFooter,
+  hf: Pick<HeaderFooter, 'marginFromEdge'>,
   region: 'header' | 'footer',
   paginatedLayout: PaginatedLayout,
   measurer: TextMeasurer,
@@ -919,7 +921,7 @@ function hfFlatLayoutRects(
 function mapHFLayoutRects(
   layoutRects: Array<{ x: number; y: number; width: number; height: number }>,
   hfLayout: DocumentLayout,
-  hf: HeaderFooter,
+  hf: Pick<HeaderFooter, 'marginFromEdge'>,
   region: 'header' | 'footer',
   paginatedLayout: PaginatedLayout,
   canvasWidth: number,
@@ -946,7 +948,7 @@ function mapHFLayoutRects(
 export function computeHFSelectionRects(
   selectionRange: { anchor: DocPosition; focus: DocPosition },
   hfLayout: DocumentLayout,
-  hf: HeaderFooter,
+  hf: Pick<HeaderFooter, 'marginFromEdge'>,
   region: 'header' | 'footer',
   paginatedLayout: PaginatedLayout,
   measurer: TextMeasurer,
@@ -1254,8 +1256,7 @@ export function initialize(
   const selection = new Selection();
   let layout: DocumentLayout = { blocks: [], totalHeight: 0, blockParentMap: new Map() };
   let paginatedLayout: PaginatedLayout = { pages: [], pageSetup: resolvePageSetup(undefined) };
-  let headerLayout: DocumentLayout | null = null;
-  let footerLayout: DocumentLayout | null = null;
+  let regionLayouts: RegionLayouts = {};
   let layoutCache: LayoutCache | undefined;
   let dirtyBlockIds: Set<string> | undefined;
   // View-local IME composing text injected into the layout of the caret's
@@ -1678,7 +1679,8 @@ export function initialize(
    */
   let imageResizeDrag:
     | {
-        handle: ImageHandle;
+        /** `move` drags a picture that floats to another place. */
+        handle: ImageHandle | 'move';
         startRect: ImageRect;
         startClientX: number;
         startClientY: number;
@@ -1774,40 +1776,20 @@ export function initialize(
     dirtyBlockIds = opts?.keepDirty ? (priorDirty ?? new Set()) : undefined;
 
     // Header/footer layouts
-    if (doc.document.header && !reflow) {
-      headerLayout = computeLayout(
-        doc.document.header.blocks,
-        measurer,
-        contentWidth,
-        undefined,
-        undefined,
-        composingContext ?? undefined,
-        doc.document.styles,
-        layoutOpts,
-      ).layout;
-    } else {
-      headerLayout = null;
-    }
-    if (doc.document.footer && !reflow) {
-      footerLayout = computeLayout(
-        doc.document.footer.blocks,
-        measurer,
-        contentWidth,
-        undefined,
-        undefined,
-        composingContext ?? undefined,
-        doc.document.styles,
-        layoutOpts,
-      ).layout;
-    } else {
-      footerLayout = null;
-    }
+    regionLayouts = reflow ? {} : layoutRegions(doc.document, (blocks) => computeLayout(
+      blocks,
+      measurer,
+      contentWidth,
+      undefined,
+      undefined,
+      composingContext ?? undefined,
+      doc.document.styles,
+      layoutOpts,
+    ).layout);
     // After the header and footer: one taller than its margin pushes the body.
     paginatedLayout = reflow
       ? paginateLayout(layout, pageSetup, { continuous: true })
-      : paginateLayout(layout, pushBodyMargins(
-        pageSetup, doc.document.header, headerLayout, doc.document.footer, footerLayout,
-      ));
+      : paginateLayout(layout, pushPageMargins(doc.document, pageSetup, regionLayouts));
 
     // Register cell→table parentage for all regions, not just the body, so
     // `doc.findBlock` can resolve a caret that sits inside a header/footer
@@ -1815,11 +1797,8 @@ export function initialize(
     // such a caret as a deleted block and resets it to the table (arrow keys
     // appeared to "jump" out of the cell).
     const mergedParentMap = new Map(layout.blockParentMap);
-    if (headerLayout) {
-      for (const [k, v] of headerLayout.blockParentMap) mergedParentMap.set(k, v);
-    }
-    if (footerLayout) {
-      for (const [k, v] of footerLayout.blockParentMap) mergedParentMap.set(k, v);
+    for (const regionLayout of Object.values(regionLayouts)) {
+      for (const [k, v] of regionLayout.blockParentMap) mergedParentMap.set(k, v);
     }
     doc.setBlockParentMap(mergedParentMap);
   };
@@ -2000,6 +1979,10 @@ export function initialize(
     );
   };
 
+  /** The header or footer of the page being edited. */
+  const editedRegion = (side: 'header' | 'footer') =>
+    regionOnPage(doc.document, regionLayouts, side, doc.editPageIndex);
+
   /** A header/footer layout with the page number of the page being edited. */
   const onActiveHFPage = (hfLayout: DocumentLayout): DocumentLayout =>
     layoutForPage(hfLayout, (textEditor?.getHFActivePageIndex() ?? 0) + 1, measurer);
@@ -2023,15 +2006,10 @@ export function initialize(
   ): { x: number; y: number; height: number; visible: boolean } | undefined => {
     const editCtx = textEditor?.getEditContext() ?? 'body';
     const hfActivePageIndex = textEditor?.getHFActivePageIndex() ?? 0;
-    if (editCtx === 'header' && headerLayout && doc.document.header) {
+    const region = editCtx === 'body' ? undefined : editedRegion(editCtx);
+    if (region && editCtx !== 'body') {
       return computeHFCursorPixel(
-        cursor.position, cursor.lineAffinity, onActiveHFPage(headerLayout), doc.document.header, 'header',
-        paginatedLayout, measurer, logicalWidth, hfActivePageIndex, cursor.isVisible(),
-      );
-    }
-    if (editCtx === 'footer' && footerLayout && doc.document.footer) {
-      return computeHFCursorPixel(
-        cursor.position, cursor.lineAffinity, onActiveHFPage(footerLayout), doc.document.footer, 'footer',
+        cursor.position, cursor.lineAffinity, onActiveHFPage(region.layout), region, editCtx,
         paginatedLayout, measurer, logicalWidth, hfActivePageIndex, cursor.isVisible(),
       );
     }
@@ -2457,43 +2435,23 @@ export function initialize(
     let hfCursorFooter: { x: number; y: number; height: number; visible: boolean; color?: string } | undefined;
     let hfSelectionRects: Array<{ x: number; y: number; width: number; height: number }> | undefined;
 
-    if (editCtx === 'header' && headerLayout && doc.document.header) {
+    const region = editCtx === 'body' ? undefined : editedRegion(editCtx);
+    if (region && editCtx !== 'body') {
       const hfPage = textEditor?.getHFActivePageIndex() ?? 0;
       const hfPixel = computeHFCursorPixel(
-        cursor.position, cursor.lineAffinity, onActiveHFPage(headerLayout), doc.document.header, 'header',
+        cursor.position, cursor.lineAffinity, onActiveHFPage(region.layout), region, editCtx,
         paginatedLayout, measurer, logicalCanvasWidth,
         hfPage, cursor.isVisible(),
       );
       if (hfPixel) {
-        hfCursorHeader = {
-          ...hfPixel,
-          color: caretColor(),
-        };
+        const hfCursor = { ...hfPixel, color: caretColor() };
+        if (editCtx === 'header') hfCursorHeader = hfCursor;
+        else hfCursorFooter = hfCursor;
       }
       if (selection.hasSelection() && selection.range) {
         hfSelectionRects = computeHFSelectionRects(
-          selection.range, onActiveHFPage(headerLayout), doc.document.header, 'header',
+          selection.range, onActiveHFPage(region.layout), region, editCtx,
           paginatedLayout, measurer, logicalCanvasWidth, hfPage,
-        );
-      }
-    }
-    if (editCtx === 'footer' && footerLayout && doc.document.footer) {
-      const hfPageF = textEditor?.getHFActivePageIndex() ?? 0;
-      const hfPixel = computeHFCursorPixel(
-        cursor.position, cursor.lineAffinity, onActiveHFPage(footerLayout), doc.document.footer, 'footer',
-        paginatedLayout, measurer, logicalCanvasWidth,
-        hfPageF, cursor.isVisible(),
-      );
-      if (hfPixel) {
-        hfCursorFooter = {
-          ...hfPixel,
-          color: caretColor(),
-        };
-      }
-      if (selection.hasSelection() && selection.range) {
-        hfSelectionRects = computeHFSelectionRects(
-          selection.range, onActiveHFPage(footerLayout), doc.document.footer, 'footer',
-          paginatedLayout, measurer, logicalCanvasWidth, hfPageF,
         );
       }
     }
@@ -2508,13 +2466,16 @@ export function initialize(
     let selectedImageRect: ImageRect | undefined;
     let imageResizeHudText: string | undefined;
     let dragImageRun: LayoutRun | undefined;
-    if (imageResizeDrag) {
+    // A click on a floating picture arms a move; until it moves it is only selected.
+    if (imageResizeDrag && !(imageResizeDrag.handle === 'move' && imageResizeDrag.previewRect === imageResizeDrag.startRect)) {
       selectedImageRect = imageResizeDrag.previewRect;
-      imageResizeHudText = formatResizeHud(
-        imageResizeDrag.handle,
-        committedImageSize(imageResizeDrag),
-        imageResizeDrag.aspectLocked,
-      );
+      if (imageResizeDrag.handle !== 'move') {
+        imageResizeHudText = formatResizeHud(
+          imageResizeDrag.handle,
+          committedImageSize(imageResizeDrag),
+          imageResizeDrag.aspectLocked,
+        );
+      }
       // Locate the specific LayoutRun that corresponds to the image
       // being dragged so DocCanvas can (a) skip drawing it at its
       // committed size during the normal content pass and (b) draw
@@ -2580,11 +2541,7 @@ export function initialize(
       editCtx === 'body' ? selectionRects : undefined,
       focused || touchViewing, resolvedPeers, peerSelections, layout,
       searchHighlightRects, activeMatchIndex, scaleFactor,
-      headerLayout, footerLayout,
-      {
-        header: doc.document.header ? { marginFromEdge: doc.document.header.marginFromEdge } : undefined,
-        footer: doc.document.footer ? { marginFromEdge: doc.document.footer.marginFromEdge } : undefined,
-      },
+      (side, pageIndex) => regionOnPage(doc.document, regionLayouts, side, pageIndex),
       editCtx,
       hfCursorHeader,
       hfCursorFooter,
@@ -2706,14 +2663,13 @@ export function initialize(
   };
 
   // Wire ruler callbacks
-  ruler.onMarginChange((margins, side) => {
+  ruler.onMarginChange((margins, side, shown) => {
     const setup = resolvePageSetup(doc.document.pageSetup);
     // The ruler shows the margins in effect, which a tall header or footer
     // pushes. Take only the side that was dragged, or that push is stored.
     // The side itself is stored where it was dropped, so the page looks as the
     // guide showed; dropped inside the header, it would change nothing now and
     // surprise later, so it is left alone.
-    const shown = paginatedLayout.pageSetup.margins[side];
     if (shown > setup.margins[side] && margins[side] <= shown) return;
     setup.margins[side] = margins[side];
     writePageSetup(setup);
@@ -2967,8 +2923,8 @@ export function initialize(
     redoFn,
     markDirty,
     invalidateLayout,
-    () => headerLayout,
-    () => footerLayout,
+    () => editedRegion('header')?.layout ?? null,
+    () => editedRegion('footer')?.layout ?? null,
     readOnly,
   );
   textEditorRef = textEditor;
@@ -3069,11 +3025,10 @@ export function initialize(
     textEditor.hfSelectionRectsProvider = () => {
       const ctx = textEditor.getEditContext();
       if (ctx === 'body' || !selection.hasSelection() || !selection.range) return [];
-      const hfLayout = ctx === 'header' ? headerLayout : footerLayout;
-      const hf = ctx === 'header' ? doc.document.header : doc.document.footer;
-      if (!hfLayout || !hf) return [];
+      const region = editedRegion(ctx);
+      if (!region) return [];
       return computeHFSelectionRects(
-        selection.range, onActiveHFPage(hfLayout), hf, ctx, paginatedLayout, measurer,
+        selection.range, onActiveHFPage(region.layout), region, ctx, paginatedLayout, measurer,
         measureCanvasWidths().logical, textEditor.getHFActivePageIndex(),
       );
     };
@@ -3206,7 +3161,9 @@ export function initialize(
   // image past the right margin. Height uses the same value doubled —
   // images taller than ~2x content width are extremely rare and this
   // keeps the max free of page-layout assumptions.
-  const getResizeMax = () => {
+  const getResizeMax = ({ page, width, height }: ImageRect) => {
+    // One that floats may reach over the margins, and may already do.
+    if (page) return { maxWidth: Math.max(page.width, width), maxHeight: Math.max(page.height, height) };
     const { pageSetup } = paginatedLayout;
     const dims = getEffectiveDimensions(pageSetup);
     const contentWidth = dims.width - pageSetup.margins.left - pageSetup.margins.right;
@@ -3236,8 +3193,13 @@ export function initialize(
     const s = scaleFactor;
     const dx = (e.clientX - imageResizeDrag.startClientX) / s;
     const dy = (e.clientY - imageResizeDrag.startClientY) / s;
+    if (imageResizeDrag.handle === 'move') {
+      imageResizeDrag.previewRect = moveRect(imageResizeDrag.startRect, dx, dy);
+      renderPaintOnly();
+      return;
+    }
     const aspectLocked = !e.shiftKey;
-    const { maxWidth, maxHeight } = getResizeMax();
+    const { maxWidth, maxHeight } = getResizeMax(imageResizeDrag.startRect);
     const { width, height } = computeResizeDelta(
       imageResizeDrag.handle,
       imageResizeDrag.startRect.width,
@@ -3259,7 +3221,7 @@ export function initialize(
   const handleImageResizeMouseUp = () => {
     if (!imageResizeDrag) return;
     const commit = committedImageSize(imageResizeDrag);
-    const { blockId, offset } = imageResizeDrag;
+    const { blockId, offset, startRect } = imageResizeDrag;
     // Tear down drag state before mutating so any synchronous render
     // during the mutation sees the committed selection rather than
     // the preview rect. Shared with the abort paths so a commit and an
@@ -3289,12 +3251,21 @@ export function initialize(
       render();
       return;
     }
-    if (current.width === commit.width && current.height === commit.height) {
+    // A floating picture has a place, which its left and top handles move too.
+    const dx = startRect.layer ? commit.x - startRect.x : 0;
+    const dy = startRect.layer ? commit.y - startRect.y : 0;
+    if (current.width === commit.width && current.height === commit.height && dx === 0 && dy === 0) {
       render();
       return;
     }
     docStore.snapshot();
-    const merged = { ...current, width: commit.width, height: commit.height };
+    const { float } = current;
+    const merged: ImageData = {
+      ...current,
+      width: commit.width,
+      height: commit.height,
+      ...(float && { float: { ...float, x: Math.round(float.x + dx), y: Math.round(float.y + dy) } }),
+    };
     doc.applyInlineStyle(
       {
         anchor: { blockId, offset },
@@ -3331,7 +3302,7 @@ export function initialize(
 
   /** Start resizing the selected image, drawn at `rect`, by `handle`. */
   const beginImageResize = (
-    handle: ImageHandle,
+    handle: ImageHandle | 'move',
     rect: ImageRect,
     e: { clientX: number; clientY: number; shiftKey: boolean },
   ): void => {
@@ -3446,7 +3417,14 @@ export function initialize(
     }
 
     // 2) Image body hit — select it.
-    const hit = findImageAtPoint(rects, docX, docY);
+    const isTextAt = (x: number, y: number) => {
+      const pageX = getPageXOffset(paginatedLayout, canvasWidth);
+      return paginatedLayout.pages.some((page) => {
+        const pageY = getPageYOffset(paginatedLayout, page.pageIndex);
+        return y >= pageY && y < pageY + page.height && isOverText(page, layout!.blocks, x - pageX, y - pageY);
+      });
+    };
+    const hit = findImageAtPoint(rects, docX, docY, isTextAt);
     if (hit) {
       e.preventDefault();
       // Claiming the event here means `TextEditor.handleMouseDown` never runs,
@@ -3460,6 +3438,11 @@ export function initialize(
       pending.clear();
       selectImageInline(hit.blockId, hit.offset);
       cursor.moveTo({ blockId: hit.blockId, offset: hit.offset });
+      if (hit.rect.layer && !isViewOnly()) {
+        beginImageResize('move', hit.rect, e);
+        document.addEventListener('mousemove', handleImageResizeMouseMove);
+        document.addEventListener('mouseup', handleImageResizeMouseUp);
+      }
       render();
       return;
     }

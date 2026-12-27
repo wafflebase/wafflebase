@@ -82,6 +82,36 @@ describe('docs-tree', () => {
     ).toEqual(image);
   });
 
+  it('keeps tab stops and the size of the paragraph mark', () => {
+    const original = makeDoc();
+    Object.assign(original.blocks[0].style, {
+      wordTabs: true,
+      defaultTab: 53.5,
+      markFontSize: 20,
+      tabStops: [
+        { pos: 50, align: 'left' },
+        { pos: 600, align: 'right', leader: 'dot' },
+      ],
+    });
+
+    doc.update((root) => writeDocsRoot(root, original));
+
+    expect(readDocsRoot(doc.getRoot())).toEqual(original);
+  });
+
+  it('keeps where a floating picture is', () => {
+    const float = { x: -3.5, y: 7, fromPage: true as const, behind: true as const };
+    const image = { src: 'a.png', width: 10, height: 10, float };
+    const original = makeDoc();
+    original.blocks[0].inlines = [{ text: '\uFFFC', style: { image } }];
+
+    doc.update((root) => writeDocsRoot(root, original));
+
+    expect(
+      readDocsRoot(doc.getRoot()).blocks[0].inlines[0].style.image,
+    ).toEqual(image);
+  });
+
   it('keeps whose rules size the cells of a table', () => {
     const original = makeDoc();
     const table = createTableBlock(1, 1);
@@ -443,6 +473,23 @@ describe('docs-tree', () => {
     expect(result).toEqual(original);
   });
 
+  it('preserves the headers and footers of the first and even pages', () => {
+    const region = (id: string) => ({
+      marginFromEdge: 36,
+      blocks: makeDoc().blocks.slice(0, 1).map((b) => ({ ...b, id })),
+    });
+    const original: DocsDocument = {
+      ...makeDoc(),
+      footer: region('f'),
+      firstHeader: region('fh'),
+      firstFooter: { marginFromEdge: 20, blocks: [] },
+      evenHeader: region('eh'),
+      evenFooter: region('ef'),
+    };
+    doc.update((root) => writeDocsRoot(root, original));
+    expect(readDocsRoot(doc.getRoot())).toEqual(original);
+  });
+
   // Invariant: readPageSetup must extract each field individually rather than
   // spreading the proxy. Yorkie object proxies double-encode under
   // `{...proxy}` and `JSON.stringify`, producing wrapped values that
@@ -651,6 +698,8 @@ describe('docs-tree', () => {
               },
               {
                 cantSplit: true,
+                repeatHeader: true,
+                exactHeight: true,
                 cells: [
                   {
                     blocks: [

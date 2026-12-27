@@ -267,6 +267,26 @@ describe('wrap affinity inside a table cell / header', () => {
     return boundary;
   }
 
+  test('a click on a repeated header row lands in the row itself', () => {
+    const store = new MemDocStore();
+    const table = tableBlock('head');
+    const data = table.tableData!;
+    for (const text of ['one', 'two']) data.rows.push(tableBlock(text).tableData!.rows[0]);
+    data.rows[0].repeatHeader = true;
+    data.rowHeights = [40, 700, 700];
+    store.setDocument({ blocks: [table] });
+    const { editor, container } = mount(store);
+    const [head, one, two] = data.rows.map((row) => row.cells[0].blocks[0].id);
+    const hit = (y: number) => {
+      clickAt(editor, container, CONTENT_LEFT + 40, y, { blockId: one, offset: 0 });
+      return editor._getCursorForTest().blockId;
+    };
+
+    // The second page: the repeat, then the second row below it.
+    expect(hit(1250)).toBe(head);
+    expect(hit(1300)).toBe(two);
+  });
+
   test('clicking the start of a wrapped line in a table cell reads forward', async () => {
     const store = new MemDocStore();
     const table = tableBlock(TEXT);

@@ -38,6 +38,7 @@
 import { DEFAULT_BLOCK_STYLE } from './types.js';
 import type { Block, BlockStyle, Document, HeadingLevel, InlineStyle } from './types.js';
 import { normalizeCaps, normalizeCharScale, normalizeFontSize, normalizeLineHeight } from './numeric-attrs.js';
+import { regionsOf } from './page-regions.js';
 import type { SingleLineMetricsFn } from './line-metrics.js';
 
 /**
@@ -901,6 +902,5 @@ export function rematerializeDocSpacing(doc: Document, styleId?: StyleId): void 
     }
   };
   apply(doc.blocks);
-  if (doc.header) apply(doc.header.blocks);
-  if (doc.footer) apply(doc.footer.blocks);
+  for (const [, region] of regionsOf(doc)) apply(region.blocks);
 }

@@ -37,10 +37,14 @@ import {
   type DocsTreeNode,
   MAX_TABLE_NESTING_DEPTH,
   parseCellLayout,
+  serializeRowFlags,
   serializeCropAttrs,
+  serializeFloatAttrs,
   serializeBlockStyleAttrs,
   serializeMarkerAttrs,
   serializeMarginFromEdgeAttrs,
+  regionTreeIndex,
+  regionsOf,
 } from '@wafflebase/docs';
 import type {
   DocsBlock,
@@ -108,7 +112,7 @@ function serializeInlineStyle(
     if (style.image.alt !== undefined) {
       attrs['image.alt'] = style.image.alt;
     }
-    Object.assign(attrs, serializeCropAttrs(style.image));
+    Object.assign(attrs, serializeCropAttrs(style.image), serializeFloatAttrs(style.image));
   }
   return attrs;
 }
@@ -224,7 +228,7 @@ function buildCellNode(cell: DocsTableCell, depth: number): ElementNode {
 function buildRowNode(row: DocsTableRow, depth: number): ElementNode {
   return {
     type: 'row',
-    attributes: row.cantSplit ? { cantSplit: 'true' } : {},
+    attributes: serializeRowFlags(row),
     children: row.cells.map((c) => buildCellNode(c, depth)),
   };
 }
@@ -258,13 +262,14 @@ export function hasDocsTableAtNestingCap(
 }
 
 /**
- * The same check over a whole `DocsDocument`, header and footer included.
+ * The same check over a whole `DocsDocument`, headers and footers included.
  */
 export function documentHasTableAtNestingCap(document: DocsDocument): boolean {
   return (
     hasDocsTableAtNestingCap(document.blocks) ||
-    (document.header ? hasDocsTableAtNestingCap(document.header.blocks) : false) ||
-    (document.footer ? hasDocsTableAtNestingCap(document.footer.blocks) : false)
+    regionsOf(document).some(([, region]) =>
+      hasDocsTableAtNestingCap(region.blocks),
+    )
   );
 }
 
@@ -273,22 +278,15 @@ export function documentHasTableAtNestingCap(document: DocsDocument): boolean {
 const serializeMarginFromEdge = serializeMarginFromEdgeAttrs;
 
 function buildTreeChildren(document: DocsDocument): ElementNode[] {
-  const children: ElementNode[] = [];
-  if (document.header) {
-    children.push({
-      type: 'header',
-      attributes: serializeMarginFromEdge(document.header.marginFromEdge),
-      children: document.header.blocks.map((b) => buildBlockNode(b, 0)),
-    });
-  }
-  for (const block of document.blocks) {
-    children.push(buildBlockNode(block, 0));
-  }
-  if (document.footer) {
-    children.push({
-      type: 'footer',
-      attributes: serializeMarginFromEdge(document.footer.marginFromEdge),
-      children: document.footer.blocks.map((b) => buildBlockNode(b, 0)),
+  const children: ElementNode[] = document.blocks.map((b) =>
+    buildBlockNode(b, 0),
+  );
+  // In tree order, so each index is final when its region goes in.
+  for (const [key, region] of regionsOf(document)) {
+    children.splice(regionTreeIndex(document, key), 0, {
+      type: key,
+      attributes: serializeMarginFromEdge(region.marginFromEdge),
+      children: region.blocks.map((b) => buildBlockNode(b, 0)),
     });
   }
   return children;

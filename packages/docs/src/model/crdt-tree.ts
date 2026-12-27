@@ -30,6 +30,7 @@
  * frontend's `snapshot-adapters.ts`.
  */
 import { parseCropAttrs } from './image-crop.js';
+import { parseFloatAttrs } from './image-float.js';
 import type {
   Block,
   BorderLineStyle,
@@ -39,7 +40,7 @@ import type {
   TableRow,
 } from './types.js';
 import { BORDER_LINE_STYLES } from './types.js';
-import { parseBlockStyleAttrs, parseCellLayout, parseMarginFromEdgeAttr, parseMarkerAttrs } from './crdt-attrs.js';
+import { parseBlockStyleAttrs, parseCellLayout, parseMarginFromEdgeAttr, parseMarkerAttrs, parseRowFlags } from './crdt-attrs.js';
 import { normalizeListLevel } from './list-level.js';
 import { normalizeRowHeight } from './row-height.js';
 import {
@@ -51,6 +52,7 @@ import {
   parseSpacingAttrs,
 } from './numeric-attrs.js';
 import { sanitizeDocStyles } from './named-styles.js';
+import { isRegionKey } from './page-regions.js';
 import { MAX_TABLE_NESTING_DEPTH } from './table-nesting.js';
 
 /**
@@ -110,7 +112,7 @@ function parseInlineStyle(
         height,
       };
       if ('image.alt' in attrs) image.alt = attrs['image.alt'];
-      Object.assign(image, parseCropAttrs(attrs));
+      Object.assign(image, parseCropAttrs(attrs), parseFloatAttrs(attrs));
       style.image = image;
     }
   }
@@ -224,8 +226,7 @@ function treeNodeToRow(node: DocsTreeNode, depth: number): TableRow {
       .filter((c) => c.type === 'cell')
       .map((c) => treeNodeToCell(c, depth)),
   };
-  if (attrsOf(node).cantSplit === 'true') row.cantSplit = true;
-  return row;
+  return Object.assign(row, parseRowFlags(attrsOf(node)));
 }
 
 /**
@@ -323,8 +324,8 @@ export function treeNodeToBlock(node: DocsTreeNode, depth = 0): Block {
 }
 
 /**
- * The `doc` root node as a `Document` — body blocks plus the optional header
- * and footer regions.
+ * The `doc` root node as a `Document` — body blocks plus the optional headers
+ * and footers.
  *
  * `pageSetup` is not read here: it is a plain object on the Yorkie root
  * rather than a tree node, and the live reader has to walk it property by
@@ -338,16 +339,11 @@ export function docsTreeToDocument(
 ): Document {
   const doc: Document = { blocks: [] };
   for (const child of root.children ?? []) {
-    if (child.type === 'header') {
-      doc.header = {
+    if (isRegionKey(child.type)) {
+      doc[child.type] = {
         // Wrapped rather than passed as the callback: `map` supplies the
         // element index as the second argument, which `treeNodeToBlock` now
         // reads as the nesting depth.
-        blocks: (child.children ?? []).map((c) => treeNodeToBlock(c)),
-        marginFromEdge: parseMarginFromEdgeAttr(attrsOf(child).marginFromEdge),
-      };
-    } else if (child.type === 'footer') {
-      doc.footer = {
         blocks: (child.children ?? []).map((c) => treeNodeToBlock(c)),
         marginFromEdge: parseMarginFromEdgeAttr(attrsOf(child).marginFromEdge),
       };

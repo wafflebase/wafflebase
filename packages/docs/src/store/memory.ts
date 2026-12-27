@@ -2,6 +2,7 @@ import type { Block, BlockStyle, CellStyle, Document, HeadingLevel, HeaderFooter
 import { resolvePageSetup, normalizeBlockStyle, normalizeCellStyleClears } from '../model/types.js';
 import type { DocStyles, NamedStyleDef, StyleId } from '../model/named-styles.js';
 import { blockStyleId, materializeBlockSpacing, rematerializeDocSpacing } from '../model/named-styles.js';
+import { regionsOf, type RegionKey } from '../model/page-regions.js';
 import type { DocStore } from './store.js';
 import { applyInsertText, applyDeleteText, applyInlineStyle as applyInlineStyleHelper, applyInsertInline, applySplitBlock, applyMergeBlocks } from './block-helpers.js';
 
@@ -13,13 +14,8 @@ function cloneDocument(doc: Document): Document {
   for (const block of cloned.blocks) {
     block.style = normalizeBlockStyle(block.style);
   }
-  if (cloned.header) {
-    for (const block of cloned.header.blocks) {
-      block.style = normalizeBlockStyle(block.style);
-    }
-  }
-  if (cloned.footer) {
-    for (const block of cloned.footer.blocks) {
+  for (const [, region] of regionsOf(cloned)) {
+    for (const block of region.blocks) {
       block.style = normalizeBlockStyle(block.style);
     }
   }
@@ -175,13 +171,17 @@ export class MemDocStore implements DocStore {
   }
 
   setHeader(header: HeaderFooter | undefined): void {
-    this.willWrite();
-    this.doc.header = header ? JSON.parse(JSON.stringify(header)) : undefined;
+    this.setRegion('header', header);
   }
 
   setFooter(footer: HeaderFooter | undefined): void {
+    this.setRegion('footer', footer);
+  }
+
+  setRegion(key: RegionKey, region: HeaderFooter | undefined): void {
     this.willWrite();
-    this.doc.footer = footer ? JSON.parse(JSON.stringify(footer)) : undefined;
+    if (region) this.doc[key] = JSON.parse(JSON.stringify(region));
+    else delete this.doc[key];
   }
 
   undo(): void {
@@ -525,24 +525,17 @@ export class MemDocStore implements DocStore {
   private findBlockInAnyArray(id: string): { blocks: Block[]; index: number } {
     const bodyIdx = this.doc.blocks.findIndex((b) => b.id === id);
     if (bodyIdx !== -1) return { blocks: this.doc.blocks, index: bodyIdx };
-    if (this.doc.header) {
-      const hIdx = this.doc.header.blocks.findIndex((b) => b.id === id);
-      if (hIdx !== -1) return { blocks: this.doc.header.blocks, index: hIdx };
-    }
-    if (this.doc.footer) {
-      const fIdx = this.doc.footer.blocks.findIndex((b) => b.id === id);
-      if (fIdx !== -1) return { blocks: this.doc.footer.blocks, index: fIdx };
+    const regions = regionsOf(this.doc);
+    for (const [, { blocks }] of regions) {
+      const index = blocks.findIndex((b) => b.id === id);
+      if (index !== -1) return { blocks, index };
     }
     // Recursively search inside table cells (supports nested tables)
     const nested = this.findBlockInTableCells(id, this.doc.blocks);
     if (nested) return nested;
-    if (this.doc.header) {
-      const hNested = this.findBlockInTableCells(id, this.doc.header.blocks);
-      if (hNested) return hNested;
-    }
-    if (this.doc.footer) {
-      const fNested = this.findBlockInTableCells(id, this.doc.footer.blocks);
-      if (fNested) return fNested;
+    for (const [, { blocks }] of regions) {
+      const inRegion = this.findBlockInTableCells(id, blocks);
+      if (inRegion) return inRegion;
     }
     throw new Error(`Block not found: ${id}`);
   }

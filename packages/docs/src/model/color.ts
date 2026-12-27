@@ -156,13 +156,21 @@ export function toRgbHexColor(color: string | undefined): string | undefined {
 /** Up to this luma (0-255) a fill is dark and turns dark automatic text white. */
 const DARK_FILL_LUMA = 62;
 
+/** How much of what is under a color string it hides, 0 to 1. */
+export function colorOpacity(color: string | undefined): number {
+  if (!color || typeof color !== 'string') return 1;
+  const hex = /^\s*#?[0-9a-f]{6}([0-9a-f]{2})\s*$/i.exec(color);
+  if (hex) return parseInt(hex[1], 16) / 255;
+  const alpha = /^\s*rgba?\([^,)]*,[^,)]*,[^,)]*,\s*([\d.]+)(%?)\s*\)\s*$/i.exec(color);
+  const value = alpha ? Number(alpha[1]) / (alpha[2] ? 100 : 1) : 1;
+  return Number.isFinite(value) ? Math.min(1, value) : 1;
+}
+
 /** Luma of an opaque color; `undefined` when what is under it shows through. */
 function opaqueLuma(c: StoredColor | undefined): number | undefined {
   const color = defaultColorResolver(c);
   const hex = toRgbHexColor(color);
-  if (!hex || /^\s*(rgba\(.*,\s*(0?\.\d+|\d?\d(\.\d+)?%)\s*\)|#?[0-9a-f]{6}(?!ff)[0-9a-f]{2})\s*$/i.test(color!)) {
-    return undefined;
-  }
+  if (!hex || colorOpacity(color) < 1) return undefined;
   const [r, g, b] = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
   return 0.299 * r + 0.587 * g + 0.114 * b;
 }

@@ -1,4 +1,5 @@
 import type { Document, Block, Inline } from '../model/types.js';
+import { regionsOf } from '../model/page-regions.js';
 import { isSerifFamily } from '../view/fonts.js';
 
 // Match `splitMixedScript`'s definition in pdf-style-map.ts: any character
@@ -71,8 +72,7 @@ export function scanFontsUsed(doc: Document, resolver?: PdfFontResolver): FontUs
     for (const block of blocks) visitBlock(block, usage, resolver);
   };
   visit(doc.blocks);
-  if (doc.header) visit(doc.header.blocks);
-  if (doc.footer) visit(doc.footer.blocks);
+  for (const [, region] of regionsOf(doc)) visit(region.blocks);
   return usage;
 }
 

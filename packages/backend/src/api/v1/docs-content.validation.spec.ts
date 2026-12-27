@@ -156,6 +156,22 @@ describe('assertValidSlidesBody bands an inline image size', () => {
     expect(firstInlineStyle(deck).image).toBeUndefined();
   });
 
+  it('bands where a picture is placed, and drops a place that is none', () => {
+    const image = (float: unknown) => {
+      const deck = deckWithImage({ src: 'a', width: 10, height: 20, float });
+      assertValidSlidesBody(deck);
+      return firstInlineStyle(deck).image;
+    };
+    expect(image({ x: 1e9, y: 5, behind: true, junk: 1 })).toMatchObject({
+      float: { x: 9600, y: 5, behind: true },
+    });
+    expect(image({ x: 'a', y: 5 })).toEqual({
+      src: 'a',
+      width: 10,
+      height: 20,
+    });
+  });
+
   it('keeps a paintable image untouched', () => {
     const deck = deckWithImage({ src: 'a', width: 100, height: 20 });
     assertValidSlidesBody(deck);

@@ -1,6 +1,7 @@
 import {
   DEFAULT_HEADER_MARGIN_FROM_EDGE,
   DOCS_LAYOUT_OPTIONS,
+  floatsOnPage,
   bodyPageSetup,
   computeCellLineLayouts,
   computeLayout,
@@ -9,6 +10,7 @@ import {
   normalizeBlockStyle,
   paginateLayout,
   resolvePageSetup,
+  REGION_KEYS,
 } from '@wafflebase/docs';
 import type { Block, Document as DocsDocument } from '@wafflebase/docs';
 import {
@@ -28,7 +30,7 @@ import {
   SLIDE_WIDTH,
 } from '@wafflebase/slides';
 import type { Element, SlidesDocument, Theme } from '@wafflebase/slides';
-import { resolveFill, resolvePaint } from './color';
+import { fillOpacity, resolveFill, resolvePaint } from './color';
 import { paintServer, pictureServer } from './paint';
 import {
   defsMarkup,
@@ -471,9 +473,11 @@ export function docsPageScene(
     layout,
     bodyPageSetup(
       {
-        header: region(doc?.header),
-        footer: region(doc?.footer),
+        ...Object.fromEntries(
+          REGION_KEYS.map((key) => [key, region(doc?.[key])]),
+        ),
         styles: doc?.styles,
+        blocks,
       },
       setup,
       measurer,
@@ -516,6 +520,15 @@ export function docsPageScene(
   const out: string[] = [
     `<rect ${attrs({ x: 0, y: 0, width, height, fill: '#ffffff' })}/>`,
   ];
+  const floats = floatsOnPage(current, layout.blocks);
+  const pushFloats = (behind: boolean) => {
+    for (const { run, x, y, width: w, height: h, behind: under } of floats) {
+      const image = run.inline.style.image;
+      if (under === behind && image)
+        out.push(paint.image({ x, y, w, h }, image.src, image.alt));
+    }
+  };
+  pushFloats(true);
   for (const pl of current.lines) {
     const lb = layout.blocks[pl.blockIndex];
     if (!lb) continue;
@@ -544,11 +557,12 @@ export function docsPageScene(
       );
     }
   }
+  pushFloats(false);
   const notes = [
     TEXT_NOTE.replace('the editor', 'the editor (page breaks too)'),
     ...statNotes(stats),
   ];
-  if (doc?.header?.blocks?.length || doc?.footer?.blocks?.length) {
+  if (REGION_KEYS.some((key) => doc?.[key]?.blocks?.length)) {
     notes.push('Headers and footers are not drawn.');
   }
   if (regionTruncated) {
@@ -614,7 +628,7 @@ function docsTableRow(
     const fill = paint.color(cell.style?.backgroundColor) ?? 'none';
     const cellPaint = { ...paint, fills: [cell.style?.backgroundColor] };
     out.push(
-      `<rect ${attrs({ x, y: rowTop, width: w, height: h, fill, stroke: '#9e9e9e', 'stroke-width': 1 })}/>`,
+      `<rect ${attrs({ x, y: rowTop, width: w, height: h, fill, 'fill-opacity': fillOpacity(cell.style?.backgroundColor), stroke: '#9e9e9e', 'stroke-width': 1 })}/>`,
     );
     // Where the editor puts each line: alignment, spacing, merged rows.
     const placed = computeCellLineLayouts(

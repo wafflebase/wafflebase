@@ -1,5 +1,5 @@
 import type { PaginatedLayout } from '../pagination.js';
-import { getPageXOffset, getPageYOffset, getTotalHeight } from '../pagination.js';
+import { getPageXOffset, getPageYOffset, getTotalHeight, pageMargins } from '../pagination.js';
 import type { BlockStyle, PageMargins } from '../../model/types.js';
 import { Theme } from '../theme.js';
 import {
@@ -37,7 +37,7 @@ export class Ruler {
   private dragCurrentPx = 0;
 
   // Callbacks
-  private marginChangeCb?: (margins: PageMargins, side: keyof PageMargins) => void;
+  private marginChangeCb?: (margins: PageMargins, side: keyof PageMargins, shown: number) => void;
   private indentChangeCb?: (style: Partial<BlockStyle>) => void;
   private dragGuidelineCb?: (position: { x?: number; y?: number } | null) => void;
 
@@ -135,7 +135,7 @@ export class Ruler {
 
     const page = paginatedLayout.pages[cursorPageIndex] ?? paginatedLayout.pages[0];
     const pageX = getPageXOffset(paginatedLayout, canvasWidth);
-    const margins = paginatedLayout.pageSetup.margins;
+    const margins = pageMargins(paginatedLayout, page.pageIndex);
 
     this.cachedPageX = pageX;
     this.cachedMargins = margins;
@@ -277,7 +277,7 @@ export class Ruler {
 
     const focusedPage = paginatedLayout.pages[cursorPageIndex] ?? paginatedLayout.pages[0];
     const pageY = getPageYOffset(paginatedLayout, focusedPage.pageIndex);
-    const margins = paginatedLayout.pageSetup.margins;
+    const margins = pageMargins(paginatedLayout, focusedPage.pageIndex);
 
     // Map to viewport-relative screen px (matches the doc canvas, which
     // draws `(y - scrollY) * scale`)
@@ -463,7 +463,7 @@ export class Ruler {
       if (margins.left + margins.right > this.cachedPageWidth - minContent) return;
       if (margins.top + margins.bottom > this.cachedPageHeight - minContent) return;
 
-      this.marginChangeCb?.(margins, side);
+      this.marginChangeCb?.(margins, side, this.cachedMargins[side]);
     } else if (this.dragging === 'text-indent') {
       const newIndent = Math.max(0, (this.cachedBlockStyle?.textIndent ?? 0) + delta);
       this.indentChangeCb?.({ textIndent: snapToGrid(newIndent, this.grid.minorStepPx) });
@@ -474,7 +474,8 @@ export class Ruler {
   }
 
   /** `side` is the one dragged; the others are as last rendered. */
-  onMarginChange(cb: (margins: PageMargins, side: keyof PageMargins) => void): void {
+  /** `shown` is what the ruler drew before the drag. */
+  onMarginChange(cb: (margins: PageMargins, side: keyof PageMargins, shown: number) => void): void {
     this.marginChangeCb = cb;
   }
 

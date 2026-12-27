@@ -46,6 +46,9 @@ import {
   BLOCK_ALIGNMENTS,
   BLOCK_STYLE_NUMERIC_FIELDS,
   BLOCK_STYLE_FLAGS,
+  MAX_TAB_STOPS,
+  isTabStops,
+  TABLE_ROW_FLAGS,
   MAX_TABLE_COLUMNS,
   MAX_TABLE_NESTING_DEPTH,
   isBlockAlignment,
@@ -54,6 +57,7 @@ import {
   readDefaultTab,
   readTabStops,
   isPaintableImageSize,
+  normalizeFloat,
   normalizeCellPadding,
   normalizeColumnRatio,
   bandRunExtras,
@@ -65,6 +69,7 @@ import {
   normalizeListLevel,
   normalizeRowHeight,
   normalizeTableSpan,
+  REGION_KEYS,
 } from '@wafflebase/docs';
 import {
   readImportedComments,
@@ -342,14 +347,15 @@ export function assertValidDocsBody(body: unknown): asserts body is DocsDocument
   for (let i = 0; i < blocks.length; i++) {
     assertValidBlock(blocks[i], `blocks[${i}]`);
   }
-  // `writeDocsRoot` persists `header.blocks` / `footer.blocks` through the
+  // `writeDocsRoot` persists the blocks of every header and footer through the
   // very same `buildBlockNode`, so a payload that smuggles a malformed block
   // (or an out-of-range alignment) into a header would otherwise bypass every
-  // check above and surface as a 500 from inside Yorkie. Validate both
+  // check above and surface as a 500 from inside Yorkie. Validate all
   // regions with the same walker, and their `marginFromEdge` too — the writer
   // reads it verbatim.
-  assertValidHeaderFooter((body as { header?: unknown }).header, 'header');
-  assertValidHeaderFooter((body as { footer?: unknown }).footer, 'footer');
+  for (const key of REGION_KEYS) {
+    assertValidHeaderFooter((body as Record<string, unknown>)[key], key);
+  }
 }
 
 function assertValidHeaderFooter(region: unknown, path: string): void {
@@ -442,6 +448,12 @@ function assertValidBlockStyle(
       );
     }
   }
+  // A slide's stops are repaired instead (`bandSlideParagraph`).
+  if (alignmentRule === 'allowlist' && style.tabStops != null && !isTabStops(style.tabStops)) {
+    throw new BadRequestException(
+      `Invalid block at ${path}: 'style.tabStops' must be a list of at most ${MAX_TAB_STOPS} tab stops`,
+    );
+  }
   // The authored-spacing markers say whether the paragraph itself chose its
   // space-before / space-after / leading, or whether its named style supplies
   // it (see `BlockStyle` in `@wafflebase/docs`). They have to be accepted here
@@ -509,10 +521,16 @@ function assertValidBlock(block: unknown, path: string, depth = 0): void {
       throw new BadRequestException(`Invalid block at ${path}: 'tableData.rows' must be an array`);
     }
     for (let r = 0; r < td.rows.length; r++) {
-      const row = td.rows[r] as { cells?: unknown };
+      const row = td.rows[r] as Record<string, unknown> & { cells?: unknown };
       if (!row || !Array.isArray(row.cells)) {
         throw new BadRequestException(
           `Invalid block at ${path}.tableData.rows[${r}]: 'cells' must be an array`,
+        );
+      }
+      for (const flag of TABLE_ROW_FLAGS) {
+        if (row[flag] === undefined || row[flag] === null || typeof row[flag] === 'boolean') continue;
+        throw new BadRequestException(
+          `Invalid block at ${path}.tableData.rows[${r}]: '${flag}' must be a boolean`,
         );
       }
       for (let c = 0; c < row.cells.length; c++) {
@@ -1499,6 +1517,10 @@ function normalizeSlideInlines(
         )
       ) {
         delete style.image;
+      } else if (size.float !== undefined) {
+        const float = normalizeFloat(size.float);
+        if (float) size.float = float;
+        else delete size.float;
       }
     }
   }

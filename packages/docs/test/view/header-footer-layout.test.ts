@@ -7,7 +7,7 @@ import { computeLayout, DOCS_LAYOUT_OPTIONS } from '../../src/view/layout.js';
 import { paginateLayout, resolveClickTarget } from '../../src/view/pagination.js';
 import { Ruler } from '../../src/view/ruler/index.js';
 import { MemDocStore } from '../../src/store/memory.js';
-import { DEFAULT_CELL_STYLE, DEFAULT_PAGE_SETUP, normalizeBlockStyle, type Block, type Inline, type PageMargins } from '../../src/model/types.js';
+import { DEFAULT_CELL_STYLE, DEFAULT_PAGE_SETUP, normalizeBlockStyle, type Block, type Inline } from '../../src/model/types.js';
 import { stubMeasurer } from './_stub-measurer.js';
 
 const CHAR = 8;
@@ -137,7 +137,7 @@ describe('painting headers and footers', () => {
     const setup = pushBodyMargins(DEFAULT_PAGE_SETUP, { marginFromEdge }, headerLayout, undefined, null);
     new DocCanvas(canvas, false, measurer).render(
       paginateLayout(body, setup), 0, 816, 1e6, undefined, undefined, true, undefined, undefined, body,
-      undefined, undefined, 1, headerLayout, null, { header: { marginFromEdge } },
+      undefined, undefined, 1, (side) => (side === 'header' ? { layout: headerLayout, marginFromEdge } : undefined),
     );
     return { texts, clips };
   }
@@ -172,7 +172,7 @@ describe('page setup under a tall header', () => {
       unobserve(): void {}
       disconnect(): void {}
     };
-    let drag!: (margins: PageMargins, side: keyof PageMargins) => void;
+    let drag!: Parameters<Ruler['onMarginChange']>[0];
     vi.spyOn(Ruler.prototype, 'onMarginChange').mockImplementation((cb) => { drag = cb; });
     const rendered = vi.spyOn(Ruler.prototype, 'render');
     const store = new MemDocStore();
@@ -187,11 +187,11 @@ describe('page setup under a tall header', () => {
     expect(editor.getPageSetup().margins.top).toBe(96);
 
     // The pushed top may be from before the header last changed height.
-    drag({ ...shown, top: shown.top - 7, left: 120 }, 'left');
+    drag({ ...shown, top: shown.top - 7, left: 120 }, 'left', 96);
     expect(editor.getPageSetup().margins).toEqual({ ...DEFAULT_PAGE_SETUP.margins, left: 120 });
-    drag({ ...shown, left: 120, top: shown.top - 10 }, 'top');
+    drag({ ...shown, left: 120, top: shown.top - 10 }, 'top', shown.top);
     expect(editor.getPageSetup().margins.top).toBe(96);
-    drag({ ...shown, left: 120, top: shown.top + 10 }, 'top');
+    drag({ ...shown, left: 120, top: shown.top + 10 }, 'top', shown.top);
     expect(editor.getPageSetup().margins.top).toBe(shown.top + 10);
     editor.dispose();
   });

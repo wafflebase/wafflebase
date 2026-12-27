@@ -54,10 +54,12 @@ export const ROOT_RELS = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?
  * qFormat, pPr — because unlike `w:pPr` this part has no legacy tolerance
  * established by files this exporter already shipped.
  */
+/** Word controls widows where nothing says so; the editor only where a paragraph does. */
 export const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
   <w:style w:type="paragraph" w:styleId="Normal" w:default="1">
     <w:name w:val="Normal"/>
+    <w:pPr><w:widowControl w:val="0"/></w:pPr>
     <w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/><w:sz w:val="22"/></w:rPr>
   </w:style>
   <w:style w:type="paragraph" w:styleId="ListParagraph">
@@ -82,3 +84,9 @@ export const DOC_RELS = (extras: string) => `<?xml version="1.0" encoding="UTF-8
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
 ${extras}</Relationships>`;
+
+/** `word/settings.xml`. The schema has the tab stop before the even pages. */
+export const SETTINGS = (defaultTabTwips: number | undefined, evenPages: boolean) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">${
+  defaultTabTwips === undefined ? '' : `<w:defaultTabStop w:val="${defaultTabTwips}"/>`}${
+  evenPages ? '<w:evenAndOddHeaders/>' : ''}</w:settings>`;

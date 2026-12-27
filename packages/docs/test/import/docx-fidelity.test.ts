@@ -309,6 +309,17 @@ describe('DOCX import: styles.xml', () => {
       expect(await table('<w:jc w:val="center"/>', [9900])).toEqual([-30, 1.1]);
     });
 
+    it('reads where a table text can stand beside goes', async () => {
+      const at = (attrs: string, cols = [4500]) => table(`<w:tblpPr ${attrs}/><w:jc w:val="right"/>`, cols);
+      expect(await at('w:horzAnchor="margin" w:tblpXSpec="center"', [9900])).toEqual([-30, 1.1]);
+      expect(await at('w:horzAnchor="text" w:tblpX="450"')).toEqual([30, 0.5]);
+      expect(await at('w:horzAnchor="page" w:tblpX="1050"')).toEqual([-30, 0.5]);
+      expect(await at('w:horzAnchor="page" w:tblpXSpec="right"')).toEqual([400, 0.5]);
+      expect(await at('w:tblpY="1"')).toEqual([300, 0.5]);
+      // Off the page: made for another one.
+      expect(await at('w:horzAnchor="page" w:tblpX="-9000"')).toEqual([0, 1]);
+    });
+
     it('lines the text up, not the edge, before Word 2013', async () => {
       const [indent] = await table('', [4500], mode(14));
       expect(indent).toBeCloseTo(-7.2);
@@ -347,13 +358,13 @@ describe('DOCX import: styles.xml', () => {
     // Word's own default is none above and below, 108 twips beside.
     expect(await cellStyle('', '')).toMatchObject({ padding: 7.2, paddingY: 0 });
     const fromStyle = mar('tblCellMar', { top: 30, left: 90, bottom: 60, right: 90 });
-    expect(await cellStyle('', '', fromStyle)).toMatchObject({ padding: 6, paddingY: 4 });
+    expect(await cellStyle('', '', fromStyle)).toMatchObject({ padding: 6, paddingY: 3 });
     expect((await cellStyle(mar('tblCellMar', { left: 0, right: 15 }), '', fromStyle)).padding).toBe(1);
     expect((await cellStyle('', mar('tcMar', { start: 0, end: 0 }), fromStyle)).padding).toBe(0);
-    expect((await cellStyle(mar('tblCellMar', { bottom: 90 }), '', fromStyle)).paddingY).toBe(6);
+    expect((await cellStyle(mar('tblCellMar', { bottom: 90 }), '', fromStyle)).paddingY).toBe(4);
     // One side of a cell leaves the other to the table.
-    expect((await cellStyle(mar('tblCellMar', { top: 15, bottom: 90 }), mar('tcMar', { bottom: 0 }))).paddingY).toBe(1);
-    expect(await cellStyle('', mar('tcMar', { top: 150 }))).toMatchObject({ padding: 7.2, paddingY: 10 });
+    expect((await cellStyle(mar('tblCellMar', { top: 15, bottom: 90 }), mar('tcMar', { bottom: 0 }))).paddingY).toBe(0.5);
+    expect(await cellStyle('', mar('tcMar', { top: 150 }))).toMatchObject({ padding: 7.2, paddingY: 5 });
   });
 });
 

@@ -1,5 +1,18 @@
-import type { Document as DocsDocument } from "@wafflebase/docs";
+import type { Block, Document as DocsDocument } from "@wafflebase/docs";
 import { docsImageFetcher, downloadBlob, safeFilename } from "./export-utils";
+
+/** Every font family the text of `doc` names. */
+function familiesOf(doc: DocsDocument, regions: Block[]): Set<string> {
+  const families = new Set<string>();
+  const visit = (blocks: Block[]): void => {
+    for (const block of blocks) {
+      for (const { style } of block.inlines) if (style.fontFamily) families.add(style.fontFamily);
+      for (const row of block.tableData?.rows ?? []) for (const cell of row.cells) visit(cell.blocks);
+    }
+  };
+  visit([...doc.blocks, ...regions]);
+  return families;
+}
 
 /**
  * Export the given Document as a PDF file and trigger a browser download.
@@ -17,12 +30,20 @@ export async function exportPdfAndDownload(
   metadata?: { title?: string; author?: string },
 ): Promise<void> {
   // Dynamic import keeps pdf-lib + fontkit out of the initial bundle.
-  const { PdfExporter, CanvasTextMeasurer, metricTwin } = await import("@wafflebase/docs");
+  const { PdfExporter, CanvasTextMeasurer, metricTwin, regionsOf } = await import("@wafflebase/docs");
   // Curated-font TTF URL map (small) — loaded alongside the exporter so the
   // resolver lets the PDF embed the real face for any curated Google Font.
   const { FONT_FILES } = await import(
     "../../components/text-formatting/font-files.data"
   );
+  // The export measures once, so a face it embeds in place of another has to be
+  // there before: the canvas would measure whatever comes next in the chain.
+  const { ensureFontLink } = await import("../../components/text-formatting/font-catalog");
+  const twins = new Set([...familiesOf(doc, regionsOf(doc).flatMap(([, region]) => region.blocks))].map(metricTwin).filter((name) => name !== undefined));
+  await Promise.all([...twins].map(async (twin) => {
+    await ensureFontLink(twin);
+    await document.fonts?.load(`16px "${twin}"`).catch(() => []);
+  }));
   // PdfExporter no longer falls back to an approximate measurer when the
   // browser canvas probe fails — every caller must supply one explicitly.
   // CanvasTextMeasurer owns its own OffscreenCanvas, so we don't have to

@@ -1,5 +1,6 @@
 /** Geometry a header or footer gives the page around it, and each page gives them. */
-import { getEffectiveDimensions, type Block, type Document, type HeaderFooter, type PageSetup, type TableData } from '../model/types.js';
+import { getEffectiveDimensions, type Block, type Document, type HeaderFooter, type PageMargins, type PageSetup, type TableData } from '../model/types.js';
+import { regionKeyAt, regionsOf, type RegionKey, type RegionSide } from '../model/page-regions.js';
 import { measureDrawnText } from './drawn-text.js';
 import { computeLayout, MIRRORED_ALIGN, resolveInlineFont, type DocumentLayout, type LayoutLine, type LayoutOptions } from './layout.js';
 import type { TextMeasurer } from './measurer.js';
@@ -47,18 +48,76 @@ export function pushBodyMargins(
   };
 }
 
-/** `pushBodyMargins` for a caller that has no use for the header and footer layouts. */
+/** Page margins a block asks for. */
+export type OwnMargins = Pick<PageMargins, 'top' | 'bottom'>;
+
+/** The page margins that start with `block`; `undefined` for none, or none a page could have. */
+export function ownMargins({ style: { pageTop: top, pageBottom: bottom } }: Block, pageHeight: number): OwnMargins | undefined {
+  const usable = (px: number | undefined): px is number => px !== undefined && Number.isFinite(px) && px >= 0;
+  if (!usable(top) || !usable(bottom)) return undefined;
+  return top + bottom <= pageHeight * (1 - MIN_BODY_SHARE) ? { top, bottom } : undefined;
+}
+
+/** The page setup to paginate with, and the margins of the pages that differ from it. */
+export interface BodyPageSetup extends PageSetup {
+  /** `own` are the margins the blocks on the page ask for (`BlockStyle.pageTop`). */
+  marginsAt?: (pageIndex: number, own?: OwnMargins) => PageMargins;
+}
+
+type Regions = Pick<Document, RegionKey>;
+
+/** Layouts of the headers and footers a document has; none for one without blocks. */
+export type RegionLayouts = Partial<Record<RegionKey, DocumentLayout>>;
+
+export function layoutRegions(doc: Regions, lay: (blocks: Block[]) => DocumentLayout): RegionLayouts {
+  const layouts: RegionLayouts = {};
+  for (const [key, region] of regionsOf(doc)) {
+    if (region.blocks?.length) layouts[key] = lay(region.blocks);
+  }
+  return layouts;
+}
+
+/** The header or footer a page shows, `undefined` when it shows nothing there. */
+export function regionOnPage(
+  doc: Regions,
+  layouts: RegionLayouts,
+  side: RegionSide,
+  pageIndex: number,
+): { layout: DocumentLayout; marginFromEdge: number } | undefined {
+  const key = regionKeyAt(doc, side, pageIndex);
+  const region = doc[key];
+  const layout = layouts[key];
+  return region && layout ? { layout, marginFromEdge: region.marginFromEdge } : undefined;
+}
+
+/**
+ * `pushBodyMargins` for every page: each is pushed by the header and footer it
+ * shows itself.
+ */
+export function pushPageMargins(doc: Regions & Partial<Pick<Document, 'blocks'>>, setup: PageSetup, layouts: RegionLayouts): BodyPageSetup {
+  const at = (pageIndex: number, own?: OwnMargins): PageSetup => {
+    const header = regionOnPage(doc, layouts, 'header', pageIndex);
+    const footer = regionOnPage(doc, layouts, 'footer', pageIndex);
+    const page = own ? { ...setup, margins: { ...setup.margins, ...own } } : setup;
+    return pushBodyMargins(page, header, header?.layout, footer, footer?.layout);
+  };
+  const odd = at(2);
+  const varied = doc.blocks?.some(({ style }) => style.pageTop !== undefined || style.pageBottom !== undefined);
+  if (!varied && !doc.firstHeader && !doc.firstFooter && !doc.evenHeader && !doc.evenFooter) return odd;
+  const [first, even] = [at(0).margins, at(1).margins];
+  return { ...odd, marginsAt: (i, own) => (own ? at(i, own).margins : i === 0 ? first : i % 2 === 1 ? even : odd.margins) };
+}
+
+/** `pushPageMargins` for a caller that has no use for the header and footer layouts. */
 export function bodyPageSetup(
-  doc: Pick<Document, 'header' | 'footer' | 'styles'>,
+  doc: Regions & Pick<Document, 'styles'> & Partial<Pick<Document, 'blocks'>>,
   setup: PageSetup,
   measurer: TextMeasurer,
   options: LayoutOptions,
-): PageSetup {
+): BodyPageSetup {
   const width = getEffectiveDimensions(setup).width - setup.margins.left - setup.margins.right;
-  const lay = (region: HeaderFooter | undefined) => region?.blocks?.length
-    ? computeLayout(region.blocks, measurer, width, undefined, undefined, undefined, doc.styles, options).layout
-    : null;
-  return pushBodyMargins(setup, doc.header, lay(doc.header), doc.footer, lay(doc.footer));
+  return pushPageMargins(doc, setup, layoutRegions(doc, (blocks) =>
+    computeLayout(blocks, measurer, width, undefined, undefined, undefined, doc.styles, options).layout));
 }
 
 /**
@@ -78,15 +137,25 @@ export function layoutForPage(layout: DocumentLayout, pageNumber: number, measur
     changed = true;
     let shift = 0;
     const moved = new Map<LayoutLine['runs'][number], LayoutLine['runs'][number]>();
+    const widthOnPage = (run: LayoutLine['runs'][number]) => run.inline.style.pageNumber
+      ? measureDrawnText(measurer, text, resolveInlineFont(run.inline.style, run.vertical))
+      : run.width;
     // By position, which in right-to-left text is not the reading order.
-    for (const run of [...line.runs].sort((a, b) => a.x - b.x)) {
+    const ordered = [...line.runs].sort((a, b) => a.x - b.x);
+    for (const [i, run] of ordered.entries()) {
       const x = run.x + shift;
       let { width } = run;
       if (run.inline.style.pageNumber) {
-        width = measureDrawnText(measurer, text, resolveInlineFont(run.inline.style, run.vertical));
+        width = widthOnPage(run);
       } else if (run.tab) {
-        // The gap before a tab stop takes the change up.
-        width = Math.max(0, width - shift);
+        // The gap before a tab stop takes the change up, and so does the one
+        // before text that ends at its stop or is centred on it.
+        const share = { left: 0, decimal: 0, center: 0.5, right: 1 }[run.tabStop?.align ?? 'left'];
+        let grown = 0;
+        for (let j = i + 1; share > 0 && j < ordered.length && !ordered[j].tab; j++) {
+          grown += widthOnPage(ordered[j]) - ordered[j].width;
+        }
+        width = Math.max(0, width - shift - grown * share);
       }
       shift += width - run.width;
       moved.set(run, width === run.width ? { ...run, x } : { ...run, x, width, charOffsets: [width] });

@@ -105,7 +105,8 @@ export function isKoreanFaceName(family: string): boolean {
 
 /** Whether `family` is painted from a serif chain. */
 export function isSerifFamily(family: string): boolean {
-  const name = family.toLowerCase();
+  if (SERIF_FONTS_INDEX.has(family.toLowerCase())) return true;
+  const name = (FONT_MAP_INDEX.has(family.toLowerCase()) ? family : stripTypefaceSuffixes(family)).toLowerCase();
   return SERIF_FONTS_INDEX.has(name)
     || (!FONT_MAP_INDEX.has(name) && isKoreanFaceName(family) && KOREAN_SERIF_NAME.test(family));
 }

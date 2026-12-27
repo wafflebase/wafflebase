@@ -1,5 +1,5 @@
 import { describe, it, test, expect } from 'vitest';
-import { FontRegistry, isKoreanCapableFamily, metricTwin, resolveFontFamily, setSubstituteFontLoader, setSymbolFontLoader } from '../../src/view/fonts.js';
+import { FontRegistry, isKoreanCapableFamily, isSerifFamily, metricTwin, resolveFontFamily, setSubstituteFontLoader, setSymbolFontLoader } from '../../src/view/fonts.js';
 import { SYMBOL_FONT } from '../../src/model/symbol-font.js';
 
 describe('symbol fonts', () => {
@@ -283,4 +283,9 @@ describe('isKoreanCapableFamily', () => {
       "'Cambria', 'Caladea', 'Georgia', 'Noto Serif KR', serif",
     );
   });
+});
+
+it('isSerifFamily sees through the suffixes the chain is found by', () => {
+  for (const name of ['HCR Batang Bold', 'BatangChe Bold', 'NanumMyeongjo Bold']) expect(isSerifFamily(name), name).toBe(true);
+  for (const name of ['HCR Dotum Bold', 'Arial Bold', 'GulimChe Bold']) expect(isSerifFamily(name), name).toBe(false);
 });

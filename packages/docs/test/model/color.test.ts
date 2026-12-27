@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   defaultColorResolver,
   automaticColor,
+  colorOpacity,
   resolveColorAtPosition,
   resolveStoredColor,
   storedColorsEqual,
@@ -322,4 +323,13 @@ describe('resolveColorAtPosition over fills', () => {
     expect(resolveColorAtPosition(undefined, 0, defaultColorResolver, '#111111', ['#000000'])).toBe('#ffffff');
     expect(resolveColorAtPosition(block, 1, defaultColorResolver, '#111111')).toBe('#111111');
   });
+});
+
+it('colorOpacity reads the alpha of every form that is stored', () => {
+  for (const [color, opacity] of [
+    ['#00000080', 128 / 255], ['000000ff', 1], ['#000000', 1], ['rgba(0, 0, 0, 0.5)', 0.5], ['rgba(0,0,0,50%)', 0.5],
+    ['rgb(1, 2, 3)', 1], ['rgba(0,0,0,7)', 1], ['junk', 1], [undefined, 1],
+  ] as const) {
+    expect(colorOpacity(color), String(color)).toBeCloseTo(opacity, 5);
+  }
 });

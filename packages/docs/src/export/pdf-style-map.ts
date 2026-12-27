@@ -1,6 +1,7 @@
+import { rgb, type RGB } from 'pdf-lib';
 import type { InlineStyle } from '../model/types.js';
 import type { StoredColor } from '../model/color.js';
-import { automaticColor, defaultColorResolver, resolveStoredColor, toRgbHexColor } from '../model/color.js';
+import { automaticColor, colorOpacity, defaultColorResolver, resolveStoredColor, toRgbHexColor } from '../model/color.js';
 import { customFontKey, type PdfFontKey } from './pdf-fonts.js';
 import { isSerifFamily } from '../view/fonts.js';
 
@@ -157,6 +158,13 @@ export function styleColor(hex: StoredColor | undefined): { r: number; g: number
     g: ((n >> 8) & 0xff) / 255,
     b: (n & 0xff) / 255,
   };
+}
+
+/** `drawRectangle` options for a fill; see-through ones let what is under them show. */
+export function fillOptions(fill: StoredColor | undefined): { color: RGB; opacity?: number } {
+  const { r, g, b } = styleColor(fill);
+  const opacity = colorOpacity(defaultColorResolver(fill));
+  return { color: rgb(r, g, b), ...(opacity < 1 && { opacity }) };
 }
 
 /** The color of text over `fills`, nearest first; without its own, black or what `automaticColor` makes of it. */

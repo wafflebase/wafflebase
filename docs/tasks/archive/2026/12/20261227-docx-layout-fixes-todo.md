@@ -19,18 +19,32 @@ files are visibly broken, 9 of them outside those 37.
 - [x] Found after the merge: a picture's crop (`a:srcRect`) was ignored, so
       cropped pictures came out squeezed (4)
 
+## Second round, in the same PR
+
+- [x] Headers and footers of the first and of even pages
+- [x] Tab stops, leaders, default stops, size of the paragraph mark
+- [x] Table styles, repeated header rows, exact row heights, row splitting
+- [x] Pictures over and behind the text, columns that go over a page
+- [x] Review comments on the first round
+- [x] Found while going through what still differed: top and bottom margins of
+      a section, empty paragraphs that only end one, place of floating tables
+
 ## Result
 
-69 of 89 files match Word's page count, up from 52; the page counts are off by
-21 pages in total, down from 48. Three files got a page longer:
+77 of 89 files match Word's page count, up from 52; the page counts are off by
+12 pages in total, down from 48. The other 12, each off by one page:
 
-- en-0001ce58b20a: its first-page header is shown on every page
-- ko-06519d92aeef: the empty last paragraph no longer fits a full page
-- ko-101122b84aba: pictures Word draws behind the text take room of their own
+- Text beside a floating table or text box has no place in the model:
+  ko-101122b84aba (one page longer than before this work), en-000cf39c346c
+- Word stored counts that the fonts named in the file do not give. The likely
+  reason is a machine without them, which the file cannot tell:
+  ko-0b3e5fee96f9, ko-076e43a2a9a9
+- A page is over- or underfull by one to three lines, cause not found:
+  en-000308bc296a, en-000407cd6c79, en-000c2f182dad, ko-0b6dafc666a8,
+  ko-036150fbc3d8, ko-0f54a0dfe924, ko-107500a82f34, en-0008ea8f8d8e
 
-## Left for later, each needs a model change of its own
+## Left for later
 
-- Objects that float over the text, columns longer than a page, tab stops
-- A header or footer of its own for the first page
-- Conditional table formats (`w:tblStylePr`), repeated header rows, rows of an
-  exact height that cut off their content
+- Text that runs beside tables, pictures and boxes
+- A first page of its own for later sections; pages of different sizes
+- `w:tblCellSpacing`, bar tabs

@@ -1,10 +1,11 @@
 import { drawCropped } from '../model/image-crop.js';
 import { CanvasTextMeasurer } from './canvas-measurer.js';
-import { layoutForPage } from './header-footer-layout.js';
+import type { RegionSide } from '../model/page-regions.js';
+import { layoutForPage, type regionOnPage } from './header-footer-layout.js';
 import type { TextMeasurer } from './measurer.js';
 import { isMarkerCollapsed, listMarkerText, listMarkerX } from '../model/list-geometry.js';
 import type { PaginatedLayout, LayoutPage } from './pagination.js';
-import { getPageYOffset, getPageXOffset, getHeaderYStart, getFooterYStart, getTableOriginYForPageLine } from './pagination.js';
+import { getPageYOffset, getPageXOffset, getHeaderYStart, getFooterYStart, getTableOriginYForPageLine, pageMargins } from './pagination.js';
 import type { EditContext } from '../model/document.js';
 import type { DocumentLayout, LayoutBlock, LayoutRun } from './layout.js';
 import { computeListCounters } from './layout.js';
@@ -16,6 +17,7 @@ import { automaticColor } from '../model/color.js';
 import { computeTableRangeForPageLine, tableBandsBefore, tableExtentOnPage, type TableBand } from './table-geometry.js';
 import type { LineRect } from './selection.js';
 import { getOrLoadImage } from './image-cache.js';
+import { floatsInRegion, floatsOnPage, type PlacedFloat } from './floats.js';
 import {
   drawImageSelection,
   drawResizeHud,
@@ -26,6 +28,7 @@ import {
   renderRun as paintRenderRun,
   renderListMarker as paintRenderListMarker,
   drawInlineRunBackgroundsForPage,
+  paintFloats,
 } from './paint-layout.js';
 
 /**
@@ -92,6 +95,15 @@ export function collectTableRenderRanges(
   pages: LayoutPage[] = [page],
 ): TableRenderRange[] {
   const ranges: TableRenderRange[] = [];
+  // Rows shown again: a pass of their own over the first rows of their table.
+  for (const { blockIndex, count, y } of page.repeatedRows ?? []) {
+    const layoutBlock = layout.blocks[blockIndex];
+    if (!layoutBlock?.layoutTable || !layoutBlock.block.tableData) continue;
+    ranges.push({
+      layoutBlock, tableX: pageX + margins.left, tableOriginY: pageY + y,
+      pageStartRow: 0, renderStartRow: 0, endRowIndex: count, earlier: [],
+    });
+  }
   for (let plIndex = 0; plIndex < page.lines.length; plIndex++) {
     if (!shouldStartTableRender(page, plIndex)) continue;
     const pl = page.lines[plIndex];
@@ -243,9 +255,8 @@ export class DocCanvas {
     searchLineRects?: Array<Array<{ x: number; y: number; width: number; height: number }>>,
     activeSearchIndex?: number,
     scaleFactor: number = 1,
-    headerLayout?: DocumentLayout | null,
-    footerLayout?: DocumentLayout | null,
-    headerFooter?: { header?: { marginFromEdge: number }; footer?: { marginFromEdge: number } },
+    /** The header or footer a page shows. */
+    regionAt?: (side: RegionSide, pageIndex: number) => ReturnType<typeof regionOnPage>,
     editContext?: EditContext,
     headerCursor?: { x: number; y: number; height: number; visible: boolean; color?: string },
     footerCursor?: { x: number; y: number; height: number; visible: boolean; color?: string },
@@ -290,7 +301,6 @@ export class DocCanvas {
     this.ctx.fillRect(0, 0, logicalWidth, logicalHeight);
 
     const pageX = getPageXOffset(paginatedLayout, canvasWidth);
-    const { margins } = paginatedLayout.pageSetup;
 
     // Canvas is viewport-sized. Translate by -scrollY so that absolute
     // document coordinates map into the visible canvas area.
@@ -319,6 +329,31 @@ export class DocCanvas {
       this.ctx.fillRect(pageX, pageY, page.width, page.height);
       this.ctx.restore();
 
+      const floats = layout ? floatsOnPage(page, layout.blocks) : [];
+      // They may lie in the margins, so the clip of the text is not theirs.
+      const paintLayer = (own: PlacedFloat[], behind: boolean, dimmed = false) => {
+        if (own.length === 0) return;
+        this.ctx.save();
+        if (dimmed) this.ctx.globalAlpha = Theme.headerFooterDimAlpha;
+        this.ctx.beginPath();
+        this.ctx.rect(pageX, pageY, page.width, page.height);
+        this.ctx.clip();
+        paintFloats(this.ctx, own, behind, pageX, pageY, { requestRender: this.requestRender ?? undefined, skip: dragImageRun });
+        this.ctx.restore();
+      };
+      const bodyDimmed = editContext === 'header' || editContext === 'footer';
+      const margins = pageMargins(paginatedLayout, page.pageIndex);
+      const header = regionAt?.('header', page.pageIndex);
+      const footer = regionAt?.('footer', page.pageIndex);
+      const region = (hf: DocumentLayout, top: number) => floatsInRegion(hf.blocks, margins.left, top - pageY, 0);
+      const headerFloats = header
+        ? region(header.layout, getHeaderYStart(paginatedLayout, page.pageIndex, header.marginFromEdge)) : [];
+      const footerFloats = footer
+        ? region(footer.layout, getFooterYStart(paginatedLayout, page.pageIndex, footer.layout.totalHeight, footer.marginFromEdge)) : [];
+      const regionFloats = [...headerFloats, ...footerFloats];
+      paintLayer(regionFloats, true);
+      paintLayer(floats, true, bodyDimmed);
+
       // Content area dimensions
       const contentX = pageX + margins.left;
       const contentY = pageY + margins.top;
@@ -326,16 +361,16 @@ export class DocCanvas {
       const contentHeight = page.height - margins.top - margins.bottom;
 
       // Draw header
-      if (headerLayout && headerFooter?.header) {
-        const hfMargin = headerFooter.header.marginFromEdge;
+      if (header) {
+        const { layout: headerLayout, marginFromEdge: hfMargin } = header;
         const headerY = getHeaderYStart(paginatedLayout, page.pageIndex, hfMargin);
-        // These margins already make room for the header (`pushBodyMargins`),
+        // These margins already make room for the header (`pushPageMargins`),
         // so this cuts only one too tall for the page.
         const headerClipHeight = Math.max(0, margins.top - hfMargin);
 
         this.ctx.save();
         this.ctx.beginPath();
-        const right = visibleRight(contentX, contentWidth, headerLayout.blocks);
+        const right = Math.min(pageX + page.width, visibleRight(contentX, contentWidth, headerLayout.blocks));
         this.ctx.rect(pageX, pageY + hfMargin, right - pageX, headerClipHeight);
         this.ctx.clip();
 
@@ -375,8 +410,8 @@ export class DocCanvas {
       }
 
       // Draw footer
-      if (footerLayout && headerFooter?.footer) {
-        const fMargin = headerFooter.footer.marginFromEdge;
+      if (footer) {
+        const { layout: footerLayout, marginFromEdge: fMargin } = footer;
         const footerTotalH = footerLayout.totalHeight;
         const footerY = getFooterYStart(paginatedLayout, page.pageIndex, footerTotalH, fMargin);
         const footerClipY = pageY + page.height - margins.bottom;
@@ -384,7 +419,7 @@ export class DocCanvas {
 
         this.ctx.save();
         this.ctx.beginPath();
-        const right = visibleRight(contentX, contentWidth, footerLayout.blocks);
+        const right = Math.min(pageX + page.width, visibleRight(contentX, contentWidth, footerLayout.blocks));
         this.ctx.rect(pageX, footerClipY, right - pageX, footerClipHeight);
         this.ctx.clip();
 
@@ -423,11 +458,13 @@ export class DocCanvas {
         }
       }
 
+      paintLayer(regionFloats, false);
+
       const tableRanges = layout
         ? collectTableRenderRanges(page, layout, pageX, pageY, margins, paginatedLayout.pages)
         : [];
       const shown = new Set(page.lines.map((pl) => layout?.blocks[pl.blockIndex]).filter((b) => b !== undefined));
-      const bodyWidth = visibleRight(contentX, contentWidth, shown) - pageX;
+      const bodyWidth = Math.min(page.width, visibleRight(contentX, contentWidth, shown) - pageX);
 
       // Clip to the content's height, and to its width on the right.
       this.ctx.save();
@@ -537,6 +574,16 @@ export class DocCanvas {
             this.ctx.fillRect(rect.x, rect.y, rect.width, rect.height);
           }
         }
+      }
+
+      for (const { blockIndex, count, y, height } of page.repeatedRows ?? []) {
+        const lb = layout?.blocks[blockIndex];
+        if (!lb?.layoutTable || !lb.block.tableData) continue;
+        renderTableContent(
+          this.ctx, lb.block.tableData, lb.layoutTable, pageX + margins.left, pageY + y,
+          0, count, 0, this.requestRender ?? undefined, dragImageRun, undefined, focused,
+          undefined, undefined, undefined, [], { top: 0, bottom: height },
+        );
       }
 
       // Draw text. Iterate via index rather than for-of so the table
@@ -652,7 +699,7 @@ export class DocCanvas {
           // Overlap is tested in layout coordinates; only the fill
           // rounds, matching how `renderRun` places the image itself.
           // See `imageIntersectsSelection`.
-          if (run.inline.style.image && selectionRects) {
+          if (run.inline.style.image && !run.floating && selectionRects) {
             const drawH = run.imageHeight ?? pl.line.height;
             const box = {
               x: pageX + pl.x + run.x,
@@ -692,6 +739,7 @@ export class DocCanvas {
       }
 
       this.ctx.restore();
+      paintLayer(floats, false, bodyDimmed);
 
       // Draw peer cursors on this page (after clip restore so labels aren't clipped)
       if (peerCursors) {

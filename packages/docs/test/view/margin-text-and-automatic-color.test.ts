@@ -55,7 +55,7 @@ function paint(body: Block[], header?: Block[]): Drawn[] {
   new DocCanvas(canvas, false, measurer).render(
     paginateLayout(layout, DEFAULT_PAGE_SETUP), 0, WIDTH, 1e6, undefined, undefined, true,
     undefined, undefined, layout, undefined, undefined, 1,
-    header ? lay(header) : null, null, { header: { marginFromEdge: 48 } },
+    (side) => (header && side === 'header' ? { layout: lay(header), marginFromEdge: 48 } : undefined),
   );
   return drawn;
 }
@@ -116,6 +116,11 @@ describe('text left of the margin', () => {
     expect(wide.x + wide.w).toBeGreaterThan(edge);
   });
 
+  it('shows nothing past the paper', () => {
+    const [clip] = find(paint([para('b', {}, { marginRight: -500 })]), 'b').clips;
+    expect(clip.x + clip.w).toBe(WIDTH);
+  });
+
   it('is where a click lands', () => {
     const block = para('outdented', {}, { textIndent: -30 });
     const layout = lay([block]);
@@ -153,6 +158,7 @@ describe('automatic text color', () => {
     const blocks = [
       tableWith([para('auto'), para('black', { color: '#000000' }), tableWith([para('nested')])], '#000000'),
       para('shaded', { backgroundColor: '#000000' }), para('plain'),
+      tableWith([para('veiled', { backgroundColor: 'rgba(255, 255, 255, 0.25)' })], '#000000'),
     ];
     const pdf = await PDFDocument.create();
     pdf.registerFontkit(fontkit);
@@ -164,11 +170,14 @@ describe('automatic text color', () => {
     const { pages } = paginateLayout(layout, DEFAULT_PAGE_SETUP);
     const page = pdf.addPage([612, 792]);
     const color: Record<string, unknown> = {};
-    vi.spyOn(page, 'drawText').mockImplementation((t, o) => { color[t] = (o!.color as { red: number }).red; });
+    const rects = vi.spyOn(page, 'drawRectangle');
+    vi.spyOn(page, 'drawText').mockImplementation((t, o) => { color[t] = Object.values(o!.color!).slice(1).join(); });
     PdfPainter.paintPage(page, pages[0], DEFAULT_PAGE_SETUP, fonts, {
       doc: { blocks }, imageMap: new Map(), layoutBlocks: layout.blocks, pages,
     });
-    expect(color).toEqual({ auto: 1, black: 0, nested: 1, shaded: 1, plain: 0 });
+    const [white, black] = ['1,1,1', '0,0,0'];
+    expect(color).toEqual({ auto: white, black, nested: white, shaded: white, plain: black, veiled: white });
+    expect(rects.mock.calls.map(([o]) => o!.opacity).filter((o) => o !== undefined)).toEqual([0.25]);
   });
 });
 

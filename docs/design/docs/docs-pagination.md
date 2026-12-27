@@ -177,6 +177,9 @@ a phone". Otherwise:
      `currentY = 0`. `BlockStyle.widowControl`, `keepLines` and `keepNext` move
      this break up so that lines kept together share a page. Only the DOCX
      import sets them; without them a page may end after any line.
+   - A block with `pageTop` and `pageBottom` gives the page it starts, or else
+     the next one, its margins, up to the next block that has them. Values that
+     would leave the text less than a quarter of the page are ignored.
    - Assign `PageLine.y = margins.top + currentY`.
    - Advance `currentY += line.height`.
    - Apply block `marginBottom` after last line of a block.

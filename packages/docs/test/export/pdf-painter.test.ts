@@ -19,7 +19,7 @@ import {
   generateBlockId,
   getEffectiveDimensions,
 } from '../../src/model/types.js';
-import type { Document, InlineStyle } from '../../src/model/types.js';
+import type { Block, Document, InlineStyle } from '../../src/model/types.js';
 
 if (typeof Blob.prototype.arrayBuffer !== 'function') {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -735,6 +735,31 @@ describe('PdfPainter merged-cell line over a row break', () => {
       m.blocks[0].inlines[0].style = { fontSize: 300 };
     };
     expect(await timesPainted(28, { rowLines: 12, cantSplit: true, setup: tall })).toBe(2);
+  });
+
+  it('draws the leader and the underline of a tab over its width', async () => {
+    const block: Block = {
+      id: 'tab', type: 'paragraph', inlines: [{ text: 'a\tb', style: { fontSize: 7.5, underline: true } }],
+      style: { ...DEFAULT_BLOCK_STYLE, wordTabs: true, tabStops: [{ pos: 100, align: 'left', leader: 'dot' }] },
+    };
+    const { layout } = computeLayout([block], stubMeasurer(10), 400);
+    const pagination = paginateLayout(layout, DEFAULT_PAGE_SETUP);
+    const pdf = await PDFDocument.create();
+    pdf.registerFontkit(fontkit);
+    const fonts = await PdfPainter.embedAllFonts(pdf, fontsForTest(), {
+      needsKR: false, needsKRSerif: false, needsLatinSerif: false, needsBold: false, needsItalic: false, customFamilies: new Map(),
+    });
+    const page = pdf.addPage([600, 800]);
+    const drawText = vi.spyOn(page, 'drawText').mockImplementation(() => {});
+    const drawLine = vi.spyOn(page, 'drawLine').mockImplementation(() => {});
+    PdfPainter.paintPage(page, pagination.pages[0], pagination.pageSetup, fonts, {
+      doc: { blocks: [block] }, imageMap: new Map(), layoutBlocks: layout.blocks,
+    });
+    const texts = drawText.mock.calls.map(([text]) => text);
+    expect(texts).toHaveLength(3);
+    expect(texts[1]).toMatch(/^\.{10,}$/);
+    const { start, end } = drawLine.mock.calls[1][0];
+    expect(end.x - start.x).toBeCloseTo(90 * 0.75);
   });
 
   it('closes every graphics state it opens, for text, marker and nested table', async () => {

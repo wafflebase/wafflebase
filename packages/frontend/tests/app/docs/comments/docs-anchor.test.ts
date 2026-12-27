@@ -43,6 +43,16 @@ describe('docPositionToTreePath', () => {
     expect(docPositionToTreePath(d, { blockId: 'b1', offset: 0 })).toEqual([0, 0, 0]);
   });
 
+  it('finds the headers and footers of other pages behind the body', () => {
+    const region = (id: string) => ({ blocks: [block(id, 'x')], marginFromEdge: 48 });
+    const d: Document = {
+      ...doc(block('b1', 'hello')),
+      header: region('h'), footer: region('f'), firstHeader: region('fh'), evenFooter: region('ef'),
+    };
+    const paths = ['h', 'b1', 'f', 'fh', 'ef'].map((blockId) => docPositionToTreePath(d, { blockId, offset: 0 }));
+    expect(paths).toEqual([[0, 0, 0, 0], [1, 0, 0], [2, 0, 0, 0], [3, 0, 0, 0], [4, 0, 0, 0]]);
+  });
+
   it('second block resolves to [1, ...]', () => {
     const d = doc(block('b1', 'hello'), block('b2', 'world'));
     expect(docPositionToTreePath(d, { blockId: 'b2', offset: 3 })).toEqual([1, 0, 3]);

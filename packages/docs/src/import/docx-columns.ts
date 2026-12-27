@@ -1,11 +1,13 @@
 /**
  * Multi-column sections for the DOCX import. The model lays text out in one
- * column, so a section that fits a page becomes a borderless one-row table
- * with a cell per column. What does not fit is flattened into one column.
+ * column, so a section becomes a borderless one-row table for each page it
+ * takes, with a cell per column. Where a page ends is estimated. What cannot
+ * be split so is flattened into one column.
  */
 import type { Block } from '../model/types.js';
 import { MAX_TABLE_NESTING_DEPTH } from '../model/table-nesting.js';
-import { estimateBlocks, estimateHeight } from './docx-estimate.js';
+import { estimateHeight } from './docx-estimate.js';
+import type { DocxFloats } from './docx-floating.js';
 import { layoutRow, nestTables } from './docx-nested-tables.js';
 import { isColumnBreak, pageBreakBlock } from './docx-page-breaks.js';
 import { childElements, childNamed, childVal, intOr, isOn, W, wAttr } from './docx-xml.js';
@@ -17,6 +19,8 @@ const MAX_COLUMNS = 45;
 const SAFE_FILL = 0.9;
 /** The same where the file itself says that the columns are on one page. */
 const TRUSTED_FILL = 1.25;
+/** Share of a page that columns longer than it need to start on it. */
+const MIN_ROOM = 0.15;
 
 interface Columns {
   /** Column widths in px, and the gap after each but the last. */
@@ -54,10 +58,11 @@ function contentBox(sectPr: Element): { width: number; height: number } {
 function readColumns(sectPr: Element): Columns | undefined {
   const cols = childNamed(sectPr, 'cols');
   const own = childElements(cols).filter((el) => el.localName === 'col');
-  const count = intOr(wAttr(cols, 'num'), own.length);
-  if (count < 2 || count > MAX_COLUMNS) return undefined;
   const equal = !['0', 'false', 'off'].includes(wAttr(cols, 'equalWidth') ?? '');
-  if (!equal && own.length === count && own.every((col) => px(col, 'w') > 0)) {
+  // Columns of their own widths are counted; `w:num` is for equal ones.
+  const count = !equal && own.length > 0 ? own.length : intOr(wAttr(cols, 'num'), own.length);
+  if (count < 2 || count > MAX_COLUMNS) return undefined;
+  if (!equal && own.length > 0 && own.every((col) => px(col, 'w') > 0)) {
     return { widths: own.map((col) => px(col, 'w')), gaps: own.slice(0, -1).map((col) => px(col, 'space')) };
   }
   const gap = twipsToPx(Math.max(0, intOr(wAttr(cols, 'space'), 720)));
@@ -82,29 +87,36 @@ const startsPage = (el: Element) =>
 
 /** The sections of a body, from its block elements in document order. */
 export function readSections(elements: Element[]): DocxSection[] {
-  const found: Pick<DocxSection, 'sectPr' | 'elements' | 'columnEnds'>[] = [];
+  const found: (Pick<DocxSection, 'sectPr' | 'elements' | 'columnEnds' | 'columns'> & { counted: number; breaks: number })[] = [];
   let open: Element[] = [];
   for (const el of elements) {
     open.push(el);
     const sectPr = endedSection(el);
     if (!sectPr) continue;
     const last = found[found.length - 1];
-    const columns = last && childVal(sectPr, 'type') === 'nextColumn' ? readColumns(sectPr) : undefined;
-    if (columns && columns.widths.length === readColumns(last.sectPr)?.widths.length) {
+    const columns = readColumns(sectPr);
+    if (last?.columns && columns && childVal(sectPr, 'type') === 'nextColumn' && columns.widths.length === last.columns.widths.length) {
       last.columnEnds.add(last.elements[last.elements.length - 1]);
-      last.elements.push(...open);
-    } else found.push({ sectPr, elements: open, columnEnds: new Set() });
+      for (; last.counted < last.elements.length; last.counted++) if (hasBreak(last.elements[last.counted], 'column')) last.breaks++;
+      // The columns from here on, and the gap in front of them, are of this section.
+      const from = last.breaks + last.columnEnds.size;
+      const joined = (first: number[], then: number[], at: number) => first.map((value, i) => (i < at ? value : then[i]));
+      last.columns = {
+        widths: joined(last.columns.widths, columns.widths, from),
+        gaps: joined(last.columns.gaps, columns.gaps, from - 1),
+      };
+      for (const member of open) last.elements.push(member);
+    } else found.push({ sectPr, elements: open, columnEnds: new Set(), columns, counted: 0, breaks: 0 });
     open = [];
   }
   const pagesKnown = elements.some((el) => has(el, 'lastRenderedPageBreak'));
-  return found.map((section, i) => {
+  return found.map(({ counted: _, breaks: __, ...section }, i) => {
     const next = found[i + 1];
     // Word also marks a column break, and the first paragraph for its own page.
     const crossesPage = section.elements.slice(1).some((el) => startsPage(el) && !hasBreak(el, 'column'))
       || hasBreak(section.elements[0], 'page');
     return {
       ...section,
-      columns: readColumns(section.sectPr),
       balanced: !!next && childVal(next.sectPr, 'type') === 'continuous',
       knownOnePage: pagesKnown && !crossesPage,
       crossesPage,
@@ -136,6 +148,8 @@ export function hasSpanningBox(pEl: Element, { widths }: Columns): boolean {
   });
 }
 
+const isBreak = (block: Block) => block.type === 'page-break';
+
 /** Split where each column in turn is full at `height`; more than `count` if too low. */
 function fill(blocks: Block[], heights: number[], height: number): Block[][] {
   const out: Block[][] = [[]];
@@ -151,8 +165,79 @@ function fill(blocks: Block[], heights: number[], height: number): Block[][] {
   return out;
 }
 
+/** Height of a block in a column. The size of a table is still a share of the document's text. */
+function heightIn(block: Block, width: number, contentWidth: number): number {
+  const share = block.tableData?.columnWidths.reduce((a, b) => a + b, 0) ?? 0;
+  return estimateHeight(block, share > 0 ? Math.min(contentWidth, width / share) : width);
+}
+
+const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
+
+/**
+ * The content per column of each page the section takes, or nothing when a
+ * block is too tall for a column. `room` is what the first page has left.
+ */
+function splitPages(
+  blocks: Block[], section: DocxSection, { widths }: Columns, contentWidth: number, room: number,
+): Block[][][] | undefined {
+  const page = contentBox(section.sectPr).height;
+  const height = new Map<Block, number>();
+  for (const block of blocks) {
+    const h = isBreak(block) ? 0 : heightIn(block, Math.min(...widths), contentWidth);
+    if (h > page * TRUSTED_FILL) return undefined;
+    height.set(block, h);
+  }
+
+  const limit = () => (pages.length === 1 ? Math.min(room, page * SAFE_FILL) : page * SAFE_FILL);
+  let open: Block[][] = [[]];
+  const pages = [open];
+  let used = 0;
+  // Whether nothing but the height of the columns split the page.
+  let filled = true;
+  const next = (newPage: boolean) => {
+    used = 0;
+    if (!newPage && open.length < widths.length) {
+      open.push([]);
+      return;
+    }
+    open = [[]];
+    filled = true;
+    pages.push(open);
+  };
+  for (const block of blocks) {
+    if (isBreak(block)) {
+      next(!isColumnBreak(block));
+      if (isColumnBreak(block)) filled = false;
+      continue;
+    }
+    const h = height.get(block)!;
+    if (used > 0 && used + h > limit()) next(false);
+    open[open.length - 1].push(block);
+    used += h;
+  }
+  if (filled && section.balanced) {
+    const last = open.flat();
+    const even = evenedOut(last, last.map((block) => height.get(block)!), widths.length, limit());
+    if (even.length <= widths.length) pages[pages.length - 1] = even;
+  }
+  const kept = pages.filter((parts) => parts.some((part) => part.length > 0));
+  for (const parts of kept) while (parts.length < widths.length) parts.push([]);
+  return kept;
+}
+
+/** The content in columns as low as hold everything, `high` at most. */
+function evenedOut(blocks: Block[], heights: number[], count: number, high: number): Block[][] {
+  let low = 0;
+  while (high - low > 1) {
+    const mid = (low + high) / 2;
+    if (fill(blocks, heights, mid).length <= count) high = mid;
+    else low = mid;
+  }
+  return fill(blocks, heights, high);
+}
+
 /** The content per column, or nothing when it may not fit one page. */
-function splitColumns(blocks: Block[], section: DocxSection, columns: Columns): Block[][] | undefined {
+function splitColumns(blocks: Block[], section: DocxSection, columns: Columns, contentWidth: number): Block[][] | undefined {
   const { widths } = columns;
   const page = contentBox(section.sectPr).height;
   const parts: Block[][] = [[]];
@@ -163,23 +248,18 @@ function splitColumns(blocks: Block[], section: DocxSection, columns: Columns): 
   if (parts.length > widths.length) return undefined;
   if (parts.length > 1) {
     while (parts.length < widths.length) parts.push([]);
-    return parts.every((part, i) => estimateBlocks(part, widths[i]) <= page * TRUSTED_FILL) ? parts : undefined;
+    const fits = (part: Block[], i: number) =>
+      sum(part.map((block) => heightIn(block, widths[i], contentWidth))) <= page * TRUSTED_FILL;
+    return parts.every(fits) ? parts : undefined;
   }
-  const heights = blocks.map((block) => estimateHeight(block, Math.min(...widths)));
+  const heights = blocks.map((block) => heightIn(block, Math.min(...widths), contentWidth));
   const limit = page * (section.knownOnePage ? TRUSTED_FILL : SAFE_FILL);
-  // The lowest height at which the columns hold everything.
-  let low = 0;
-  let high = limit;
-  if (fill(blocks, heights, high).length > widths.length || heights.some((h) => h > limit)) return undefined;
-  while (high - low > 1) {
-    const mid = (low + high) / 2;
-    if (fill(blocks, heights, mid).length <= widths.length) high = mid;
-    else low = mid;
-  }
+  if (fill(blocks, heights, limit).length > widths.length || heights.some((h) => h > limit)) return undefined;
+  const even = evenedOut(blocks, heights, widths.length, limit);
+  if (section.balanced) return even;
   // Only a continuous break evens the columns out; else each is filled in turn.
-  const out = fill(blocks, heights, section.balanced ? high : Math.max(high, page * SAFE_FILL));
-  while (out.length < widths.length) out.push([]);
-  return out;
+  const inTurn = fill(blocks, heights, page * SAFE_FILL);
+  return inTurn.length <= widths.length ? inTurn : even;
 }
 
 /** The blocks of a section left as one column, where a column break has no column to go to. */
@@ -190,9 +270,14 @@ export function flattened(blocks: Block[], section: DocxSection | undefined): Bl
 }
 
 function nesting(blocks: Block[]): number {
-  return Math.max(0, ...blocks.map((block) => (block.tableData
-    ? 1 + Math.max(0, ...block.tableData.rows.flatMap((row) => row.cells.map((cell) => nesting(cell.blocks))))
-    : 0)));
+  // Not by spreading: a section has more blocks than a call takes arguments.
+  let deepest = 0;
+  for (const { tableData } of blocks) {
+    for (const row of tableData?.rows ?? []) {
+      for (const cell of row.cells) deepest = Math.max(deepest, 1 + nesting(cell.blocks));
+    }
+  }
+  return deepest;
 }
 
 const isBlank = (block: Block) => !block.tableData && block.inlines.every((inline) => inline.text.trim() === '');
@@ -209,39 +294,74 @@ export function columnTable(
   contentWidth: number,
   spanning: ReadonlySet<Block>,
   isLabelled: (block: Block) => boolean,
-  finish: (cell: Block[], isFirst: boolean) => void,
+  finish: (cell: Block[], atPageTop: boolean, left: number) => void,
+  floats: DocxFloats | undefined,
+  /** Estimated height of what is above the section on its page. */
+  above: number,
 ): Block[] | undefined {
   const { columns } = section;
-  if (!columns || section.crossesPage) return undefined;
+  if (!columns) return undefined;
   const flow = blocks.filter((block) => !spanning.has(block));
-  if (flow.some((block) => block.type === 'page-break' && !isColumnBreak(block))) return undefined;
   if (nesting(flow) + 1 >= MAX_TABLE_NESTING_DEPTH) return undefined;
-  if (flow.every((block) => isColumnBreak(block) || (isBlank(block) && !isLabelled(block)))) return undefined;
-  const parts = splitColumns(flow, section, columns);
-  if (!parts) return undefined;
+  if (flow.every((block) => isBreak(block) || (isBlank(block) && !isLabelled(block)))) return undefined;
+  const onePage = section.crossesPage || flow.some((block) => isBreak(block) && !isColumnBreak(block))
+    ? undefined : splitColumns(flow, section, columns, contentWidth);
+  const room = contentBox(section.sectPr).height - above;
+  // With too little left of the page, the columns start on the next one.
+  const onNextPage = !onePage && room < contentBox(section.sectPr).height * MIN_ROOM;
+  const pages = onePage ? [onePage]
+    : splitPages(flow, section, columns, contentWidth, onNextPage ? Infinity : room);
+  if (!pages) return undefined;
 
-  // A box hangs on a paragraph: on the first one it is above the columns.
-  const first = blocks.findIndex((block) => !spanning.has(block) && !(isBlank(block) && !isLabelled(block)));
-  const above = blocks.filter((block, i) => spanning.has(block) && i < first);
-  const below = blocks.filter((block, i) => spanning.has(block) && i > first);
-  if (above.length > 0) {
-    // The blank lines that made room for it have nothing to clear any more.
-    for (const part of parts) {
-      while (part.length > 1 && isBlank(part[0]) && !isLabelled(part[0])) part.shift();
+  const at = new Map(blocks.map((block, i) => [block, i]));
+  const starts = pages.map((parts, i) => (i === 0 ? 0 : at.get(parts.flat()[0])!));
+  const out: Block[] = [];
+  const addBoxes = (boxes: Block[]) => {
+    for (const block of floats?.acrossColumns(boxes) ?? boxes) out.push(block);
+  };
+  pages.forEach((parts, i) => {
+    if (i > 0 || onNextPage) out.push(pageBreakBlock());
+    const own = blocks.slice(starts[i], starts[i + 1]).filter((block) => !isBreak(block));
+    // A box hangs on a paragraph: on the first one it is above the columns.
+    const first = own.findIndex((block) => !spanning.has(block) && !(isBlank(block) && !isLabelled(block)));
+    const boxes = own.filter((block) => spanning.has(block));
+    const over = own.slice(0, Math.max(first, 0)).filter((block) => spanning.has(block));
+    const under = boxes.slice(over.length);
+    if (over.length > 0) {
+      // The blank lines that made room for it have nothing to clear any more,
+      // nor has the distance a table floats at.
+      for (const part of parts) {
+        while (part.length > 1 && isBlank(part[0]) && !isLabelled(part[0])) part.shift();
+        if (part.length > 0) floats?.keepInPlace(part[0]);
+      }
     }
-  }
+    const atPageTop = over.length === 0 && (i > 0 || onNextPage || above === 0);
+    addBoxes(over);
+    out.push(row(parts, columns, contentWidth, (cell, isFirst, left) => finish(cell, isFirst && atPageTop, left)));
+    addBoxes(under);
+  });
+  // A break that ends the section still starts a page.
+  const last = flow[flow.length - 1];
+  if (isBreak(last) && !isColumnBreak(last)) out.push(last);
+  return out;
+}
 
+/** The columns of one page. */
+function row(
+  parts: Block[][], columns: Columns, contentWidth: number,
+  finish: (cell: Block[], isFirst: boolean, left: number) => void,
+): Block {
   const cells: { width: number; blocks: Block[] }[] = [];
   const add = (width: number, content: Block[]) => {
     nestTables(content, contentWidth, width);
-    finish(content, cells.length === 0);
+    finish(content, cells.length === 0, sum(cells.map((cell) => cell.width)));
     cells.push({ width, blocks: content });
   };
   parts.forEach((part, i) => {
     add(columns.widths[i], part);
     if (columns.gaps[i] > 0) add(columns.gaps[i], []);
   });
-  const rest = contentWidth - cells.reduce((sum, cell) => sum + cell.width, 0);
+  const rest = contentWidth - sum(cells.map((cell) => cell.width));
   if (rest > contentWidth * 0.02) add(rest, []);
-  return [...above, layoutRow(cells), ...below];
+  return layoutRow(cells);
 }

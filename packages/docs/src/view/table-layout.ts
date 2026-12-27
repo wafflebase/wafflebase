@@ -9,6 +9,7 @@ import type { ComposingContext, LayoutLine } from './layout.js';
 import { applyAlignment, assignLineHeights, layoutBlock, lineAlignWidth } from './layout.js';
 import { ptToPx, Theme } from './theme.js';
 import type { TextMeasurer } from './measurer.js';
+import { pushContentDown, rowBorderRoom } from './word-rows.js';
 import { cellLinesHeight, cellPaddingY, computeCellLineLayouts, getBlockIndexForLine } from './table-geometry.js';
 
 export interface LayoutTableCell {
@@ -378,6 +379,7 @@ export function computeTableLayout(
   for (let r = 0; r < numRows; r++) {
     const row = rows[r];
     const cellRow: LayoutTableCell[] = [];
+    const borderRoom = wordRows ? rowBorderRoom(tableData, r) : 0;
     for (let c = 0; c < numCols; c++) {
       const cell = row.cells[c];
       const colSpan = cell?.colSpan ?? 1;
@@ -401,7 +403,9 @@ export function computeTableLayout(
         cell?.blocks ?? [], measurer, innerWidth, blockParentMap, composingContext, docStyles, surface,
         spacingCtx, nestingDepth, hwpCells,
       );
+      pushContentDown(lines, borderRoom);
       const cellHeight = cellLinesHeight(lines) + cellPaddingY(cell) * 2;
+      if (wordRows && (cell?.rowSpan ?? 1) > 1) for (const line of lines) line.acrossRows = true;
 
       cellRow.push({ lines, blockBoundaries, width: cellWidth, height: cellHeight, merged: false });
     }
@@ -410,6 +414,9 @@ export function computeTableLayout(
 
   // 4. Compute row heights: max cell height per row
   const rowHeights: number[] = new Array(numRows).fill(0);
+  // Rows of an exact height take nothing from their content.
+  const exactHeights = rows.map((row, r) =>
+    row.exactHeight ? normalizeRowHeight(tableData.rowHeights?.[r]) : undefined);
   // Hangul's and Word's stored heights are floors of their own: merged cells
   // spread only what exceeds them, so apply them before that is worked out.
   if (hwpCells || wordRows) applyStoredRowHeights(tableData, rowHeights);
@@ -424,6 +431,7 @@ export function computeTableLayout(
         rowHeights[r] = Math.max(rowHeights[r], cell.height);
       }
     }
+    if (exactHeights[r] !== undefined) rowHeights[r] = exactHeights[r]!;
   }
 
   // Handle rowSpan > 1: distribute extra height to the last spanned row
@@ -439,8 +447,10 @@ export function computeTableLayout(
         for (let sr = r; sr <= lastRow; sr++) {
           spannedHeight += rowHeights[sr];
         }
-        if (cell.height > spannedHeight) {
-          rowHeights[lastRow] += cell.height - spannedHeight;
+        let growing = lastRow;
+        while (growing >= r && exactHeights[growing] !== undefined) growing--;
+        if (cell.height > spannedHeight && growing >= r) {
+          rowHeights[growing] += cell.height - spannedHeight;
         }
       }
     }
@@ -451,6 +461,7 @@ export function computeTableLayout(
   // Word row only needs it with nothing to measure.
   for (let r = 0; r < numRows; r++) {
     if (wordRows && rowHeights[r] > 0) continue;
+    if (exactHeights[r] !== undefined) continue;
     if (hwpCells && normalizeRowHeight(tableData.rowHeights?.[r]) !== undefined) continue;
     if (rowHeights[r] < MIN_ROW_HEIGHT) {
       rowHeights[r] = MIN_ROW_HEIGHT;
@@ -474,7 +485,8 @@ export function computeTableLayout(
   // intermediate row short, all content may pile into the last spanned
   // row whose height was calculated without that extra load. Simulate
   // the redistribution here and grow the receiving row as needed.
-  for (let r = 0; r < numRows; r++) {
+  // Word's merged cells run through their rows, so step 4 made them fit.
+  for (let r = 0; r < numRows && !wordRows; r++) {
     for (let c = 0; c < numCols; c++) {
       const cell = cells[r][c];
       if (cell.merged) continue;
@@ -506,7 +518,7 @@ export function computeTableLayout(
         // Ensure every receiving row has enough height for the content
         // already assigned to it (not just the last row).
         const needed = yInRow + padding;
-        if (needed > rowHeights[curRow]) {
+        if (needed > rowHeights[curRow] && exactHeights[curRow] === undefined) {
           rowHeights[curRow] = needed;
         }
       }
@@ -762,13 +774,30 @@ function cellLineBoxes(
     const rows = block?.tableData?.rows;
     nested.cells.forEach((cells, r) => {
       const nestedTop = top + nested.rowYOffsets[r];
-      cells.forEach((inner, c) => {
+      // Never split, and lines past its end do not show.
+      if (rows?.[r]?.exactHeight) out.push([nestedTop, nestedTop + nested.rowHeights[r]]);
+      else cells.forEach((inner, c) => {
         if (!inner.merged) cellLineBoxes(inner, rows?.[r]?.cells[c], nestedTop, out);
       });
       const end = nestedTop + nested.rowHeights[r];
       out.push([end, end]);
     });
   });
+}
+
+/** The least height of a row that a page may end after. */
+export function firstRowFragment(layout: LayoutTable, rowIndex: number, tableData?: TableData): number {
+  const boxes: Array<[number, number]> = [];
+  layout.cells[rowIndex]?.forEach((cell, c) => {
+    if (!cell.merged) cellLineBoxes(cell, tableData?.rows[rowIndex]?.cells[c], 0, boxes);
+  });
+  boxes.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  let end = 0;
+  for (const [top, bottom] of boxes) {
+    if (end > 0 && top >= end - 0.01) break;
+    end = Math.max(end, bottom);
+  }
+  return Math.min(layout.rowHeights[rowIndex] ?? 0, end);
 }
 
 /**

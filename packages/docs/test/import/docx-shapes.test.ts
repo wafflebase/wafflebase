@@ -54,14 +54,31 @@ describe('DOCX import: diagrams', () => {
     expect(upload).toHaveBeenCalledTimes(1);
     expect(onImageSkipped).not.toHaveBeenCalled();
     expect(texts).toEqual(['\uFFFC', 'after']);
-    const image = blocks[0].inlines[0].style.image!;
+    const image = blocks[0].inlines.at(-1)!.style.image!;
     expect(image).toMatchObject({ src: 'diagram-1.png', alt: 'Start' });
     expect(image.width).toBeCloseTo(300, -1);
     expect(image.height).toBeCloseTo(60, -1);
-    expect(blocks[0].style.marginLeft).toBeCloseTo(50, -1);
+    // It lies in front of the text, where the shapes were.
+    expect(image.float!.x).toBeCloseTo(50, -1);
+    expect(image.float!.y).toBeCloseTo(10, -1);
     const paths = drawn().filter((c) => c.kind === 'path');
     expect(paths.map((c) => c.kind === 'path' && c.fill?.color)).toEqual(['#4472c4', '#4472c4', '#4472c4']);
     expect(drawn().flatMap((c) => (c.kind === 'text' ? [c.text] : []))).toEqual(['Start']);
+  });
+
+  it('leaves alone what one level picture cannot show', async () => {
+    const pict = '<w:r><w:pict><v:shape xmlns:v="urn:schemas-microsoft-com:vml"><v:imagedata r:id="r1" xmlns:r="x"/></v:shape></w:pict></w:r>';
+    const br = '<w:r><w:br w:type="page"/></w:r>';
+    const turned = anchor(300, 10, 100, 60, shape('rect', xfrm(0, 0, 100, 60, 'rot="5400000"'), FILL, p(t('Turned'))));
+    for (const body of [FLOW + at(300, 10, 100, 60, 'rect', FILL, p(t('x') + pict)), br + FLOW + br, FLOW + turned]) {
+      expect((await load(p(body))).convertImage).not.toHaveBeenCalled();
+    }
+    expect((await load(p(br + FLOW))).convertImage).toHaveBeenCalled();
+  });
+
+  it('has room for a label without a line or fill', async () => {
+    const { blocks } = await load(p(FLOW + at(400, 10, 100, 60, 'rect', '<a:noFill/>', p(t('label')))));
+    expect(blocks[0].inlines.at(-1)!.style.image!.width).toBeCloseTo(450, -1);
   });
 
   it('draws the members of a group where the group puts them, turned', async () => {
@@ -69,13 +86,21 @@ describe('DOCX import: diagrams', () => {
       + `<a:chOff x="0" y="0"/><a:chExt cx="${200 * EMU}" cy="${100 * EMU}"/></a:xfrm></wpg:grpSpPr>${
         shape('rect', xfrm(0, 0, 50, 50))}${shape('ellipse', xfrm(150, 50, 50, 50))}${shape('rect', xfrm(90, 40, 40, 20, 'rot="5400000"'))}</wpg:wgp>`;
     const { blocks, drawn } = await load(p(anchor(0, 0, 400, 200, group)));
-    const image = blocks[0].inlines[0].style.image!;
+    const image = blocks[0].inlines.at(-1)!.style.image!;
     expect([image.width, image.height].map((v) => Math.round(v / 10))).toEqual([40, 20]);
     const turned = drawn().filter((c) => c.kind === 'path')[2];
     const xs = turned.kind === 'path' ? turned.path.flatMap((op) => (op.length > 2 ? [op[1] as number] : [])) : [];
     const all = drawn().flatMap((c) => (c.kind === 'path' ? c.path.flatMap((op) => (op.length > 2 ? [op[1] as number] : [])) : []));
     // 40 x 20 at twice the size and upright: a tenth of the width.
     expect((Math.max(...xs) - Math.min(...xs)) / (Math.max(...all) - Math.min(...all))).toBeCloseTo(0.1, 1);
+  });
+
+  it('gives a diagram with text around it, or too wide for the page, room of its own', async () => {
+    const image = async (body: string) => (await load(body)).blocks[0].inlines.at(-1)!.style.image!;
+    const square = FLOW.split('<a:graphic>').join('<wp:wrapSquare/><a:graphic>');
+    expect((await image(p(square))).float).toBeUndefined();
+    const wide = [0, 1, 2].map((i) => at(i * 400, 0, 350, 100, 'rect')).join('');
+    expect((await image(p(wide))).float).toBeUndefined();
   });
 
   it('draws a diagram on its side of a page break', async () => {

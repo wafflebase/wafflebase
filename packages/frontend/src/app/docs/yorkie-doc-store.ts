@@ -47,6 +47,8 @@ import {
   serializeMarkerAttrs,
   parseBlockStyleAttrs,
   parseCellLayout,
+  parseRowFlags,
+  serializeRowFlags,
   parseMarkerAttrs,
   serializeMarginFromEdgeAttrs,
   parseMarginFromEdgeAttr,
@@ -61,9 +63,16 @@ import {
   parseColumnWidthsAttr,
   MAX_TABLE_NESTING_DEPTH,
   IMAGE_CROP_ATTRS,
+  IMAGE_FLOAT_ATTRS,
   parseCropAttrs,
+  parseFloatAttrs,
   serializeCropAttrs,
+  serializeFloatAttrs,
   sanitizeDocStyles,
+  isRegionKey,
+  regionTreeIndex,
+  regionsOf,
+  type RegionKey,
 } from '@wafflebase/docs';
 import type { YorkieDocsRoot } from '@/types/docs-document';
 import type { DocsPresence } from '@/types/users';
@@ -78,7 +87,7 @@ type DocsPresenceProxy = {
   set(presence: Partial<DocsPresence>, option?: { addToHistory?: boolean }): void;
 };
 
-type DocRegion = 'body' | 'header' | 'footer';
+type DocRegion = 'body' | RegionKey;
 type TreePosRange = ReturnType<YorkieDocsRoot['content']['indexRangeToPosRange']>;
 
 type AnchoredDocPosition = {
@@ -166,7 +175,7 @@ function serializeInlineStyle(style: InlineStyle): Record<string, string> {
     if (style.image.alt !== undefined) {
       attrs['image.alt'] = style.image.alt;
     }
-    Object.assign(attrs, serializeCropAttrs(style.image));
+    Object.assign(attrs, serializeCropAttrs(style.image), serializeFloatAttrs(style.image));
   }
   return attrs;
 }
@@ -200,7 +209,12 @@ function removedInlineStyleAttrs(style: Partial<InlineStyle>): string[] {
   clear('backgroundColor', 'backgroundColor');
   clear('href', 'href');
   clear('pageNumber', 'pageNumber');
-  clear('image', 'image.src', 'image.width', 'image.height', 'image.alt', ...IMAGE_CROP_ATTRS);
+  clear('image', 'image.src', 'image.width', 'image.height', 'image.alt', ...IMAGE_CROP_ATTRS, ...IMAGE_FLOAT_ATTRS);
+  if (style.image) {
+    // An edge no longer cropped, or a picture put back in its line, is written by leaving it out.
+    const kept = { ...serializeCropAttrs(style.image), ...serializeFloatAttrs(style.image) };
+    toRemove.push(...[...IMAGE_CROP_ATTRS, ...IMAGE_FLOAT_ATTRS].filter((attr) => !(attr in kept)));
+  }
   return toRemove;
 }
 
@@ -245,7 +259,7 @@ function parseInlineStyle(attrs: Record<string, string> | undefined): InlineStyl
       if ('image.alt' in attrs) {
         image.alt = attrs['image.alt'];
       }
-      Object.assign(image, parseCropAttrs(attrs));
+      Object.assign(image, parseCropAttrs(attrs), parseFloatAttrs(attrs));
       style.image = image;
     }
   }
@@ -465,7 +479,7 @@ function buildCellNode(cell: TableCell, depth: number): ElementNode {
 function buildRowNode(row: TableRow, depth: number): ElementNode {
   return {
     type: 'row' as const,
-    attributes: row.cantSplit ? { cantSplit: 'true' } : {},
+    attributes: serializeRowFlags(row),
     children: row.cells.map((c) => buildCellNode(c, depth)),
   };
 }
@@ -597,8 +611,7 @@ function treeNodeToRow(node: TreeNode, depth: number): TableRow {
       .map((c) => treeNodeToCell(c, depth)),
   };
   const attrs = (el.attributes ?? {}) as Record<string, string>;
-  if (attrs.cantSplit === 'true') row.cantSplit = true;
-  return row;
+  return Object.assign(row, parseRowFlags(attrs));
 }
 
 function treeNodeToCell(node: TreeNode, depth: number): TableCell {
@@ -708,22 +721,24 @@ function treeNodeToBlock(node: TreeNode, depth = 0): Block {
   return block;
 }
 
+function buildRegionNode(key: RegionKey, region: HeaderFooter): ElementNode {
+  return {
+    type: key,
+    attributes: serializeMarginFromEdge(region.marginFromEdge),
+    children: region.blocks.map((b) => buildBlockNode(b, 0)),
+  };
+}
+
 function treeToDocument(root: TreeNode): Document {
   const el = root as ElementNode;
   const doc: Document = { blocks: [] };
   for (const child of el.children ?? []) {
-    if (child.type === 'header') {
+    if (isRegionKey(child.type)) {
       const attrs = (child as ElementNode).attributes ?? {};
-      doc.header = {
+      doc[child.type] = {
         // Wrapped rather than passed as the callback: `map` supplies the
         // element index as the second argument, which `treeNodeToBlock` reads
         // as the nesting depth.
-        blocks: ((child as ElementNode).children ?? []).map((c) => treeNodeToBlock(c)),
-        marginFromEdge: parseMarginFromEdge(attrs.marginFromEdge),
-      };
-    } else if (child.type === 'footer') {
-      const attrs = (child as ElementNode).attributes ?? {};
-      doc.footer = {
         blocks: ((child as ElementNode).children ?? []).map((c) => treeNodeToBlock(c)),
         marginFromEdge: parseMarginFromEdge(attrs.marginFromEdge),
       };
@@ -1033,12 +1048,9 @@ export class YorkieDocStore implements DocStore {
     const document = this.getDocument();
     const found = this.findBlockRecursive(document.blocks, id);
     if (found) return found;
-    if (document.header) {
-      const hFound = this.findBlockRecursive(document.header.blocks, id);
-      if (hFound) return hFound;
-    }
-    if (document.footer) {
-      return this.findBlockRecursive(document.footer.blocks, id);
+    for (const [, region] of regionsOf(document)) {
+      const inRegion = this.findBlockRecursive(region.blocks, id);
+      if (inRegion) return inRegion;
     }
     return undefined;
   }
@@ -1065,106 +1077,52 @@ export class YorkieDocStore implements DocStore {
   }
 
   setHeader(header: HeaderFooter | undefined): void {
-    const doc = this.getDocument();
-    const hadHeader = !!doc.header;
-
-    // If tree is not initialized yet, fall back to full document write.
-    const root = this.readRoot();
-    const tree = root.content;
-    if (!tree || typeof tree.getRootTreeNode !== 'function') {
-      doc.header = header;
-      this.writeFullDocument(doc);
-      this.cachedDoc = cloneDocument(doc);
-      this.dirty = false;
-      return;
-    }
-
-    // Replacing an existing header rewrites every block under it, so it owes
-    // the same refusal the full write does — the blocks being replaced came
-    // out of `getDocument()`, where a table at the cap lost its rows. Keyed on
-    // the *old* header for the reason `updateBlock` is: the replacement need
-    // not carry the deep table for the write to delete it.
-    if (
-      header &&
-      hadHeader &&
-      hasTableAtNestingCap(doc.header!.blocks, 0) &&
-      this.replacesTruncatedRows([0], 0)
-    ) {
-      warnDeclinedTruncatedRowsWrite('setHeader');
-      return;
-    }
-
-    this.withUpdate((root) => {
-      const tree = root.content;
-
-      if (header) {
-        const node: ElementNode = {
-          type: 'header',
-          attributes: serializeMarginFromEdge(header.marginFromEdge),
-          children: header.blocks.map((b) => buildBlockNode(b, 0)),
-        };
-        if (hadHeader) {
-          tree.editByPath([0], [1], node);
-        } else {
-          tree.editByPath([0], [0], node);
-        }
-      } else if (hadHeader) {
-        tree.editByPath([0], [1]);
-      }
-    });
-
-    doc.header = header;
-    this.cachedDoc = doc;
-    this.dirty = false;
+    this.setRegion('header', header);
   }
 
   setFooter(footer: HeaderFooter | undefined): void {
+    this.setRegion('footer', footer);
+  }
+
+  setRegion(key: RegionKey, region: HeaderFooter | undefined): void {
     const doc = this.getDocument();
-    const hadFooter = !!doc.footer;
+    const old = doc[key];
 
     // If tree is not initialized yet, fall back to full document write.
     const root = this.readRoot();
     const tree = root.content;
     if (!tree || typeof tree.getRootTreeNode !== 'function') {
-      doc.footer = footer;
+      doc[key] = region;
       this.writeFullDocument(doc);
       this.cachedDoc = cloneDocument(doc);
       this.dirty = false;
       return;
     }
 
-    // The footer's twin of the header refusal above. Its node is the tree's
-    // last child, so the path has to be read off the same tree.
-    if (footer && hadFooter && hasTableAtNestingCap(doc.footer!.blocks, 0)) {
-      const children = (tree.getRootTreeNode() as ElementNode).children ?? [];
-      if (this.replacesTruncatedRows([children.length - 1], 0)) {
-        warnDeclinedTruncatedRowsWrite('setFooter');
-        return;
-      }
+    const at = regionTreeIndex(doc, key);
+    // Replacing an existing region rewrites every block under it, so it owes
+    // the same refusal the full write does — the blocks being replaced came
+    // out of `getDocument()`, where a table at the cap lost its rows. Keyed on
+    // the *old* region for the reason `updateBlock` is: the replacement need
+    // not carry the deep table for the write to delete it.
+    if (
+      region &&
+      old &&
+      hasTableAtNestingCap(old.blocks, 0) &&
+      this.replacesTruncatedRows([at], 0)
+    ) {
+      warnDeclinedTruncatedRowsWrite(`setRegion(${key})`);
+      return;
     }
 
     this.withUpdate((root) => {
-      const tree = root.content;
-      const treeRoot = tree.getRootTreeNode() as ElementNode;
-      const childCount = (treeRoot.children ?? []).length;
-
-      if (footer) {
-        const node: ElementNode = {
-          type: 'footer',
-          attributes: serializeMarginFromEdge(footer.marginFromEdge),
-          children: footer.blocks.map((b) => buildBlockNode(b, 0)),
-        };
-        if (hadFooter) {
-          tree.editByPath([childCount - 1], [childCount], node);
-        } else {
-          tree.editByPath([childCount], [childCount], node);
-        }
-      } else if (hadFooter) {
-        tree.editByPath([childCount - 1], [childCount]);
-      }
+      const end = old ? at + 1 : at;
+      if (region) root.content.editByPath([at], [end], buildRegionNode(key, region));
+      else if (old) root.content.editByPath([at], [end]);
     });
 
-    doc.footer = footer;
+    if (region) doc[key] = region;
+    else delete doc[key];
     this.cachedDoc = doc;
     this.dirty = false;
   }
@@ -1264,23 +1222,14 @@ export class YorkieDocStore implements DocStore {
    * Resolve a block ID to its Yorkie tree path prefix.
    * - Header block:      [0, blockIdx]
    * - Body block:        [blockIdx + bodyOffset]
-   * - Footer block:      [footerTreeIdx, blockIdx]
+   * - Other region block: [regionTreeIndex, blockIdx]
    * - Table cell block:  [...tablePath, rowIdx, cellIdx, blockIdx]
    *   (recursively for nested tables)
    */
   private resolveBlockTreePath(
     blockId: string,
     doc: Document,
-  ): { path: number[]; region: 'header' | 'body' | 'footer' } {
-    if (doc.header) {
-      const idx = doc.header.blocks.findIndex((b) => b.id === blockId);
-      if (idx !== -1) return { path: [0, idx], region: 'header' };
-      // Search inside table blocks in header
-      for (let i = 0; i < doc.header.blocks.length; i++) {
-        const sub = this.findBlockInTable(doc.header.blocks[i], blockId);
-        if (sub) return { path: [0, i, ...sub], region: 'header' };
-      }
-    }
+  ): { path: number[]; region: DocRegion } {
     const bodyOffset = this.bodyTreeOffset(doc);
     const bodyIdx = doc.blocks.findIndex((b) => b.id === blockId);
     if (bodyIdx !== -1) {
@@ -1291,16 +1240,14 @@ export class YorkieDocStore implements DocStore {
       const sub = this.findBlockInTable(doc.blocks[i], blockId);
       if (sub) return { path: [i + bodyOffset, ...sub], region: 'body' };
     }
-    if (doc.footer) {
-      const footerTreeIdx = bodyOffset + doc.blocks.length;
-      const idx = doc.footer.blocks.findIndex((b) => b.id === blockId);
-      if (idx !== -1) {
-        return { path: [footerTreeIdx, idx], region: 'footer' };
-      }
-      // Search inside table blocks in footer
-      for (let i = 0; i < doc.footer.blocks.length; i++) {
-        const sub = this.findBlockInTable(doc.footer.blocks[i], blockId);
-        if (sub) return { path: [footerTreeIdx, i, ...sub], region: 'footer' };
+    for (const [region, { blocks }] of regionsOf(doc)) {
+      const at = regionTreeIndex(doc, region);
+      const idx = blocks.findIndex((b) => b.id === blockId);
+      if (idx !== -1) return { path: [at, idx], region };
+      // Search inside its table blocks
+      for (let i = 0; i < blocks.length; i++) {
+        const sub = this.findBlockInTable(blocks[i], blockId);
+        if (sub) return { path: [at, i, ...sub], region };
       }
     }
     throw new Error(`Block not found: ${blockId}`);
@@ -1521,9 +1468,7 @@ export class YorkieDocStore implements DocStore {
   }
 
   private regionBlocksFor(currentDoc: Document, region: DocRegion): Block[] {
-    if (region === 'header') return currentDoc.header?.blocks ?? [];
-    if (region === 'footer') return currentDoc.footer?.blocks ?? [];
-    return currentDoc.blocks;
+    return region === 'body' ? currentDoc.blocks : currentDoc[region]?.blocks ?? [];
   }
 
   private firstEditableTopBlock(blocks: Block[]): Block | null {
@@ -1701,12 +1646,10 @@ export class YorkieDocStore implements DocStore {
   private getRegionBlocks(
     doc: Document,
     blockPath: number[],
-    region: 'header' | 'body' | 'footer',
+    region: DocRegion,
   ): { blocks: Block[]; topIndex: number } {
-    if (region === 'header') {
-      return { blocks: doc.header!.blocks, topIndex: blockPath[1] };
-    } else if (region === 'footer') {
-      return { blocks: doc.footer!.blocks, topIndex: blockPath[1] };
+    if (region !== 'body') {
+      return { blocks: doc[region]!.blocks, topIndex: blockPath[1] };
     }
     return { blocks: doc.blocks, topIndex: blockPath[0] - this.bodyTreeOffset(doc) };
   }
@@ -1752,7 +1695,7 @@ export class YorkieDocStore implements DocStore {
   private getBlocksArrayForPath(
     doc: Document,
     blockPath: number[],
-    region: 'header' | 'body' | 'footer',
+    region: DocRegion,
   ): Block[] {
     const { blocks, topIndex } = this.getRegionBlocks(doc, blockPath, region);
     if (!this.isCellBlockPath(blockPath, region)) {
@@ -1779,7 +1722,7 @@ export class YorkieDocStore implements DocStore {
    */
   private isCellBlockPath(
     blockPath: number[],
-    region: 'header' | 'body' | 'footer',
+    region: DocRegion,
   ): boolean {
     const topLevelLen = region === 'body' ? 1 : 2;
     return blockPath.length > topLevelLen;
@@ -1801,7 +1744,7 @@ export class YorkieDocStore implements DocStore {
    */
   private blockPathNestingDepth(
     blockPath: number[],
-    region: 'header' | 'body' | 'footer',
+    region: DocRegion,
   ): number {
     const topLevelLen = region === 'body' ? 1 : 2;
     return Math.max(0, Math.floor((blockPath.length - topLevelLen) / 3));
@@ -1851,7 +1794,7 @@ export class YorkieDocStore implements DocStore {
   private localBlockIndex(
     doc: Document,
     blockPath: number[],
-    region: 'header' | 'body' | 'footer',
+    region: DocRegion,
   ): number {
     return this.isCellBlockPath(blockPath, region)
       ? blockPath[blockPath.length - 1]
@@ -1865,7 +1808,7 @@ export class YorkieDocStore implements DocStore {
    */
   private getCellSubPath(
     blockPath: number[],
-    region: 'header' | 'body' | 'footer',
+    region: DocRegion,
   ): number[] {
     const topLevelLen = region === 'body' ? 1 : 2;
     return blockPath.slice(topLevelLen);
@@ -1878,7 +1821,7 @@ export class YorkieDocStore implements DocStore {
   private getBlockByRegion(
     doc: Document,
     blockPath: number[],
-    region: 'header' | 'body' | 'footer',
+    region: DocRegion,
   ): Block {
     const { blocks, topIndex } = this.getRegionBlocks(doc, blockPath, region);
     if (this.isCellBlockPath(blockPath, region)) {
@@ -1895,7 +1838,7 @@ export class YorkieDocStore implements DocStore {
   private setBlockByRegion(
     doc: Document,
     blockPath: number[],
-    region: 'header' | 'body' | 'footer',
+    region: DocRegion,
     block: Block,
   ): void {
     const { blocks, topIndex } = this.getRegionBlocks(doc, blockPath, region);
@@ -3015,23 +2958,18 @@ export class YorkieDocStore implements DocStore {
 
   /**
    * Resolve the table Block from the cached document using the tree path
-   * returned by resolveTableTreePath(). Region-aware: a header table path
-   * starts `[0, blockIdx]`, a footer table path starts `[footerTreeIdx,
-   * blockIdx]`, and a body table path starts `[treeIdx]` (= bodyArrayIdx +
+   * returned by resolveTableTreePath(). Region-aware: the path of a table in a
+   * header or footer starts `[regionTreeIndex, blockIdx]`, and a body table path starts `[treeIdx]` (= bodyArrayIdx +
    * bodyTreeOffset). Nested tables append [rowIdx, colIdx, blockIdx] triplets.
    */
   private resolveTableBlock(treePath: number[], doc: Document): Block {
     const offset = this.bodyTreeOffset(doc);
-    const footerTreeIdx = offset + doc.blocks.length;
+    const region = regionsOf(doc).find(([key]) => regionTreeIndex(doc, key) === treePath[0])?.[1];
     let block: Block;
     let nestedStart: number;
-    if (doc.header && treePath[0] === 0) {
-      // Header region: [0, blockIdx, ...nested]
-      block = doc.header.blocks[treePath[1]];
-      nestedStart = 2;
-    } else if (doc.footer && treePath[0] === footerTreeIdx) {
-      // Footer region: [footerTreeIdx, blockIdx, ...nested]
-      block = doc.footer.blocks[treePath[1]];
+    if (region) {
+      // Header or footer: [regionTreeIndex, blockIdx, ...nested]
+      block = region.blocks[treePath[1]];
       nestedStart = 2;
     } else {
       // Body region: [treeIdx, ...nested]
@@ -3383,8 +3321,7 @@ export class YorkieDocStore implements DocStore {
       }
     };
     collect(currentDoc.blocks);
-    if (currentDoc.header) collect(currentDoc.header.blocks);
-    if (currentDoc.footer) collect(currentDoc.footer.blocks);
+    for (const [, region] of regionsOf(currentDoc)) collect(region.blocks);
 
     this.withUpdate((root) => {
       root.stylesJson = JSON.stringify(next);
@@ -3559,7 +3496,7 @@ export class YorkieDocStore implements DocStore {
    * This deletes all existing blocks and inserts new ones.
    *
    * Refuses a document that reached the read cap. Every caller here hands over
-   * a model that came out of `getDocument()` (`setHeader` / `setFooter` on the
+   * a model that came out of `getDocument()` (`setRegion` on the
    * treeless path) or out of an importer, and the reader truncates a table
    * nested at `MAX_TABLE_NESTING_DEPTH` to no rows. Rewriting the whole tree
    * from that model would push the truncation into the CRDT, where it is no
@@ -3571,31 +3508,19 @@ export class YorkieDocStore implements DocStore {
   private writeFullDocument(document: Document): void {
     if (
       hasTableAtNestingCap(document.blocks) ||
-      (document.header && hasTableAtNestingCap(document.header.blocks)) ||
-      (document.footer && hasTableAtNestingCap(document.footer.blocks))
+      regionsOf(document).some(([, region]) => hasTableAtNestingCap(region.blocks))
     ) {
       throw truncatedRowsError();
     }
     this.withUpdate((root) => {
       const tree = root.content;
 
-      // Build the full list of children: header?, block*, footer?
+      // Build the full list of children: header?, block*, the other regions
       const buildTreeChildren = (): ElementNode[] => {
-        const children: ElementNode[] = [];
-        if (document.header) {
-          children.push({
-            type: 'header',
-            attributes: serializeMarginFromEdge(document.header.marginFromEdge),
-            children: document.header.blocks.map((b) => buildBlockNode(b, 0)),
-          });
-        }
-        children.push(...document.blocks.map((b) => buildBlockNode(b, 0)));
-        if (document.footer) {
-          children.push({
-            type: 'footer',
-            attributes: serializeMarginFromEdge(document.footer.marginFromEdge),
-            children: document.footer.blocks.map((b) => buildBlockNode(b, 0)),
-          });
+        const children = document.blocks.map((b) => buildBlockNode(b, 0));
+        // In tree order, so each index is final when its region goes in.
+        for (const [key, region] of regionsOf(document)) {
+          children.splice(regionTreeIndex(document, key), 0, buildRegionNode(key, region));
         }
         return children;
       };

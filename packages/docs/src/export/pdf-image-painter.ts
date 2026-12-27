@@ -1,5 +1,6 @@
 import type { PDFDocument, PDFImage } from 'pdf-lib';
 import type { Document, Block } from '../model/types.js';
+import { regionsOf } from '../model/page-regions.js';
 
 export type ImageFetcher = (url: string) => Promise<Blob>;
 
@@ -63,8 +64,7 @@ export async function collectAndEmbedImages(
   // dedup by content hash for imported docs that mix forms.
   const srcs = new Set<string>();
   collectSrcs(doc.blocks, srcs);
-  if (doc.header) collectSrcs(doc.header.blocks, srcs);
-  if (doc.footer) collectSrcs(doc.footer.blocks, srcs);
+  for (const [, region] of regionsOf(doc)) collectSrcs(region.blocks, srcs);
   // Drop empty-string `src` early — a malformed image inline would
   // otherwise call the fetcher with `""` and surface a less obvious
   // "Failed to fetch" instead of being skipped silently.

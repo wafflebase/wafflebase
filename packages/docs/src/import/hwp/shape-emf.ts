@@ -45,8 +45,9 @@ export function drawingToEmf(items: readonly HwpDrawItem[], frame?: { width: num
 
   let box: Box | undefined;
   for (const item of painted) {
-    // How wide text comes out is not known here; what it is drawn in is.
-    if (item.text) continue;
+    // How wide text comes out is not known here; what it is drawn in is, and
+    // may come as its path.
+    if (item.text && item.path.length === 0) continue;
     const pad = item.stroke ? Math.max(item.stroke.width / 2, MIN_HALF_LINE) : 0;
     const b = pathBounds(item.path);
     if (!b) return undefined;

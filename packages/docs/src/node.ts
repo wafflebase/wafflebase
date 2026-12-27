@@ -42,6 +42,7 @@ export type {
   BlockStyle,
   InlineStyle,
   ImageData,
+  ImageFloat,
   DocPosition,
   DocRange,
   PageSetup,
@@ -104,6 +105,9 @@ export {
   BLOCK_ALIGNMENTS,
   BLOCK_STYLE_NUMERIC_FIELDS,
   BLOCK_STYLE_FLAGS,
+  TABLE_ROW_FLAGS,
+  serializeRowFlags,
+  parseRowFlags,
   parseCellLayout,
   AUTHORED_SPACING_ATTRS,
   AUTHORED_SPACING_FIELDS,
@@ -204,7 +208,7 @@ export {
 // it must be reachable from this entry, not just the browser one.
 // `model/color.js` is pure data-model code with no DOM dependency.
 export type { StoredColor, ColorResolver } from './model/color.js';
-export { automaticColor, defaultColorResolver, toRgbHexColor } from './model/color.js';
+export { automaticColor, colorOpacity, defaultColorResolver, toRgbHexColor } from './model/color.js';
 
 // Block-level edit helpers. These are pure data-model transforms — the
 // source module only imports from `model/types.js`, so it carries no
@@ -270,6 +274,7 @@ export type {
 } from './view/layout.js';
 export { computeCellLineLayouts } from './view/table-geometry.js';
 export { paginateLayout } from './view/pagination.js';
+export { REGION_KEYS, isRegionKey, regionSide, regionKeyAt, regionTreeIndex, regionsOf, type RegionKey } from './model/page-regions.js';
 export { bodyPageSetup } from './view/header-footer-layout.js';
 export type {
   PageLine,
@@ -346,10 +351,15 @@ export { withFontFace } from './model/font-face.js';
 export { authoredMarginLeft, isMarkerCollapsed, listMarkerText, listMarkerX, markerFontSize } from './model/list-geometry.js';
 export { isListNumbering, normalizeListStart, MAX_LIST_START } from './model/list-numbering.js';
 export { DEFAULT_TAB_PX, readDefaultTab, readTabStops, scaleTabStops } from './model/tab-stops.js';
-export type { TabAlign, TabStop } from './model/tab-stops.js';
+export type { TabAlign, TabLeader, TabStop } from './model/tab-stops.js';
+export { MAX_TAB_STOPS, isTabStops } from './model/tab-stops.js';
+export { tabLeaderText } from './view/tab-leader.js';
 export { MAX_TEXT_COLUMNS } from './view/flow-lines.js';
 export type { TextColumns } from './view/flow-lines.js';
 export { lineTextX } from './view/bidi-line.js';
 export { bulletPictureBox } from './view/bullet-picture.js';
 
 export { IMAGE_CROP_ATTRS, normalizeCrop, parseCropAttrs, serializeCropAttrs } from './model/image-crop.js';
+export { IMAGE_FLOAT_ATTRS, normalizeFloat, parseFloatAttrs, serializeFloatAttrs } from './model/image-float.js';
+
+export { floatsOnPage, type PlacedFloat } from './view/floats.js';

@@ -1,4 +1,5 @@
 import { normalizeCharScale, normalizeLineHeightPt } from '../model/numeric-attrs.js';
+import { readTabStops } from '../model/tab-stops.js';
 import { DEFAULT_BLOCK_STYLE } from '../model/types.js';
 import type { InlineStyle, BlockStyle, BorderStyle, CellStyle } from '../model/types.js';
 import { defaultColorResolver, toRgbHexColor } from '../model/color.js';
@@ -232,6 +233,8 @@ export function buildParagraphPropertiesXml(
      * on each row does not cover.
      */
     keepNext?: boolean;
+    /** `<w:rPr>` of the paragraph mark. */
+    markXml?: string;
   },
 ): string {
   const parts: string[] = [];
@@ -247,6 +250,7 @@ export function buildParagraphPropertiesXml(
   if (opts?.keepNext || style.keepNext) parts.push('<w:keepNext/>');
   if (style.keepLines) parts.push('<w:keepLines/>');
   if (style.widowControl) parts.push('<w:widowControl/>');
+  parts.push(tabsXml(style.tabStops));
   if (style.breakCjk) parts.push('<w:wordWrap w:val="0"/>');
 
   // `BlockStyle.alignment` is typed, but the value reaching an exporter is
@@ -314,6 +318,8 @@ export function buildParagraphPropertiesXml(
   if (spacingParts.length > 0) parts.push(`<w:spacing ${spacingParts.join(' ')}/>`);
 
   const indParts: string[] = [];
+  // A list keeps the place of its marker there, which its numbering has to say.
+  if (style.textIndent < 0 && !opts?.listItem) indParts.push(`w:hanging="${pxToTwips(-style.textIndent)}"`);
   if (style.textIndent > 0) indParts.push(`w:firstLine="${pxToTwips(style.textIndent)}"`);
   if (style.marginLeft > 0) indParts.push(`w:left="${pxToTwips(style.marginLeft)}"`);
   const right = pxToTwips(style.marginRight ?? 0);
@@ -327,7 +333,18 @@ export function buildParagraphPropertiesXml(
   // carries, so straightening it is a separate change with its own baselines.
   // A newly added element gets its correct slot rather than inheriting that.
   if (opts?.listItem) parts.push('<w:contextualSpacing/>');
+  // Last in the sequence.
+  if (opts?.markXml) parts.push(opts.markXml);
 
-  if (parts.length === 0) return '';
+  if (parts.every((part) => part === '')) return '';
   return `<w:pPr>${parts.join('')}</w:pPr>`;
+}
+
+/** `<w:tabs>` for the stops of a paragraph; empty without any. */
+function tabsXml(raw: unknown): string {
+  const stops = readTabStops(raw) ?? [];
+  if (stops.length === 0) return '';
+  const xml = stops.map(({ pos, align, leader }) =>
+    `<w:tab w:val="${align}"${leader ? ` w:leader="${leader}"` : ''} w:pos="${pxToTwips(pos)}"/>`);
+  return `<w:tabs>${xml.join('')}</w:tabs>`;
 }

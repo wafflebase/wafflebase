@@ -24,12 +24,13 @@ import {
   DEFAULT_BORDER_STYLE, borderDashPattern, borderStrokeOffsets,
 } from '../model/types.js';
 import {
+  cellContentClip,
   computeTableRangeForPageLine,
   cellOriginPx,
   isCellCovered,
   tableExtentOnPage,
 } from '../view/table-geometry.js';
-import { styleColor } from './pdf-style-map.js';
+import { fillOptions, styleColor } from './pdf-style-map.js';
 
 const PX_PER_PT = 96 / 72;
 const px2pt = (px: number) => px / PX_PER_PT;
@@ -63,6 +64,8 @@ export type PaintCellContent = (
   rect: CellRect,
   pageStartRow: number,
   endRowIndex: number,
+  /** Page-local px where a row of an exact height cuts the content off. */
+  clipBottomPx: number | undefined,
 ) => void;
 
 export interface PaintTableRowsOptions {
@@ -173,18 +176,15 @@ export function paintTableRows(
   const endsAbove = (r: number, cell: TableCell) =>
     r + (cell.rowSpan ?? 1) <= options.pageStartRow;
 
-  if (options.clip) {
-    const clipXpt = px2pt(options.clip.x);
-    const clipYpt = pageHeightPt - px2pt(options.clip.y + options.clip.height);
-    const clipWpt = px2pt(options.clip.width);
-    const clipHpt = px2pt(options.clip.height);
+  const openClip = (area: { x: number; y: number; width: number; height: number }) => {
     page.pushOperators(
       pushGraphicsState(),
-      rectangle(clipXpt, clipYpt, clipWpt, clipHpt),
+      rectangle(px2pt(area.x), pageHeightPt - px2pt(area.y + area.height), px2pt(area.width), px2pt(area.height)),
       clip(),
       endPath(),
     );
-  }
+  };
+  if (options.clip) openClip(options.clip);
 
   // 1. Backgrounds first so cell text and borders draw over them.
   for (let r = options.renderStartRow; options.layer !== 'content' && r < options.endRowIndex; r++) {
@@ -197,13 +197,12 @@ export function paintTableRows(
       const { x, y, w, h } = cellOriginPx(layoutTable, tableData, r, c);
       const px = tableX + x;
       const { top, height } = visible(y, h);
-      const bg = styleColor(cell.style.backgroundColor);
       page.drawRectangle({
         x: px2pt(px),
         y: pageHeightPt - px2pt(top + height),
         width: px2pt(w),
         height: px2pt(height),
-        color: rgb(bg.r, bg.g, bg.b),
+        ...fillOptions(cell.style.backgroundColor),
       });
     }
   }
@@ -229,6 +228,12 @@ export function paintTableRows(
       const layoutCell = layoutTable.cells[r]?.[c];
       if (!layoutCell) continue;
       const { x, y, w, h } = cellOriginPx(layoutTable, tableData, r, c);
+      const band = cellContentClip(layoutTable, tableData, r, cell, layoutCell.lines);
+      if (band) {
+        openClip({
+          x: 0, y: tableY + band.top, width: page.getWidth() * PX_PER_PT, height: band.bottom - band.top,
+        });
+      }
       paintCellContent(
         cell,
         layoutCell,
@@ -243,7 +248,9 @@ export function paintTableRows(
         },
         options.pageStartRow,
         options.endRowIndex,
+        band && tableY + band.bottom,
       );
+      if (band) page.pushOperators(popGraphicsState());
     }
   }
 

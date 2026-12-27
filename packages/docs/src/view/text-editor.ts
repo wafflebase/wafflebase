@@ -15,10 +15,13 @@ import { expandRangeForLinks } from './link-run.js';
 import type { ComposingContext, DocumentLayout, LayoutBlock } from './layout.js';
 import { getBlockIndexForLine } from './table-geometry.js';
 import type { PaginatedLayout } from './pagination.js';
+import { regionKeyAt } from '../model/page-regions.js';
 import { layoutForPage } from './header-footer-layout.js';
 import { paginatedPixelToPosition, findPageForPosition, getPageYOffset, getPageXOffset, getHeaderYStart, getFooterYStart, getTableOriginYForPageLine, resolveClickTarget } from './pagination.js';
 import { resolveInlineFont } from './layout.js';
 import { measureDrawnText } from './drawn-text.js';
+import { parseRowFlags } from '../model/crdt-attrs.js';
+import { repeatedRowTarget } from './table-paging.js';
 import { NO_LINK, runExtrasEqual } from '../model/run-extras.js';
 import type { TextMeasurer } from './measurer.js';
 import { HangulAssembler, isJamo, type HangulResult } from './hangul.js';
@@ -256,7 +259,6 @@ export class TextEditor {
   /** Current editing context: body, header, or footer. */
   private editContext: EditContext = 'body';
   /** Which page the header/footer editing is active on. */
-  private hfActivePageIndex = 0;
   /**
    * View-only mode (viewer / read-only share links). All mutating paths
    * (typing, IME, paste, cut, border resize, header/footer edit-context
@@ -528,7 +530,7 @@ export class TextEditor {
   }
 
   getHFActivePageIndex(): number {
-    return this.hfActivePageIndex;
+    return this.doc.editPageIndex;
   }
 
   /**
@@ -538,7 +540,7 @@ export class TextEditor {
    * real page rectangle.
    */
   setHFActivePageIndex(index: number): void {
-    this.hfActivePageIndex = index;
+    this.doc.editPageIndex = index;
   }
 
   setEditContext(context: EditContext): void {
@@ -2354,22 +2356,19 @@ export class TextEditor {
 
       if (!hold && this.clickCount >= 2 && (target === 'header' || target === 'footer') && target !== this.editContext) {
         // Double-click on header/footer: enter edit mode (only if not already in it)
-        this.hfActivePageIndex = clickedPageIndex;
-        if (target === 'header') {
-          this.doc.ensureHeader();
-          this.setEditContext('header');
-          const blocks = this.doc.document.header!.blocks;
-          this.cursor.moveTo({ blockId: blocks[0].id, offset: 0 });
-        } else {
-          this.doc.ensureFooter();
-          this.setEditContext('footer');
-          const blocks = this.doc.document.footer!.blocks;
-          this.cursor.moveTo({ blockId: blocks[0].id, offset: 0 });
-        }
-        this.selection.setRange(null);
-        this.invalidateLayout();
-        this.requestRender();
+        this.enterRegion(target, clickedPageIndex);
         return;
+      }
+
+      if (!e.shiftKey && target !== 'body' && target === this.editContext && clickedPageIndex !== this.doc.editPageIndex) {
+        // The caret goes to the clicked page, and with it the editing to the
+        // header or footer that page shows. An empty one takes a double-click.
+        if (this.doc.document[regionKeyAt(this.doc.document, target, clickedPageIndex)]?.blocks.length) {
+          this.doc.editPageIndex = clickedPageIndex;
+        } else {
+          if (!hold && this.clickCount >= 2) this.enterRegion(target, clickedPageIndex);
+          return;
+        }
       }
 
       if (target === 'body' && this.editContext !== 'body') {
@@ -4880,7 +4879,7 @@ export class TextEditor {
           ...(block.tableData.keepTogether ? { keepTogether: true } : {}),
           ...(block.tableData.cellLayout ? { cellLayout: block.tableData.cellLayout } : {}),
           rows: block.tableData.rows.map(row => ({
-            ...(row.cantSplit ? { cantSplit: true } : {}),
+            ...parseRowFlags({ ...row }, true),
             cells: row.cells.map(cell => ({
               style: { ...cell.style },
               ...(cell.colSpan != null ? { colSpan: cell.colSpan } : {}),
@@ -5738,6 +5737,19 @@ export class TextEditor {
     return undefined;
   }
 
+  /** Start editing the header or footer the page at `pageIndex` shows. */
+  private enterRegion(side: 'header' | 'footer', pageIndex: number): void {
+    this.doc.editPageIndex = pageIndex;
+    if (side === 'header') this.doc.ensureHeader();
+    else this.doc.ensureFooter();
+    this.setEditContext(side);
+    const [first] = this.doc.editedRegion(side)?.blocks ?? [];
+    if (first) this.cursor.moveTo({ blockId: first.id, offset: 0 });
+    this.selection.setRange(null);
+    this.invalidateLayout();
+    this.requestRender();
+  }
+
   private getPositionFromMouse(e: MouseEvent): (DocPosition & { lineAffinity: 'forward' | 'backward' }) | undefined {
     // Header/footer: resolve within the flat layout
     if (this.editContext !== 'body') {
@@ -5765,7 +5777,8 @@ export class TextEditor {
   private getHFPositionFromMouse(e: MouseEvent): (DocPosition & { lineAffinity: 'forward' | 'backward' }) | undefined {
     let hfLayout = this.editContext === 'header' ? this.getHeaderLayout() : this.getFooterLayout();
     if (!hfLayout) return undefined;
-    const hf = this.editContext === 'header' ? this.doc.document.header : this.doc.document.footer;
+    const side = this.editContext === 'header' ? 'header' : 'footer';
+    const hf = this.doc.editedRegion(side);
     if (!hf) return undefined;
 
     const at = this.containerPoint(e.clientX, e.clientY);
@@ -5777,19 +5790,20 @@ export class TextEditor {
     const pageX = getPageXOffset(paginatedLayout, this.getCanvasWidth());
     const { margins } = paginatedLayout.pageSetup;
 
-    // Find which page was clicked to get the base Y
-    let baseY = 0;
-    for (const page of paginatedLayout.pages) {
+    // Find which page was clicked to get the base Y. One that shows another
+    // header or footer (a drag can get there) stands for the page being edited.
+    let pageIndex = paginatedLayout.pages.find((page) => {
       const pageY = getPageYOffset(paginatedLayout, page.pageIndex);
-      if (canvasY >= pageY && canvasY <= pageY + page.height) {
-        if (this.editContext === 'header') {
-          baseY = getHeaderYStart(paginatedLayout, page.pageIndex, hf.marginFromEdge);
-        } else {
-          baseY = getFooterYStart(paginatedLayout, page.pageIndex, hfLayout.totalHeight, hf.marginFromEdge);
-        }
-        hfLayout = layoutForPage(hfLayout, page.pageIndex + 1, this.getMeasurer());
-        break;
-      }
+      return canvasY >= pageY && canvasY <= pageY + page.height;
+    })?.pageIndex;
+    let baseY = 0;
+    if (pageIndex !== undefined) {
+      const regionAt = (page: number) => regionKeyAt(this.doc.document, side, page);
+      if (regionAt(pageIndex) !== regionAt(this.doc.editPageIndex)) pageIndex = this.doc.editPageIndex;
+      baseY = side === 'header'
+        ? getHeaderYStart(paginatedLayout, pageIndex, hf.marginFromEdge)
+        : getFooterYStart(paginatedLayout, pageIndex, hfLayout.totalHeight, hf.marginFromEdge);
+      hfLayout = layoutForPage(hfLayout, pageIndex + 1, this.getMeasurer());
     }
 
     // Convert to layout-local coordinates
@@ -5990,6 +6004,8 @@ export class TextEditor {
     if (!lb?.layoutTable) return undefined;
     const tl = lb.layoutTable;
     const blockIndex = layout.blocks.indexOf(lb);
+    // A row shown again on a later page stands for the row itself.
+    mouseY = repeatedRowTarget(paginatedLayout, mouseY);
 
     // Find the row by walking the paginated layout's lines for this table.
     let rowIndex = -1;
@@ -6090,6 +6106,7 @@ export class TextEditor {
 
     const paginatedLayout = this.getPaginatedLayout();
     const { margins } = paginatedLayout.pageSetup;
+    if (logicalY !== undefined) logicalY = repeatedRowTarget(paginatedLayout, logicalY);
 
     const pageX = getPageXOffset(paginatedLayout, this.getCanvasWidth());
     const dataCell = lb.block.tableData?.rows[cellAddr.rowIndex]?.cells[cellAddr.colIndex];

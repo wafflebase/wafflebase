@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, afterEach, vi } from 'vitest';
+import JSZip from 'jszip';
 import { DocxExporter } from '../../src/export/docx-exporter.js';
 import { DocxImporter } from '../../src/import/docx-importer.js';
 import type { Document } from '../../src/model/types.js';
@@ -352,6 +353,24 @@ describe('DocxExporter', () => {
     expect(docXml.match(/<w:cantSplit\/>/g)).toHaveLength(1);
     const reimported = await DocxImporter.import(await blob.arrayBuffer());
     expect(reimported.blocks[0].tableData!.rows.map((r) => r.cantSplit)).toEqual([true, undefined]);
+  });
+
+  it('should round-trip header rows and exact and least row heights', async () => {
+    const table = createTableBlock(3, 1);
+    table.tableData!.rows[0].repeatHeader = true;
+    table.tableData!.rows[1].exactHeight = true;
+    table.tableData!.rowHeights = [undefined, 20, 30];
+    const blob = await DocxExporter.export({ blocks: [table] });
+    const docXml = await (await (await import('jszip')).default.loadAsync(await blob.arrayBuffer())).file('word/document.xml')!.async('string');
+    expect(docXml.match(/<w:trPr>.*?<\/w:trPr>/g)).toEqual([
+      '<w:trPr><w:tblHeader/></w:trPr>',
+      '<w:trPr><w:trHeight w:val="300" w:hRule="exact"/></w:trPr>',
+      '<w:trPr><w:trHeight w:val="450" w:hRule="atLeast"/></w:trPr>',
+    ]);
+    const { rows, rowHeights } = (await DocxImporter.import(await blob.arrayBuffer())).blocks[0].tableData!;
+    expect(rows.map((r) => r.repeatHeader)).toEqual([true, undefined, undefined]);
+    expect(rows.map((r) => r.exactHeight)).toEqual([undefined, true, undefined]);
+    expect(rowHeights!.slice(1)).toEqual([20, 30]);
   });
 
   it('should write keepTogether as cantSplit rows chained by keepNext and read it back', async () => {
@@ -1029,5 +1048,18 @@ describe('DocxExporter and the contextual list rhythm', () => {
     expect(reimported.blocks.map((b) => b.inlines[0]?.text))
       .toEqual(['Intro', 'First', 'Second', 'Outro']);
     expect(reimported.blocks.every((b) => b.type !== 'heading')).toBe(true);
+  });
+
+  it('has Word control widows only where the document does', async () => {
+    const block = (widowControl?: boolean): Document['blocks'][number] => ({
+      id: generateBlockId(), type: 'paragraph', inlines: [{ text: 'a', style: {} }],
+      style: { ...DEFAULT_BLOCK_STYLE, ...(widowControl && { widowControl }) },
+    });
+    const blob = await DocxExporter.export({ blocks: [block(), block(true)] });
+    const zip = await JSZip.loadAsync(await blob.arrayBuffer());
+    expect(await zip.file('word/styles.xml')!.async('string')).toContain('<w:pPr><w:widowControl w:val="0"/></w:pPr>');
+    expect((await zip.file('word/document.xml')!.async('string')).match(/<w:widowControl\/>/g)).toHaveLength(1);
+    const { blocks } = await DocxImporter.import(await blob.arrayBuffer());
+    expect(blocks.map((b) => b.style.widowControl)).toEqual([undefined, true]);
   });
 });

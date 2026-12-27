@@ -12,7 +12,7 @@
  * Pure data-model code: no DOM, no Yorkie import. Exported from both the
  * browser (`src/index.ts`) and Node (`src/node.ts`) entries.
  */
-import type { CellLayout } from './types.js';
+import type { CellLayout, TableRow } from './types.js';
 import {
   DEFAULT_BLOCK_STYLE,
   DEFAULT_HEADER_MARGIN_FROM_EDGE,
@@ -23,6 +23,7 @@ import {
 import { defaultColorResolver } from './color.js';
 import { normalizeListLevel } from './list-level.js';
 import { isListNumbering, normalizeListStart } from './list-numbering.js';
+import { parseTabStops, readDefaultTab, serializeTabStops } from './tab-stops.js';
 import { normalizeFontSize, normalizeLineHeight, normalizeLineHeightPt } from './numeric-attrs.js';
 
 /** The alignments a block style may carry. Mirrors `BlockStyle['alignment']`. */
@@ -53,6 +54,10 @@ export const BLOCK_STYLE_NUMERIC_FIELDS = [
   'textIndent',
   'marginLeft',
   'marginRight',
+  'markFontSize',
+  'defaultTab',
+  'pageTop',
+  'pageBottom',
 ] as const;
 
 /** A stored or pasted `TableData.cellLayout`; `undefined` for one not known here. */
@@ -61,7 +66,27 @@ export function parseCellLayout(raw: unknown): CellLayout | undefined {
 }
 
 /** The on/off block-style fields persisted as Tree attributes; absent is off. */
-export const BLOCK_STYLE_FLAGS = ['breakCjk', 'namedFontLines', 'widowControl', 'keepNext', 'keepLines'] as const;
+export const BLOCK_STYLE_FLAGS = ['breakCjk', 'namedFontLines', 'wordTabs', 'widowControl', 'keepNext', 'keepLines'] as const;
+
+/** The on/off fields of a table row, on its `row` node; absent is off. */
+export const TABLE_ROW_FLAGS = ['cantSplit', 'repeatHeader', 'exactHeight'] as const;
+
+/** Encode a row's flags as Tree attributes. */
+export function serializeRowFlags(row: Partial<TableRow>): Record<string, string> {
+  const attrs: Record<string, string> = {};
+  for (const flag of TABLE_ROW_FLAGS) if (row[flag] === true) attrs[flag] = 'true';
+  return attrs;
+}
+
+/** The flags set among a `row` node's attributes, or with `on` = `true`, on a row of the model. */
+export function parseRowFlags(
+  raw: Record<string, unknown>,
+  on: true | 'true' = 'true',
+): Pick<TableRow, (typeof TABLE_ROW_FLAGS)[number]> {
+  const flags: ReturnType<typeof parseRowFlags> = {};
+  for (const flag of TABLE_ROW_FLAGS) if (raw[flag] === on) flags[flag] = true;
+  return flags;
+}
 
 /**
  * The three style-owned spacing fields and the boolean attribute that records
@@ -113,6 +138,8 @@ export function serializeBlockStyleAttrs(
     const value = Number(raw);
     if (Number.isFinite(value)) attrs[field] = String(value);
   }
+  const tabStops = serializeTabStops(style?.tabStops);
+  if (tabStops !== undefined) attrs.tabStops = tabStops;
   // Authored-spacing markers. An absent marker emits nothing — absence is the
   // legacy "no information" state and must stay distinguishable from `false`.
   //
@@ -186,6 +213,16 @@ export function parseBlockStyleAttrs(
     const banded = normalizeLineHeight(partial.lineHeight);
     if (banded === undefined) delete partial.lineHeight;
     else partial.lineHeight = banded;
+  }
+  for (const [field, read] of [['markFontSize', normalizeFontSize], ['defaultTab', readDefaultTab]] as const) {
+    if (partial[field] === undefined) continue;
+    const banded = read(partial[field]);
+    if (banded === undefined) delete partial[field];
+    else partial[field] = banded;
+  }
+  if (attrs.tabStops) {
+    const tabStops = parseTabStops(attrs.tabStops);
+    if (tabStops) partial.tabStops = tabStops;
   }
   // A stored `0` is a cleared pitch and reads as absent.
   for (const field of ['lineHeightPt', 'minLineHeightPt'] as const) {

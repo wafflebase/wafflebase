@@ -360,12 +360,16 @@ describe('clipboard payload validation', () => {
   it('round-trips cantSplit, keepTogether and the hwp cell layout', () => {
     const table = createTableBlock(2, 1);
     table.tableData!.rows[1].cantSplit = true;
+    table.tableData!.rows[0].repeatHeader = true;
+    table.tableData!.rows[1].exactHeight = true;
     table.tableData!.keepTogether = true;
     table.tableData!.cellLayout = 'hwp';
 
     const td = deserializeBlocks(serializeBlocks([table]))[0].tableData!;
     expect(td.rows[0].cantSplit).toBeUndefined();
     expect(td.rows[1].cantSplit).toBe(true);
+    expect(td.rows.map((r) => r.repeatHeader)).toEqual([true, undefined]);
+    expect(td.rows.map((r) => r.exactHeight)).toEqual([undefined, true]);
     expect(td.keepTogether).toBe(true);
     expect(td.cellLayout).toBe('hwp');
   });
@@ -378,9 +382,9 @@ describe('clipboard payload validation', () => {
     ] as const) {
       const td = parseOne({
         type: 'table',
-        tableData: { rows: [{ cells: [{}], cantSplit }], keepTogether, cellLayout },
+        tableData: { rows: [{ cells: [{}], cantSplit, repeatHeader: cantSplit, exactHeight: cantSplit }], keepTogether, cellLayout },
       }).tableData!;
-      expect(td.rows[0]).not.toHaveProperty('cantSplit');
+      for (const flag of ['cantSplit', 'repeatHeader', 'exactHeight']) expect(td.rows[0]).not.toHaveProperty(flag);
       expect(td).not.toHaveProperty('keepTogether');
       expect(td).not.toHaveProperty('cellLayout');
     }
@@ -398,6 +402,7 @@ describe('clipboard payload validation', () => {
             alt: 'a picture', rotation: 90,
             cropLeft: 0.1, cropRight: 0.2, cropTop: 0.3, cropBottom: 0.4,
             originalWidth: 600, originalHeight: 400,
+            float: { x: -5, y: 12.5, fromPage: true, behind: true },
           },
         },
       }],
@@ -408,7 +413,17 @@ describe('clipboard payload validation', () => {
       alt: 'a picture', rotation: 90,
       cropLeft: 0.1, cropRight: 0.2, cropTop: 0.3, cropBottom: 0.4,
       originalWidth: 600, originalHeight: 400,
+      float: { x: -5, y: 12.5, fromPage: true, behind: true },
     });
+  });
+
+  it('brings a picture placed off every page back, or into the line', () => {
+    const float = (raw: unknown) => parseOne({
+      type: 'paragraph',
+      inlines: [{ text: '￼', style: { image: { src: 'https://example.com/a.png', width: 9, height: 9, float: raw } } }],
+    }).inlines[0].style.image!.float;
+    expect(float({ x: 1e9, y: 0 })).toEqual({ x: 9600, y: 0 });
+    expect(float({ x: 'a', y: 0 })).toBeUndefined();
   });
 
   it('drops an image with no usable geometry', () => {

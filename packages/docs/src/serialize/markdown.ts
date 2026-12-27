@@ -6,6 +6,7 @@ import type {
   TableCell,
   TableData,
 } from '../model/types.js';
+import { regionSide, regionsOf } from '../model/page-regions.js';
 // Straight from `@wafflebase/core/url` rather than through
 // `view/url-detect.js` (which only re-exports them): a serializer has no
 // business reaching into the view layer.
@@ -72,14 +73,18 @@ export function serializeMarkdown(
   const includeHF = opts.includeHeaderFooter === true;
   const sections: string[] = [];
 
-  if (includeHF && doc.header) {
-    sections.push(serializeHeaderFooter(doc.header, opts));
+  if (includeHF) {
+    for (const [key, region] of regionsOf(doc)) {
+      if (regionSide(key) === 'header') sections.push(serializeHeaderFooter(region, opts));
+    }
   }
 
   sections.push(serializeBlocks(doc.blocks, opts));
 
-  if (includeHF && doc.footer) {
-    sections.push(serializeHeaderFooter(doc.footer, opts));
+  if (includeHF) {
+    for (const [key, region] of regionsOf(doc)) {
+      if (regionSide(key) === 'footer') sections.push(serializeHeaderFooter(region, opts));
+    }
   }
 
   // Block-level entries inside a section are joined with a single \n;

@@ -10,6 +10,7 @@ import { Theme, buildFont, ptToPx, lineBaselineY, lineContentBottom } from './th
 import { getOrLoadImage } from './image-cache.js';
 import { imageIntersectsSelection } from './image-selection-overlay.js';
 import {
+  cellContentClip,
   computeCellLineLayouts,
   getBlockIndexForLine,
   isLineInBand,
@@ -34,6 +35,24 @@ import type { TableBand } from './table-geometry.js';
 
 /** Wider than any page: the page's own clip bounds the sides. */
 const SIDE_ROOM = 10_000;
+
+/**
+ * Open a state that cuts a cell's content to its row, where the row's height is
+ * exact and the content is taller. Returns whether there is one to restore.
+ */
+function clipExactRow(
+  ctx: CanvasRenderingContext2D, tableData: TableData, tableLayout: LayoutTable,
+  row: number, cell: TableCell, layoutCell: LayoutTableCell, tableX: number, tableY: number,
+): boolean {
+  const band = cellContentClip(tableLayout, tableData, row, cell, layoutCell.lines);
+  if (!band) return false;
+  ctx.save();
+  ctx.beginPath();
+  // The height only: indented text may lie outside the cell.
+  ctx.rect(tableX - SIDE_ROOM, tableY + band.top, tableLayout.totalWidth + 2 * SIDE_ROOM, band.bottom - band.top);
+  ctx.clip();
+  return true;
+}
 
 /**
  * Compute the absolute Y coordinate of every line in a cell so the
@@ -181,6 +200,7 @@ export function renderTableBackgrounds(
       //       cover the translucent selection / search / peer
       //       highlights drawn between the two passes.
       const cellX = tableX + columnXOffsets[c];
+      const cut = clipExactRow(ctx, tableData, tableLayout, r, cell, layoutCell, tableX, tableY);
       const lineAbsoluteYs = computeCellLineAbsoluteYs(
         layoutCell, cell, r, pageStart, rowEnd, tableY, rowYOffsets, rowHeights,
         earlier,
@@ -211,6 +231,7 @@ export function renderTableBackgrounds(
           defaultColorResolver,
         );
       }
+      if (cut) ctx.restore();
     }
   }
 
@@ -323,6 +344,8 @@ export function renderTableContent(
         layoutCell.lines, cell, r, rowYOffsets, rowHeights,
       );
 
+      const cut = clipExactRow(ctx, tableData, tableLayout, r, cell, layoutCell, tableX, tableY);
+
       // Render each line's runs
       for (let li = 0; li < layoutCell.lines.length; li++) {
         const line = layoutCell.lines[li];
@@ -365,7 +388,7 @@ export function renderTableContent(
           // Soft line break run (`\n`): emitted by `layoutBlock` to keep
           // cursor / selection offsets continuous, but it has no glyphs
           // to paint. Same skip as in `renderRun` for the body path.
-          if (run.text === '\n') continue;
+          if (run.text === '\n' || run.floating) continue;
           // Image inlines carry the Object Replacement Character (￼) in
           // `run.text`; drawing them via fillText would paint that glyph
           // instead of the picture. Mirror the image path used for body
@@ -533,6 +556,7 @@ export function renderTableContent(
           ctx.fillText(marker, markerX, baselineY);
         }
       }
+      if (cut) ctx.restore();
     }
   }
 

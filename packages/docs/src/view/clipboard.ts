@@ -6,9 +6,10 @@ import type { StoredColor } from '../model/color.js';
 import { readRunExtras, RUN_EXTRAS } from '../model/run-extras.js';
 // The `[0, MAX_LIST_LEVEL]` band every reader of a `Block.listLevel` applies;
 // keeps a payload from inventing a level.
+import { normalizeFloat } from '../model/image-float.js';
 import { normalizeListLevel } from '../model/list-level.js';
 import { isListNumbering, normalizeListStart } from '../model/list-numbering.js';
-import { BLOCK_STYLE_FLAGS, parseCellLayout } from '../model/crdt-attrs.js';
+import { BLOCK_STYLE_FLAGS, parseCellLayout, parseRowFlags } from '../model/crdt-attrs.js';
 import { readDefaultTab, readTabStops } from '../model/tab-stops.js';
 // The bands the CRDT read boundaries apply to the same fields. This
 // sanitizer is the other *producer* of them, so it has to agree: a value it
@@ -151,6 +152,8 @@ function sanitizeImageData(value: unknown): ImageData | undefined {
     const n = asNumber(value[key]);
     if (n !== undefined) image[key] = n;
   }
+  const float = normalizeFloat(value.float);
+  if (float) image.float = float;
   return image;
 }
 
@@ -240,6 +243,8 @@ function sanitizeBlockStyle(value: unknown): BlockStyle {
   if (lineHeight !== undefined) style.lineHeight = lineHeight;
   const lineHeightPt = normalizeLineHeightPt(asNumber(value.lineHeightPt));
   if (lineHeightPt !== undefined) style.lineHeightPt = lineHeightPt;
+  const markFontSize = normalizeFontSize(asNumber(value.markFontSize));
+  if (markFontSize !== undefined) style.markFontSize = markFontSize;
   const minLineHeightPt = normalizeLineHeightPt(asNumber(value.minLineHeightPt));
   if (minLineHeightPt !== undefined) style.minLineHeightPt = minLineHeightPt;
   if (value.tightLines === true) style.tightLines = true;
@@ -361,7 +366,7 @@ function sanitizeTableData(value: unknown, depth: number): TableData | undefined
     if (!isRecord(rawRow) || !Array.isArray(rawRow.cells)) continue;
     rows.push({
       cells: rawRow.cells.map((cell) => sanitizeCell(cell, depth + 1)),
-      ...(rawRow.cantSplit === true ? { cantSplit: true } : {}),
+      ...parseRowFlags(rawRow, true),
     });
     sourceIndices.push(i);
   }
@@ -556,8 +561,10 @@ export function dropPresentationFields({ blocks, tableCells }: ClipboardData): v
     for (const inline of inlines) {
       for (const key of RUN_EXTRAS) delete inline.style[key];
     }
-    delete style.tabStops;
-    delete style.defaultTab;
+    if (!style.wordTabs) {
+      delete style.tabStops;
+      delete style.defaultTab;
+    }
     delete style.justifyKind;
     delete style.rtl;
     delete style.tightLines;

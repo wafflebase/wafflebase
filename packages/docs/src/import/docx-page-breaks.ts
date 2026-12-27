@@ -3,7 +3,7 @@
  * here a page break is a block of its own, so the paragraph is split around it.
  */
 import { DEFAULT_BLOCK_STYLE, generateBlockId, type Block, type Inline } from '../model/types.js';
-import { childNamed, childVal } from './docx-xml.js';
+import { childNamed, childVal, W } from './docx-xml.js';
 
 /**
  * Stands for `w:br w:type="page"` in the text of a parsed paragraph until it
@@ -74,6 +74,8 @@ export function splitAtPageBreaks(block: Block, labelled: boolean): Block[] {
       part.style.authoredMarginTop = true;
       if (i !== own || !labelled) part.style.textIndent = 0;
     }
+    // The mark is at the end of the last piece.
+    if (i < parts.length - 1) delete part.style.markFontSize;
     out.push(part);
   });
   return out;
@@ -100,4 +102,10 @@ export function sectionsEndingPage(body: Element): Set<Element> {
 /** `w:sectPr` of the section a paragraph ends, if it ends one. */
 export function sectionEndedBy(pEl: Element): Element | null {
   return childNamed(childNamed(pEl, 'pPr'), 'sectPr');
+}
+
+/** Whether a paragraph shows nothing at all, a list label or a drawing beside the text included. */
+export function isBlank(pEl: Element, { type, inlines }: Block): boolean {
+  return type === 'paragraph' && inlines.every(({ text }) => text === '')
+    && ['drawing', 'pict', 'object', 'pBdr'].every((name) => pEl.getElementsByTagNameNS(W, name).length === 0);
 }

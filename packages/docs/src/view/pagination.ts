@@ -1,8 +1,10 @@
-import type { PageSetup } from '../model/types.js';
+import type { PageMargins } from '../model/types.js';
 import { getEffectiveDimensions } from '../model/types.js';
 import type { EditContext } from '../model/document.js';
 import type { DocumentLayout, LayoutBlock, LayoutLine, LayoutRun } from './layout.js';
 import { canSplitAfter, findRowSplitHeight } from './table-layout.js';
+import { ownMargins, type BodyPageSetup, type OwnMargins } from './header-footer-layout.js';
+import { fitsBelowHeader, headerRowCount, rowsKeptHeight, staysWhole, type RepeatedRows } from './table-paging.js';
 import { findPositionAtPixel } from './find-position-at-pixel.js';
 import { columnAt } from './flow-lines.js';
 import { Theme } from './theme.js';
@@ -39,13 +41,25 @@ export interface LayoutPage {
   lines: PageLine[];
   width: number;
   height: number;
+  /** Set where pages differ; read it through `pageMargins`. */
+  margins?: PageMargins;
+  /** Header rows of a table that began on an earlier page, painted above its rows. */
+  repeatedRows?: RepeatedRows[];
 }
 
 export interface PaginatedLayout {
   pages: LayoutPage[];
-  pageSetup: PageSetup;
+  pageSetup: BodyPageSetup;
   /** One page as tall as its content, with no gap around it (`reflow.ts`). */
   continuous?: true;
+}
+
+/**
+ * The margins the page at `pageIndex` is laid out with. Left and right are
+ * `pageSetup`'s on every page; top and bottom go by its header and footer.
+ */
+export function pageMargins({ pages, pageSetup }: PaginatedLayout, pageIndex: number): PageMargins {
+  return pages[pageIndex]?.margins ?? pageSetup.margins;
 }
 
 /**
@@ -82,27 +96,32 @@ const MAX_KEPT_LINES = 3;
 /** Most paragraphs a `keepNext` chain is followed for: it is walked once per block of it. */
 const MAX_KEPT_BLOCKS = 200;
 
+/** Least height of a block's start: what of it a page may not end within. */
+function startHeight(lb: LayoutBlock): number {
+  const { block, lines, layoutTable } = lb;
+  if (layoutTable) return layoutTable.rowHeights.length > 0 ? rowsKeptHeight(lb, 0, () => 0) : 0;
+  let count = 1;
+  while (count < lines.length && !canSplitAfter(block, count, lines.length)) count++;
+  return lines.slice(0, count).reduce((sum, line) => sum + line.height, 0);
+}
+
+/**
+ * How many of its last lines a `keepNext` paragraph too long to move whole
+ * takes along to the page of the block after it; 0 when it need not.
+ */
+function keptTail({ block, lines }: LayoutBlock): number {
+  if (!block.style.keepNext || lines.length <= MAX_KEPT_LINES || block.type === 'table') return 0;
+  let count = 1;
+  while (count < lines.length && !canSplitAfter(block, lines.length - count, lines.length)) count++;
+  return count;
+}
+
 /**
  * Height from the top of block `index` that has to share a page: the lines its
  * paragraph may not split after and, for `keepNext`, the start of what follows.
  * 0 when nothing is asked for, or when no page could hold it.
  */
 function heightKeptWith(blocks: LayoutBlock[], index: number, pageHeight: number): number {
-  /** Least height of a block's start. */
-  const start = ({ block, lines, layoutTable }: LayoutBlock): number => {
-    if (layoutTable) {
-      const height = layoutTable.rowHeights[0] ?? 0;
-      if (block.tableData?.rows[0]?.cantSplit) return height;
-      const firstLine = Math.max(0, ...(layoutTable.cells[0] ?? []).map((cell) => {
-        const [line] = cell.lines;
-        return line ? line.y + line.height : 0;
-      }));
-      return Math.min(height, firstLine);
-    }
-    let count = 1;
-    while (count < lines.length && !canSplitAfter(block, count, lines.length)) count++;
-    return lines.slice(0, count).reduce((sum, line) => sum + line.height, 0);
-  };
   const { style, type } = blocks[index].block;
   // One endless page keeps everything together.
   if (!Number.isFinite(pageHeight)) return 0;
@@ -116,7 +135,7 @@ function heightKeptWith(blocks: LayoutBlock[], index: number, pageHeight: number
     const whole = block.style.keepNext && lines.length <= MAX_KEPT_LINES
       && next && next.block.type !== 'page-break' && block.type !== 'table';
     if (!whole) {
-      height += start(blocks[i]);
+      height += startHeight(blocks[i]);
       break;
     }
     height += lines.reduce((sum, line) => sum + line.height, 0)
@@ -124,13 +143,13 @@ function heightKeptWith(blocks: LayoutBlock[], index: number, pageHeight: number
       + (next.spacing?.marginTop ?? next.block.style.marginTop);
   }
   if (height <= pageHeight) return height;
-  const own = start(blocks[index]);
+  const own = startHeight(blocks[index]);
   return own <= pageHeight ? own : 0;
 }
 
 export function paginateLayout(
   layout: DocumentLayout,
-  pageSetup: PageSetup,
+  pageSetup: BodyPageSetup,
   /**
    * `continuous` puts everything on one page that grows with its content;
    * the page setup's height is then only the least it may be.
@@ -139,10 +158,18 @@ export function paginateLayout(
 ): PaginatedLayout {
   const { width: effectiveWidth, height: effectiveHeight } =
     getEffectiveDimensions(pageSetup);
-  const { margins } = pageSetup;
-  const contentHeight = continuous
-    ? Infinity
-    : effectiveHeight - margins.top - margins.bottom;
+  /** What the last block with margins of its own asks for. */
+  let own: OwnMargins | undefined;
+  const marginsOf = (pageIndex: number) => pageSetup.marginsAt?.(pageIndex, own) ?? pageSetup.margins;
+  const heightOf = (pageIndex: number) => {
+    if (continuous) return Infinity;
+    const { top, bottom } = marginsOf(pageIndex);
+    return effectiveHeight - top - bottom;
+  };
+  /** Of the page being filled, and the height of the one after it. */
+  let margins = marginsOf(0);
+  let contentHeight = heightOf(0);
+  let nextHeight = heightOf(1);
   const availableWidth = effectiveWidth - margins.left - margins.right;
 
   const pages: LayoutPage[] = [];
@@ -150,13 +177,21 @@ export function paginateLayout(
   let currentY = 0;
   let isPageTop = true;
 
+  let repeatedRows: RepeatedRows[] = [];
+
   const startNewPage = () => {
     pages.push({
       pageIndex: pages.length,
       lines: currentLines,
       width: effectiveWidth,
       height: effectiveHeight,
+      ...(pageSetup.marginsAt && { margins }),
+      ...(repeatedRows.length > 0 && { repeatedRows }),
     });
+    margins = marginsOf(pages.length);
+    contentHeight = heightOf(pages.length);
+    nextHeight = heightOf(pages.length + 1);
+    repeatedRows = [];
     currentLines = [];
     currentY = 0;
     isPageTop = true;
@@ -174,8 +209,36 @@ export function paginateLayout(
     const marginTop = lb.spacing?.marginTop ?? block.style.marginTop;
     const marginBottom = lb.spacing?.marginBottom ?? block.style.marginBottom;
 
-    const kept = isPageTop ? 0 : heightKeptWith(layout.blocks, bi, contentHeight);
-    if (kept > 0 && currentY + marginTop + kept > contentHeight) startNewPage();
+    const kept = isPageTop ? 0 : heightKeptWith(layout.blocks, bi, nextHeight);
+    const tail = isPageTop || bi === 0 || block.type === 'page-break' ? 0 : keptTail(layout.blocks[bi - 1]);
+    const needed = tail > 0 ? Math.max(kept, startHeight(lb)) : kept;
+    if (needed > 0 && currentY + marginTop + needed > contentHeight) {
+      const moved = tail > 0 && currentLines.length > tail ? currentLines.slice(-tail) : [];
+      const height = moved.reduce((sum, { line }) => sum + line.height, 0);
+      const gap = layout.blocks[bi - 1]?.spacing?.marginBottom ?? layout.blocks[bi - 1]?.block.style.marginBottom ?? 0;
+      const fits = moved.length > 0 && moved.every((line) => line.blockIndex === bi - 1)
+        && height + gap + marginTop + needed <= nextHeight;
+      if (fits) currentLines.length -= tail;
+      if (fits || kept > 0) startNewPage();
+      if (fits) {
+        for (const entry of moved) {
+          currentLines.push({ ...entry, y: margins.top + currentY, pageIndex: pages.length + 1 });
+          currentY += entry.line.height;
+        }
+        currentY += gap;
+        isPageTop = false;
+      }
+    }
+
+    const asked = pageSetup.marginsAt && ownMargins(block, effectiveHeight);
+    if (asked) {
+      own = asked;
+      nextHeight = heightOf(pages.length + 1);
+      if (isPageTop) {
+        margins = marginsOf(pages.length);
+        contentHeight = heightOf(pages.length);
+      }
+    }
 
     // Apply marginTop (skip at page top)
     if (!isPageTop) {
@@ -192,12 +255,33 @@ export function paginateLayout(
       if (td?.keepTogether && !isPageTop) {
         let tableHeight = 0;
         for (const h of tl.rowHeights) tableHeight += h;
-        if (currentY + tableHeight > contentHeight && tableHeight <= contentHeight) {
+        if (currentY + tableHeight > contentHeight && tableHeight <= nextHeight) {
           startNewPage();
         }
       }
+      const headerRows = headerRowCount(td);
+      let headerHeight = 0;
+      for (let r = 0; r < headerRows; r++) headerHeight += tl.rowHeights[r];
+      // The header rows come first on the new page, unless the row would not
+      // fit below them.
+      const continueOnNewPage = (row: number, consumed: number) => {
+        startNewPage();
+        if (headerRows === 0 || row < headerRows) return;
+        if (!fitsBelowHeader(tl, td, row, consumed, contentHeight - headerHeight)) return;
+        repeatedRows.push({ blockIndex: bi, count: headerRows, y: margins.top, height: headerHeight });
+        currentY = headerHeight;
+      };
       for (let ri = 0; ri < tl.rowHeights.length; ri++) {
         const rowHeight = tl.rowHeights[ri];
+        if (!isPageTop) {
+          const keptHeight = rowsKeptHeight(lb, ri, () => {
+            const next = layout.blocks[bi + 1];
+            if (!next || next.block.type === 'page-break') return 0;
+            return marginBottom + (next.spacing?.marginTop ?? next.block.style.marginTop) + startHeight(next);
+          });
+          if (currentY + keptHeight > contentHeight && keptHeight <= nextHeight
+            && keptHeight > rowHeight) continueOnNewPage(ri, 0);
+        }
         const rowLine = { runs: [] as LayoutRun[], y: tl.rowYOffsets[ri], height: rowHeight, width: availableWidth };
 
         // Row fits on current page — place whole row
@@ -212,9 +296,17 @@ export function paginateLayout(
           continue;
         }
 
+        const availableForRow = contentHeight - currentY;
+        const splitHeight = availableForRow > 0
+          ? findRowSplitHeight(tl, ri, availableForRow, td ?? undefined)
+          : 0;
+        // Word splits a row between its lines only, not in the blank rest of
+        // the least height the row asks for.
+        const blankSplit = td?.cellLayout === 'word' && splitHeight === availableForRow;
+
         // Can't-split row that fits on an empty page — move it there whole.
-        if (td?.rows[ri]?.cantSplit && !isPageTop && rowHeight <= contentHeight) {
-          startNewPage();
+        if ((staysWhole(td, ri) || blankSplit) && !isPageTop && rowHeight <= nextHeight) {
+          continueOnNewPage(ri, 0);
           currentLines.push({
             blockIndex: bi, lineIndex: ri, line: rowLine,
             x: margins.left, y: margins.top + currentY,
@@ -226,21 +318,16 @@ export function paginateLayout(
         }
 
         // Row doesn't fit — try to split
-        const availableForRow = contentHeight - currentY;
-        const splitHeight = availableForRow > 0
-          ? findRowSplitHeight(tl, ri, availableForRow, td ?? undefined)
-          : 0;
-
         if (splitHeight <= 0 && !isPageTop) {
           // No safe split point on this page — push to next page
-          startNewPage();
+          continueOnNewPage(ri, 0);
         }
 
         // Emit fragments across pages
         let consumed = 0;
         let fragments = 0;
         while (consumed < rowHeight) {
-          if (consumed > 0) startNewPage();
+          if (consumed > 0) continueOnNewPage(ri, consumed);
           const remaining = rowHeight - consumed;
           const pageAvail = contentHeight - currentY;
 
@@ -250,7 +337,7 @@ export function paginateLayout(
             // when a clean split would leave more than half the page empty.
             const sh = findRowSplitHeight(
               tl, ri, consumed + pageAvail, td ?? undefined,
-              rowHeight > contentHeight ? consumed + pageAvail / 2 : undefined,
+              rowHeight > Math.max(contentHeight, nextHeight) ? consumed + pageAvail / 2 : undefined,
             );
             fragHeight = sh > consumed ? sh - consumed : Math.min(remaining, pageAvail);
           }
@@ -348,6 +435,8 @@ export function paginateLayout(
     height: continuous
       ? Math.max(effectiveHeight, margins.top + currentY + margins.bottom)
       : effectiveHeight,
+    ...(pageSetup.marginsAt && { margins }),
+    ...(repeatedRows.length > 0 && { repeatedRows }),
   });
 
   return { pages, pageSetup, ...(continuous && { continuous }) };
@@ -752,7 +841,6 @@ export function resolveClickTarget(
   // No header or footer is on screen, so its margins are plain padding.
   if (paginatedLayout.continuous) return 'body';
   const pageX = getPageXOffset(paginatedLayout, canvasWidth);
-  const { margins } = paginatedLayout.pageSetup;
 
   for (const page of paginatedLayout.pages) {
     const pageY = getPageYOffset(paginatedLayout, page.pageIndex);
@@ -760,6 +848,7 @@ export function resolveClickTarget(
     if (px < pageX || px > pageX + page.width) continue;
 
     const localY = py - pageY;
+    const margins = pageMargins(paginatedLayout, page.pageIndex);
 
     if (hasHeader && localY < margins.top) {
       return 'header';

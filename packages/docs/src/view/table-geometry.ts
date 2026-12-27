@@ -22,6 +22,13 @@ export function cellLinesHeight(lines: LayoutLine[]): number {
   return lines.reduce((sum, l) => sum + (l.spaceBefore ?? 0) + l.height + (l.spaceAfter ?? 0), 0);
 }
 
+/** The row of `[first, end)` that holds this table-logical y. */
+function rowAt(y: number, first: number, end: number, rowYOffsets: number[]): number {
+  let row = first;
+  while (row + 1 < end && y >= rowYOffsets[row + 1]) row++;
+  return row;
+}
+
 /**
  * Per-line placement for a merged cell: which spanned row the line
  * belongs to and the line's absolute Y in table-logical coordinates.
@@ -29,6 +36,8 @@ export function cellLinesHeight(lines: LayoutLine[]): number {
 export interface MergedCellLineLayout {
   ownerRow: number;
   runLineY: number;
+  /** The line may reach into the rows below the one that owns it. */
+  acrossRows?: true;
 }
 
 /**
@@ -45,6 +54,9 @@ export interface MergedCellLineLayout {
  * top-left). Callers add their page origin to draw or to anchor a cursor.
  * For `rowSpan <= 1` the result matches the old `cellY + padding + line.y`
  * formula so non-merged cells render unchanged.
+ *
+ * Lines marked `acrossRows` (Word's tables) follow each other from the cell's
+ * top instead, wherever its rows end.
  *
  * This is the top-aligned case only: placement consumers call
  * `computeCellLineLayouts`, which also honors vertical alignment.
@@ -65,6 +77,11 @@ export function computeMergedCellLineLayouts(
 
   for (const line of cellLines) {
     const before = line.spaceBefore ?? 0;
+    if (line.acrossRows) {
+      const runLineY = rowYOffsets[cellTopRow] + cellPadding + line.y;
+      result.push({ ownerRow: rowAt(runLineY, cellTopRow, spanEnd, rowYOffsets), runLineY, acrossRows: true });
+      continue;
+    }
     if (
       rowSpan > 1 &&
       currentRow + 1 < spanEnd &&
@@ -123,19 +140,15 @@ export function computeCellLineLayouts(
   let cellHeight = 0;
   for (let r = cellTopRow; r < spanEnd; r++) cellHeight += rowHeights[r] ?? 0;
   const totalTextHeight = cellLinesHeight(cellLines);
-  const textYOffset = verticalAlign === 'middle'
-    ? padding + (cellHeight - padding * 2 - totalTextHeight) / 2
-    : cellHeight - padding - totalTextHeight;
+  // Only a row of an exact height is lower than its content, which then starts
+  // at the top: what is cut off is its end.
+  const spare = Math.max(0, cellHeight - padding * 2 - totalTextHeight);
+  const textYOffset = padding + (verticalAlign === 'middle' ? spare / 2 : spare);
   const cellY = rowYOffsets[cellTopRow] ?? 0;
 
   return cellLines.map((line) => {
     const runLineY = cellY + textYOffset + line.y;
-    let ownerRow = cellTopRow;
-    for (let r = cellTopRow + 1; r < spanEnd; r++) {
-      if (runLineY >= rowYOffsets[r]) ownerRow = r;
-      else break;
-    }
-    return { ownerRow, runLineY };
+    return { ownerRow: rowAt(runLineY, cellTopRow, spanEnd, rowYOffsets), runLineY };
   });
 }
 
@@ -225,7 +238,7 @@ export function tableBandsBefore(
  * Whether a table pass over rows `[pageStart, rowEnd)` paints this line: the
  * rows own it, or it straddles into them from a row above and no `earlier`
  * pass had room to show it to its end. Only a middle/bottom-aligned merged
- * cell can straddle; a top-aligned one flows its lines row by row. Every
+ * cell, or one of Word's, can straddle; others flow their lines row by row. Every
  * layer of a line (run background, text, nested table, list marker) must ask
  * this, so a slice is never half painted.
  */
@@ -240,7 +253,7 @@ export function isLineInBand(
 ): boolean {
   if (placed.ownerRow >= rowEnd) return false;
   if (placed.ownerRow >= pageStart) return true;
-  if ((cell?.style?.verticalAlign ?? 'top') === 'top') return false;
+  if (!placed.acrossRows && (cell?.style?.verticalAlign ?? 'top') === 'top') return false;
   const bottom = placed.runLineY + lineHeight;
   if (bottom <= rowYOffsets[pageStart]) return false;
   // Under half a pixel is not a visible cut, but repeating it would be.
@@ -316,6 +329,27 @@ export function computeTableRangeForPageLine(
     }
   }
   return { pageStartRow, renderStartRow, endRowIndex };
+}
+
+/**
+ * The table-logical band a cell's content is cut to, or `undefined` when all of
+ * it shows. Only a row of an exact height can be lower than its content.
+ */
+export function cellContentClip(
+  layoutTable: Pick<LayoutTable, 'rowYOffsets' | 'rowHeights'>,
+  tableData: TableData,
+  row: number,
+  cell: TableCell,
+  lines: LayoutLine[],
+): { top: number; bottom: number } | undefined {
+  const { rowYOffsets, rowHeights } = layoutTable;
+  const end = Math.min(row + Math.max(cell.rowSpan ?? 1, 1), rowHeights.length);
+  let exact = false;
+  for (let r = row; r < end; r++) exact ||= tableData.rows[r]?.exactHeight === true;
+  if (!exact) return undefined;
+  const top = rowYOffsets[row];
+  const bottom = rowYOffsets[end - 1] + rowHeights[end - 1];
+  return top + cellPaddingY(cell) + cellLinesHeight(lines) > bottom + 0.01 ? { top, bottom } : undefined;
 }
 
 /**

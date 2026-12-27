@@ -9,13 +9,17 @@ import {
   getEffectiveDimensions,
   getOrLoadImage,
   getPageYOffset,
+  layoutRegions,
   paginateLayout,
-  pushBodyMargins,
+  pushPageMargins,
+  regionOnPage,
+  regionsOf,
   resolvePageSetup,
   type Block,
   type Document as DocsDocument,
   type DocumentLayout,
   type PaginatedLayout,
+  type RegionLayouts,
 } from "@wafflebase/docs";
 import { browserImageConverter } from "../src/app/docs/hwp-actions";
 import { ensureFontLink } from "../src/components/text-formatting/font-catalog";
@@ -44,8 +48,7 @@ const IMAGE_TIMEOUT_MS = 10_000;
 
 interface Laid {
   body: DocumentLayout;
-  header: DocumentLayout | null;
-  footer: DocumentLayout | null;
+  regions: RegionLayouts;
   paginated: PaginatedLayout;
 }
 
@@ -70,12 +73,9 @@ function layOut(doc: DocsDocument): Laid {
       { ...DOCS_LAYOUT_OPTIONS, surface: "light" },
     ).layout;
   const body = lay(doc.blocks);
-  const header = doc.header ? lay(doc.header.blocks) : null;
-  const footer = doc.footer ? lay(doc.footer.blocks) : null;
-  const paginated = paginateLayout(
-    body, pushBodyMargins(setup, doc.header, header, doc.footer, footer),
-  );
-  return { body, header, footer, paginated };
+  const regions = layoutRegions(doc, lay);
+  const paginated = paginateLayout(body, pushPageMargins(doc, setup, regions));
+  return { body, regions, paginated };
 }
 
 function paintPage({ doc, laid }: NonNullable<typeof current>, index: number) {
@@ -89,7 +89,7 @@ function paintPage({ doc, laid }: NonNullable<typeof current>, index: number) {
   painter.render(
     laid.paginated, getPageYOffset(laid.paginated, index), width, height,
     none, none, false, none, none, laid.body, none, none, 1,
-    laid.header, laid.footer, { header: doc.header, footer: doc.footer },
+    (side, page) => regionOnPage(doc, laid.regions, side, page),
   );
   return canvas;
 }
@@ -142,7 +142,7 @@ window.__openDocx = async (url) => {
     undefined,
     { convertImage: browserImageConverter, onImageSkipped: () => imagesSkipped++ },
   );
-  const inlines = [doc.blocks, doc.header?.blocks ?? [], doc.footer?.blocks ?? []].flatMap(
+  const inlines = [doc.blocks, ...regionsOf(doc).map(([, region]) => region.blocks)].flatMap(
     (blocks) => [...inlinesOf(blocks)],
   );
   const srcs = new Set(inlines.flatMap((i) => (i.style.image ? [i.style.image.src] : [])));

@@ -9,11 +9,13 @@ import {
   listMarkerX,
   markerFontSize,
   scriptShift,
+  tabLeaderText,
   underlineSpans,
   underlineStrokes,
   uprightPlacement,
   wavePoints,
 } from '@wafflebase/docs';
+import { fillOpacity } from './color';
 import type {
   Block,
   DocumentLayout,
@@ -648,8 +650,9 @@ function lineHighlights(
       ? undefined
       : paint.color(run.inline.style?.backgroundColor);
     if (bg && run.text.trim()) {
+      const opacity = fillOpacity(run.inline.style?.backgroundColor);
       out.push(
-        `<rect ${attrs({ x: lineX + run.x, y: lineY, width: run.width, height: line.height, fill: bg })}/>`,
+        `<rect ${attrs({ x: lineX + run.x, y: lineY, width: run.width, height: line.height, fill: bg, 'fill-opacity': opacity })}/>`,
       );
     }
   }
@@ -668,6 +671,8 @@ function lineContent(
   const segments: LayoutRun[][] = [[]];
   for (const run of runs) {
     const image = run.inline.style?.image;
+    // One that floats is drawn with the page.
+    if (run.floating) continue;
     if (image) {
       const h = run.imageHeight ?? image.height ?? line.height;
       const bottom = lineY + (line.textHeight ?? line.height);
@@ -688,6 +693,18 @@ function lineContent(
   }
   const maxPx = Math.max(0, ...runs.map(runFontPx));
   const y = baselineY(line, lineY, maxPx || DEFAULT_FONT_PT * PX_PER_PT);
+  for (const run of runs) {
+    // An underscore is half an em wide in most faces, a dot or dash a quarter.
+    const leader = tabLeaderText(
+      run,
+      (char) => runFontPx(run) * (char === '_' ? 0.5 : 0.25),
+    );
+    if (!leader) continue;
+    const { x, text } = leader;
+    out.push(
+      `<text ${attrs({ x: lineX + x, y, textLength: run.x + run.width - x })}>${tspan(run, text, faceInk(paint), false)}</text>`,
+    );
+  }
   if (runs.some((r) => r.vertical)) {
     const draw = (ink: Ink) =>
       line.runs.map((r) => verticalRun(r, lineX, y, ink)).join('');

@@ -405,7 +405,11 @@ export interface TableLevelBorders {
  * cell sides — callers handle the inheritance fallback.
  */
 export function mapTableLevelBorders(tblPr: Element): TableLevelBorders | null {
-  const tblBorders = getW(tblPr, 'tblBorders');
+  return mapTableBorders(getW(tblPr, 'tblBorders'));
+}
+
+/** The sides a `<w:tblBorders>` or `<w:tcBorders>` sets, inside lines too. */
+export function mapTableBorders(tblBorders: Element | null): TableLevelBorders | null {
   if (!tblBorders) return null;
   const result: TableLevelBorders = {};
   const sides = ['top', 'bottom', 'left', 'right', 'insideH', 'insideV'] as const;

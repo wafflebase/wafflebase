@@ -72,6 +72,23 @@ describe('paragraphs kept together', () => {
     expect(pages([lines(2), ...many]).map((page) => Object.keys(page).length)).toEqual([3, 5]);
   });
 
+  it('takes the end of a long paragraph along with the next one', () => {
+    const next = { keepNext: true };
+    expect(pages([lines(1), lines(4, next), lines(1)])).toEqual([{ 0: 1, 1: 3 }, { 1: 1, 2: 1 }]);
+    expect(pages([lines(1), lines(4, { ...next, widowControl: true }), lines(1)])).toEqual([{ 0: 1, 1: 2 }, { 1: 2, 2: 1 }]);
+    expect(pages([lines(1), lines(4, { ...next, keepLines: true }), lines(1)])).toEqual([{ 0: 1 }, { 1: 4, 2: 1 }]);
+    expect(pages([lines(5, next), lines(1)])).toEqual([{ 0: 4 }, { 0: 1, 1: 1 }]);
+    expect(pages([lines(4, next), lines(1)])).toEqual([{ 0: 4, 1: 1 }]);
+  });
+
+  it('leaves room for as much of a table as must stay whole', () => {
+    const table = createTableBlock(1, 1);
+    const cell = table.tableData!.rows[0].cells[0];
+    cell.style = { padding: 0, paddingY: 0 };
+    cell.blocks = [lines(2, { widowControl: true })];
+    expect(pages([lines(3), lines(1, { keepNext: true }), table])).toEqual([{ 0: 3 }, { 1: 1, 2: 1 }]);
+  });
+
   it('does not follow a long chain once per paragraph of it', () => {
     // On one endless page, or in lines of next to no height, the height of the
     // page never ends the walk.

@@ -7,6 +7,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { MAX_DECK_SLIDE_HEIGHT } from '@wafflebase/slides';
 import {
   ApiV1DocsContentController,
+  assertValidDocsBody,
   assertValidSlidesBody,
 } from './docs-content.controller';
 import { DocumentService } from '../../document/document.service';
@@ -670,7 +671,10 @@ describe('ApiV1DocsContentController', () => {
           /blocks\[0\].*'style\.breakCjk'/,
         );
       });
-      it.each([['widowControl', 'yes', 'a boolean'], ['marginRight', 'x', 'a finite number']])(
+      it.each([['widowControl', 'yes', 'a boolean'], ['marginRight', 'x', 'a finite number'],
+        ['wordTabs', 1, 'a boolean'], ['defaultTab', 'x', 'a finite number'], ['markFontSize', 'x', 'a finite number'],
+        ['tabStops', 'x', 'a list'], ['tabStops', [{ pos: -1, align: 'left' }], 'a list'], ['tabStops', [{ pos: 1, align: 'x' }], 'a list'],
+        ['tabStops', Array(33).fill({ pos: 1, align: 'left' }), 'a list']])(
         'rejects a style.%s that is no value of its kind', async (field, value, kind) => {
           await expectReject(
             { blocks: [{ id: 'b1', type: 'paragraph', style: { [field]: value }, inlines: [] }] },
@@ -697,6 +701,8 @@ describe('ApiV1DocsContentController', () => {
                   authoredMarginTop: false,
                   authoredMarginBottom: null,
                   keepLines: true,
+                  wordTabs: true,
+                  tabStops: [{ pos: 9, align: 'right', leader: 'dot' }],
                 },
                 inlines: [],
               },
@@ -757,6 +763,23 @@ describe('ApiV1DocsContentController', () => {
           /header\.blocks\[0\].*'style\.alignment'/,
         );
       });
+
+      it.each(['firstHeader', 'firstFooter', 'evenHeader', 'evenFooter'])(
+        'checks %s like the header',
+        async (key) => {
+          await expectReject(
+            { blocks: [], [key]: { marginFromEdge: 'top', blocks: [] } },
+            new RegExp(`'${key}\\.marginFromEdge'`),
+          );
+          await expectReject(
+            {
+              blocks: [],
+              [key]: { blocks: [{ type: 'paragraph', style: {}, inlines: [] }] },
+            },
+            new RegExp(`${key}\\.blocks\\[0\\].*'id'`),
+          );
+        },
+      );
 
       it('rejects a malformed block inside the footer', async () => {
         await expectReject(
@@ -2211,5 +2234,27 @@ describe('assertValidSlidesBody bands the numerics that reach docs layout', () =
     });
     // An `Infinity` span is the bound of `expandCellRangeForMerges`' loop.
     expect(cell.rowSpan).toBeUndefined();
+  });
+});
+
+describe('assertValidDocsBody', () => {
+  it('takes the flags of a table row as booleans only', () => {
+    const body = (row: Record<string, unknown>) => ({
+      blocks: [
+        {
+          id: 'b1',
+          type: 'table',
+          style: {},
+          inlines: [],
+          tableData: { columnWidths: [1], rows: [{ cells: [], ...row }] },
+        },
+      ],
+    });
+    for (const flag of ['cantSplit', 'repeatHeader', 'exactHeight']) {
+      expect(() => assertValidDocsBody(body({ [flag]: true }))).not.toThrow();
+      expect(() => assertValidDocsBody(body({ [flag]: 'true' }))).toThrow(
+        new RegExp(`'${flag}' must be a boolean`),
+      );
+    }
   });
 });
