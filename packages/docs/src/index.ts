@@ -9,6 +9,7 @@ export type {
   BlockMarker,
   InlineStyle,
   ImageData,
+  ImageFloat,
   DocPosition,
   DocRange,
   PageSetup,
@@ -61,6 +62,11 @@ export {
 export {
   BLOCK_ALIGNMENTS,
   BLOCK_STYLE_NUMERIC_FIELDS,
+  BLOCK_STYLE_FLAGS,
+  TABLE_ROW_FLAGS,
+  serializeRowFlags,
+  parseRowFlags,
+  parseCellLayout,
   AUTHORED_SPACING_ATTRS,
   AUTHORED_SPACING_FIELDS,
   isBlockAlignment,
@@ -125,6 +131,8 @@ export { Doc } from './model/document.js';
 export type { EditContext } from './model/document.js';
 export type { StoredColor, ColorResolver } from './model/color.js';
 export {
+  automaticColor,
+  colorOpacity,
   defaultColorResolver,
   storedColorsEqual,
   toRgbHexColor,
@@ -188,7 +196,8 @@ export type {
   LayoutOptions,
   LayoutRun,
 } from './view/layout.js';
-export { bodyPageSetup, pushBodyMargins } from './view/header-footer-layout.js';
+export { REGION_KEYS, isRegionKey, regionSide, regionKeyAt, regionTreeIndex, regionsOf, type RegionKey } from './model/page-regions.js';
+export { bodyPageSetup, layoutRegions, pushPageMargins, regionOnPage, type RegionLayouts } from './view/header-footer-layout.js';
 export {
   paginateLayout,
   getPageYOffset,
@@ -262,7 +271,7 @@ export type { SpellChecker, Lang, Script } from './spell/spell-checker.js';
 export { isSafeUrl, normalizeLinkUrl } from './view/url-detect.js';
 export { computeScaleFactor, MOBILE_PADDING, type DocZoom } from './view/scale.js';
 export type { LayoutTable, LayoutTableCell } from './view/table-layout.js';
-export { resolveFontFamily, isKoreanCapableFamily, setSymbolFontLoader, FontRegistry } from './view/fonts.js';
+export { resolveFontFamily, isKoreanCapableFamily, setSymbolFontLoader, setSubstituteFontLoader, metricTwin, SUBSTITUTE_FONTS, FontRegistry } from './view/fonts.js';
 // Lets a shared-link mount append its `?token=` to workspace image URLs at
 // render time (see `setImageUrlResolver`'s comment in `view/image-cache.ts`).
 export { getOrLoadImage, setImageUrlResolver } from './view/image-cache.js';
@@ -308,11 +317,16 @@ export { PdfFonts, scanFontsUsed } from './export/pdf-fonts.js';
 export type { PdfFontKey, PdfFontsOptions, FontUsage } from './export/pdf-fonts.js';
 export { WAFFLEDOCS_MIME, deserializeClipboard } from './view/clipboard.js';
 export { withFontFace } from './model/font-face.js';
-export { authoredMarginLeft, listMarkerText, listMarkerX, markerFontSize } from './model/list-geometry.js';
+export { authoredMarginLeft, isMarkerCollapsed, listMarkerText, listMarkerX, markerFontSize } from './model/list-geometry.js';
 export { isListNumbering, normalizeListStart, MAX_LIST_START } from './model/list-numbering.js';
 export { DEFAULT_TAB_PX, readDefaultTab, readTabStops, scaleTabStops } from './model/tab-stops.js';
-export type { TabAlign, TabStop } from './model/tab-stops.js';
+export type { TabAlign, TabLeader, TabStop } from './model/tab-stops.js';
+export { MAX_TAB_STOPS, isTabStops } from './model/tab-stops.js';
+export { tabLeaderText } from './view/tab-leader.js';
 export { MAX_TEXT_COLUMNS } from './view/flow-lines.js';
 export type { TextColumns } from './view/flow-lines.js';
 export { lineTextX } from './view/bidi-line.js';
 export { bulletPictureBox } from './view/bullet-picture.js';
+
+export { IMAGE_CROP_ATTRS, normalizeCrop, parseCropAttrs, serializeCropAttrs } from './model/image-crop.js';
+export { IMAGE_FLOAT_ATTRS, normalizeFloat, parseFloatAttrs, serializeFloatAttrs } from './model/image-float.js';

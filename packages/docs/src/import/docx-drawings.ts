@@ -4,6 +4,7 @@
  * objects, so an anchored picture and an inline one come out alike; a text box
  * comes out as its `w:txbxContent`, for the importer to read as paragraphs.
  */
+import { normalizeCrop, type ImageCrop } from '../model/image-crop.js';
 import { childElements, childNamed, W } from './docx-xml.js';
 import { emusToPx, pointsToEmus, pxToEmus } from './units.js';
 
@@ -16,8 +17,11 @@ const MC = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
 /** Elements entered below a drawing; groups nest, and the file is untrusted. */
 const MAX_DRAWING_DEPTH = 64;
 
-/** An image placement parsed from a run: rId + EMU extent (0 = natural size). */
-export type ImageRef = { rId: string; cx: number; cy: number };
+/**
+ * An image placement parsed from a run: rId, EMU extent (0 = natural size), `wp:anchor` if it floats on its own.
+ * A `backdrop` is to be left out where it cannot be put behind the text.
+ */
+export type ImageRef = { rId: string; cx: number; cy: number; anchor?: Element; crop?: ImageCrop; backdrop?: true };
 
 export type Drawn = { image: ImageRef } | { textBox: Element };
 
@@ -35,6 +39,7 @@ interface Frame {
   scale?: { x: number; y: number };
   behind: boolean;
   watermark: boolean;
+  anchor?: Element;
 }
 
 /**
@@ -83,6 +88,7 @@ function drawingFrame(el: Element): Frame {
     cy: extent?.y ?? 0,
     behind: ['1', 'true'].includes(el.getAttribute('behindDoc') ?? ''),
     watermark: isWatermark(childNamed(el, 'docPr')?.getAttribute('name') ?? null),
+    ...(el.localName === 'anchor' && { anchor: el }),
   };
 }
 
@@ -95,7 +101,7 @@ function groupedFrame(props: Element, frame: Frame): Frame {
   if (props.localName !== 'grpSpPr') return { ...frame, cx: own.cx, cy: own.cy };
   const inner = sizeOf(childNamed(xfrm, 'chExt'), 'cx', 'cy') ?? ext;
   const scale = inner ? { x: ratio(own.cx, inner.x), y: ratio(own.cy, inner.y) } : { x: 1, y: 1 };
-  return { ...frame, cx: own.cx, cy: own.cy, scale };
+  return { ...frame, cx: own.cx, cy: own.cy, scale, anchor: undefined };
 }
 
 /** The frame of a VML shape or group, sized by its CSS. */
@@ -122,13 +128,31 @@ function vmlFrame(el: Element, frame: Frame): Frame {
   return next;
 }
 
+const EDGES = [['cropLeft', 'l', 'cropleft'], ['cropTop', 't', 'croptop'], ['cropRight', 'r', 'cropright'], ['cropBottom', 'b', 'cropbottom']] as const;
+
 /**
- * Whether a picture is decoration that must not take room in the text: a
- * watermark, or a background behind the text over half the page or more each
- * way. Inline, either would push the text it lies under off the page.
+ * What a DrawingML `a:blip` or VML `v:imagedata` hides of its picture. An edge
+ * under 0 adds room around the picture instead, which has no counterpart.
+ */
+function cropOf(el: Element): ImageCrop {
+  const crop: ImageCrop = {};
+  const rect = el.localName === 'blip' ? childNamed(el.parentElement, 'srcRect') : null;
+  for (const [field, drawing, vml] of EDGES) {
+    // In thousandths of a percent, or with a % sign (ECMA-376 Transitional and Strict).
+    const raw = rect?.getAttribute(drawing);
+    if (raw) crop[field] = parseFloat(raw) / (raw.endsWith('%') ? 100 : 100000);
+    // A fraction, or 65536ths of one with an `f`.
+    const old = el.localName === 'imagedata' && el.getAttribute(vml);
+    if (old) crop[field] = parseFloat(old) / (old.endsWith('f') ? 65536 : 1);
+  }
+  return normalizeCrop(crop);
+}
+
+/**
+ * Whether a picture is a background behind the text over half the page or more
+ * each way. Inline, it would push the text it lies under off the page.
  */
 function isBackground(frame: Frame, page: PageSize | undefined): boolean {
-  if (frame.watermark) return true;
   return frame.behind && !!page
     && emusToPx(frame.cx) >= page.width / 2 && emusToPx(frame.cy) >= page.height / 2;
 }
@@ -177,7 +201,7 @@ export function drawingsIn(root: Element, page?: PageSize): Drawn[] {
     if (ns === WP && (name === 'inline' || name === 'anchor')) frame = drawingFrame(el);
     else if (ns === V && name !== 'imagedata' && el.getAttribute('style')) frame = vmlFrame(el, outer);
     // A canvas draws its shapes at their own size.
-    else if (name === 'wpc') frame = { ...outer, scale: { x: 1, y: 1 } };
+    else if (name === 'wpc') frame = { ...outer, scale: { x: 1, y: 1 }, anchor: undefined };
     else {
       const props = childElements(el).find((child) => child.localName === 'spPr' || child.localName === 'grpSpPr');
       if (props) frame = groupedFrame(props, outer);
@@ -185,7 +209,11 @@ export function drawingsIn(root: Element, page?: PageSize): Drawn[] {
 
     const idName = ns === A && name === 'blip' ? 'embed' : ns === V && name === 'imagedata' ? 'id' : undefined;
     const rId = idName && (el.getAttributeNS(R_NS, idName) || el.getAttribute(`r:${idName}`));
-    if (rId && !isBackground(frame, page)) out.push({ image: { rId, cx: frame.cx, cy: frame.cy } });
+    const backdrop = isBackground(frame, page);
+    // A watermark is left out, and so is a backdrop with no place of its own.
+    if (rId && !frame.watermark && (!backdrop || (childNamed(frame.anchor, 'positionH') && childNamed(frame.anchor, 'positionV')))) {
+      out.push({ image: { rId, cx: frame.cx, cy: frame.cy, anchor: frame.anchor, crop: cropOf(el), ...(backdrop && { backdrop }) } });
+    }
     for (const child of childElements(el)) visit(child, frame, depth + 1);
   };
   visit(root, { cx: 0, cy: 0, behind: false, watermark: false }, 0);

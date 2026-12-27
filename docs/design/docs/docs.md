@@ -27,7 +27,8 @@ single HTML Canvas element.
 - Support paragraph editing: text input/deletion, Enter to split blocks,
   Backspace to merge blocks.
 - Support inline text formatting: bold, italic, underline, font size, font
-  family, and text color.
+  family, and text color. Text without a color of its own takes one that reads
+  on the fill under it when painted (`automaticColor` in `model/color.ts`).
 - Implement word-wrap using Canvas `measureText` API.
 - Implement cursor positioning (click and keyboard navigation) and text
   selection (drag and Shift+Arrow).
@@ -511,8 +512,8 @@ word whose formatting changes half way moves as one unit. Lines break after
 whitespace and after a hyphen between letters. Whitespace at the end of a line
 hangs: it counts neither for wrapping nor for centre / right / justify
 alignment. Pieces of a word that stay on one line are rejoined into one run.
-Breaking between CJK characters is a slides-only option
-(`LayoutOptions.breakCjkBySyllable`).
+Only slides (`LayoutOptions.breakCjkBySyllable`) and paragraphs with
+`BlockStyle.breakCjk` (imported from Word) break between CJK characters.
 
 `LayoutRun.text` is always the stored text. Where another text is drawn
 (`InlineStyle.caps`, upright glyphs in vertical slides text), measuring and

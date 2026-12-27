@@ -338,6 +338,18 @@ describe('paginateLayout — page-break', () => {
     expect(result.pages[1].lines[0].blockIndex).toBe(2);
   });
 
+  it('stays on a full page instead of opening one for itself', () => {
+    // 864 px of content height: 36 lines leave no room for the marker.
+    const b1 = mockBlock('b1', Array.from({ length: 36 }, () => mockLine(24)));
+    const layout: DocumentLayout = {
+      blocks: [b1, mockPageBreakBlock('pb'), mockBlock('b2', [mockLine(24)])],
+      totalHeight: 908,
+      blockParentMap: new Map(),
+    };
+    const result = paginateLayout(layout, setup);
+    expect(result.pages.map((page) => page.lines.length)).toEqual([37, 1]);
+  });
+
   it('page-break at start of document creates empty first page with only the break', () => {
     const pb = mockPageBreakBlock('pb');
     const b1 = mockBlock('b1', [mockLine(24)]);

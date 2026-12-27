@@ -1,3 +1,4 @@
+import { visiblePart } from '../model/image-crop.js';
 import {
   PDFDocument, PDFPage, PDFFont, rgb,
   pushGraphicsState, popGraphicsState, concatTransformationMatrix,
@@ -5,11 +6,13 @@ import {
   setCharacterSpacing, setCharacterSqueeze,
   PDFName, PDFString, PDFArray, StandardFonts,
 } from 'pdf-lib';
-import type { Block, Document, PageSetup, TableCell } from '../model/types.js';
-import { listMarkerText, listMarkerX, markerShare } from '../model/list-geometry.js';
+import type { Block, Document, ImageData, PageSetup, TableCell } from '../model/types.js';
+import { isMarkerCollapsed, listMarkerText, listMarkerX, markerShare } from '../model/list-geometry.js';
 import { normalizeListLevel } from '../model/list-level.js';
 import type { LayoutPage, PageLine } from '../view/pagination.js';
+import { floatsInRegion, floatsOnPage, type PlacedFloat } from '../view/floats.js';
 import type { DocumentLayout, LayoutBlock, LayoutLine, LayoutRun } from '../view/layout.js';
+import type { regionOnPage } from '../view/header-footer-layout.js';
 import type { LayoutTable, LayoutTableCell } from '../view/table-layout.js';
 import {
   computeCellLineLayouts,
@@ -24,8 +27,10 @@ import { drawnPieces } from '../view/drawn-text.js';
 import { Theme, ptToPx, lineBaselineY, lineContentBottom } from '../view/theme.js';
 import { PdfFonts, customFontKey, type PdfFontKey, type FontUsage } from './pdf-fonts.js';
 import {
+  fillOptions,
   resolveFontKey,
   splitMixedScript,
+  inkColor,
   styleColor,
   isItalicShim,
 } from './pdf-style-map.js';
@@ -35,6 +40,7 @@ import {
   type CellRect,
 } from './pdf-table-painter.js';
 import type { EmbeddedImage } from './pdf-image-painter.js';
+import { tabLeaderText } from '../view/tab-leader.js';
 import { hasUrlAlteringChars, isSafeUrl } from '../view/url-detect.js';
 
 /**
@@ -114,11 +120,11 @@ export interface PaintContext {
   imageMap: Map<string, EmbeddedImage>;
   pageNumber?: number;
   /**
-   * Header/footer layouts for this page: computed once by `PdfExporter`,
+   * The header and footer of this page: laid out once by `PdfExporter`,
    * with page numbers sized per page (`layoutForPage`).
    */
-  headerLayout?: DocumentLayout | null;
-  footerLayout?: DocumentLayout | null;
+  header?: ReturnType<typeof regionOnPage>;
+  footer?: ReturnType<typeof regionOnPage>;
   /**
    * Display strings for ordered list-items (blockId → marker like "1.").
    * Computed once over the body's block list by `PdfExporter`. Unordered
@@ -146,6 +152,8 @@ export interface PaintContext {
   clipTopPx?: number;
   /** Nor below this height. */
   clipBottomPx?: number;
+  /** Fills under the text of a table cell, nearest first. */
+  fills?: ReadonlyArray<string | undefined>;
 }
 
 export class PdfPainter {
@@ -279,6 +287,18 @@ export class PdfPainter {
     ctx: PaintContext,
   ): void {
     const pageHeightPt = page.getHeight();
+    const floats = [
+      ...PdfPainter.headerFooterFloats(layoutPage, pageSetup, ctx),
+      ...floatsOnPage(layoutPage, ctx.layoutBlocks ?? []),
+    ];
+    const paintFloats = (behind: boolean) => {
+      for (const float of floats) {
+        if (float.behind === behind) PdfPainter.paintImage(page, float.run.inline.style.image!, float, pageHeightPt, ctx);
+      }
+    };
+    paintFloats(true);
+
+    PdfPainter.paintRepeatedRows(page, layoutPage, pageSetup, pageHeightPt, fonts, ctx);
 
     // Table backgrounds first, for the whole page: a later pass of a table
     // repaints the background of a cell merged into it, which would cover a
@@ -309,11 +329,11 @@ export class PdfPainter {
           );
           paintTablePageRange(
             page, layoutPage, pl, i, lb, pageHeightPt,
-            (cell, layoutCell, layoutTable, r, _c, rect, pageStartRow, endRowIndex) => {
+            (cell, layoutCell, layoutTable, r, _c, rect, pageStartRow, endRowIndex, clipBottomPx) => {
               PdfPainter.paintCellContent(
                 page, cell, layoutCell, layoutTable, r, rect,
-                pageStartRow, endRowIndex, pageHeightPt, fonts, ctx, earlier,
-                pageSetup.margins.top,
+                pageStartRow, endRowIndex, pageHeightPt, fonts, cutAt(ctx, clipBottomPx), earlier,
+                (layoutPage.margins ?? pageSetup.margins).top,
               );
             },
           );
@@ -334,10 +354,43 @@ export class PdfPainter {
     // file, where each page is its own coordinate space. The canvas
     // formula collapses to:
     //   header page-local Y = marginFromEdge
-    //   footer page-local Y = pageHeight - marginFromEdge - footerLayout.totalHeight
+    //   footer page-local Y = pageHeight - marginFromEdge - footer.layout.totalHeight
     PdfPainter.paintHeaderFooter(
       page, layoutPage, pageSetup, pageHeightPt, fonts, ctx,
     );
+    paintFloats(false);
+  }
+
+  private static headerFooterFloats(layoutPage: LayoutPage, { margins }: PageSetup, ctx: PaintContext): PlacedFloat[] {
+    const { header, footer } = ctx;
+    return [
+      ...(header ? floatsInRegion(header.layout.blocks, margins.left, header.marginFromEdge, 0) : []),
+      ...(footer
+        ? floatsInRegion(footer.layout.blocks, margins.left, layoutPage.height - footer.marginFromEdge - footer.layout.totalHeight, 0)
+        : []),
+    ];
+  }
+
+  /** The header rows of tables that go on from the page before (`table-paging.ts`). */
+  private static paintRepeatedRows(
+    page: PDFPage,
+    layoutPage: LayoutPage,
+    pageSetup: PageSetup,
+    pageHeightPt: number,
+    fonts: EmbeddedFonts,
+    ctx: PaintContext,
+  ): void {
+    for (const { blockIndex, count, y, height } of layoutPage.repeatedRows ?? []) {
+      const lb = ctx.layoutBlocks?.[blockIndex];
+      if (!lb?.layoutTable || !lb.block.tableData) continue;
+      paintTableRows(
+        page, lb.block.tableData, lb.layoutTable, pageSetup.margins.left, y, pageHeightPt,
+        { renderStartRow: 0, pageStartRow: 0, endRowIndex: count, extent: { top: 0, bottom: height } },
+        (cell, layoutCell, table, row, _col, rect, _start, _end, clipBottomPx) => PdfPainter.paintCellContent(
+          page, cell, layoutCell, table, row, rect, 0, count, pageHeightPt, fonts, cutAt(ctx, clipBottomPx),
+        ),
+      );
+    }
   }
 
   /**
@@ -355,32 +408,31 @@ export class PdfPainter {
     fonts: EmbeddedFonts,
     ctx: PaintContext,
   ): void {
-    const { margins } = pageSetup;
+    const margins = layoutPage.margins ?? pageSetup.margins;
     const pageHeightPx = layoutPage.height;
 
-    const header = ctx.doc.header;
-    if (header && ctx.headerLayout && ctx.headerLayout.blocks.length > 0) {
+    const { header, footer } = ctx;
+    if (header) {
       const regionTopPx = header.marginFromEdge;
-      // The margins make room for it (`pushBodyMargins`) unless it is too
+      // The margins make room for it (`pushPageMargins`) unless it is too
       // tall for the page; then it is cut where the body starts.
-      const cut = regionTopPx + ctx.headerLayout.totalHeight > margins.top + 0.01;
+      const cut = regionTopPx + header.layout.totalHeight > margins.top + 0.01;
       if (cut) PdfPainter.clipBand(page, 0, margins.top, pageHeightPt);
       PdfPainter.paintHFRegion(
-        page, ctx.headerLayout, margins.left, regionTopPx,
+        page, header.layout, margins.left, regionTopPx,
         pageHeightPt, fonts, cut ? { ...ctx, clipBottomPx: margins.top } : ctx, layoutPage.pageIndex + 1,
       );
       if (cut) page.pushOperators(popGraphicsState());
     }
 
-    const footer = ctx.doc.footer;
-    if (footer && ctx.footerLayout && ctx.footerLayout.blocks.length > 0) {
+    if (footer) {
       const regionTopPx = pageHeightPx - footer.marginFromEdge
-        - ctx.footerLayout.totalHeight;
+        - footer.layout.totalHeight;
       const bodyBottomPx = pageHeightPx - margins.bottom;
       const cut = regionTopPx < bodyBottomPx - 0.01;
       if (cut) PdfPainter.clipBand(page, bodyBottomPx, pageHeightPx, pageHeightPt);
       PdfPainter.paintHFRegion(
-        page, ctx.footerLayout, margins.left, regionTopPx,
+        page, footer.layout, margins.left, regionTopPx,
         pageHeightPt, fonts, cut ? { ...ctx, clipTopPx: bodyBottomPx } : ctx, layoutPage.pageIndex + 1,
       );
       if (cut) page.pushOperators(popGraphicsState());
@@ -411,8 +463,8 @@ export class PdfPainter {
         paintTableRows(
           page, lb.block.tableData, layoutTable, xPx, regionTopPx + lb.y, pageHeightPt,
           { renderStartRow: 0, pageStartRow: 0, endRowIndex: rows },
-          (cell, layoutCell, table, row, _col, rect) => PdfPainter.paintCellContent(
-            page, cell, layoutCell, table, row, rect, 0, rows, pageHeightPt, fonts, ctx,
+          (cell, layoutCell, table, row, _col, rect, _start, _end, clipBottomPx) => PdfPainter.paintCellContent(
+            page, cell, layoutCell, table, row, rect, 0, rows, pageHeightPt, fonts, cutAt(ctx, clipBottomPx),
           ),
         );
         continue;
@@ -458,8 +510,7 @@ export class PdfPainter {
   ): void {
     if (pl.lineIndex !== 0) return;
     const block = ctx.doc.blocks[pl.blockIndex];
-    if (!block || block.type !== 'list-item') return;
-
+    if (!block || block.type !== 'list-item' || isMarkerCollapsed(block)) return;
 
     // Same position as canvas. In PDF land each page is its own coord space
     // (no `pageX`), and `pl.x === margins.left` for body lines.
@@ -583,7 +634,8 @@ export class PdfPainter {
 
     // Split fragments hide their overhang by a clip too, so this holds for
     // every line. A nested cell keeps the bound of the line it is in.
-    const lineCtx = contentTopPx > 0 ? { ...ctx, clipTopPx: contentTopPx } : ctx;
+    const fills = [cell.style?.backgroundColor, ...(ctx.fills ?? [])];
+    const lineCtx = { ...ctx, fills, ...(contentTopPx > 0 && { clipTopPx: contentTopPx }) };
 
     // 1. Lines.
     for (let li = 0; li < layoutCell.lines.length; li++) {
@@ -622,6 +674,9 @@ export class PdfPainter {
               nestedRow,
               _nestedCol,
               nestedRect,
+              _start,
+              _end,
+              clipBottomPx,
             ) => {
               PdfPainter.paintCellContent(
                 page,
@@ -634,7 +689,7 @@ export class PdfPainter {
                 nestedTable.rowHeights.length,
                 pageHeightPt,
                 fonts,
-                lineCtx,
+                cutAt(lineCtx, clipBottomPx),
               );
             },
           );
@@ -683,6 +738,7 @@ export class PdfPainter {
           listCounters.set(level, count);
         }
 
+        if (isMarkerCollapsed(cellBlock)) continue;
         const firstLineIdx = blockBoundaries[bi];
         if (firstLineIdx === undefined || firstLineIdx >= layoutCell.lines.length) continue;
         const firstLine = layoutCell.lines[firstLineIdx];
@@ -707,7 +763,7 @@ export class PdfPainter {
           firstLine.maxFontSizePx ?? fontSizePx,
           firstLine.baseline,
         );
-        const c = styleColor(cellBlock.marker?.color ?? cellBlock.inlines[0]?.style.color);
+        const c = inkColor(cellBlock.marker?.color ?? cellBlock.inlines[0]?.style.color, ...fills);
         // Mirror the body painter at line ~330: unordered markers (●○■) live
         // in U+25xx and aren't in Helvetica's WinAnsi coverage, so route them
         // through the embedded Korean font.
@@ -747,6 +803,36 @@ export class PdfPainter {
     );
   }
 
+  /** Draw what shows of a picture into `box`, in page-local px. */
+  private static paintImage(
+    page: PDFPage,
+    image: ImageData,
+    box: { x: number; y: number; width: number; height: number },
+    pageHeightPt: number,
+    ctx: PaintContext,
+  ): void {
+    const entry = ctx.imageMap.get(image.src);
+    if (!entry) return;
+    const x = px2pt(box.x);
+    const y = pageHeightPt - px2pt(box.y + box.height);
+    const width = px2pt(box.width);
+    const height = px2pt(box.height);
+    const part = visiblePart(image);
+    if (!part) {
+      page.drawImage(entry.embedded, { x, y, width, height });
+      return;
+    }
+    // The whole picture at the size that makes the part fit, clipped to it.
+    const full = { width: width / part.width, height: height / part.height };
+    page.pushOperators(pushGraphicsState(), rectangle(x, y, width, height), clip(), endPath());
+    page.drawImage(entry.embedded, {
+      x: x - part.x * full.width,
+      y: y - (1 - part.y - part.height) * full.height,
+      ...full,
+    });
+    page.pushOperators(popGraphicsState());
+  }
+
   /**
    * Draw a single text run. Splits the run text on CJK boundaries so
    * Latin glyphs use Helvetica-family fonts and CJK glyphs use Noto KR.
@@ -775,19 +861,12 @@ export class PdfPainter {
     // fit, so we just translate them into PDF (bottom-left, points)
     // coordinates and call drawImage.
     if (style.image) {
-      const entry = ctx.imageMap.get(style.image.src);
-      if (!entry) return;
-      const drawWidthPx = run.width;
-      const drawHeightPx = run.imageHeight ?? lineHeightPx;
-      const imageBottomYpx = lineYpx
-        + lineContentBottom({ height: lineHeightPx, textHeight: lineTextHeight });
-      const xPx = lineXpx + run.x;
-      page.drawImage(entry.embedded, {
-        x: px2pt(xPx),
-        y: pageHeightPt - px2pt(imageBottomYpx),
-        width: px2pt(drawWidthPx),
-        height: px2pt(drawHeightPx),
-      });
+      if (run.floating) return;
+      const height = run.imageHeight ?? lineHeightPx;
+      const bottom = lineYpx + lineContentBottom({ height: lineHeightPx, textHeight: lineTextHeight });
+      PdfPainter.paintImage(
+        page, style.image, { x: lineXpx + run.x, y: bottom - height, width: run.width, height }, pageHeightPt, ctx,
+      );
       return;
     }
 
@@ -804,7 +883,7 @@ export class PdfPainter {
       lineBaseline,
     );
 
-    const c = styleColor(style.color);
+    const c = inkColor(style.color, style.backgroundColor, ...(ctx.fills ?? []));
 
     // Page-number substitution: the layout was computed once over the
     // header/footer block list with the inline's literal text (e.g.
@@ -814,7 +893,8 @@ export class PdfPainter {
       ? String(ctx.pageNumber)
       : run.text;
     // Capitals change the drawn text, and small ones its size (`drawnPieces`).
-    const segments = (drawnPieces(runText, { caps: style.caps }) ?? [{ text: runText, scale: 1 }])
+    // A tab has no glyph, but what is drawn along it spans all of its width.
+    const segments = run.tab ? [{ text: ' ', needsCustomFont: false, scale: 1 }] : (drawnPieces(runText, { caps: style.caps }) ?? [{ text: runText, scale: 1 }])
       .flatMap((piece) => splitMixedScript(piece.text).map((s) => ({ ...s, scale: piece.scale })));
     let xpx = lineXpx + run.x;
 
@@ -857,7 +937,7 @@ export class PdfPainter {
       // Compute the segment width once; reused for background, advance,
       // underline, and strikethrough draws below. Width must be measured
       // at the effective draw size so sup/sub advance matches the glyphs.
-      const segWidthPt = advanceWidth(
+      const segWidthPt = run.tab ? px2pt(run.width) : advanceWidth(
         font.widthOfTextAtSize(seg.text, segSizePt),
         seg.text,
         { letterSpacing: letterPt, wordSpacing: wordPt, charScale },
@@ -868,13 +948,12 @@ export class PdfPainter {
       // edge in page-up coordinates; the bottom sits `descent` below
       // the baseline.
       if (style.backgroundColor) {
-        const bg = styleColor(style.backgroundColor);
         page.drawRectangle({
           x: px2pt(xpx),
           y: pageHeightPt - px2pt(drawBaselineYpx + drawDescentPx),
           width: segWidthPt,
           height: px2pt(drawAscentPx + drawDescentPx),
-          color: rgb(bg.r, bg.g, bg.b),
+          ...fillOptions(style.backgroundColor),
         });
       }
 
@@ -884,7 +963,14 @@ export class PdfPainter {
       // pop the graphics state so background/underline/strike stay
       // upright. Background and decoration draws sit *outside* this
       // block intentionally.
-      if (isItalicShim(style, seg.needsCustomFont, ctx.embeddableFamilies)) {
+      if (run.tab) {
+        const leader = tabLeaderText(run, (char) => font.widthOfTextAtSize(char, segSizePt) * PX_PER_PT);
+        if (leader) {
+          page.drawText(leader.text, {
+            x: px2pt(lineXpx + leader.x), y: pageHeightPt - px2pt(drawBaselineYpx), size: segSizePt, font, color: rgb(c.r, c.g, c.b),
+          });
+        }
+      } else if (isItalicShim(style, seg.needsCustomFont, ctx.embeddableFamilies)) {
         const tx = px2pt(xpx);
         const ty = pageHeightPt - px2pt(drawBaselineYpx);
         page.pushOperators(pushGraphicsState());
@@ -979,6 +1065,11 @@ export class PdfPainter {
       xpx += segWidthPt * PX_PER_PT;
     }
   }
+}
+
+/** `ctx` for content that is cut off at `bottomPx`, if it is. */
+function cutAt(ctx: PaintContext, bottomPx: number | undefined): PaintContext {
+  return bottomPx === undefined ? ctx : { ...ctx, clipBottomPx: Math.min(bottomPx, ctx.clipBottomPx ?? Infinity) };
 }
 
 function shouldStartTableRender(page: LayoutPage, plIndex: number): boolean {

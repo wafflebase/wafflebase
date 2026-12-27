@@ -1,4 +1,5 @@
 import type { Block, InlineStyle } from './types.js';
+import { normalizeFloat } from './image-float.js';
 import { normalizeListLevel } from './list-level.js';
 import { normalizeRowHeight } from './row-height.js';
 import { bandRunExtras } from './run-extras.js';
@@ -456,6 +457,10 @@ function bandOneBlock(block: Record<string, unknown>, depth: number): void {
         )
       ) {
         delete inlineStyle.image;
+      } else if (image?.float !== undefined) {
+        const float = normalizeFloat(image.float);
+        if (float) image.float = float;
+        else delete image.float;
       }
     }
   }

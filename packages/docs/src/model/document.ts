@@ -8,6 +8,7 @@ import {
   type DocPosition,
   type DocRange,
   type Document,
+  type HeaderFooter,
   type HeadingLevel,
   type Inline,
   type InlineStyle,
@@ -15,6 +16,7 @@ import {
   type SearchOptions,
   type SearchMatch,
   type TableCell,
+  type TableData,
   createEmptyBlock,
   createTableBlock,
   createTableCell,
@@ -30,6 +32,7 @@ import { normalizeInlines } from '../store/block-helpers.js';
 import { MemDocStore } from '../store/memory.js';
 import type { DocStore } from '../store/store.js';
 import { blockStyleId, markAuthoredSpacing, resolveStyleInline } from './named-styles.js';
+import { regionKeyAt, regionsOf, type RegionSide } from './page-regions.js';
 import { visitCellRectangleSlices, visitRangeSlices } from './range-slices.js';
 import { MAX_TABLE_NESTING_DEPTH } from './table-nesting.js';
 
@@ -144,6 +147,15 @@ function walkCellsForNestingDepth(
 }
 
 /**
+ * Width of a table as a share of the text width. Only an imported table is
+ * other than 1, which the ratios of a full-width one only round to.
+ */
+function tableWidthRatio(td: TableData): number {
+  const sum = td.columnWidths.reduce((total, ratio) => total + ratio, 0);
+  return Math.abs(sum - 1) < 0.001 || !(sum > 0) ? 1 : sum;
+}
+
+/**
  * Document manipulation logic.
  *
  * Delegates all mutations through a DocStore. Maintains a cached
@@ -154,6 +166,8 @@ export class Doc {
   private _document: Document;
   private _blockParentMap: Map<string, BlockCellInfo> = new Map();
   editContext: EditContext = 'body';
+  /** The page whose header or footer is edited; pages can show different ones. */
+  editPageIndex = 0;
 
   constructor(store: DocStore) {
     this.store = store;
@@ -225,12 +239,9 @@ export class Doc {
     const doc = this._document;
     const inBody = walkCellsForNestingDepth(doc.blocks, blockId, 0);
     if (inBody !== undefined) return inBody;
-    if (doc.header) {
-      const inHeader = walkCellsForNestingDepth(doc.header.blocks, blockId, 0);
-      if (inHeader !== undefined) return inHeader;
-    }
-    if (doc.footer) {
-      return walkCellsForNestingDepth(doc.footer.blocks, blockId, 0);
+    for (const [, region] of regionsOf(doc)) {
+      const depth = walkCellsForNestingDepth(region.blocks, blockId, 0);
+      if (depth !== undefined) return depth;
     }
     return undefined;
   }
@@ -274,35 +285,33 @@ export class Doc {
    * Get blocks for the current editing context (body, header, or footer).
    */
   getContextBlocks(): Block[] {
-    if (this.editContext === 'header') return this._document.header?.blocks ?? [];
-    if (this.editContext === 'footer') return this._document.footer?.blocks ?? [];
-    return this._document.blocks;
+    if (this.editContext === 'body') return this._document.blocks;
+    return this.editedRegion(this.editContext)?.blocks ?? [];
   }
 
-  /**
-   * Ensure a header region exists, creating one with an empty block if needed.
-   */
+  /** The header or footer shown on the page being edited (`editPageIndex`). */
+  editedRegion(side: RegionSide): HeaderFooter | undefined {
+    return this._document[regionKeyAt(this._document, side, this.editPageIndex)];
+  }
+
+  /** Give the page being edited a header with a block for the caret, if it has none. */
   ensureHeader(): void {
-    if (!this._document.header) {
-      this.store.setHeader({
-        blocks: [createEmptyBlock()],
-        marginFromEdge: DEFAULT_HEADER_MARGIN_FROM_EDGE,
-      });
-      this.refresh();
-    }
+    this.ensureRegion('header');
   }
 
-  /**
-   * Ensure a footer region exists, creating one with an empty block if needed.
-   */
+  /** Give the page being edited a footer with a block for the caret, if it has none. */
   ensureFooter(): void {
-    if (!this._document.footer) {
-      this.store.setFooter({
-        blocks: [createEmptyBlock()],
-        marginFromEdge: DEFAULT_HEADER_MARGIN_FROM_EDGE,
-      });
-      this.refresh();
-    }
+    this.ensureRegion('footer');
+  }
+
+  private ensureRegion(side: RegionSide): void {
+    const region = this.editedRegion(side);
+    if (region?.blocks.length) return;
+    this.store.setRegion(regionKeyAt(this._document, side, this.editPageIndex), {
+      blocks: [createEmptyBlock()],
+      marginFromEdge: region?.marginFromEdge ?? DEFAULT_HEADER_MARGIN_FROM_EDGE,
+    });
+    this.refresh();
   }
 
   /**
@@ -321,11 +330,8 @@ export class Doc {
     const block = this._document.blocks.find((b) => b.id === blockId);
     if (block) return block;
 
-    // Search header/footer blocks
-    const hBlock = this._document.header?.blocks.find((b) => b.id === blockId);
-    if (hBlock) return hBlock;
-    const fBlock = this._document.footer?.blocks.find((b) => b.id === blockId);
-    if (fBlock) return fBlock;
+    const inRegion = this.findRegionBlock(blockId);
+    if (inRegion) return inRegion;
 
     const cellBlock = this.findBlockInCells(blockId);
     if (cellBlock) return cellBlock;
@@ -340,12 +346,16 @@ export class Doc {
     const block = this._document.blocks.find((b) => b.id === blockId);
     if (block) return block;
 
-    const hBlock = this._document.header?.blocks.find((b) => b.id === blockId);
-    if (hBlock) return hBlock;
-    const fBlock = this._document.footer?.blocks.find((b) => b.id === blockId);
-    if (fBlock) return fBlock;
+    return this.findRegionBlock(blockId) ?? this.findBlockInCells(blockId);
+  }
 
-    return this.findBlockInCells(blockId);
+  /** A top-level block of a header or footer. */
+  private findRegionBlock(blockId: string): Block | undefined {
+    for (const [, region] of regionsOf(this._document)) {
+      const block = region.blocks.find((b) => b.id === blockId);
+      if (block) return block;
+    }
+    return undefined;
   }
 
   /**
@@ -373,12 +383,7 @@ export class Doc {
     if (cellInfo) {
       let tableBlock: Block | undefined;
       tableBlock = this._document.blocks.find((b) => b.id === cellInfo.tableBlockId);
-      if (!tableBlock) {
-        tableBlock = this._document.header?.blocks.find((b) => b.id === cellInfo.tableBlockId);
-      }
-      if (!tableBlock) {
-        tableBlock = this._document.footer?.blocks.find((b) => b.id === cellInfo.tableBlockId);
-      }
+      tableBlock ??= this.findRegionBlock(cellInfo.tableBlockId);
       if (!tableBlock && !seen.has(cellInfo.tableBlockId)) {
         seen.add(cellInfo.tableBlockId);
         tableBlock = this.findBlockInCells(cellInfo.tableBlockId, seen);
@@ -392,9 +397,11 @@ export class Doc {
     // layout, so a block created since the last layout — e.g. the tail block a
     // paste splits out inside a cell — isn't in it yet; walk the tables so
     // getBlock never spuriously throws for a real cell block.
-    return walkCellsForBlock(this._document.blocks, blockId)
-      ?? walkCellsForBlock(this._document.header?.blocks ?? [], blockId)
-      ?? walkCellsForBlock(this._document.footer?.blocks ?? [], blockId);
+    for (const blocks of [this._document.blocks, ...regionsOf(this._document).map(([, r]) => r.blocks)]) {
+      const found = walkCellsForBlock(blocks, blockId);
+      if (found) return found;
+    }
+    return undefined;
   }
 
   /**
@@ -420,8 +427,7 @@ export class Doc {
     const has = (blocks: Block[] | undefined): boolean =>
       blocks?.some((b) => b.id === blockId) ?? false;
     if (has(this._document.blocks)) return this._document.blocks;
-    if (has(this._document.header?.blocks)) return this._document.header!.blocks;
-    if (has(this._document.footer?.blocks)) return this._document.footer!.blocks;
+    for (const [, { blocks }] of regionsOf(this._document)) if (has(blocks)) return blocks;
 
     const cellInfo = this._blockParentMap.get(blockId);
     if (cellInfo) {
@@ -430,9 +436,11 @@ export class Doc {
         tableBlock?.tableData?.rows[cellInfo.rowIndex]?.cells[cellInfo.colIndex];
       if (has(cell?.blocks)) return cell!.blocks;
     }
-    return walkCellsForSiblings(this._document.blocks, blockId)
-      ?? walkCellsForSiblings(this._document.header?.blocks ?? [], blockId)
-      ?? walkCellsForSiblings(this._document.footer?.blocks ?? [], blockId);
+    for (const blocks of [this._document.blocks, ...regionsOf(this._document).map(([, r]) => r.blocks)]) {
+      const found = walkCellsForSiblings(blocks, blockId);
+      if (found) return found;
+    }
+    return undefined;
   }
 
   /**
@@ -607,9 +615,22 @@ export class Doc {
    */
   applyInlineStyle(range: DocRange, style: Partial<InlineStyle>): void {
     visitRangeSlices(this, range, (blockId, from, to) => {
-      this.store.applyStyle(blockId, from, to, this.styleOffAsClear(blockId, from, to, style));
+      this.styleSlice(blockId, from, to, style);
     });
     this.refresh();
+  }
+
+  /**
+   * Style one slice of a block. A new size up to its end is one for the
+   * paragraph mark too, as when Word selects it along with the text.
+   */
+  private styleSlice(blockId: string, from: number, to: number, style: Partial<InlineStyle>): void {
+    this.store.applyStyle(blockId, from, to, this.styleOffAsClear(blockId, from, to, style));
+    if (!('fontSize' in style)) return;
+    const block = this.findBlock(blockId);
+    if (block?.style.markFontSize && to >= getBlockTextLength(block)) {
+      this.store.applyBlockStyle(blockId, { markFontSize: 0 });
+    }
   }
 
   /**
@@ -724,8 +745,7 @@ export class Doc {
       }
     };
     collect(this._document.blocks);
-    collect(this._document.header?.blocks ?? []);
-    collect(this._document.footer?.blocks ?? []);
+    for (const [, region] of regionsOf(this._document)) collect(region.blocks);
     if (!this.writeStaleStyleOffEdits(this.collectStaleStyleOff(blocks))) return false;
     this.refresh();
     return true;
@@ -792,7 +812,7 @@ export class Doc {
     style: Partial<InlineStyle>,
   ): void {
     visitCellRectangleSlices(this, cellRange, (blockId, from, to) => {
-      this.store.applyStyle(blockId, from, to, this.styleOffAsClear(blockId, from, to, style));
+      this.styleSlice(blockId, from, to, style);
     });
     this.refresh();
   }
@@ -1142,12 +1162,10 @@ export class Doc {
     if (this.tableNestingDepth(blockId) >= MAX_TABLE_NESTING_DEPTH) return;
     const block = this.getBlock(blockId);
     const td = block.tableData!;
+    const width = tableWidthRatio(td);
     td.columnWidths.splice(atIndex, 0, 0);
     // Renormalize to equal widths
-    const count = td.columnWidths.length;
-    for (let i = 0; i < count; i++) {
-      td.columnWidths[i] = 1 / count;
-    }
+    td.columnWidths.fill(width / td.columnWidths.length);
     for (const row of td.rows) {
       row.cells.splice(atIndex, 0, createTableCell());
     }
@@ -1178,11 +1196,9 @@ export class Doc {
       }
     }
 
+    const width = tableWidthRatio(td);
     td.columnWidths.splice(colIndex, 1);
-    const count = td.columnWidths.length;
-    for (let i = 0; i < count; i++) {
-      td.columnWidths[i] = 1 / count;
-    }
+    td.columnWidths.fill(width / td.columnWidths.length);
     for (const row of td.rows) {
       row.cells.splice(colIndex, 1);
     }
@@ -1296,13 +1312,13 @@ export class Doc {
 
   /**
    * Set a column's width ratio and renormalize the remaining columns
-   * so all widths sum to 1.0.
+   * so the table keeps its width.
    */
   setColumnWidth(blockId: string, colIndex: number, ratio: number): void {
     const block = this.getBlock(blockId);
     const td = block.tableData!;
     const count = td.columnWidths.length;
-    const remaining = 1.0 - ratio;
+    const remaining = Math.max(0, tableWidthRatio(td) - ratio);
     const otherCount = count - 1;
     td.columnWidths[colIndex] = ratio;
     if (otherCount > 0) {

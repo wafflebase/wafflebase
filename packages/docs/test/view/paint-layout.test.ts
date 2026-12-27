@@ -441,3 +441,21 @@ describe('inline highlight bands (issue #1036)', () => {
     expect(rects[0].x + rects[0].w).toBeLessThan(rects[1].x);
   });
 });
+
+describe('renderRun tab leader', () => {
+  it('draws the leader of a tab and no glyph for the tab itself', () => {
+    const painted: Array<[string, number]> = [];
+    const ctx = {
+      ...makeBaselineCtx().ctx,
+      measureText: () => ({ width: 5 }),
+      fillText: (text: string, x: number) => painted.push([text, x]),
+    } as unknown as CanvasRenderingContext2D;
+    const tab = (leader?: 'dot') => ({
+      inline: { text: '\t', style: {} }, text: '\t', x: 12, width: 30, inlineIndex: 0, charStart: 0, charEnd: 1,
+      charOffsets: [30], tab: true as const, tabStop: { align: 'right' as const, leader },
+    });
+    renderRun(ctx, tab(), 100, 0, 20, 15);
+    renderRun(ctx, tab('dot'), 100, 0, 20, 15);
+    expect(painted).toEqual([['.....', 115]]);
+  });
+});

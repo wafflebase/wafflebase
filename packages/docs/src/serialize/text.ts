@@ -5,6 +5,7 @@ import type {
   Inline,
   TableCell,
 } from '../model/types.js';
+import { regionSide, regionsOf } from '../model/page-regions.js';
 
 /**
  * Options for the plaintext serializer.
@@ -36,14 +37,18 @@ export function serializeText(doc: Document, opts: TextOptions = {}): string {
   const includeHF = opts.includeHeaderFooter === true;
   const segments: string[] = [];
 
-  if (includeHF && doc.header) {
-    segments.push(serializeHeaderFooter(doc.header));
+  if (includeHF) {
+    for (const [key, region] of regionsOf(doc)) {
+      if (regionSide(key) === 'header') segments.push(serializeHeaderFooter(region));
+    }
   }
 
   segments.push(serializeBlocks(doc.blocks));
 
-  if (includeHF && doc.footer) {
-    segments.push(serializeHeaderFooter(doc.footer));
+  if (includeHF) {
+    for (const [key, region] of regionsOf(doc)) {
+      if (regionSide(key) === 'footer') segments.push(serializeHeaderFooter(region));
+    }
   }
 
   return segments.filter((s) => s.length > 0).join('\n');

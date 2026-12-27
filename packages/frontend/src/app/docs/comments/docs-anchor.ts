@@ -1,6 +1,8 @@
 import {
   getBlockText,
   resolveOffset,
+  regionTreeIndex,
+  regionsOf,
 } from '@wafflebase/docs';
 import type {
   Block,
@@ -174,7 +176,7 @@ function truncate(text: string, maxChars: number): string {
  * Tree uses to address it (matching `YorkieDocStore.resolveBlockTreePath`):
  *   - Header block:     [0, blockIdx]
  *   - Body block:       [blockIdx + bodyOffset]
- *   - Footer block:     [footerTreeIdx, blockIdx]
+ *   - Other region:     [regionTreeIndex, blockIdx]
  *   - Table cell block: [...containing-block-path, rowIdx, cellIdx, blockIdx]
  *     (recursively for nested tables)
  * `bodyOffset` is 1 when a header is present, 0 otherwise.
@@ -183,14 +185,6 @@ function findBlockPathInDoc(
   doc: Document,
   blockId: string,
 ): { block: Block; path: number[] } | null {
-  if (doc.header) {
-    for (let i = 0; i < doc.header.blocks.length; i++) {
-      const b = doc.header.blocks[i];
-      if (b.id === blockId) return { block: b, path: [0, i] };
-      const sub = findBlockInTableByPath(b, blockId);
-      if (sub) return { block: sub.block, path: [0, i, ...sub.path] };
-    }
-  }
   const bodyOffset = doc.header ? 1 : 0;
   for (let i = 0; i < doc.blocks.length; i++) {
     const b = doc.blocks[i];
@@ -198,13 +192,13 @@ function findBlockPathInDoc(
     const sub = findBlockInTableByPath(b, blockId);
     if (sub) return { block: sub.block, path: [i + bodyOffset, ...sub.path] };
   }
-  if (doc.footer) {
-    const footerTreeIdx = bodyOffset + doc.blocks.length;
-    for (let i = 0; i < doc.footer.blocks.length; i++) {
-      const b = doc.footer.blocks[i];
-      if (b.id === blockId) return { block: b, path: [footerTreeIdx, i] };
+  for (const [key, region] of regionsOf(doc)) {
+    const at = regionTreeIndex(doc, key);
+    for (let i = 0; i < region.blocks.length; i++) {
+      const b = region.blocks[i];
+      if (b.id === blockId) return { block: b, path: [at, i] };
       const sub = findBlockInTableByPath(b, blockId);
-      if (sub) return { block: sub.block, path: [footerTreeIdx, i, ...sub.path] };
+      if (sub) return { block: sub.block, path: [at, i, ...sub.path] };
     }
   }
   return null;
@@ -241,13 +235,10 @@ function findBlockByTreePath(doc: Document, path: number[]): Block | null {
   if (path.length === 0) return null;
   const bodyOffset = doc.header ? 1 : 0;
 
-  if (doc.header && path[0] === 0) {
+  for (const [key, region] of regionsOf(doc)) {
+    if (path[0] !== regionTreeIndex(doc, key)) continue;
     if (path.length < 2) return null;
-    return descendTablePath(doc.header.blocks, path, 1);
-  }
-  if (doc.footer && path[0] === bodyOffset + doc.blocks.length) {
-    if (path.length < 2) return null;
-    return descendTablePath(doc.footer.blocks, path, 1);
+    return descendTablePath(region.blocks, path, 1);
   }
 
   const bIdx = path[0] - bodyOffset;

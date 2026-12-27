@@ -136,6 +136,29 @@ describe('vertical cell padding', () => {
     expect(lay(data).rowHeights[0]).toBe(20);
   });
 
+  it('leaves a row as low as its text, which Word has no floor for', () => {
+    const small = para('a', 0, 0);
+    small.style.lineHeightPt = 7.5; // 10 px
+    const data = table([small], 2);
+    data.rows[1].cells[0].blocks = [small];
+    for (const row of data.rows) row.cells[0].style.paddingY = 0;
+    expect(lay(data).rowHeights).toEqual([20, 20]);
+    data.cellLayout = 'word';
+    expect(lay(data).rowHeights).toEqual([10, 10]);
+    data.rowHeights = [undefined, 14];
+    expect(lay(data).rowHeights).toEqual([10, 14]);
+  });
+
+  it('spreads a merged cell over what stored row heights leave short', () => {
+    const data = table([para('a', 0, 0), para('b', 0, 0), para('c', 0, 0)], 2);
+    data.rows[0].cells[0].rowSpan = 2;
+    data.rows[0].cells[0].style.paddingY = 0;
+    data.rows[1].cells[0].colSpan = 0;
+    data.rowHeights = [40, 40];
+    data.cellLayout = 'word';
+    expect(lay(data).rowHeights).toEqual([40, 40]);
+  });
+
   it('is used where a nested table splits', () => {
     const inner = createTableBlock(1, 1);
     inner.tableData = table([para('a', 0, 0), para('b', 0, 0)]);

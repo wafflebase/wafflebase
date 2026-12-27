@@ -1,7 +1,9 @@
+import { rgb, type RGB } from 'pdf-lib';
 import type { InlineStyle } from '../model/types.js';
 import type { StoredColor } from '../model/color.js';
-import { defaultColorResolver, toRgbHexColor } from '../model/color.js';
+import { automaticColor, colorOpacity, defaultColorResolver, resolveStoredColor, toRgbHexColor } from '../model/color.js';
 import { customFontKey, type PdfFontKey } from './pdf-fonts.js';
+import { isSerifFamily } from '../view/fonts.js';
 
 // "Latin-safe" character class: code points pdf-lib's WinAnsi-encoded
 // StandardFonts (Helvetica, Times, Courier) can encode without throwing.
@@ -23,11 +25,6 @@ const SCRIPT_SPLIT = new RegExp(
   `[^${LATIN_SAFE_CHARS}]+|[${LATIN_SAFE_CHARS}]+`,
   'g',
 );
-const SERIF_FAMILIES = new Set([
-  '바탕', 'Batang', 'Noto Serif KR',
-  'Times New Roman', 'Times', 'Georgia',
-]);
-
 export interface ScriptSegment {
   text: string;
   /**
@@ -99,7 +96,7 @@ export function resolveFontKey(
   embeddable?: ReadonlySet<string>,
 ): PdfFontKey {
   const family = style.fontFamily ?? 'Arial';
-  const isSerif = SERIF_FAMILIES.has(family);
+  const isSerif = isSerifFamily(family);
   const isBold = !!style.bold;
   const isItalic = !!style.italic;
   // Latin segments of a curated, successfully-embedded Google Font use the
@@ -161,4 +158,21 @@ export function styleColor(hex: StoredColor | undefined): { r: number; g: number
     g: ((n >> 8) & 0xff) / 255,
     b: (n & 0xff) / 255,
   };
+}
+
+/** `drawRectangle` options for a fill; see-through ones let what is under them show. */
+export function fillOptions(fill: StoredColor | undefined): { color: RGB; opacity?: number } {
+  const { r, g, b } = styleColor(fill);
+  const opacity = colorOpacity(defaultColorResolver(fill));
+  return { color: rgb(r, g, b), ...(opacity < 1 && { opacity }) };
+}
+
+/** The color of text over `fills`, nearest first; without its own, black or what `automaticColor` makes of it. */
+export function inkColor(
+  color: StoredColor | undefined,
+  ...fills: ReadonlyArray<StoredColor | undefined>
+): { r: number; g: number; b: number } {
+  return styleColor(
+    resolveStoredColor(defaultColorResolver, color) ?? automaticColor('#000000', ...fills),
+  );
 }

@@ -540,9 +540,7 @@ describe('render_preview SVG renderer', () => {
       ])('draws %j', (plot) => {
         const own = JSON.stringify({
           plots: [{ ...plot, series: [{ index: 0 }] }],
-          axes: [
-            { category: { type: 'category' }, value: { type: 'value' } },
-          ],
+          axes: [{ category: { type: 'category' }, value: { type: 'value' } }],
         });
         const { svg, notes } = renderPreviewSvg(
           'slides',
@@ -797,6 +795,29 @@ describe('render_preview SVG renderer', () => {
       );
     });
 
+    it('breaks only the first page below a tall first-page header', () => {
+      const render = (extra: Record<string, unknown>, page = 1) =>
+        renderPreviewSvg(
+          'doc',
+          { ...doc, ...extra } as typeof doc,
+          { format: 'svg', page },
+          svgOnly,
+        );
+      const pages = (extra: Record<string, unknown>) =>
+        (render(extra).target as { pageCount: number }).pageCount;
+      const tall = {
+        marginFromEdge: 48,
+        blocks: Array.from({ length: 20 }, (_, i) => para(`head ${i}`)),
+      };
+      const notes = render({ firstHeader: tall }).notes.join();
+      expect(notes).toContain('Headers and footers are not drawn.');
+      // Page two starts earlier in the text, and holds as much as ever.
+      expect(render({ firstHeader: tall }, 2).svg).not.toBe(render({}, 2).svg);
+      expect(pages({ header: tall })).toBeGreaterThan(
+        pages({ firstHeader: tall }),
+      );
+    });
+
     it('says when a header or footer was too long to lay out whole', () => {
       const notes = (count: number) =>
         renderPreviewSvg(
@@ -941,6 +962,95 @@ describe('render_preview SVG renderer', () => {
       expect(out.svg).toContain('stroke="#9e9e9e"');
     });
 
+    it('draws a floating picture in its place, beside or behind the text', () => {
+      const svgOf = (behind?: true) => {
+        const holder = para('Body');
+        holder.inlines.push({
+          text: '\uFFFC',
+          style: {
+            image: {
+              src: 'x',
+              width: 123,
+              height: 45,
+              float: { x: 100, y: 60, ...(behind && { behind }) },
+            },
+          },
+        });
+        return renderPreviewSvg(
+          'doc',
+          { blocks: [holder] },
+          { format: 'svg' },
+          svgOnly,
+        ).svg!;
+      };
+      const front = svgOf();
+      const picture = front.search(/x="196"[^>]*width="123"[^>]*height="45"/);
+      expect(picture).toBeGreaterThan(front.indexOf('Body'));
+      const back = svgOf(true);
+      const under = back.search(/x="196"[^>]*width="123"[^>]*height="45"/);
+      expect(under).toBeGreaterThan(0);
+      expect(under).toBeLessThan(back.indexOf('Body'));
+    });
+
+    it('paints text without a color white on a dark fill', () => {
+      const shaded = para('Shaded');
+      shaded.inlines[0].style = { backgroundColor: '#000000' };
+      const pasted = para('Pasted');
+      pasted.inlines[0].style = { backgroundColor: 'rgb(0, 0, 0)' };
+      const veiled = para('Veiled');
+      veiled.inlines[0].style = { backgroundColor: 'rgba(0, 0, 0, 0.25)' };
+      const red = para('Red');
+      red.inlines[0].style = { color: '#ff0000' };
+      const table = {
+        id: 't1',
+        type: 'table',
+        inlines: [],
+        style: {},
+        tableData: {
+          columnWidths: [0.5, 0.5],
+          rows: [
+            {
+              cells: [
+                {
+                  blocks: [para('Cell'), red],
+                  style: { backgroundColor: '#000000' },
+                },
+                {
+                  blocks: [para('Functional')],
+                  style: { backgroundColor: 'rgb(0, 0, 0)' },
+                },
+              ],
+            },
+          ],
+        },
+      } as unknown as Block;
+      const { svg } = renderPreviewSvg(
+        'doc',
+        { blocks: [table, shaded, pasted, veiled, para('Plain')] },
+        { format: 'svg' },
+        svgOnly,
+      );
+      const fills = Object.fromEntries(
+        [...svg!.matchAll(/<tspan [^>]*fill="(#\w+)"[^>]*>(\w+)</g)].map(
+          (m) => [m[2], m[1]],
+        ),
+      );
+      expect(fills).toEqual({
+        Cell: '#ffffff',
+        Functional: '#ffffff',
+        Red: '#ff0000',
+        Shaded: '#ffffff',
+        Pasted: '#ffffff',
+        Veiled: '#000000',
+        Plain: '#000000',
+      });
+      // The preview paints a stored #000000 in its ink color.
+      expect(
+        svg!.match(/<rect [^>]*fill="#(000000|1a1a1a)"[^>]*>/g),
+      ).toHaveLength(5);
+      expect(svg!.match(/fill-opacity="0.25"/g)).toHaveLength(1);
+    });
+
     it('aligns cell text together with its paragraph spacing', () => {
       const textY = (verticalAlign: string, marginTop: number) => {
         const style = { padding: 4, verticalAlign };
@@ -1019,6 +1129,18 @@ describe('presentation paragraphs', () => {
     const [a, b] = texts(svgOf({}, [block])).slice(-2);
     expect(a).toMatchObject({ text: 'a', x: 0 });
     expect(b).toMatchObject({ text: 'b', x: 200 });
+  });
+
+  it('fills the gap before a stop with its leader', () => {
+    const block = para('a\tb', {
+      style: {
+        wordTabs: true,
+        tabStops: [{ pos: 200, align: 'left', leader: 'dot' }],
+      } as Block['style'],
+    });
+    const leader = texts(svgOf({}, [block])).find((t) => /^\.+$/.test(t.text));
+    expect(leader!.text.length).toBeGreaterThan(10);
+    expect(leader!.x).toBeLessThan(40);
   });
 
   it('puts the second column beside the first', () => {

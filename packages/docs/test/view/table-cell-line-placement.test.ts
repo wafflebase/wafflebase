@@ -195,6 +195,11 @@ describe('merged cell line placement (cellLayout hwp)', () => {
       lines, { style: { padding: 3, verticalAlign: 'middle' } }, 1, [0, 30], [30, 40],
     );
     expect(mid[0].runLineY).toBeCloseTo(30 + 3 + (40 - 6 - 22) / 2, 5);
+    // A row of an exact height below its content cuts off the end, not the start.
+    for (const verticalAlign of ['middle', 'bottom'] as const) {
+      const cut = computeCellLineLayouts(lines, { style: { padding: 3, verticalAlign } }, 1, [0, 30], [30, 12]);
+      expect(cut[0].runLineY).toBe(33);
+    }
   });
 });
 

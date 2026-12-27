@@ -377,6 +377,8 @@ describe('copy path integrity', () => {
     const table = createTableBlock(2, 1);
     table.id = 't1';
     table.tableData!.rows[1].cantSplit = true;
+    table.tableData!.rows[0].repeatHeader = true;
+    table.tableData!.rows[1].exactHeight = true;
     table.tableData!.keepTogether = true;
     table.tableData!.cellLayout = 'hwp';
     const para = (id: string): Block => ({
@@ -392,6 +394,8 @@ describe('copy path integrity', () => {
     const td = blocks.find((b) => b.type === 'table')!.tableData!;
     expect(td.rows[0].cantSplit).toBeUndefined();
     expect(td.rows[1].cantSplit).toBe(true);
+    expect(td.rows.map((r) => r.repeatHeader)).toEqual([true, undefined]);
+    expect(td.rows.map((r) => r.exactHeight)).toEqual([undefined, true]);
     expect(td.keepTogether).toBe(true);
     expect(td.cellLayout).toBe('hwp');
     editor.dispose();

@@ -31,8 +31,9 @@ architectural reference, not a forward-looking plan.
 ## Non-Goals
 
 - Round-trip fidelity (preserving every Word-specific attribute is not a goal).
-- Floating objects in the model. Import turns floating pictures into inline
-  ones and text boxes into paragraphs (see "Floating pictures and text boxes").
+- Text that wraps around a picture, and floating text boxes, in the model.
+  Import turns them into inline pictures and paragraphs. Only a picture behind
+  or in front of the text floats (see "Floating pictures and text boxes").
 - Form controls, SmartArt, WordArt, embedded OLE objects (only the preview
   picture of a control or object is imported).
 - Comments, track changes; footnotes and endnotes as such (import lists them at the end).
@@ -86,7 +87,8 @@ During word-wrap, when an inline has `style.image`:
 1. Maintain an `ImageCache` (`Map<string, HTMLImageElement>`) to avoid
    re-fetching on every repaint.
 2. When rendering an inline with `style.image`, call
-   `ctx.drawImage(cachedImg, x, y, width, height)`.
+   `drawCropped` (`model/image-crop.ts`), which draws the part of the picture
+   that `ImageData.crop*` leaves.
 3. Images load asynchronously — trigger a re-render when the `onload` fires.
 
 #### Editing Behavior
@@ -184,11 +186,46 @@ Korean typefaces on demand.
 
 | DOCX Font Name | Web Font | Fallback Chain |
 |----------------|----------|----------------|
-| 맑은 고딕 | Malgun Gothic | `'Malgun Gothic', 'Noto Sans KR', sans-serif` |
+| 맑은 고딕 | Malgun Gothic | `'Malgun Gothic', 'Gothic A1', 'Noto Sans KR', sans-serif` |
 | 바탕 | Batang | `'Batang', 'Noto Serif KR', serif` |
-| HY헤드라인M | (no web equivalent) | `'Noto Sans KR', sans-serif` |
+| HY헤드라인M | (no web equivalent) | `'HYHeadLine M', 'Gothic A1', 'Noto Sans KR', sans-serif` |
+| Calibri | Carlito | `'Calibri', 'Carlito', 'Arial', sans-serif` |
+| Cambria | Caladea | `'Cambria', 'Caladea', 'Georgia', serif` |
 | Arial | Arial | `'Arial', sans-serif` |
 | Tahoma | Tahoma | `'Tahoma', sans-serif` |
+
+#### Fonts the reader lacks
+
+A page breaks where Word breaks it only if a line is as tall and as wide as in
+the font the file names, whichever face paints it.
+
+- **Height** comes from the font's own metrics in `font-metrics.data.ts`, never
+  from the substitute. Word gives an East Asian face
+  `ascent + descent + max(lineGap, 30 %)`: 1.30 em for 굴림, 바탕 and the other
+  Windows and Hanyang faces, 1.73 em for 맑은 고딕. `build-font-metrics.mjs` cites
+  the source of each number. An unlisted Korean-named face takes 바탕's. The
+  import marks such paragraphs (`namedFontLines`); all others keep the line
+  they were stored with. Line breaks of existing documents can still move where
+  a font's substitute changed (Cambria, Calibri).
+- **Width** comes from the closest face we can serve. Carlito and Caladea have
+  exactly the widths of Calibri and Cambria. Windows Korean syllables are 1 em
+  wide; Gothic A1 (0.961) and Noto Serif KR (0.966) come closest. Layout gives
+  what they lack to the spaces of the paragraph (`view/word-widths.ts`), at most
+  0.4 em each: painters have no spacing for Hangul alone. It measures the face
+  that is painted, so nothing is added where the reader has the font.
+  Fixed-pitch 굴림체 and 돋움체 match Nanum Gothic Coding.
+- **Spaces** follow two settings of the file. With
+  `w:balanceSingleByteDoubleByteWidth` a single space between Hangul is half an
+  em (`halfEmSpaces`). From compatibility mode 15 a justified line takes one more
+  word if its spaces shrink by at most 20 % and by less than they would grow
+  without it (`shrinkSpaces`). Text that breaks inside Korean words
+  (`w:wordWrap` off) does not shrink. Export writes both settings back when a
+  paragraph has them.
+- Not done: `w:autoSpaceDE` and `w:autoSpaceDN`, the quarter em between Hangul
+  and Latin letters or digits.
+- Faces that only stand in for others (`SUBSTITUTE_FONTS`) load when a document
+  first uses them (`setSubstituteFontLoader`). PDF export embeds the twin
+  (`metricTwin`), or falls back to Helvetica or Times as before.
 
 #### Implementation
 
@@ -271,12 +308,26 @@ a native `table` block (rendered via the shared `computeLayout`). On export,
 header/footer block is a table, since OOXML requires that a header/footer
 part not end with a table.
 
-The model has one header and one footer; Word has up to three of each per
-section. `import/docx-header-footer.ts` takes the default part that most of the
-body text is laid out under, a section inheriting the references it leaves out.
-A first-page or even-page part is used only when there is no default one and
-`w:titlePg` / `w:evenAndOddHeaders` makes Word show it. The part then appears on
-every page.
+Word has up to three headers and footers per section, the model one set of
+three for the document. `import/docx-header-footer.ts` takes the default part
+that most of the text is laid out under, and with `w:evenAndOddHeaders` the
+even part likewise, following Word's rule that a section inherits the
+references it leaves out. `firstHeader` / `firstFooter` get what the first
+section shows on page one (its first-page part with `w:titlePg`, otherwise its
+default part) where that differs. A page Word gives no part, such as a title
+page without a first-page reference, gets a region without blocks: an empty
+header, as in Word. The first pages of later sections are not kept.
+
+A paragraph in a frame (`w:framePr`, mostly a page number) is aligned by
+`w:xAlign`; `inside` and `outside` swap on even pages. It takes the line of the
+paragraph after it if that one is empty, since a frame adds no line in Word.
+Beside a paragraph with text it still has a line of its own, and a frame placed
+by a distance (`w:x`) stays where the text starts.
+
+The exporter writes one part per region with blocks. As `w:titlePg` and
+`w:evenAndOddHeaders` count for header and footer at once, the one without a
+special version refers to its usual part again (`export/docx-regions.ts`).
+`word/settings.xml` is written only for `w:evenAndOddHeaders`.
 
 `PAGE` fields in a header or footer become `pageNumber` inlines in the style of
 their cached result, and export as `PAGE` fields. Number formats (`\* roman`)
@@ -315,14 +366,66 @@ inherited values as if they were direct.
 - Headings store `bold: false` / `italic: false` when Word says so, because the
   named style would add its own. Automatic color is left unset: a stored black
   would be unreadable on the dark page, so an automatically colored Heading
-  3 to 6 shows the named style's grey.
+  3 to 6 shows the named style's grey. The painters (canvas, PDF, MCP preview)
+  work the color out from the nearest fill under the text, run shading then
+  cell (`automaticColor` in `model/color.ts`): white on a dark one, black on a
+  light one of the dark page. Nothing is stored, so export stays automatic.
+  Paragraph shading is not imported, so it does not count.
+- A negative or hanging indent puts text in the left margin, and it shows
+  there: pages, headers and footers clip at the top, bottom and right, split
+  rows only at the top and bottom.
+- An exact line pitch of next to nothing keeps its text readable, where Word
+  cuts it away; only the number of an empty item is left out
+  (`isMarkerCollapsed`), as it would lie over the next line.
 - `w:lineRule="atLeast"` is `minLineHeightPt`: each line is single-spaced but
   never shorter than that. `lineHeight` keeps an approximate multiple for
   clients that do not know the field, and for slides and boards.
+- A line fits on a page where its text does: Word lets the space that a multiple
+  line height puts below go into the bottom margin. Import marks paragraphs with
+  more than single spacing (`spacingOverflow`); stored documents keep their page
+  breaks. The page breaks Word stored in double-spaced files show it. `exact`,
+  `atLeast` and the document grid are left out: no file tells.
+- Between two paragraphs Word leaves the larger of the space after and the
+  space before, unless `w:doNotUseHTMLParagraphAutoSpacing` is set; the layout
+  adds them up, so the import drops the smaller. Automatic spacing
+  (`w:beforeAutospacing`) is 14 pt, and none between list items or against the
+  edge of a cell.
 - A `w:trHeight` without `w:hRule` is a minimum: that is how Word writes "At
   least". `exact` is a minimum too, as nothing clips a row.
-- Not read: conditional table formatting (`w:tblStylePr`) and the document
-  grid (`w:docGrid`), which makes Word widen the line pitch.
+- A document grid (`w:docGrid` of type `lines` or `linesAndChars`) makes a line
+  whole steps of `w:linePitch`, times the line spacing; it is stored as
+  `minLineHeightPt` (`import/docx-line-grid.ts`). Without a type there is no
+  grid, though Word still writes a pitch. `w:snapToGrid` off, `exact` and
+  `atLeast` opt out, and so do tables unless the file has
+  `w:adjustLineHeightInTable`. The character pitch counts only in indents
+  given in characters (below).
+- `w:wordWrap` off, the default style of Korean Word, is `breakCjk`: lines may
+  break inside a Korean word. Otherwise Korean breaks at spaces.
+- Tab stops (`w:tabs`, `import/docx-tabs.ts`) are `tabStops` with `defaultTab`
+  (`w:defaultTabStop`, 48 px without it) and `wordTabs`, on paragraphs with a
+  tab, a stop or a number; all others keep a tab as wide as its glyph. Each
+  layer of styles adds stops and clears those below it. Layout is the one
+  slides use (`model/tab-stops.ts`, `view/layout.ts`): a hanging indent is a
+  stop, and the text up to the next tab decides where a right, centre or
+  decimal one starts. `wordTabs` adds what only Word does: a tab with no stop
+  left on its line moves to the next, a right, centre or decimal stop may stand
+  in the right indent, and one past the column puts its text against the edge.
+  Older Word lets such text run into the page margin; we do not. Leaders (dots,
+  hyphens, a line) are drawn on a grid shared by all lines
+  (`view/tab-leader.ts`) on the canvas, in PDF and in the MCP preview. Bar tabs
+  are dropped. `w:ptab` becomes a stop in the middle or at the end of the text
+  column.
+- Indents in characters (`w:leftChars`, `w:firstLineChars`, ...) win over
+  twips from any layer, and 0 turns them off (`import/docx-geometry.ts`). Files
+  where Word stored both show what a character is: at the sides the size of the
+  default paragraph style, at the first line that of the text it starts with,
+  times its scale, plus twice its letter spacing; the character grid adds
+  `w:charSpace` to both. With a hanging indent, `w:leftChars` is where the
+  first line starts. `w:beforeLines` and `w:afterLines` count lines of the
+  document grid, or of 12 pt.
+- The paragraph mark sizes an empty paragraph, and the empty line after a line
+  break at the end (`markFontSize`). Next to text it is left out: counting it
+  there made three files of the corpus a page longer than Word has them.
 
 #### Lists
 
@@ -353,9 +456,40 @@ retried.
 into a `page-break` block, splitting the paragraph around it; what follows is
 the same paragraph going on, so it takes no space before, first-line indent or
 list label. `w:pageBreakBefore` and a section break also start a page, unless
-the next section is `continuous` or `nextColumn` (columns are flattened). In a
-table cell, header or footer, where the model holds no page break, it stays a
-line break. Only the last section's page size and margins are kept.
+the next section is `continuous` or `nextColumn`. In a table cell, header or
+footer, where the model holds no page break, it stays a line break. A paragraph
+with only a page background (a picture behind the text over half the page or
+more) starts a page where Word stored one (`w:lastRenderedPageBreak`). An empty
+paragraph that only ends its section is left out, since the break stands for
+it: on a full page it would take one of its own.
+
+Only one page setup is kept: the last section's, or, when that is just a line or
+two (a page number) under a continuous break, that of the section its page began
+with. A section on the same paper with other top or bottom margins stores them
+on its first block (`BlockStyle.pageTop`, `pageBottom`;
+`import/docx-section-margins.ts`), and pagination applies them from the page the
+block starts, or the next one when it starts further down. Side margins, and
+those of a section on other paper, are lost: the text has one width. Export
+writes a section for each such block that follows a page break.
+
+#### Columns
+
+The model has no columns. `import/docx-columns.ts` turns a multi-column section
+into a borderless one-row table for each page it takes: a cell per column, and
+an empty one per gap. Content splits at column breaks and `nextColumn`
+sections, else where an estimate of the heights evens the columns out (or fills
+them in turn, when no continuous break follows). A text box wider than a column
+goes above or below the table. A column break outside columns starts a page, as
+in Word.
+
+A section that goes over a page fills the columns of each page in turn, to 90%
+of its height by the estimate, with a page break between the tables; only the
+last page is evened out. The first page starts under what is above it, or on a
+new page when less than 15% is left. The split is made once, at import: text
+edited later does not flow from one column or page to the next, a paragraph is
+never split between columns, and where the estimate is off, a page ends early
+or its table runs over. The section is flattened into one column when a block
+is taller than a column can be (a long table).
 
 #### Footnotes, endnotes and hidden text
 
@@ -366,19 +500,26 @@ follow the file's `w:numFmt` but run through the whole document, even where
 Word restarts them. Text hidden with `w:vanish` is left out, along with
 paragraphs whose mark is hidden too.
 
+#### Cropped pictures
+
+`a:srcRect` and the VML `crop*` attributes become `ImageData.crop*`, stored as
+`image.crop*` attributes and exported as `a:srcRect`. The whole picture is
+uploaded. A negative edge, which adds room around the picture, is ignored.
+
 #### Floating pictures and text boxes
 
 `import/docx-drawings.ts` lists what each child of a run draws, in document
-order; the document model has no floating objects to put it in.
+order.
 
-- A floating picture becomes an inline one at its anchor, at its own size (in a
-  group, scaled with the group). Layout already fits a picture to the line, so
-  the importer does not cap its width. Position and text wrapping are lost.
+- A picture behind or in front of the text (`wrapNone`) floats: it stays in the
+  paragraph of its anchor and keeps its place in `ImageData.float`, below.
+- Any other floating picture becomes an inline one at its anchor, at its own
+  size (in a group, scaled with the group). Layout already fits a picture to the line, so
+  the importer does not cap its width. `import/docx-floating.ts` then moves it
+  near its place, see below.
 - Left out: Word's picture watermarks, and pictures behind the text that cover
-  at least half the page both ways. Inline, such a background would push the
-  text that belongs on it off the page. Smaller pictures behind the text stay,
-  because letterheads are made that way, at the price of an occasional empty
-  frame above the text it was drawn around.
+  at least half the page both ways when their place is not known. Inline, such
+  a background would push the text that belongs on it off the page.
 - `w:object` (embedded objects, form controls) imports as its preview picture.
 - The content of a text box follows the paragraph that anchors it, in a table
   cell or header too; the box's border and fill are lost. A box with nothing to
@@ -386,6 +527,48 @@ order; the document model has no floating objects to put it in.
   (`MAX_TABLE_NESTING_DEPTH`).
 - Word stores a shape twice in `mc:AlternateContent`. Only the first copy with
   text or a picture is read, for uploads as well.
+
+`ImageFloat` is a place and a layer: `x` from the left edge of the column, `y`
+from the top of the paragraph or, with `fromPage`, of the page, and `behind`.
+It is stored as the attributes `image.floatX`, `floatY`, `floatFrom` and
+`floatBehind`, all four each time, since attributes merge. A picture without it
+is in the line, as every one stored before. Layout gives one that floats no
+room (`LayoutRun.floating`), and `view/floats.ts` works out where it is for the
+canvas, the PDF, the preview and the hit test, which draw it below or above all
+text of its page. On screen it can be dragged with the mouse within its page;
+one behind the text is picked where no text covers it. Export writes a
+`wp:anchor` with `wrapNone`. The view without pages shows it in the line.
+Import counts a place on the page from the margins of the section, so it holds
+in a later column too. In a table cell only an offset from the text is known. A
+picture beside a text box of its paragraph does not float: the box goes into
+the text, and needs a column of its own to stay clear of it.
+
+`DocxFloats` places the floating tables, the other pictures and the text boxes
+of the body, a header or a footer once its blocks are converted. It estimates
+paragraph heights (from the font's line) and line widths (without the spaces at
+the end, unless underlined) to find the paragraph an object is drawn at. A
+picture or box with free room beside that text shares a borderless one-row table
+with it; otherwise it goes on a line of its own, aligned or indented to its
+place. Objects drawn over the text (`wrapNone`) take the room of the blank
+paragraphs they cover. Those that only blank ones wrap around, with half an inch
+free, replace as many of them as they are tall here: in Word the lines go on
+beside them, and the text below stays where it was. Text beside a `wrapNone`
+object keeps its right edge in the column (a negative `marginRight` in its
+cell), since Word does not narrow it: spaces and tabs at its end do not wrap.
+Paragraphs that start beside a floating table (`w:tblpPr`) go into such a row
+with it when an inch is left for them; blank ones alone beside it are dropped,
+from half an inch on. A box over the page margin, with no blank paragraph under
+it, still takes room of its own: the model has no floating text. Nothing moves
+across a page or section break, past a table, or when its place is not clear,
+and table cells are left alone.
+
+`import/docx-shapes.ts` draws a diagram as one picture: three or more shapes
+anchored to a paragraph with no text of its own, at least two of them without
+text. It builds an EMF, as the Hangul importer does, for the injected
+`convertImage` to rasterize, and keeps the shapes' text as the picture's `alt`.
+Without a converter, or past the Hangul importer's drawing limits, the diagram
+counts as a skipped image and its text boxes import as above. A shape it does
+not know, a picture or a table in the diagram leaves the paragraph as it was.
 
 ### 2.3 Style Mapping
 
@@ -402,6 +585,9 @@ order; the document model has no floating objects to put it in.
 | `<w:ind w:firstLine="720">` | `textIndent` (twips → px) |
 | `<w:ind w:hanging="360">` | negative `textIndent` (twips → px) |
 | `<w:ind w:left="720">` | `marginLeft` (twips → px) |
+| `<w:ind w:right="720">` | `marginRight` (twips → px, may be negative) |
+| `<w:wordWrap w:val="0">` | `breakCjk`: Hangul words may break at any syllable |
+| `<w:widowControl>`, `<w:keepNext>`, `<w:keepLines>` | the flag of that name; widow control is on unless the file, or a style, turns it off |
 | `<w:spacing w:line="400" w:lineRule="exact">` | `lineHeightPt: 20` |
 | `<w:spacing w:line="400" w:lineRule="atLeast">` | `minLineHeightPt: 20` |
 | `<w:pStyle w:val="1">` | `type: 'heading'`, map style ID to heading level |
@@ -428,26 +614,43 @@ order; the document model has no floating objects to put it in.
 
 | OOXML Property | Docs Table Field |
 |----------------|------------------|
-| `<w:tblGrid><w:gridCol w:w="N"/>` | `columnWidths` (normalize to proportions) |
+| `<w:tblGrid><w:gridCol w:w="N"/>` | `columnWidths` (shares of the text width of the last section) |
+| `<w:jc>`, `<w:tblInd>`, `<w:tblpPr>` (across the page) | the table block's `marginLeft`; before Word 2013 mode the first cell's text, not the edge, lines up |
+| `<w:hidden/>` in `<w:trPr>` | the row is left out, unless it is in a vertical merge, holds text that is not hidden, or no other row is left |
 | `<w:gridSpan w:val="2"/>` | `colSpan: 2` |
 | `<w:vMerge w:val="restart"/>` | `rowSpan` (count consecutive vMerge cells) |
 | `<w:vMerge/>` (continue) | `colSpan: 0` (covered cell) |
 | `<w:shd w:fill="E7E6E6"/>` | `style.backgroundColor: '#E7E6E6'` |
 | `<w:tcBorders>` | `style.borderTop/Right/Bottom/Left` |
-| `<w:tcMar>` left/right | `style.padding` (the larger; 4 px when absent) |
-| `<w:tcMar>`, `<w:tblCellMar>`, table style: top/bottom | `style.paddingY` (the larger; cell over table over style; 0 when absent, as in Word) |
+| `<w:tcMar>`, `<w:tblCellMar>`, table style: left/right | `style.padding` (the larger; 108 twips when absent, as in Word) |
+| `<w:tblHeader/>` on the leading rows | `TableRow.repeatHeader` |
+| `<w:trHeight w:hRule="exact"/>` | `rowHeights` with `TableRow.exactHeight`; any other rule is a least height |
+| `<w:tcMar>`, `<w:tblCellMar>`, table style: top/bottom | `style.paddingY` (half their sum, which keeps the row height; cell over table over style; 0 when absent, as in Word) |
 
 Row heights depend on the last line and on paragraph spacing inside cells: see
 "Line placement" in [docs-tables.md](docs-tables.md). Export writes the
 vertical margin as `<w:tcMar>` top and bottom unless it is 0, and `padding` as
 left and right unless it is our 4 px default.
 
+The parts of a table style (`w:tblStylePr`) are resolved cell by cell at import
+(`import/docx-table-styles.ts`), into plain fills, borders, margins, run and
+paragraph styles. The whole table comes first, then column bands, row bands,
+the last and first column, the last and first row, and the corners; direct
+formatting goes on top. `w:tblLook` decides which parts apply. `w:cnfStyle`,
+which repeats Word's own answer, is not read. A part's outer borders are drawn
+around it and its inside borders between its cells. Rows added later in the
+editor do not take part.
+
+A side with no border anywhere in the file becomes a border of kind `none`,
+since an absent one is our default line. A file without `w:docDefaults`, as our
+own export writes, keeps it absent.
+
 #### Page Setup (`<w:sectPr>`)
 
 | OOXML Property | Docs PageSetup Field |
 |----------------|----------------------|
 | `<w:pgSz w:w="11906" w:h="16838"/>` | A4 paper (twips → px at 96 DPI) |
-| `<w:pgMar w:top="1440" .../>` | `margins` (twips → px) |
+| `<w:pgMar w:top="1440" .../>` | `margins` (twips → px); another section's top and bottom go on its first block |
 | `<w:pgSz w:orient="landscape"/>` | `orientation: 'landscape'` |
 | `<w:pgMar w:header="720" w:footer="720"/>` | `HeaderFooter.marginFromEdge` (last section's, like the page itself) |
 
@@ -541,8 +744,8 @@ Document ──► Build XML strings ──► Fetch images ──►
    - Each `table` block → `<w:tbl>` with rows, cells, merged cells.
    - Each image inline → `<w:drawing><wp:inline>` with embedded relationship.
 2. **Generate `word/styles.xml`** with default styles and heading definitions.
-3. **Generate `word/header1.xml` / `word/footer1.xml`** from `Document.header`
-   and `Document.footer`.
+3. **Generate `word/headerN.xml` / `word/footerN.xml`** from the headers and
+   footers of the `Document`, one each.
 4. **Fetch image blobs** from their URLs and add to `word/media/`.
 5. **Generate `word/_rels/document.xml.rels`** with image and header/footer
    relationships.
@@ -637,13 +840,19 @@ painted cells that differ (`inkScore`), and writes side-by-side page images.
 packages/docs/src/
   model/
     types.ts                    # + ImageData, image field on InlineStyle
+    image-float.ts              # Place of a picture behind or in front of the text
+  view/
+    floats.ts                   # Where such pictures are on a page
   import/
     docx-importer.ts            # Main importer entry point
     docx-parser.ts              # XML parsing utilities
     docx-drawings.ts            # Pictures and text boxes of a run
+    docx-floating.ts            # Place of floating tables, pictures and boxes
+    docx-shapes.ts              # Diagrams of shapes, drawn as one picture
     docx-header-footer.ts       # Which header and footer parts to show
     docx-notes.ts               # Footnotes and endnotes
     docx-page-breaks.ts         # Page breaks and sections
+    docx-columns.ts             # Multi-column sections as layout tables
     docx-style-map.ts           # OOXML → Docs style conversion
     units.ts                    # OOXML unit conversions (twips/EMUs/half-points → px/pt)
   export/

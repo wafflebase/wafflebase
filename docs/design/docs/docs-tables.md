@@ -76,15 +76,17 @@ interface Block {
 ```typescript
 interface TableData {
   rows: TableRow[];
-  columnWidths: number[];              // Proportional ratios (0–1), sum = 1.0
+  columnWidths: number[];              // Shares of the text width; sum = 1.0 unless imported from DOCX
   rowHeights?: (number | undefined)[]; // Optional per-row pixel heights (row resize)
   keepTogether?: boolean;              // Never split across pages when it fits one
-  cellLayout?: 'hwp';                  // Hangul cell metrics (HWP import only)
+  cellLayout?: 'hwp' | 'word';         // Whose rules size the cells (imports only)
 }
 
 interface TableRow {
   cells: TableCell[];
   cantSplit?: boolean;                 // Never split this row when it fits one page
+  repeatHeader?: boolean;              // Shown again on every page the table continues on
+  exactHeight?: boolean;               // Its stored height is its height, not the least
 }
 
 interface TableCell {
@@ -131,8 +133,11 @@ still renders. DOCX maps `w:val` both ways (`single`/`dotted`/`dashed`/
   "inside cell" vs "top-level".
 - **Proportional column widths.** `columnWidths` stores ratios (e.g.,
   `[0.3, 0.7]`). Pixel widths are computed at layout time as
-  `ratio × (contentWidth - totalBorderWidth)`, so tables scale with page
-  width and orientation.
+  `ratio × contentWidth`, so tables scale with page width and orientation.
+  They add up to 1 except in a table imported from DOCX, which keeps its
+  width and, as the table block's `marginLeft`, its place. That indent is part
+  of `columnXOffsets`; adding, removing and resizing columns keep the sum. A
+  reflowed document lays every table out as wide as the column.
 - **Independent cell borders.** Each cell has 4 sides. Adjacent shared
   edges pick the thicker/darker border (CSS `border-collapse`).
 - **Merged cell representation.** The top-left cell of a merged region
@@ -172,10 +177,12 @@ doc (root)
 - `cols` — comma-separated proportional widths (`"0.5,0.5"`).
 - `rowHeights` — comma-separated pixel heights, empty for auto.
 - `keepTogether` — `"true"` when set; absent otherwise.
-- `cellLayout` — `"hwp"` when set; absent otherwise.
+- `cellLayout` — `"hwp"` or `"word"` when set; absent otherwise.
 
 **Row-level attributes** (on each `row` node):
-- `cantSplit` — `"true"` when set; absent otherwise.
+- `cantSplit`, `repeatHeader`, `exactHeight` — `"true"` when set; absent
+  otherwise. `TABLE_ROW_FLAGS` (`model/crdt-attrs.ts`) lists them for every
+  reader and writer.
 
 **Cell-level attributes** (on each `cell` node, individually for LWW):
 - `backgroundColor` — CSS color string.
@@ -338,7 +345,21 @@ Hangul's, whose stored row heights are its own layout results:
 - A merged cell that is not top-aligned is painted centred across its
   span, so step 5c no longer grows its spanned rows line by line.
 
-Editor-authored and DOCX tables keep the editor's rules.
+`cellLayout: 'word'` (set only by the DOCX importer) makes rows as low as their
+content, and counts stored heights before merged cells spread theirs. All other
+tables, DOCX ones imported before it included, keep the editor's rules. A Word
+table also differs in these:
+
+- The line over a row takes room: the text of the whole row starts below the
+  widest of its top borders and the bottom borders of the row above
+  (`view/word-rows.ts`). It is part of a least row height, not added to it.
+- A merged cell runs through its rows as one text (`LayoutLine.acrossRows`);
+  no line waits for the top of the next row.
+- A row is not split in the blank rest of its least height: when all its lines
+  fit but that height does not, it moves to the next page.
+- A row whose first paragraph has `keepNext` shares a page with the next row, and
+  the last row with what follows the table (`rowsKeptHeight`). A chain is
+  followed for 200 rows at most.
 
 ### Line placement
 
@@ -414,12 +435,22 @@ the editor today:
   `keepTogether` table comes back as one `cantSplit` row (same
   pagination). `keepTogether` plus `cantSplit` on every row comes back as
   `keepTogether` alone, which differs only for a table taller than a page.
-  `keepNext` is read only for this pattern; it is not a paragraph
-  property in the model.
+  Any other `keepNext` stays on the first paragraph of its cell, where a Word
+  table reads it (see `cellLayout` above).
 - **`TableRow.cantSplit`** — a row that does not fit but is no taller than
   an empty page moves whole to the next page instead of splitting.
   DOCX `w:trPr/w:cantSplit` sets it (and the DOCX exporter writes it
   back); HWP "셀 단위로 나눔" tables set it on every row.
+- **`TableRow.repeatHeader`** (DOCX `w:tblHeader`) — the rows at the start of
+  the table that carry it show again at the top of every page the table
+  continues on (`LayoutPage.repeatedRows`). They are painted only: `page.lines`
+  still holds each row once, and a click on a repeat goes to the row itself
+  (`repeatedRowTarget`). A page leaves them out when what comes next would not
+  fit below, and a table whose rows are all marked repeats none.
+- **`TableRow.exactHeight`** (DOCX `w:hRule="exact"`) — the row is as high as
+  `rowHeights` says and never splits. The canvas and the PDF clip what does not
+  fit (`cellContentClip`). The caret does not know about the clip and can stand
+  below the row. The reflow view, where text wraps more, lets these rows grow.
 
 Anything taller than an empty page falls back to ordinary splitting —
 moving it could not make it fit. The flags are per table and per row

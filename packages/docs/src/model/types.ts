@@ -9,6 +9,7 @@ import type { StoredColor } from './color.js';
 import { storedColorsEqual } from './color.js';
 import { CLEAR_RUN_EXTRAS, runExtrasEqual, type RunExtras } from './run-extras.js';
 import type { DocStyles } from './named-styles.js';
+import { floatsEqual } from './image-float.js';
 import type { TabStop } from './tab-stops.js';
 
 /**
@@ -19,6 +20,14 @@ export interface Document {
   pageSetup?: PageSetup;
   header?: HeaderFooter;
   footer?: HeaderFooter;
+  /**
+   * Shown instead of `header` / `footer` on the first page and on even pages.
+   * One without blocks leaves the place empty. See `model/page-regions.ts`.
+   */
+  firstHeader?: HeaderFooter;
+  firstFooter?: HeaderFooter;
+  evenHeader?: HeaderFooter;
+  evenFooter?: HeaderFooter;
   /**
    * Per-document named-style overrides (Google Docs "Paragraph styles").
    * Absent → all styles resolve to their built-in definitions. See
@@ -158,10 +167,75 @@ export interface BlockStyle {
    * so their 0.9 means 1.08 em and must not get tighter.
    */
   tightLines?: boolean;
+  /**
+   * Lines may break inside a Korean word (Word's `w:wordWrap` off, its default
+   * for Korean documents). Without it only spaces break Korean text.
+   */
+  breakCjk?: boolean;
+  /**
+   * Lines are as high as in the font the text names, though another face may
+   * be painted for it. Only the DOCX import writes it. Without it lines take
+   * the height stored documents were laid out with; HWP imports solved their
+   * `lineHeight` for that one. Korean lines are also as wide as in that font
+   * (`view/word-widths.ts`).
+   */
+  namedFontLines?: boolean;
+  /**
+   * A space between Hangul is half an em wide whatever the font: Word's
+   * `w:balanceSingleByteDoubleByteWidth`. Only the DOCX import writes it.
+   */
+  halfEmSpaces?: boolean;
+  /**
+   * A justified line may squeeze its spaces to hold one more word, as Word does
+   * since 2013. Only the DOCX import writes it, and not with `breakCjk`: Word
+   * then breaks a Korean word instead.
+   */
+  shrinkSpaces?: boolean;
   marginTop: number;
   marginBottom: number;
   textIndent: number;
   marginLeft: number;
+  /** Space kept free right of the text, in px; negative lets it run wider. */
+  marginRight?: number;
+  /**
+   * Font size of the paragraph mark in points: that of the empty line after a
+   * line break at the end. An empty paragraph has the size on its inline
+   * instead. `0` means none; patches use it to clear the field.
+   */
+  markFontSize?: number;
+  /**
+   * Tab stops; see `model/tab-stops.ts`, which every reader goes through. The
+   * word processor has no control for them; the DOCX import writes them.
+   */
+  tabStops?: TabStop[];
+  /** Distance between the default stops after the last authored one, in px. */
+  defaultTab?: number;
+  /**
+   * Tabs move as in Word: to the next line where theirs has no stop left, and
+   * past the right indent. Without it a tab ends at the right indent, as
+   * PowerPoint has it.
+   */
+  wordTabs?: boolean;
+  /**
+   * The space that `lineHeight` puts under a line may go over the end of the
+   * page: a line fits where its text does, as in Word. Only the DOCX import
+   * writes it, so that stored documents keep their page breaks.
+   */
+  spacingOverflow?: boolean;
+  /** At least two lines of the paragraph stay together at either end of a page. */
+  widowControl?: boolean;
+  /** The paragraph stays on the page of what follows it. */
+  keepNext?: boolean;
+  /** The paragraph is not split between pages. */
+  keepLines?: boolean;
+  /**
+   * Top and bottom page margin, in px, from the page this block starts on, or
+   * from the next one when it starts further down. They hold until a later
+   * block has its own: a Word section whose margins differ. Blocks of the body
+   * only; see `BodyPageSetup.marginsAt`.
+   */
+  pageTop?: number;
+  pageBottom?: number;
 
   // ── Direct-formatting markers for the three style-owned spacing fields ────
   //
@@ -197,10 +271,6 @@ export interface BlockStyle {
   // Slides persists these in its plain-JSON text bodies. The word processor
   // has no control or CRDT attribute for them, and lays out as before without.
 
-  /** Tab stops; see `model/tab-stops.ts`, which every reader goes through. */
-  tabStops?: TabStop[];
-  /** Distance between the default stops after the last authored one, in px. */
-  defaultTab?: number;
   /**
    * Which kind of justification `alignment: 'justify'` is. `distribute`
    * spreads the characters of every line, `thai` those of all but the last;
@@ -240,6 +310,23 @@ export interface ImageData {
   /** Intrinsic pixel size of the source image, captured at insert time. */
   originalWidth?: number;
   originalHeight?: number;
+  /** Set for a picture that lies behind or in front of the text. */
+  float?: ImageFloat;
+}
+
+/**
+ * Where a picture that takes no room in its line is drawn. It moves with the
+ * paragraph its inline is in, and is on the page that paragraph starts on.
+ */
+export interface ImageFloat {
+  /** Its left edge from that of the column the paragraph is in, in px. */
+  x: number;
+  /** Its top from that of the paragraph's first line, in px. */
+  y: number;
+  /** `y` counts from the top of the page. */
+  fromPage?: true;
+  /** Drawn under the text. Absent = over it. */
+  behind?: true;
 }
 
 /**
@@ -616,7 +703,8 @@ function imageDataEqual(a: ImageData | undefined, b: ImageData | undefined): boo
     a.cropTop === b.cropTop &&
     a.cropBottom === b.cropBottom &&
     a.originalWidth === b.originalWidth &&
-    a.originalHeight === b.originalHeight
+    a.originalHeight === b.originalHeight &&
+    floatsEqual(a.float, b.float)
   );
 }
 
@@ -756,7 +844,22 @@ export interface TableRow {
    * `w:trPr/w:cantSplit`; HWP "셀 단위로 나눔" sets it on every row.
    */
   cantSplit?: boolean;
+  /**
+   * Show the row again at the top of every page the table continues on. Counts
+   * only for rows at the start of the table with no other row before them
+   * (`headerRowCount`). DOCX `w:trPr/w:tblHeader`.
+   */
+  repeatHeader?: boolean;
+  /**
+   * The row's stored height (`TableData.rowHeights`) is its height, not the
+   * least it may be: what does not fit is cut off below. Nothing without a
+   * stored height. DOCX `w:trHeight w:hRule="exact"`.
+   */
+  exactHeight?: boolean;
 }
+
+/** Whose rules size the cells of an imported table; see `TableData.cellLayout`. */
+export type CellLayout = 'hwp' | 'word';
 
 export interface TableData {
   rows: TableRow[];
@@ -776,8 +879,13 @@ export interface TableData {
    * the line-spacing gap below its text, and a merged cell that is not
    * top-aligned does not grow its spanned rows one line at a time (it is
    * painted centred across them). See docs/design/docs/docs-tables.md.
+   *
+   * `'word'` (set by the DOCX importer) makes rows as low as their content,
+   * counts stored row heights before merged cells spread theirs, flows a
+   * merged cell through its rows as one, and keeps a row with the next one
+   * when its first paragraph asks for that (`BlockStyle.keepNext`).
    */
-  cellLayout?: 'hwp';
+  cellLayout?: CellLayout;
 }
 
 export interface CellAddress {

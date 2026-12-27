@@ -94,7 +94,9 @@ export function mapRunProperties(rPr: Element): InlineStyle {
   }
 
   const shd = getW(rPr, 'shd');
-  if (shd && !style.backgroundColor) {
+  // Word writes invisible marks as shaded runs of no size.
+  const sizeless = sz !== null && parseInt(getWAttr(sz, 'val') ?? '', 10) === 0;
+  if (shd && !style.backgroundColor && !sizeless) {
     const fill = shadeColor(shd);
     if (fill) style.backgroundColor = fill;
   }
@@ -197,6 +199,14 @@ export function mapParagraphProperties(pPr: Element): {
     if (hanging > 0) blockStyle.textIndent = 0 - twipsToPx(hanging);
     const left = getWAttr(ind, 'left') ? twips('left') : twips('start');
     if (Number.isFinite(left)) blockStyle.marginLeft = twipsToPx(left);
+    const right = getWAttr(ind, 'right') ? twips('right') : twips('end');
+    if (Number.isFinite(right) && right !== 0) blockStyle.marginRight = twipsToPx(right);
+  }
+
+  const wordWrap = getW(pPr, 'wordWrap');
+  if (wordWrap && !isOn(wordWrap)) blockStyle.breakCjk = true;
+  for (const flag of ['widowControl', 'keepNext', 'keepLines'] as const) {
+    if (isOn(getW(pPr, flag))) blockStyle[flag] = true;
   }
 
   const pStyle = getW(pPr, 'pStyle');
@@ -230,17 +240,23 @@ function marginTwips(margins: Element, side: string): number | undefined {
   return Number.isFinite(value) && value >= 0 ? value : undefined;
 }
 
-/** The margins above and below a cell's content, in px. */
-export interface VerticalCellMargins {
+/** The margins around a cell's content, in px. */
+export interface CellMargins {
   top?: number;
   bottom?: number;
+  left?: number;
+  right?: number;
 }
 
 /** What a `<w:tcMar>` or `<w:tblCellMar>` says; a side it leaves out is absent. */
-export function verticalCellMargins(margins: Element | null | undefined): VerticalCellMargins {
-  const out: VerticalCellMargins = {};
-  for (const side of ['top', 'bottom'] as const) {
-    const twips = margins ? marginTwips(margins, side) : undefined;
+export function cellMargins(margins: Element | null | undefined): CellMargins {
+  const out: CellMargins = {};
+  if (!margins) return out;
+  const sides = { top: marginTwips(margins, 'top'), bottom: marginTwips(margins, 'bottom'),
+    left: marginTwips(margins, 'left') ?? marginTwips(margins, 'start'),
+    right: marginTwips(margins, 'right') ?? marginTwips(margins, 'end') };
+  for (const side of ['top', 'bottom', 'left', 'right'] as const) {
+    const twips = sides[side];
     if (twips !== undefined) out[side] = twipsToPx(twips);
   }
   return out;
@@ -256,7 +272,6 @@ export function mapTableCellProperties(tcPr: Element): {
   borderLeft?: BorderStyle;
   borderRight?: BorderStyle;
   verticalAlign?: 'top' | 'middle' | 'bottom';
-  padding?: number;
   colSpan?: number;
   vMerge?: 'restart' | 'continue';
   /** Preferred cell width in twips, when <w:tcW> declares a dxa value. */
@@ -291,15 +306,6 @@ export function mapTableCellProperties(tcPr: Element): {
     } else if (val === 'center') {
       result.verticalAlign = 'middle';
     }
-  }
-
-  const tcMar = getW(tcPr, 'tcMar');
-  if (tcMar) {
-    // The model carries one value for both sides, so take the larger: too
-    // small a value would let text collide with the border, too large a one
-    // only adds whitespace. Top and bottom are read by `verticalCellMargins`.
-    const beside = Math.max(marginTwips(tcMar, 'left') ?? -1, marginTwips(tcMar, 'right') ?? -1);
-    if (beside >= 0) result.padding = twipsToPx(beside);
   }
 
   // <w:tcW> preferred cell width. Only dxa (twips) is convertible without a
@@ -399,7 +405,11 @@ export interface TableLevelBorders {
  * cell sides — callers handle the inheritance fallback.
  */
 export function mapTableLevelBorders(tblPr: Element): TableLevelBorders | null {
-  const tblBorders = getW(tblPr, 'tblBorders');
+  return mapTableBorders(getW(tblPr, 'tblBorders'));
+}
+
+/** The sides a `<w:tblBorders>` or `<w:tcBorders>` sets, inside lines too. */
+export function mapTableBorders(tblBorders: Element | null): TableLevelBorders | null {
   if (!tblBorders) return null;
   const result: TableLevelBorders = {};
   const sides = ['top', 'bottom', 'left', 'right', 'insideH', 'insideV'] as const;

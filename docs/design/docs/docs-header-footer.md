@@ -25,7 +25,8 @@ active block array.
 
 ### Non-Goals
 
-- "First page different" or "odd/even page different" headers — future extension.
+- A control for "different first page" or "different even pages": import and the
+  API set them, and the editor edits them (see "First Page and Even Pages").
 - Section breaks with per-section headers — depends on Phase 4.3.
 - Header/footer UI in a modal or side panel — editing is inline on the page.
 - Page count token (`{PAGES}`) — only current page number for now.
@@ -50,6 +51,21 @@ interface HeaderFooter {
 
 When `header` or `footer` is `undefined`, the margin area is empty and
 double-clicking it creates a new `HeaderFooter` with a single empty paragraph.
+
+### First Page and Even Pages
+
+`Document` has four more optional regions: `firstHeader`, `firstFooter`,
+`evenHeader` and `evenFooter`. `model/page-regions.ts` is the one place that
+knows them: `regionKeyAt(doc, side, pageIndex)` says which one a page shows,
+`regionsOf(doc)` lists those a document has. Code that visits "the header and
+the footer" has to go through it.
+
+- The first page shows `firstHeader` where it is set, even pages (2, 4, ...)
+  show `evenHeader`, all others `header`. Header and footer are chosen apart.
+- A region with `blocks: []` is set and shows nothing: a cover page without a
+  header. A double-click there gives it a paragraph. A region that is `undefined`
+  falls back to `header` or `footer`.
+- A document with none of the four lays out as before.
 
 ### Default Values
 
@@ -127,16 +143,16 @@ early-return on a `table` block, so a stray caret never crashes
 blocks. The `contentWidth` is the same as the body content width
 (`pageWidth - margins.left - margins.right`).
 
-Header and footer layouts are computed once and reused for all pages (single
-header/footer model); only page numbers are sized per page (`layoutForPage`).
+Each header and footer is laid out once (`layoutRegions`) and reused by every
+page that shows it (`regionOnPage`); only page numbers are sized per page
+(`layoutForPage`).
 
 ### Pipeline
 
 ```
-headerLayout = header ? computeLayout(header.blocks, ctx, contentWidth) : null
-footerLayout = footer ? computeLayout(footer.blocks, ctx, contentWidth) : null
-bodyLayout   = computeLayout(doc.blocks, ctx, contentWidth)
-paginated    = paginateLayout(bodyLayout, pushBodyMargins(pageSetup, header, headerLayout, footer, footerLayout))
+regionLayouts = layoutRegions(doc, blocks => computeLayout(blocks, ctx, contentWidth))
+bodyLayout    = computeLayout(doc.blocks, ctx, contentWidth)
+paginated     = paginateLayout(bodyLayout, pushPageMargins(doc, pageSetup, regionLayouts))
 ```
 
 `contentHeight` is `pageHeight - margins.top - margins.bottom`. Header and
@@ -176,20 +192,26 @@ for each page:
 
 ### Header/Footer Clipping
 
-- **Header clip rect**: `(pageX + margins.left, pageY + marginFromEdge, contentWidth, margins.top - marginFromEdge)`
-- **Footer clip rect**: `(pageX + margins.left, pageY + pageHeight - margins.bottom, contentWidth, margins.bottom - marginFromEdge)`
+- **Header clip rect**: `(pageX, pageY + marginFromEdge, margins.left + contentWidth, margins.top - marginFromEdge)`
+- **Footer clip rect**: `(pageX, pageY + pageHeight - margins.bottom, margins.left + contentWidth, margins.bottom - marginFromEdge)`
 
-`margins` are those of `PaginatedLayout.pageSetup`, which already make room for
-the header and footer:
+The left margin is open because a negative indent puts text there; a table wider
+than the content widens the right side.
+
+`margins` are those of the page (`pageMargins(paginatedLayout, pageIndex)`),
+which already make room for its header and footer:
 
 ### Tall Headers and Footers
 
 A header or footer that does not fit its margin pushes the body, as in Word.
 `pushBodyMargins` (`view/header-footer-layout.ts`) raises the top margin to
-`marginFromEdge + headerLayout.totalHeight`, the bottom one likewise, and the
-result is what `paginateLayout` gets. Everything that reads
-`PaginatedLayout.pageSetup` (caret, hit-testing, selection, ruler, region
-detection) follows. The editor, the PDF exporter, the CLI and the backend
+`marginFromEdge + headerLayout.totalHeight`, the bottom one likewise.
+`pushPageMargins` does so for each kind of page, since a tall header on the
+first page moves the body there and nowhere else, and the result is what
+`paginateLayout` gets: `pageSetup` for most pages, `marginsAt(pageIndex)` for
+those that differ. Left and right margins are the same on every page; code that
+needs the top or bottom one must ask `pageMargins`, not
+`PaginatedLayout.pageSetup`. The editor, the PDF exporter, the CLI and the backend
 preview all paginate this way; the last two through `bodyPageSetup`.
 `compare:docx` does too. A new `paginateLayout` caller must as well.
 
@@ -206,7 +228,7 @@ preview all paginate this way; the last two through `bodyPageSetup`.
 renderer substitutes `run.text` with the current page's number string before
 calling `fillText`. Style properties (font, color, size) apply normally.
 
-The region is laid out once, with the placeholder `#`. `layoutForPage` then
+A region is laid out once, with the placeholder `#`. `layoutForPage` then
 gives the run the width of the page's number and moves the rest of the line,
 keeping centred and right-aligned lines in place. Lines do not wrap again, so
 the height is the same on every page. Canvas, PDF, caret, selection and
@@ -241,6 +263,15 @@ TextEditor gains an `editContext` field (default `'body'`).
 - **Single-click on header/footer area** while already in that context → move
   cursor within the region.
 
+### Which Page Is Edited
+
+`Doc.editPageIndex` is the page the caret is on, and `Doc.editedRegion(side)`
+the header or footer that page shows. `EditContext` stays `'header'` or
+`'footer'` for all of them. Entering the header of page 1 edits `firstHeader`
+if there is one. A click into the header of another page moves the caret there,
+and with it the editing to what that page shows. A drag that leaves for a page
+with another header stays in the one it began in.
+
 ### Active Block Array
 
 All editing operations (input, delete, format, split, merge) operate on the
@@ -248,9 +279,8 @@ active block array:
 
 ```typescript
 getActiveBlocks(): Block[] {
-  if (editContext === 'header') return doc.header.blocks;
-  if (editContext === 'footer') return doc.footer.blocks;
-  return doc.blocks;
+  if (editContext === 'body') return doc.blocks;
+  return editedRegion(editContext)?.blocks ?? [];
 }
 ```
 
@@ -295,8 +325,7 @@ computed from the header/footer layout:
 - **Header**: `pageY + marginFromEdge + lineY`
 - **Footer**: `pageY + pageHeight - marginFromEdge - footerHeight + lineY`
 
-The cursor is shown on the page closest to the current viewport center (since
-all pages share the same header/footer content).
+The cursor is shown on `Doc.editPageIndex`, the page that was clicked.
 
 ## Store
 
@@ -309,10 +338,12 @@ interface DocStore {
   getFooter(): HeaderFooter | undefined;
   setHeader(header: HeaderFooter | undefined): void;
   setFooter(footer: HeaderFooter | undefined): void;
+  setRegion(key: RegionKey, region: HeaderFooter | undefined): void;
 }
 ```
 
-`setHeader`/`setFooter` push to the undo stack. Setting `undefined` removes
+`setRegion` sets any of the six; `setHeader`/`setFooter` are short for it. They
+push to the undo stack. Setting `undefined` removes
 the header/footer.
 
 ### MemDocStore
@@ -340,6 +371,12 @@ root
     └── block[type=paragraph]
         └── ...
 ```
+
+The regions of the first and even pages are nodes of type `firstHeader`,
+`firstFooter`, `evenHeader` and `evenFooter`, in this order behind the footer.
+They come last so that body and footer paths do not depend on them, and a
+client that does not know them skips them. `regionTreeIndex` gives the index of
+each.
 
 ### Header/Footer Attributes
 

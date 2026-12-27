@@ -213,9 +213,7 @@ function writeLabel(block: Block, label: ListLabel): void {
   const { image: _image, pageNumber: _pageNumber, href: _href, underline: _underline, ...base } = block.inlines[0]?.style ?? {};
   const own = { ...label.style };
   if (label.bullet !== undefined) delete own.fontFamily;
-  // A tab needs the hanging indent it jumps to; without one it is just a gap.
-  const suffix = label.suffix === '\t' && !(block.style.textIndent < 0) ? ' ' : label.suffix;
-  block.inlines = [{ text: text + suffix, style: { ...base, ...own } }, ...block.inlines.filter((i) => i.text !== '')];
+  block.inlines = [{ text: text + label.suffix, style: { ...base, ...own } }, ...block.inlines.filter((i) => i.text !== '')];
 }
 
 /**

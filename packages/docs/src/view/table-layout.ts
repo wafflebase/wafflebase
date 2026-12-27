@@ -9,6 +9,7 @@ import type { ComposingContext, LayoutLine } from './layout.js';
 import { applyAlignment, assignLineHeights, layoutBlock, lineAlignWidth } from './layout.js';
 import { ptToPx, Theme } from './theme.js';
 import type { TextMeasurer } from './measurer.js';
+import { pushContentDown, rowBorderRoom } from './word-rows.js';
 import { cellLinesHeight, cellPaddingY, computeCellLineLayouts, getBlockIndexForLine } from './table-geometry.js';
 
 export interface LayoutTableCell {
@@ -25,6 +26,7 @@ export interface LayoutTable {
   columnPixelWidths: number[];
   rowYOffsets: number[];
   rowHeights: number[];
+  /** Width of the columns, without the indent before them. */
   totalWidth: number;
   totalHeight: number;
   blockParentMap: Map<string, BlockCellInfo>;
@@ -194,6 +196,7 @@ function layoutCellBlocks(
         surface,
         spacingCtx,
         nestingDepth + 1,
+        block.style.marginLeft,
       );
       if (blockParentMap) {
         for (const [k, v] of nestedLayout.blockParentMap) {
@@ -336,6 +339,9 @@ function applyStoredRowHeights(tableData: TableData, rowHeights: number[]): void
  * carried into `layoutCellBlocks`, which stops descending at
  * `MAX_TABLE_NESTING_DEPTH`. Callers outside this mutual recursion leave it at
  * its default.
+ *
+ * `indent` moves the table right of the text edge, or left when negative. It
+ * is part of `columnXOffsets`, so whoever places a cell by those follows.
  */
 export function computeTableLayout(
   tableData: TableData,
@@ -347,18 +353,21 @@ export function computeTableLayout(
   surface?: StyleSurface,
   spacingCtx?: BlockSpacingContext,
   nestingDepth = 0,
+  indent = 0,
 ): LayoutTable {
   const { rows, columnWidths } = tableData;
   const numCols = columnWidths.length;
   const numRows = rows.length;
   const hwpCells = tableData.cellLayout === 'hwp';
+  // Word's rows are as low as their content.
+  const wordRows = tableData.cellLayout === 'word';
 
   // 1. Convert column width ratios to pixel widths
   const columnPixelWidths = columnWidths.map((ratio) => ratio * contentWidth);
 
   // 2. Compute column X offsets (cumulative sum)
   const columnXOffsets: number[] = [];
-  let xOffset = 0;
+  let xOffset = Number.isFinite(indent) ? indent : 0;
   for (let c = 0; c < numCols; c++) {
     columnXOffsets.push(xOffset);
     xOffset += columnPixelWidths[c];
@@ -370,6 +379,7 @@ export function computeTableLayout(
   for (let r = 0; r < numRows; r++) {
     const row = rows[r];
     const cellRow: LayoutTableCell[] = [];
+    const borderRoom = wordRows ? rowBorderRoom(tableData, r) : 0;
     for (let c = 0; c < numCols; c++) {
       const cell = row.cells[c];
       const colSpan = cell?.colSpan ?? 1;
@@ -393,7 +403,9 @@ export function computeTableLayout(
         cell?.blocks ?? [], measurer, innerWidth, blockParentMap, composingContext, docStyles, surface,
         spacingCtx, nestingDepth, hwpCells,
       );
+      pushContentDown(lines, borderRoom);
       const cellHeight = cellLinesHeight(lines) + cellPaddingY(cell) * 2;
+      if (wordRows && (cell?.rowSpan ?? 1) > 1) for (const line of lines) line.acrossRows = true;
 
       cellRow.push({ lines, blockBoundaries, width: cellWidth, height: cellHeight, merged: false });
     }
@@ -402,9 +414,12 @@ export function computeTableLayout(
 
   // 4. Compute row heights: max cell height per row
   const rowHeights: number[] = new Array(numRows).fill(0);
-  // Hangul's stored heights are its own floors: merged cells spread only
-  // what exceeds them, so apply them before step 4 distributes the excess.
-  if (hwpCells) applyStoredRowHeights(tableData, rowHeights);
+  // Rows of an exact height take nothing from their content.
+  const exactHeights = rows.map((row, r) =>
+    row.exactHeight ? normalizeRowHeight(tableData.rowHeights?.[r]) : undefined);
+  // Hangul's and Word's stored heights are floors of their own: merged cells
+  // spread only what exceeds them, so apply them before that is worked out.
+  if (hwpCells || wordRows) applyStoredRowHeights(tableData, rowHeights);
 
   for (let r = 0; r < numRows; r++) {
     for (let c = 0; c < numCols; c++) {
@@ -416,6 +431,7 @@ export function computeTableLayout(
         rowHeights[r] = Math.max(rowHeights[r], cell.height);
       }
     }
+    if (exactHeights[r] !== undefined) rowHeights[r] = exactHeights[r]!;
   }
 
   // Handle rowSpan > 1: distribute extra height to the last spanned row
@@ -431,16 +447,21 @@ export function computeTableLayout(
         for (let sr = r; sr <= lastRow; sr++) {
           spannedHeight += rowHeights[sr];
         }
-        if (cell.height > spannedHeight) {
-          rowHeights[lastRow] += cell.height - spannedHeight;
+        let growing = lastRow;
+        while (growing >= r && exactHeights[growing] !== undefined) growing--;
+        if (cell.height > spannedHeight && growing >= r) {
+          rowHeights[growing] += cell.height - spannedHeight;
         }
       }
     }
   }
 
   // 5. Ensure MIN_ROW_HEIGHT for each row (a Hangul table's stored height
-  // replaces the floor: spacer rows a few pixels tall are common there).
+  // replaces the floor: spacer rows a few pixels tall are common there). A
+  // Word row only needs it with nothing to measure.
   for (let r = 0; r < numRows; r++) {
+    if (wordRows && rowHeights[r] > 0) continue;
+    if (exactHeights[r] !== undefined) continue;
     if (hwpCells && normalizeRowHeight(tableData.rowHeights?.[r]) !== undefined) continue;
     if (rowHeights[r] < MIN_ROW_HEIGHT) {
       rowHeights[r] = MIN_ROW_HEIGHT;
@@ -464,7 +485,8 @@ export function computeTableLayout(
   // intermediate row short, all content may pile into the last spanned
   // row whose height was calculated without that extra load. Simulate
   // the redistribution here and grow the receiving row as needed.
-  for (let r = 0; r < numRows; r++) {
+  // Word's merged cells run through their rows, so step 4 made them fit.
+  for (let r = 0; r < numRows && !wordRows; r++) {
     for (let c = 0; c < numCols; c++) {
       const cell = cells[r][c];
       if (cell.merged) continue;
@@ -496,7 +518,7 @@ export function computeTableLayout(
         // Ensure every receiving row has enough height for the content
         // already assigned to it (not just the last row).
         const needed = yInRow + padding;
-        if (needed > rowHeights[curRow]) {
+        if (needed > rowHeights[curRow] && exactHeights[curRow] === undefined) {
           rowHeights[curRow] = needed;
         }
       }
@@ -715,6 +737,12 @@ export function resolveNestedTableLayout(
   };
 }
 
+/** Whether a page may end after the first `count` of a paragraph's `total` lines. */
+export function canSplitAfter(block: Block | undefined, count: number, total: number): boolean {
+  if (block?.style.keepLines) return false;
+  return !block?.style.widowControl || (count >= 2 && total - count >= 2);
+}
+
 /**
  * The text lines of one cell as `[top, bottom]` from the row's top, nested
  * tables included. A nested row's own end is a zero-height entry: a place to
@@ -730,20 +758,46 @@ function cellLineBoxes(
   cell.lines.forEach((line, li) => {
     const top = rowTop + padding + line.y;
     const nested = line.nestedTable;
+    const bi = getBlockIndexForLine(cell.blockBoundaries, li);
+    const block = cellData?.blocks[bi];
     if (!nested) {
       out.push([top, top + line.height]);
+      // No place to split between two lines the paragraph keeps together.
+      const next = cell.lines[li + 1];
+      const first = cell.blockBoundaries[bi];
+      const end = cell.blockBoundaries[bi + 1] ?? cell.lines.length;
+      if (next && li + 1 < end && !canSplitAfter(block, li - first + 1, end - first)) {
+        out.push([top, rowTop + padding + next.y + next.height]);
+      }
       return;
     }
-    const rows = cellData?.blocks[getBlockIndexForLine(cell.blockBoundaries, li)]?.tableData?.rows;
+    const rows = block?.tableData?.rows;
     nested.cells.forEach((cells, r) => {
       const nestedTop = top + nested.rowYOffsets[r];
-      cells.forEach((inner, c) => {
+      // Never split, and lines past its end do not show.
+      if (rows?.[r]?.exactHeight) out.push([nestedTop, nestedTop + nested.rowHeights[r]]);
+      else cells.forEach((inner, c) => {
         if (!inner.merged) cellLineBoxes(inner, rows?.[r]?.cells[c], nestedTop, out);
       });
       const end = nestedTop + nested.rowHeights[r];
       out.push([end, end]);
     });
   });
+}
+
+/** The least height of a row that a page may end after. */
+export function firstRowFragment(layout: LayoutTable, rowIndex: number, tableData?: TableData): number {
+  const boxes: Array<[number, number]> = [];
+  layout.cells[rowIndex]?.forEach((cell, c) => {
+    if (!cell.merged) cellLineBoxes(cell, tableData?.rows[rowIndex]?.cells[c], 0, boxes);
+  });
+  boxes.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  let end = 0;
+  for (const [top, bottom] of boxes) {
+    if (end > 0 && top >= end - 0.01) break;
+    end = Math.max(end, bottom);
+  }
+  return Math.min(layout.rowHeights[rowIndex] ?? 0, end);
 }
 
 /**

@@ -228,13 +228,66 @@ describe('YorkieDocStore', () => {
     });
   });
 
+  it('stores what is cropped off a picture', () => {
+    const whole = { src: 'a.png', width: 10, height: 10 };
+    const image = { ...whole, cropTop: 0.25 };
+    const block = { ...makeBlock('x'), inlines: [{ text: '\uFFFC', style: { image } }] };
+    store.setDocument({ blocks: [block] });
+    // The writer answers from its cache; a new store reads what is stored.
+    const stored = () => new YorkieDocStore(doc).getDocument().blocks[0].inlines[0].style.image;
+    expect(stored()).toEqual(image);
+    store.applyStyle(block.id, 0, 1, { image: { ...whole, cropLeft: 0.5 } });
+    expect(stored()).toEqual({ ...whole, cropLeft: 0.5 });
+  });
+
+  it('stores where a floating picture is, and where it is moved to', () => {
+    const inLine = { src: 'a.png', width: 10, height: 10 };
+    const image = { ...inLine, float: { x: -3.5, y: 7, fromPage: true as const, behind: true as const } };
+    const block = { ...makeBlock('x'), inlines: [{ text: '\uFFFC', style: { image } }] };
+    store.setDocument({ blocks: [block] });
+    const shown = () => store.getDocument().blocks[0].inlines[0].style.image;
+    expect(shown()).toEqual(image);
+    const moved = { ...image, float: { x: 1, y: 2 } };
+    store.updateBlock(block.id, { ...block, inlines: [{ text: '\uFFFC', style: { image: moved } }] });
+    expect(shown()).toEqual(moved);
+    store.updateBlock(block.id, { ...block, inlines: [{ text: '\uFFFC', style: { image: inLine } }] });
+    expect(shown()).toEqual(inLine);
+  });
+
+  it('stores a right indent and the flags that keep a paragraph together', () => {
+    const style = {
+      marginRight: 12, breakCjk: true, halfEmSpaces: true, shrinkSpaces: true, spacingOverflow: true, widowControl: true, keepNext: true, keepLines: true,
+    };
+    store.setDocument({ blocks: [makeBlock('Hello', style)] });
+    expect(new YorkieDocStore(doc).getDocument().blocks[0].style).toMatchObject(style);
+  });
+
+  it('stores tab stops, keeps them when a paragraph is split, and clears a mark size', () => {
+    const style = {
+      wordTabs: true, defaultTab: 53.5, tabStops: [{ pos: 50, align: 'left' as const }, { pos: 600, align: 'right' as const, leader: 'dot' as const }],
+    };
+    const block = makeBlock('Hello', { ...style, markFontSize: 20 });
+    store.setDocument({ blocks: [block] });
+    expect(store.getDocument().blocks[0].style).toMatchObject({ ...style, markFontSize: 20 });
+    store.applyBlockStyle(block.id, { markFontSize: 0 });
+    store.splitBlock(block.id, 2, 'next', 'paragraph');
+    const { blocks } = store.getDocument();
+    expect(blocks).toHaveLength(2);
+    for (const half of blocks) {
+      expect(half.style).toMatchObject(style);
+      expect(half.style.markFontSize || undefined).toBeUndefined();
+    }
+  });
+
   it('keeps direct line pitches when styles are reset', () => {
-    const block = makeBlock('Hello', { minLineHeightPt: 20 });
+    const block = makeBlock('Hello', { minLineHeightPt: 20, breakCjk: true });
     const exact = makeBlock('World', { lineHeightPt: 18 });
     store.setDocument({ blocks: [block, exact] });
     store.resetAllStyles();
-    const { blocks } = store.getDocument();
+    const { blocks } = new YorkieDocStore(doc).getDocument();
     expect(blocks[0].style.minLineHeightPt).toBe(20);
+    expect(blocks[0].style.breakCjk).toBe(true);
+    expect(blocks[1].style.breakCjk).toBeUndefined();
     expect(blocks[1].style.lineHeightPt).toBe(18);
   });
 
@@ -1412,6 +1465,67 @@ describe('YorkieDocStore', () => {
       expect(headerTd().rows[0].cells.length).toBe(2);
       expect(() => store.deleteTableRow(id, 0)).not.toThrow();
       expect(headerTd().rows.length).toBe(1);
+    });
+
+    describe('headers and footers of the first and even pages', () => {
+      const region = (text: string) => ({ blocks: [makeBlock(text)], marginFromEdge: 48 });
+      const textOf = (hf?: HeaderFooter) => hf?.blocks.map((b) => b.inlines.map((i) => i.text).join(''));
+      const all = () => ({
+        blocks: [makeBlock('body'), makeBlock('more')],
+        footer: region('footer'),
+        firstHeader: region('firstHeader'),
+        firstFooter: { blocks: [], marginFromEdge: 20 },
+        evenHeader: region('evenHeader'),
+        evenFooter: region('evenFooter'),
+      });
+
+      it('come back from the tree as they were written', () => {
+        for (const document of [all(), { ...all(), header: region('header') }]) {
+          store.setDocument(document);
+          expect(fromTree()).toEqual(document);
+        }
+      });
+
+      it('are edited in place', () => {
+        const document = all();
+        store.setDocument(document);
+        for (const key of ['footer', 'firstHeader', 'evenHeader', 'evenFooter'] as const) {
+          store.insertText(document[key].blocks[0].id, 0, '>');
+          expect(store.getBlock(document[key].blocks[0].id)?.inlines[0].text).toBe(`>${key}`);
+        }
+        store.splitBlock(document.evenFooter.blocks[0].id, 1, generateBlockId(), 'paragraph');
+        const stored = fromTree();
+        expect(stored.blocks.map((b) => b.inlines[0].text)).toEqual(['body', 'more']);
+        expect([stored.footer, stored.firstHeader, stored.evenHeader, stored.evenFooter].map(textOf))
+          .toEqual([['>footer'], ['>firstHeader'], ['>evenHeader'], ['>', 'evenFooter']]);
+      });
+
+      it('are set and removed one by one, in any order', () => {
+        store.setDocument({ blocks: [makeBlock('body')] });
+        store.setRegion('evenFooter', region('even'));
+        store.setRegion('firstHeader', region('first'));
+        store.setFooter(region('foot'));
+        store.setHeader(region('head'));
+        store.setRegion('firstHeader', region('other'));
+        let stored = fromTree();
+        expect([stored.header, stored.footer, stored.firstHeader, stored.evenFooter].map(textOf))
+          .toEqual([['head'], ['foot'], ['other'], ['even']]);
+        expect(stored.blocks[0].inlines[0].text).toBe('body');
+        store.setFooter(undefined);
+        store.setRegion('evenFooter', undefined);
+        stored = fromTree();
+        expect(Object.keys(stored).sort()).toEqual(['blocks', 'firstHeader', 'header']);
+      });
+
+      it('hold tables whose rows can change', () => {
+        const table = createTableBlock(2, 2);
+        store.setDocument({ ...all(), evenHeader: { blocks: [makeBlock('x'), table], marginFromEdge: 48 } });
+        store.insertTableRow(table.id, 2, { cells: [createTableCell(), createTableCell()] });
+        store.insertText(table.tableData!.rows[0].cells[1].blocks[0].id, 0, 'cell');
+        const rows = fromTree().evenHeader!.blocks[1].tableData!.rows;
+        expect(rows).toHaveLength(3);
+        expect(rows[0].cells[1].blocks[0].inlines[0].text).toBe('cell');
+      });
     });
 
     it('insertTableRow into a footer table targets the footer region', () => {
@@ -3725,20 +3839,26 @@ describe('YorkieDocStore', () => {
       const flagged = writeTable((table) => {
         table.tableData!.keepTogether = true;
         table.tableData!.rows[0].cantSplit = true;
+        table.tableData!.rows[0].repeatHeader = true;
+        table.tableData!.rows[0].exactHeight = true;
       });
       expect(flagged.tableData!.keepTogether).toBe(true);
-      expect(flagged.tableData!.rows[0].cantSplit).toBe(true);
+      expect(flagged.tableData!.rows[0]).toMatchObject({ cantSplit: true, repeatHeader: true, exactHeight: true });
 
       const plain = writeTable(() => {});
       expect(plain.tableData!.keepTogether).toBeUndefined();
       expect(plain.tableData!.rows[0].cantSplit).toBeUndefined();
+      expect(plain.tableData!.rows[0].repeatHeader).toBeUndefined();
+      expect(plain.tableData!.rows[0].exactHeight).toBeUndefined();
     });
 
-    it('round-trips the Hangul cellLayout flag', () => {
-      const flagged = writeTable((table) => {
-        table.tableData!.cellLayout = 'hwp';
-      });
-      expect(flagged.tableData!.cellLayout).toBe('hwp');
+    it('round-trips whose rules size the cells', () => {
+      for (const cellLayout of ['hwp', 'word'] as const) {
+        const flagged = writeTable((table) => {
+          table.tableData!.cellLayout = cellLayout;
+        });
+        expect(flagged.tableData!.cellLayout).toBe(cellLayout);
+      }
       expect(writeTable(() => {}).tableData!.cellLayout).toBeUndefined();
     });
 

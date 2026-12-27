@@ -1,21 +1,52 @@
+import { normalizeCrop, type ImageCrop } from '../model/image-crop.js';
 import JSZip from 'jszip';
-import type { Document, Block, Inline, TableData, PageSetup, HeaderFooter } from '../model/types.js';
+import type { Document, Block, BlockStyle, ImageData, Inline, TableData, PageSetup, HeaderFooter } from '../model/types.js';
 import { DEFAULT_CELL_STYLE, DEFAULT_HEADER_MARGIN_FROM_EDGE, getEffectiveDimensions, resolvePageSetup } from '../model/types.js';
-import { normalizeCellPadding } from '../model/numeric-attrs.js';
+import { normalizeCellPadding, normalizeFontSize } from '../model/numeric-attrs.js';
+import { readDefaultTab } from '../model/tab-stops.js';
+import { normalizeRowHeight } from '../model/row-height.js';
 import {
   buildRunPropertiesXml,
   buildParagraphPropertiesXml,
   toDocxHexColor,
   buildCellBordersXml,
 } from './docx-style-map.js';
+import { normalizeFloat } from '../model/image-float.js';
 import { pxToTwips, pxToEmus } from '../import/units.js';
 import { cellPaddingY } from '../view/table-geometry.js';
-import { CONTENT_TYPES, ROOT_RELS, STYLES, DOC_RELS } from './docx-templates.js';
+import { CONTENT_TYPES, ROOT_RELS, STYLES, SETTINGS, DOC_RELS } from './docx-templates.js';
+import { hasEvenPageRegions, regionReferencesXml } from './docx-regions.js';
+import { regionSide, regionsOf, type RegionKey } from '../model/page-regions.js';
+import { ownMargins } from '../view/header-footer-layout.js';
 // The reporter's contract — "supplying it is what opts into dropping a failed
 // image" — is one rule for both exporters, so it has one definition.
 import type { ImageErrorReporter } from './pdf-image-painter.js';
 
 export type ImageFetcher = (url: string) => Promise<Blob>;
+
+/** What is cropped off a picture, in thousandths of a percent. */
+function srcRect(image: ImageCrop): string {
+  const crop = normalizeCrop(image);
+  const edges = ([['l', crop.cropLeft], ['t', crop.cropTop], ['r', crop.cropRight], ['b', crop.cropBottom]] as const)
+    .filter(([, value]) => value !== undefined)
+    .map(([edge, value]) => ` ${edge}="${Math.round(value! * 100000)}"`);
+  return edges.length > 0 ? `<a:srcRect${edges.join('')}/>` : '';
+}
+
+/** The element around a picture: in the line, or anchored behind or in front of the text. */
+function frameOf(image: ImageData): { open: string; wrap: string; close: string } {
+  const none = 'distT="0" distB="0" distL="0" distR="0"';
+  const float = normalizeFloat(image.float);
+  if (!float) return { open: `<wp:inline ${none}>`, wrap: '', close: '</wp:inline>' };
+  const at = (axis: string, from: string, px: number) =>
+    `<wp:position${axis} relativeFrom="${from}"><wp:posOffset>${pxToEmus(px)}</wp:posOffset></wp:position${axis}>`;
+  return {
+    open: `<wp:anchor ${none} simplePos="0" relativeHeight="1" behindDoc="${float.behind ? 1 : 0}" locked="0" layoutInCell="1" allowOverlap="1">
+          <wp:simplePos x="0" y="0"/>${at('H', 'column', float.x)}${at('V', float.fromPage ? 'page' : 'paragraph', float.y)}`,
+    wrap: '<wp:wrapNone/>',
+    close: '</wp:anchor>',
+  };
+}
 
 /**
  * One image collected into the zip — or, when `rId` is empty, one image the
@@ -68,15 +99,11 @@ export class DocxExporter {
     // and footer media do not collide with main-document media in the
     // `word/media/` directory.
     const docImageEntries: ImageEntry[] = [];
-    const headerImageEntries: ImageEntry[] = [];
-    const footerImageEntries: ImageEntry[] = [];
     const makeCounter = () => {
       let n = 10; // Start after reserved IDs
       return () => `rId${n++}`;
     };
     const nextDocRId = makeCounter();
-    const nextHeaderRId = makeCounter();
-    const nextFooterRId = makeCounter();
     let mediaSeq = 0;
     const nextMediaName = (ext: string) => `media/image_${++mediaSeq}.${ext}`;
 
@@ -89,9 +116,8 @@ export class DocxExporter {
     const reportProgress = Boolean(imageFetcher && onProgress);
     let imagesDone = 0;
     const imagesTotal = reportProgress
-      ? DocxExporter.countImageSrcs(doc.blocks) +
-        DocxExporter.countImageSrcs(doc.header?.blocks) +
-        DocxExporter.countImageSrcs(doc.footer?.blocks)
+      ? [doc.blocks, ...regionsOf(doc).map(([, region]) => region.blocks)]
+          .reduce((sum, blocks) => sum + DocxExporter.countImageSrcs(blocks), 0)
       : 0;
     if (reportProgress) onProgress!(0, imagesTotal, 'images');
     const fetcher: ImageFetcher | undefined = reportProgress
@@ -112,36 +138,39 @@ export class DocxExporter {
       }
     }
 
+    // Through the resolver, not raw — same argument as the PDF exporter.
+    // A stored page setup reaches export without ever passing the validated
+    // write path (`.docx` import via `setDocument`, or a collaborator's CRDT
+    // write, which `YorkieDocStore.readPageSetup` renders as `NaN` for any
+    // missing field). Read raw, that NaN is written straight into
+    // `<w:pgSz w:w="NaN"/>` — not a smaller page, but a file Word refuses.
+    const setup = resolvePageSetup(doc.pageSetup);
+    const textTwips = pxToTwips(getEffectiveDimensions(setup).width - setup.margins.left - setup.margins.right);
+
     // Build header/footer. Each part's rels file uses rIds for the
     // header/footer parts as well as any image relationships referenced
     // from within that part.
     const hfContentTypes: string[] = [];
-    let headerRId: string | undefined;
-    let footerRId: string | undefined;
-
-    if (doc.header && doc.header.blocks.length > 0) {
-      headerRId = nextDocRId();
+    const regionRIds: Partial<Record<RegionKey, string>> = {};
+    const regionRels: string[] = [];
+    const partCount = { header: 0, footer: 0 };
+    for (const [key, region] of regionsOf(doc)) {
+      if (region.blocks.length === 0) continue;
+      const side = regionSide(key);
+      const part = `${side}${++partCount[side]}.xml`;
+      const imageEntries: ImageEntry[] = [];
+      const rId = nextDocRId();
       if (fetcher) {
-        for (const block of doc.header.blocks) {
-          await DocxExporter.collectImages(block, fetcher, zip, headerImageEntries, nextHeaderRId, nextMediaName, onImageError);
+        const nextRId = makeCounter();
+        for (const block of region.blocks) {
+          await DocxExporter.collectImages(block, fetcher, zip, imageEntries, nextRId, nextMediaName, onImageError);
         }
       }
-      const headerXml = DocxExporter.buildHeaderFooterXml(doc.header, 'header', headerImageEntries);
-      zip.file('word/header1.xml', headerXml);
-      zip.file('word/_rels/header1.xml.rels', DocxExporter.buildPartRelsXml(headerImageEntries));
-      hfContentTypes.push(`  <Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>`);
-    }
-    if (doc.footer && doc.footer.blocks.length > 0) {
-      footerRId = nextDocRId();
-      if (fetcher) {
-        for (const block of doc.footer.blocks) {
-          await DocxExporter.collectImages(block, fetcher, zip, footerImageEntries, nextFooterRId, nextMediaName, onImageError);
-        }
-      }
-      const footerXml = DocxExporter.buildHeaderFooterXml(doc.footer, 'footer', footerImageEntries);
-      zip.file('word/footer1.xml', footerXml);
-      zip.file('word/_rels/footer1.xml.rels', DocxExporter.buildPartRelsXml(footerImageEntries));
-      hfContentTypes.push(`  <Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>`);
+      zip.file(`word/${part}`, DocxExporter.buildHeaderFooterXml(region, side, imageEntries, textTwips));
+      zip.file(`word/_rels/${part}.rels`, DocxExporter.buildPartRelsXml(imageEntries));
+      hfContentTypes.push(`  <Override PartName="/word/${part}" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.${side}+xml"/>`);
+      regionRIds[key] = rId;
+      regionRels.push(`  <Relationship Id="${rId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/${side}" Target="${part}"/>`);
     }
 
     // Assemble document.xml.rels: image relationships for the main body
@@ -153,24 +182,47 @@ export class DocxExporter {
     for (const e of docImageEntries.filter((e) => e.rId)) {
       docRels.push(`  <Relationship Id="${e.rId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="${e.path}"/>`);
     }
-    if (headerRId) {
-      docRels.push(`  <Relationship Id="${headerRId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/>`);
-    }
-    if (footerRId) {
-      docRels.push(`  <Relationship Id="${footerRId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>`);
+    docRels.push(...regionRels);
+    const allBlocks = [...doc.blocks, ...regionsOf(doc).flatMap(([, region]) => region.blocks)];
+    const defaultTab = firstStyle(allBlocks, (style) => readDefaultTab(style.defaultTab));
+    const spacing = {
+      halfEmSpaces: firstStyle(allBlocks, (style) => style.halfEmSpaces || undefined),
+      shrinkSpaces: firstStyle(allBlocks, (style) => style.shrinkSpaces || undefined),
+    };
+    const evenPages = hasEvenPageRegions(doc);
+    if (defaultTab !== undefined || evenPages || spacing.halfEmSpaces || spacing.shrinkSpaces) {
+      zip.file('word/settings.xml', SETTINGS(defaultTab === undefined ? undefined : pxToTwips(defaultTab), evenPages, spacing));
+      hfContentTypes.push('  <Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/>');
+      docRels.push(`  <Relationship Id="${nextDocRId()}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/>`);
     }
 
     // Build document.xml
-    const bodyXml = doc.blocks.map((b) => DocxExporter.blockToXml(b, docImageEntries)).join('\n');
-    // Through the resolver, not raw — same argument as the PDF exporter.
-    // A stored page setup reaches export without ever passing the validated
-    // write path (`.docx` import via `setDocument`, or a collaborator's CRDT
-    // write, which `YorkieDocStore.readPageSetup` renders as `NaN` for any
-    // missing field). Read raw, that NaN is written straight into
-    // `<w:pgSz w:w="NaN"/>` — not a smaller page, but a file Word refuses.
-    const sectPr = DocxExporter.buildSectPrXml(
-      resolvePageSetup(doc.pageSetup), headerRId, footerRId, doc.header?.marginFromEdge, doc.footer?.marginFromEdge,
-    );
+    const references = regionReferencesXml(doc, regionRIds);
+    let margins = setup.margins;
+    // Only the first section refers to the headers: later ones take them over.
+    let refersToRegions = true;
+    const endSection = () => {
+      const xml = DocxExporter.buildSectPrXml(
+        { ...setup, margins }, refersToRegions ? references : { references: '', titlePage: '' },
+        (doc.header ?? doc.firstHeader ?? doc.evenHeader)?.marginFromEdge,
+        (doc.footer ?? doc.firstFooter ?? doc.evenFooter)?.marginFromEdge,
+      );
+      refersToRegions = false;
+      return xml;
+    };
+    const body: string[] = [];
+    for (const [i, block] of doc.blocks.entries()) {
+      const own = ownMargins(block, getEffectiveDimensions(setup).height);
+      const afterBreak = doc.blocks[i - 1]?.type === 'page-break';
+      // A section begins on a new page, so it stands for the break before it.
+      if (own && (i === 0 || afterBreak) && (own.top !== margins.top || own.bottom !== margins.bottom)) {
+        if (afterBreak) body[i - 1] = `    <w:p><w:pPr>${endSection()}</w:pPr></w:p>`;
+        margins = { ...margins, ...own };
+      }
+      body.push(DocxExporter.blockToXml(block, docImageEntries, textTwips));
+    }
+    const bodyXml = body.join('\n');
+    const sectPr = endSection();
     const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
             xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -202,10 +254,12 @@ ${bodyXml}
   private static blockToXml(
     block: Block,
     imageEntries: ImageEntry[],
+    /** Width of the text column the block sits in. */
+    textTwips: number,
     keepNext = false,
   ): string {
     if (block.type === 'table' && block.tableData) {
-      return DocxExporter.tableToXml(block.tableData, imageEntries);
+      return DocxExporter.tableToXml(block.tableData, imageEntries, textTwips, block.style.marginLeft);
     }
     // `keepNext` reaches every paragraph a block writes, these two included:
     // the importer reads a keep-together row as one whose paragraphs all
@@ -222,10 +276,18 @@ ${bodyXml}
     const pPr = buildParagraphPropertiesXml(
       block.style,
       block.type === 'heading' ? block.headingLevel : undefined,
-      { listItem: block.type === 'list-item', keepNext },
+      { listItem: block.type === 'list-item', keepNext, markXml: DocxExporter.markXml(block) },
     );
     const runs = block.inlines.map((inline) => DocxExporter.inlineToXml(inline, imageEntries)).join('');
     return `    <w:p>${pPr}${runs}</w:p>`;
+  }
+
+  /** The size of the paragraph mark, where the paragraph shows it. */
+  private static markXml(block: Block): string {
+    const [first] = block.inlines;
+    const empty = block.inlines.every((inline) => inline.text === '');
+    const fontSize = normalizeFontSize(block.style.markFontSize ?? (empty ? first?.style.fontSize : undefined));
+    return fontSize === undefined ? '' : buildRunPropertiesXml({ fontSize });
   }
 
   private static inlineToXml(
@@ -246,15 +308,16 @@ ${bodyXml}
       if (!entry.rId) return '';
       const cx = pxToEmus(inline.style.image.width);
       const cy = pxToEmus(inline.style.image.height);
-      return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">
-          <wp:extent cx="${cx}" cy="${cy}"/>
+      const { open, wrap, close } = frameOf(inline.style.image);
+      return `<w:r><w:drawing>${open}
+          <wp:extent cx="${cx}" cy="${cy}"/>${wrap}
           <wp:docPr id="1" name="Image"/>
           <a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
             <pic:pic><pic:nvPicPr><pic:cNvPr id="1" name="Image"/><pic:cNvPicPr/></pic:nvPicPr>
-            <pic:blipFill><a:blip r:embed="${entry.rId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>
+            <pic:blipFill><a:blip r:embed="${entry.rId}"/>${srcRect(inline.style.image)}<a:stretch><a:fillRect/></a:stretch></pic:blipFill>
             <pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm>
             <a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic>
-          </a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
+          </a:graphicData></a:graphic>${close}</w:drawing></w:r>`;
     }
 
     // Regular text run
@@ -270,16 +333,17 @@ ${bodyXml}
     const escapedText = inline.text
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;');
+      .replace(/>/g, '&gt;')
+      .replace(/\t/g, '</w:t><w:tab/><w:t xml:space="preserve">');
     return `<w:r>${rPr}<w:t xml:space="preserve">${escapedText}</w:t></w:r>`;
   }
 
   private static tableToXml(
     tableData: TableData,
     imageEntries: ImageEntry[],
+    totalTwips: number,
+    indentPx: number | undefined,
   ): string {
-    // Compute grid col widths in twips (assume total page width ~9000 twips)
-    const totalTwips = 9000;
     const gridCols = tableData.columnWidths
       .map((w) => `<w:gridCol w:w="${Math.round(w * totalTwips)}"/>`)
       .join('');
@@ -397,28 +461,38 @@ ${bodyXml}
         if (tcMar) tcPrParts.push(`<w:tcMar>${tcMar}</w:tcMar>`);
         const tcPr = tcPrParts.length > 0 ? `<w:tcPr>${tcPrParts.join('')}</w:tcPr>` : '';
 
+        const cellTextTwips = Math.max(0, cellTwips - 2 * margin(beside)) || cellTwips || totalTwips;
         const cellContent = cell.blocks
-          .map((b) => DocxExporter.blockToXml(b, imageEntries, keepNext))
+          .map((b) => DocxExporter.blockToXml(b, imageEntries, cellTextTwips, keepNext))
           .join('');
-        cells.push(`<w:tc>${tcPr}${cellContent || emptyPara}</w:tc>`);
+        // Word calls a file broken where a cell ends in a table.
+        const closing = !cellContent || cell.blocks[cell.blocks.length - 1].type === 'table' ? emptyPara : '';
+        cells.push(`<w:tc>${tcPr}${cellContent}${closing}</w:tc>`);
       }
 
       const trPrParts: string[] = [];
       if (gridBefore > 0) trPrParts.push(`<w:gridBefore w:val="${gridBefore}"/>`);
       if (gridAfter > 0) trPrParts.push(`<w:gridAfter w:val="${gridAfter}"/>`);
       if (row.cantSplit || keepTogether) trPrParts.push('<w:cantSplit/>');
+      const height = normalizeRowHeight(tableData.rowHeights?.[rowIdx]);
+      if (height !== undefined) {
+        trPrParts.push(`<w:trHeight w:val="${pxToTwips(height)}" w:hRule="${row.exactHeight ? 'exact' : 'atLeast'}"/>`);
+      }
+      if (row.repeatHeader) trPrParts.push('<w:tblHeader/>');
       const trPr = trPrParts.length > 0 ? `<w:trPr>${trPrParts.join('')}</w:trPr>` : '';
 
       return `<w:tr>${trPr}${cells.join('')}</w:tr>`;
     }).join('');
 
-    return `    <w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid>${gridCols}</w:tblGrid>${rows}</w:tbl>`;
+    const width = Math.round(tableData.columnWidths.reduce((sum, w) => sum + w, 0) * totalTwips);
+    const indent = pxToTwips(indentPx ?? 0);
+    const tblInd = indent ? `<w:tblInd w:w="${indent}" w:type="dxa"/>` : '';
+    return `    <w:tbl><w:tblPr><w:tblW w:w="${width}" w:type="dxa"/>${tblInd}</w:tblPr><w:tblGrid>${gridCols}</w:tblGrid>${rows}</w:tbl>`;
   }
 
   private static buildSectPrXml(
     setup: PageSetup,
-    headerRId?: string,
-    footerRId?: string,
+    { references, titlePage }: ReturnType<typeof regionReferencesXml>,
     headerDistance?: number,
     footerDistance?: number,
   ): string {
@@ -432,20 +506,17 @@ ${bodyXml}
     const pgSz = `<w:pgSz w:w="${w}" w:h="${h}"${orient}/>`;
     const pgMar = `<w:pgMar w:top="${pxToTwips(setup.margins.top)}" w:right="${pxToTwips(setup.margins.right)}" w:bottom="${pxToTwips(setup.margins.bottom)}" w:left="${pxToTwips(setup.margins.left)}" w:header="${edge(headerDistance)}" w:footer="${edge(footerDistance)}"/>`;
 
-    const refs: string[] = [];
-    if (headerRId) refs.push(`<w:headerReference w:type="default" r:id="${headerRId}"/>`);
-    if (footerRId) refs.push(`<w:footerReference w:type="default" r:id="${footerRId}"/>`);
-
-    return `<w:sectPr>${refs.join('')}${pgSz}${pgMar}</w:sectPr>`;
+    return `<w:sectPr>${references}${pgSz}${pgMar}${titlePage}</w:sectPr>`;
   }
 
   private static buildHeaderFooterXml(
     hf: HeaderFooter,
     type: 'header' | 'footer',
     imageEntries: ImageEntry[],
+    textTwips: number,
   ): string {
     const tag = type === 'header' ? 'hdr' : 'ftr';
-    let blocks = hf.blocks.map((b) => DocxExporter.blockToXml(b, imageEntries)).join('\n');
+    let blocks = hf.blocks.map((b) => DocxExporter.blockToXml(b, imageEntries, textTwips)).join('\n');
     // OOXML requires that a header/footer part not end with a table — Word
     // repairs the file otherwise. Append a trailing empty paragraph when the
     // last block is a table, mirroring Word's own output.
@@ -554,4 +625,14 @@ ${rels}
       }
     }
   }
+}
+
+/** The first that `read` finds in the styles of `blocks`, for what Word has once for the whole file. */
+function firstStyle<T>(blocks: readonly Block[], read: (style: BlockStyle) => T | undefined): T | undefined {
+  for (const { style, tableData } of blocks) {
+    const cells = tableData?.rows.flatMap((row) => row.cells.flatMap((cell) => cell.blocks)) ?? [];
+    const found = read(style) ?? firstStyle(cells, read);
+    if (found !== undefined) return found;
+  }
+  return undefined;
 }

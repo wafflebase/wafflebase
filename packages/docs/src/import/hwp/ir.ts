@@ -408,6 +408,20 @@ export interface HwpShapeStroke {
   endArrow?: HwpArrowHead;
 }
 
+/** A line of text in a drawing, placed at its baseline (DOCX diagrams only). */
+export interface HwpDrawText {
+  x: number;
+  y: number;
+  text: string;
+  /** Em size, HWPUNIT. */
+  size: number;
+  align: 'left' | 'center' | 'right';
+  color: string;
+  bold?: boolean;
+  italic?: boolean;
+  font?: string;
+}
+
 /** One painted path of a drawing object. */
 export interface HwpDrawItem {
   path: HwpPathOp[];
@@ -415,6 +429,8 @@ export interface HwpDrawItem {
   fill?: string;
   /** Outline; undefined = no line. */
   stroke?: HwpShapeStroke;
+  /** Text in place of a path, which is then empty. */
+  text?: HwpDrawText;
 }
 
 /** Drawing objects (rect, ellipse, line, polygon, container, text art…). */

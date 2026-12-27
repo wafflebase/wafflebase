@@ -103,7 +103,9 @@ async function build() {
   const out = {};
   const skipped = [];
 
-  for (const seed of GOOGLE_SEED) {
+  // Stand-ins for Calibri and Cambria (`metricTwin`), which no menu offers.
+  const twins = [{ family: "Carlito" }, { family: "Caladea" }];
+  for (const seed of [...GOOGLE_SEED, ...twins]) {
     const meta = data[fontsourceId(seed.family)];
     if (!meta) {
       skipped.push(`${seed.family} (no fontsource metadata)`);

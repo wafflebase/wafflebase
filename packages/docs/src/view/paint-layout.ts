@@ -1,5 +1,6 @@
+import { drawCropped } from '../model/image-crop.js';
 import type { Block, InlineStyle } from '../model/types.js';
-import { listMarkerText, listMarkerX, markerFontSize } from '../model/list-geometry.js';
+import { isMarkerCollapsed, listMarkerText, listMarkerX, markerFontSize } from '../model/list-geometry.js';
 import type { ColorResolver, StoredColor } from '../model/color.js';
 import { defaultColorResolver, resolveStoredColor, storedColorsEqual } from '../model/color.js';
 import type { DocumentLayout, LayoutBlock, LayoutLine, LayoutRun } from './layout.js';
@@ -7,8 +8,10 @@ import { computeListCounters } from './layout.js';
 import type { LayoutPage } from './pagination.js';
 import { Theme as DefaultTheme, type DocTheme, buildFont, ptToPx, lineBaselineY, lineContentBottom } from './theme.js';
 import { lineTextX } from './bidi-line.js';
+import { tabLeaderText } from './tab-leader.js';
 import { bulletPictureBox } from './bullet-picture.js';
 import { getOrLoadImage } from './image-cache.js';
+import { floatsInRegion, type PlacedFloat } from './floats.js';
 import { drawnPieces, uprightAdvance, uprightPlacement, type VerticalGlyphs } from './drawn-text.js';
 import { advanceWidth } from './measurer.js';
 import type { TextEffects } from '../model/run-extras.js';
@@ -184,6 +187,9 @@ export function paintLayout(
   // 3. Per-block content — runs, list markers, list counters.
   const listCounters = computeListCounters(layout.blocks.map((b) => b.block));
   const { silhouette, textPaint } = opts;
+  const floats = floatsInRegion(blocks, originX, originY);
+  const floatOpts = { requestRender: opts.requestRender };
+  paintFloats(ctx, floats, true, 0, 0, floatOpts);
   for (const lb of blocks) {
     paintUnderBlock(ctx, lb, originX, originY, { theme, colorResolver: resolveColor, silhouette }, textPaint);
   }
@@ -196,6 +202,8 @@ export function paintLayout(
     paintBlock(ctx, lb, originX, originY, listCounters, theme, opts.requestRender, resolveColor, textPaint, opts.getImage, silhouette);
   }
 
+  paintFloats(ctx, floats, false, 0, 0, floatOpts);
+
   // 4. Cursor caret — drawn last so it sits on top of every run.
   if (opts.cursor?.visible) {
     ctx.fillStyle = opts.cursor.color ?? theme.cursorColor;
@@ -205,6 +213,23 @@ export function paintLayout(
       theme.cursorWidth,
       opts.cursor.height,
     );
+  }
+}
+
+/** Draw the floats behind the text, or those in front of it, of a page at (`x`, `y`). */
+export function paintFloats(
+  ctx: CanvasRenderingContext2D,
+  floats: ReadonlyArray<PlacedFloat>,
+  behind: boolean,
+  x: number,
+  y: number,
+  opts: { requestRender?: () => void; skip?: LayoutRun } = {},
+): void {
+  for (const float of floats) {
+    if (float.behind !== behind || float.run === opts.skip) continue;
+    const image = float.run.inline.style.image!;
+    const img = getOrLoadImage(image.src, () => opts.requestRender?.());
+    if (img) drawCropped(ctx, img, image, Math.round(x + float.x), Math.round(y + float.y), float.width, float.height);
   }
 }
 
@@ -373,7 +398,7 @@ function paintBlock(
 
     // List markers paint on the first line of each list-item block,
     // mirroring DocCanvas's body loop.
-    if (li === 0 && block.type === 'list-item') {
+    if (li === 0 && block.type === 'list-item' && !isMarkerCollapsed(block)) {
       const right = line.markerRight;
       const markerX = right !== undefined
         ? lineX + right
@@ -564,6 +589,8 @@ export interface RenderRunOpts {
    * fall back to the theme's `defaultColor`).
    */
   colorResolver?: ColorResolver;
+  /** Color of a run without one (`automaticColor`). Defaults to the theme's. */
+  automaticColor?: string;
   /** Take the place of the run's colors. */
   paints?: RunPaints;
   /** Paint only what lies under the glyphs: their shadow and glow. */
@@ -761,7 +788,7 @@ export function renderRun(
   // tofu box that `fillText('\n')` produces on some fonts. Background
   // / underline / strike all sit on a zero-width run, so there's
   // nothing visible to paint either.
-  if (run.text === '\n') return;
+  if (run.text === '\n' || run.floating) return;
   const theme = opts.theme ?? DefaultTheme;
   const skipBackground = opts.skipBackground === true;
   const resolveColor = opts.colorResolver ?? defaultColorResolver;
@@ -781,7 +808,7 @@ export function renderRun(
       opts.requestRender?.();
     });
     if (img) {
-      ctx.drawImage(img, x, y, run.width, drawHeight);
+      drawCropped(ctx, img, style.image, x, y, run.width, drawHeight);
     }
     return;
   }
@@ -798,7 +825,7 @@ export function renderRun(
   // can reach here as an empty string — see issue #728 and the helper's
   // comment for why the normalization has to straddle the resolver.
   const resolvedColor = resolveStoredColor(resolveColor, style.color);
-  let textColor = resolvedColor ?? theme.defaultColor;
+  let textColor = resolvedColor ?? opts.automaticColor ?? theme.defaultColor;
   let showUnderline = style.underline ?? false;
   if (style.href) {
     if (!resolvedColor) textColor = '#1155cc';
@@ -811,8 +838,12 @@ export function renderRun(
   const x = Math.round(lineX + run.x);
 
   const glyphsOn = (target: CanvasRenderingContext2D) => (mode: 'fill' | 'stroke') => {
-    // A tab has a width but no glyph; only its decorations are drawn.
-    if (run.tab) return;
+    // A tab has a width but no glyph; only its leader and decorations are drawn.
+    if (run.tab) {
+      const leader = tabLeaderText(run, (char) => target.measureText(char).width);
+      if (leader) target[`${mode}Text`](leader.text, lineX + leader.x, baselineY);
+      return;
+    }
     if (run.rtl) target.direction = 'rtl';
     if (run.rtl) target.textAlign = 'left';
     fillSpacedText(target, run.text, x, baselineY, style, run.vertical, mode);

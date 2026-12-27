@@ -139,12 +139,14 @@ describe('treeNodeToBlock — keep-together attributes', () => {
       type: 'block',
       attributes: { id: 't', type: 'table', cols: '1', keepTogether: 'true' },
       children: [
-        { type: 'row', attributes: { cantSplit: 'true' }, children: [cell] },
+        { type: 'row', attributes: { cantSplit: 'true', repeatHeader: 'true', exactHeight: 'yes' }, children: [cell] },
         { type: 'row', attributes: {}, children: [cell] },
       ],
     });
     expect(block.tableData!.keepTogether).toBe(true);
     expect(block.tableData!.rows[0].cantSplit).toBe(true);
+    expect(block.tableData!.rows[0].repeatHeader).toBe(true);
+    expect(block.tableData!.rows[0].exactHeight).toBeUndefined();
     expect(block.tableData!.rows[1].cantSplit).toBeUndefined();
   });
 

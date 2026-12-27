@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, afterEach, vi } from 'vitest';
+import JSZip from 'jszip';
 import { DocxExporter } from '../../src/export/docx-exporter.js';
 import { DocxImporter } from '../../src/import/docx-importer.js';
 import type { Document } from '../../src/model/types.js';
@@ -38,6 +39,22 @@ describe('DocxExporter', () => {
     const reimported = await DocxImporter.import(buffer);
     expect(reimported.blocks).toHaveLength(1);
     expect(reimported.blocks[0].inlines[0].text).toBe('Hello World');
+  });
+
+  it('writes the spacing of a Word document back to its settings', async () => {
+    const block = (style: object, text = '가 나') =>
+      ({ id: generateBlockId(), type: 'paragraph' as const, inlines: [{ text, style: {} }], style: { ...DEFAULT_BLOCK_STYLE, ...style } });
+    const flags = async (blocks: Document['blocks']) => {
+      const zip = await JSZip.loadAsync(await (await DocxExporter.export({ blocks })).arrayBuffer());
+      const again = await DocxImporter.import(await zip.generateAsync({ type: 'arraybuffer' }));
+      return { settings: zip.file('word/settings.xml'), styles: again.blocks.map(({ style: s }) => [s.halfEmSpaces, s.shrinkSpaces]) };
+    };
+    const word = await flags([block({ halfEmSpaces: true, shrinkSpaces: true, alignment: 'justify' })]);
+    expect(word.styles).toEqual([[true, true]]);
+    const table = createTableBlock(1, 1);
+    table.tableData!.rows[0].cells[0].blocks = [block({ halfEmSpaces: true })];
+    expect((await flags([table])).settings).not.toBeNull();
+    expect((await flags([block({})])).settings).toBeNull();
   });
 
   it('should export styled text', async () => {
@@ -109,9 +126,9 @@ describe('DocxExporter', () => {
     const JSZip = (await import('jszip')).default;
     const zip = await JSZip.loadAsync(await blob.arrayBuffer());
     const docXml = await zip.file('word/document.xml')!.async('string');
-    // totalTwips = 9000 → 0.25×9000 = 2250, 0.75×9000 = 6750.
-    expect(docXml).toContain('<w:tcW w:w="2250" w:type="dxa"/>');
-    expect(docXml).toContain('<w:tcW w:w="6750" w:type="dxa"/>');
+    // Letter paper with 1 inch margins leaves 9360 twips for the text.
+    expect(docXml).toContain('<w:tcW w:w="2340" w:type="dxa"/>');
+    expect(docXml).toContain('<w:tcW w:w="7020" w:type="dxa"/>');
   });
 
   it('normalizes a table cell background into w:shd and drops a hostile one', async () => {
@@ -318,6 +335,17 @@ describe('DocxExporter', () => {
       .toEqual([[4, 4], [4, 0], [4, 10], [20, 20], [0, 0]]);
   });
 
+  it('should round-trip the width and the indent of a table', async () => {
+    const block = createTableBlock(1, 2);
+    block.tableData!.columnWidths = [0.25, 0.5];
+    block.style.marginLeft = 40;
+    const back = await DocxImporter.import(await (await DocxExporter.export({ blocks: [block, createTableBlock(1, 2)] })).arrayBuffer());
+    expect(back.blocks[0].tableData!.columnWidths).toEqual([0.25, 0.5]);
+    expect(back.blocks[0].style.marginLeft).toBe(40);
+    expect(back.blocks[1].tableData!.columnWidths).toEqual([0.5, 0.5]);
+    expect(back.blocks[1].style.marginLeft).toBe(0);
+  });
+
   it('should round-trip row cantSplit through <w:cantSplit/>', async () => {
     const cell = (text: string) => ({
       blocks: [{ id: generateBlockId(), type: 'paragraph' as const, inlines: [{ text, style: {} }], style: { ...DEFAULT_BLOCK_STYLE } }],
@@ -341,6 +369,24 @@ describe('DocxExporter', () => {
     expect(docXml.match(/<w:cantSplit\/>/g)).toHaveLength(1);
     const reimported = await DocxImporter.import(await blob.arrayBuffer());
     expect(reimported.blocks[0].tableData!.rows.map((r) => r.cantSplit)).toEqual([true, undefined]);
+  });
+
+  it('should round-trip header rows and exact and least row heights', async () => {
+    const table = createTableBlock(3, 1);
+    table.tableData!.rows[0].repeatHeader = true;
+    table.tableData!.rows[1].exactHeight = true;
+    table.tableData!.rowHeights = [undefined, 20, 30];
+    const blob = await DocxExporter.export({ blocks: [table] });
+    const docXml = await (await (await import('jszip')).default.loadAsync(await blob.arrayBuffer())).file('word/document.xml')!.async('string');
+    expect(docXml.match(/<w:trPr>.*?<\/w:trPr>/g)).toEqual([
+      '<w:trPr><w:tblHeader/></w:trPr>',
+      '<w:trPr><w:trHeight w:val="300" w:hRule="exact"/></w:trPr>',
+      '<w:trPr><w:trHeight w:val="450" w:hRule="atLeast"/></w:trPr>',
+    ]);
+    const { rows, rowHeights } = (await DocxImporter.import(await blob.arrayBuffer())).blocks[0].tableData!;
+    expect(rows.map((r) => r.repeatHeader)).toEqual([true, undefined, undefined]);
+    expect(rows.map((r) => r.exactHeight)).toEqual([undefined, true, undefined]);
+    expect(rowHeights!.slice(1)).toEqual([20, 30]);
   });
 
   it('should write keepTogether as cantSplit rows chained by keepNext and read it back', async () => {
@@ -652,7 +698,7 @@ describe('DocxExporter', () => {
           id: generateBlockId(),
           type: 'paragraph',
           inlines: [
-            { text: '\uFFFC', style: { image: { src: 'https://example.com/stamp.png', width: 40, height: 40 } } },
+            { text: '\uFFFC', style: { image: { src: 'https://example.com/stamp.png', width: 40, height: 40, cropTop: 0.25 } } },
           ],
           style: { ...DEFAULT_BLOCK_STYLE },
         }],
@@ -687,6 +733,8 @@ describe('DocxExporter', () => {
     const footerXml = await zip.file('word/footer1.xml')?.async('string');
     expect(headerXml!).toContain('a:blip');
     expect(footerXml!).toContain('a:blip');
+    expect(headerXml!).not.toContain('a:srcRect');
+    expect(footerXml!).toMatch(/<a:blip [^>]*\/><a:srcRect t="25000"\/><a:stretch>/);
 
     // Media files from header and footer should not collide in word/media/.
     const mediaFiles: string[] = [];
@@ -1016,5 +1064,18 @@ describe('DocxExporter and the contextual list rhythm', () => {
     expect(reimported.blocks.map((b) => b.inlines[0]?.text))
       .toEqual(['Intro', 'First', 'Second', 'Outro']);
     expect(reimported.blocks.every((b) => b.type !== 'heading')).toBe(true);
+  });
+
+  it('has Word control widows only where the document does', async () => {
+    const block = (widowControl?: boolean): Document['blocks'][number] => ({
+      id: generateBlockId(), type: 'paragraph', inlines: [{ text: 'a', style: {} }],
+      style: { ...DEFAULT_BLOCK_STYLE, ...(widowControl && { widowControl }) },
+    });
+    const blob = await DocxExporter.export({ blocks: [block(), block(true)] });
+    const zip = await JSZip.loadAsync(await blob.arrayBuffer());
+    expect(await zip.file('word/styles.xml')!.async('string')).toContain('<w:pPr><w:widowControl w:val="0"/></w:pPr>');
+    expect((await zip.file('word/document.xml')!.async('string')).match(/<w:widowControl\/>/g)).toHaveLength(1);
+    const { blocks } = await DocxImporter.import(await blob.arrayBuffer());
+    expect(blocks.map((b) => b.style.widowControl)).toEqual([undefined, true]);
   });
 });

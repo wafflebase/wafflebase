@@ -143,10 +143,42 @@ describe('DOCX import: which header and footer', () => {
   it('uses first-page and even-page parts only where Word shows them', async () => {
     const one = (inner: string, settings?: string) => load(p(t('a')) + sect(inner), parts, { settings });
     expect((await one(ref('header1', 'first'))).header).toBeUndefined();
-    expect(text((await one(`${ref('header1', 'first')}<w:titlePg/>`)).header)).toBe('one');
-    expect((await one(ref('header1', 'even'))).header).toBeUndefined();
-    expect(text((await one(ref('header1', 'even'), '<w:evenAndOddHeaders/>')).header)).toBe('one');
-    expect(text((await one(`${ref('header1', 'first')}${ref('header2')}<w:titlePg/>`)).header)).toBe('two');
+    expect((await one(ref('header1', 'first'))).firstHeader).toBeUndefined();
+    const first = await one(`${ref('header1', 'first')}<w:titlePg/>`);
+    expect([first.header, text(first.firstHeader)]).toEqual([undefined, 'one']);
+    expect((await one(ref('header1', 'even'))).evenHeader).toBeUndefined();
+    const even = await one(ref('header1', 'even'), '<w:evenAndOddHeaders/>');
+    expect([even.header, text(even.evenHeader)]).toEqual([undefined, 'one']);
+    const both = await one(`${ref('header1', 'first')}${ref('header2')}<w:titlePg/>`);
+    expect([text(both.header), text(both.firstHeader)]).toEqual(['two', 'one']);
+  });
+
+  it('leaves a first or even page without a part of its own empty', async () => {
+    const doc = await load(p(t('a')) + sect(`${ref('header1')}${ref('footer1')}<w:titlePg/><w:pgMar w:header="360"/>`), parts,
+      { settings: '<w:evenAndOddHeaders/>' });
+    expect([text(doc.header), text(doc.footer)]).toEqual(['one', 'foot']);
+    expect(doc.firstHeader).toEqual({ blocks: [], marginFromEdge: 24 });
+    expect([doc.firstFooter, doc.evenHeader, doc.evenFooter].map((region) => region?.blocks)).toEqual([[], [], []]);
+  });
+
+  it('adds nothing to a document that shows the same on every page', async () => {
+    const keys = async (inner: string, settings?: string) =>
+      Object.keys(await load(p(t('a')) + sect(inner), parts, { settings })).filter((key) => /header|footer/i.test(key));
+    expect(await keys(ref('header1'))).toEqual(['header']);
+    expect(await keys('<w:titlePg/>', '<w:evenAndOddHeaders/>')).toEqual([]);
+    expect(await keys(ref('header1') + ref('header1', 'first') + ref('header1', 'even') + '<w:titlePg/>', '<w:evenAndOddHeaders/>')).toEqual(['header']);
+    expect(await keys(`${ref('header1')}${ref('header2', 'first')}<w:titlePg w:val="0"/>`)).toEqual(['header']);
+  });
+
+  it('shows on page one what the first section does', async () => {
+    const two = (first: string, last: string) => load(p(t('a'), sect(first)) + p(t('long long text')) + sect(last), parts);
+    const cover = await two('', ref('header1'));
+    expect([text(cover.header), cover.firstHeader?.blocks]).toEqual(['one', []]);
+    const other = await two(ref('header2'), ref('header1'));
+    expect([text(other.header), text(other.firstHeader)]).toEqual(['one', 'two']);
+    // A later section's own first page is not page one.
+    const later = await two(ref('header1'), `${ref('header2', 'first')}<w:titlePg/>`);
+    expect([text(later.header), later.firstHeader]).toEqual(['one', undefined]);
   });
 
   it('ignores references of a tracked section change', async () => {
@@ -157,6 +189,32 @@ describe('DOCX import: which header and footer', () => {
   it('resolves absolute targets', async () => {
     const doc = await load(sect(ref('header1')), parts, { targetPrefix: '/word/' });
     expect(text(doc.header)).toBe('one');
+  });
+});
+
+describe('DOCX import: frames in headers and footers', () => {
+  const frame = (attrs: string) => `<w:framePr w:wrap="around" w:vAnchor="text" w:hAnchor="margin" ${attrs} w:y="1"/>`;
+  const number = (attrs: string, pPr = '') => p(field('PAGE', t('1')), frame(attrs) + pPr);
+  const lines = async (inner: string, type = 'default') => {
+    const doc = await load(p(t('a')) + sect(ref('footer1', type)), { footer1: inner }, { settings: '<w:evenAndOddHeaders/>' });
+    return (type === 'even' ? doc.evenFooter : doc.footer)!.blocks.map((b) => [shown(b.inlines), b.style.alignment]);
+  };
+
+  it('puts a framed page number where it stands, on the line of the empty paragraph after it', async () => {
+    expect(await lines(number('w:xAlign="right"') + p(''))).toEqual([['<#>', 'right']]);
+    expect(await lines(number('w:xAlign="center"') + p(''))).toEqual([['<#>', 'center']]);
+  });
+
+  it('mirrors inside and outside on even pages', async () => {
+    expect(await lines(number('w:xAlign="outside"') + p(''))).toEqual([['<#>', 'right']]);
+    expect(await lines(number('w:xAlign="outside"') + p(''), 'even')).toEqual([['<#>', 'left']]);
+    expect(await lines(number('w:xAlign="inside"') + p(''), 'even')).toEqual([['<#>', 'right']]);
+  });
+
+  it('drops no paragraph with something in it, and none after a frame placed by distance', async () => {
+    expect(await lines(number('w:xAlign="right"') + p(t('text')) + p(''))).toEqual([['<#>', 'right'], ['text', 'left'], ['', 'left']]);
+    expect(await lines(number('w:x="900"') + p(''))).toHaveLength(2);
+    expect(await lines(p(t('x')) + p(''))).toHaveLength(2);
   });
 });
 
@@ -179,20 +237,57 @@ describe('DOCX import: header and footer distance', () => {
   });
 });
 
+/** jsdom's Blob has no arrayBuffer(). */
+const bytesOf = (blob: Blob) => new Promise<ArrayBuffer>((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(reader.result as ArrayBuffer);
+  reader.onerror = () => reject(reader.error);
+  reader.readAsArrayBuffer(blob);
+});
+
 describe('DOCX export: headers and footers', () => {
+  it('round-trips first-page and even-page parts, empty ones included', async () => {
+    const source = await load(
+      p(t('a')) + sect(`${ref('header1')}${ref('footer1')}${ref('header2', 'first')}${ref('footer2', 'even')}${ref('header1', 'even')}<w:titlePg/>`),
+      { header1: p(t('h')), header2: p(t('cover')), footer1: p(t('f')), footer2: p(t('even') + '<w:r><w:tab/></w:r>') },
+      { settings: '<w:defaultTabStop w:val="900"/><w:evenAndOddHeaders/>' },
+    );
+    expect(Object.keys(source).filter((key) => /header|footer/i.test(key)).sort())
+      .toEqual(['evenFooter', 'firstFooter', 'firstHeader', 'footer', 'header']);
+    const bytes = await bytesOf(await DocxExporter.export(source));
+    const zip = await JSZip.loadAsync(bytes);
+    const xml = await zip.file('word/document.xml')!.async('string');
+    expect(xml.match(/<w:(?:header|footer)Reference w:type="\w+"/g)).toEqual([
+      '<w:headerReference w:type="default"', '<w:footerReference w:type="default"', '<w:headerReference w:type="first"',
+      '<w:headerReference w:type="even"', '<w:footerReference w:type="even"',
+    ]);
+    const types = await zip.file('[Content_Types].xml')!.async('string');
+    for (const part of ['header1', 'header2', 'footer1', 'footer2', 'settings']) {
+      expect(zip.file(`word/${part}.xml`)).not.toBeNull();
+      expect(types).toContain(`/word/${part}.xml`);
+    }
+    // One settings part says both, though the tab is only in the even footer.
+    expect(types.match(/settings\.xml/g)).toHaveLength(1);
+    expect(await zip.file('word/settings.xml')!.async('string')).toContain('<w:defaultTabStop w:val="900"/><w:evenAndOddHeaders/>');
+    const again = await DocxImporter.import(bytes);
+    const texts = (doc: typeof source) => (['header', 'footer', 'firstHeader', 'firstFooter', 'evenHeader', 'evenFooter'] as const)
+      .map((key) => doc[key] && shown(inlines(doc[key])));
+    expect(texts(again)).toEqual(['h', 'f', 'cover', '', undefined, 'even\t']);
+    expect(texts(again)).toEqual(texts(source));
+  });
+
+  it('writes neither settings nor a title page for a document without them', async () => {
+    const zip = await JSZip.loadAsync(await bytesOf(await DocxExporter.export(await load(p(t('a')) + sect(ref('header1')), { header1: p(t('h')) }))));
+    expect(zip.file('word/settings.xml')).toBeNull();
+    expect(await zip.file('word/document.xml')!.async('string')).not.toContain('titlePg');
+  });
+
   it('round-trips page numbers and distances', async () => {
     const source = await load(
       sect(`${ref('header1')}${ref('footer1')}<w:pgMar w:header="360" w:footer="300"/>`),
       { header1: p(t('h')), footer1: p(t('- ') + field('PAGE', t('1', '<w:b/>')) + t(' -')) },
     );
-    const blob = await DocxExporter.export(source);
-    // jsdom's Blob has no arrayBuffer().
-    const bytes = await new Promise<ArrayBuffer>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result as ArrayBuffer);
-      reader.onerror = () => reject(reader.error);
-      reader.readAsArrayBuffer(blob);
-    });
+    const bytes = await bytesOf(await DocxExporter.export(source));
     const again = await DocxImporter.import(bytes);
     expect([again.header!.marginFromEdge, again.footer!.marginFromEdge]).toEqual([24, 20]);
     expect(shown(inlines(again.footer))).toBe('- <#> -');

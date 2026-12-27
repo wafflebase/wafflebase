@@ -101,6 +101,17 @@ export function listMarkerX(block: Block, firstRunX?: number): number {
 }
 
 /**
+ * Whether an empty item's marker is hidden: its line is pinned to an exact
+ * pitch that shows next to nothing of a glyph. Word cuts text to such a line;
+ * we only do it where no text of the author's is lost.
+ */
+export function isMarkerCollapsed(block: Block): boolean {
+  const pitch = block.style?.lineHeightPt;
+  return typeof pitch === 'number' && pitch > 0 && pitch < markerFontSize(block) / 4
+    && !block.inlines?.some((inline) => inline.text !== '');
+}
+
+/**
  * Bullets authored in a symbol font are code points of that font, not of
  * Unicode: `§` in Wingdings is a small square. The common ones, mapped to the
  * characters they look like so they survive a fallback face.

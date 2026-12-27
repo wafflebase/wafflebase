@@ -13,6 +13,7 @@
 import type { HeadingLevel, InlineStyle } from '../model/types.js';
 import { EAST_ASIAN } from '../view/drawn-text.js';
 import { mapRunProperties } from './docx-style-map.js';
+import { overlayTabs } from './docx-tabs.js';
 import { W, childElements, childNamed, childVal, intOr, isOn, wAttr } from './docx-xml.js';
 
 const A = 'http://schemas.openxmlformats.org/drawingml/2006/main';
@@ -35,6 +36,10 @@ const SUPERSEDES: Record<string, string> = {
   eastAsia: 'eastAsiaTheme', eastAsiaTheme: 'eastAsia',
   firstLine: 'hanging', hanging: 'firstLine',
   left: 'start', start: 'left',
+  right: 'end', end: 'right',
+  firstLineChars: 'hangingChars', hangingChars: 'firstLineChars',
+  leftChars: 'startChars', startChars: 'leftChars',
+  rightChars: 'endChars', endChars: 'rightChars',
 };
 
 /** Children that are not formatting of the element they sit in. */
@@ -57,8 +62,9 @@ function overlay(base: Element, over: Element | null): void {
       for (const { localName, value } of attrs) lower.setAttributeNS(W, `w:${localName}`, value);
       continue;
     }
-    const copy = base.ownerDocument!.importNode(prop, true);
-    if (lower) base.replaceChild(copy, lower);
+    const copy = base.ownerDocument!.importNode(prop, true) as Element;
+    if (lower && prop.localName === 'tabs') overlayTabs(lower, copy);
+    else if (lower) base.replaceChild(copy, lower);
     else base.appendChild(copy);
   }
 }
@@ -116,6 +122,11 @@ export class DocxStyles {
     this.eastAsianScript = THEME_SCRIPTS.find(([re]) => re.test(lang))?.[1];
   }
 
+  /** Whether the file says what applies where nothing else does, as Word's do. */
+  get hasDefaults(): boolean {
+    return this.docDefaults !== null;
+  }
+
   /** A style and its ancestors, nearest first. */
   private chain(id: string | null | undefined): Element[] {
     const out: Element[] = [];
@@ -149,7 +160,7 @@ export class DocxStyles {
     // docDefaults, which Word and Google Docs always write: a file without
     // them (this package's own export) leaves its gaps to the named styles.
     const pPr = this.element('pPr', this.docDefaults
-      ? { spacing: { before: '0', after: '0', line: '240', lineRule: 'auto' } } : {});
+      ? { spacing: { before: '0', after: '0', line: '240', lineRule: 'auto' }, widowControl: {} } : {});
     const rPr = this.element('rPr', this.docDefaults
       ? { rFonts: { ascii: 'Times New Roman' }, sz: { val: '20' } } : {});
     overlay(pPr, childNamed(childNamed(this.docDefaults, 'pPrDefault'), 'pPr'));
@@ -275,6 +286,11 @@ export class DocxStyles {
     return style;
   }
 
+  /** Font size of the default paragraph style, in points. */
+  defaultFontSize(): number {
+    return this.run(this.base(this.defaultIds.get('paragraph'), undefined).rPr, null, '').fontSize ?? 10;
+  }
+
   /** Whether Word hides the text of a run, or a paragraph's mark (`w:vanish`). */
   isHidden(runBase: Element, direct: Element | null): boolean {
     const own = childNamed(direct, 'vanish');
@@ -301,6 +317,45 @@ export class DocxStyles {
   /** `w:tblPr` of a table's style chain, the most basic first. */
   tableProperties(tableStyleId: string | undefined): Element[] {
     return this.chain(tableStyleId).reverse().flatMap((el) => childNamed(el, 'tblPr') ?? []);
+  }
+
+  /**
+   * What a table style and its ancestors say about one part of a table, the
+   * most basic first. `wholeTable` is also what they say outside of any part.
+   */
+  tableFormats(tableStyleId: string | undefined, part: string): Element[] {
+    const styles = this.chain(tableStyleId).reverse();
+    const formats = styles.flatMap((el) => childElements(el)
+      .filter((child) => child.localName === 'tblStylePr' && wAttr(child, 'type') === part));
+    return part === 'wholeTable'
+      ? [...styles.filter((el) => childNamed(el, 'tcPr')).map((el) => this.wrap(childNamed(el, 'tcPr')!)), ...formats]
+      : formats;
+  }
+
+  private wrap(child: Element): Element {
+    const el = this.element('tblStylePr');
+    el.appendChild(this.blank.importNode(child, true));
+    return el;
+  }
+
+  /**
+   * A table style with what it says about `parts` laid on top, the last one
+   * uppermost, as a style paragraphs can be resolved with.
+   */
+  tablePartStyle(tableStyleId: string | undefined, parts: readonly string[]): string | undefined {
+    const formats = parts.flatMap((part) => this.tableFormats(tableStyleId, part));
+    const has = (name: string) => formats.some((el) => childNamed(el, name));
+    if (!has('pPr') && !has('rPr')) return tableStyleId;
+    // No file can hold this character, so none has a style of this name.
+    const id = `${tableStyleId}\u0000${parts.join()}`;
+    if (!this.styles.has(id)) {
+      const style = this.element('style', { basedOn: { val: tableStyleId! }, pPr: {}, rPr: {} });
+      for (const name of ['pPr', 'rPr']) {
+        for (const el of formats) overlay(childNamed(style, name)!, childNamed(el, name));
+      }
+      this.styles.set(id, style);
+    }
+    return id;
   }
 
   /** The style a table uses: its own, or the document's default. */

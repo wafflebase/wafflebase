@@ -1,17 +1,21 @@
 import {
+  automaticColor,
   computeListCounters,
   drawnPieces,
   exactUnderline,
+  isMarkerCollapsed,
   listMarkerText,
   lineTextX,
   listMarkerX,
   markerFontSize,
   scriptShift,
+  tabLeaderText,
   underlineSpans,
   underlineStrokes,
   uprightPlacement,
   wavePoints,
 } from '@wafflebase/docs';
+import { fillOpacity } from './color';
 import type {
   Block,
   DocumentLayout,
@@ -62,6 +66,8 @@ export interface TextPaint {
   place?: 'fit' | 'center';
   /** Colour of a run with no colour of its own. */
   defaultColor: string;
+  /** Fills under the text of a docs page, whose default color follows them. */
+  fills?: ReadonlyArray<string | undefined>;
   /** Font family of a run with none of its own. */
   defaultFont?: string;
   /** Paint an inline image (box in SVG coordinates); returns markup. */
@@ -161,6 +167,18 @@ interface Ink {
 
 const NO_INK = { fill: 'none' };
 
+/** The solid color of a run's text. */
+function inkOf(run: LayoutRun, paint: TextPaint): string {
+  const { color, backgroundColor } = run.inline.style ?? {};
+  const { defaultColor, fills } = paint;
+  return (
+    paint.color(color) ??
+    (fills
+      ? automaticColor(defaultColor, backgroundColor, ...fills)
+      : defaultColor)
+  );
+}
+
 /** The text itself: its fill, then its outline over that. */
 function faceInk(paint: TextPaint, box?: (run: LayoutRun) => Box): Ink {
   return {
@@ -169,7 +187,7 @@ function faceInk(paint: TextPaint, box?: (run: LayoutRun) => Box): Ink {
     box,
     glyphs: (run) => {
       const { color, textEffects } = run.inline.style ?? {};
-      const plain = paint.color(color) ?? paint.defaultColor;
+      const plain = inkOf(run, paint);
       return {
         fill: textEffects?.hollow
           ? 'none'
@@ -363,8 +381,7 @@ function underlineMarkup(
   const stroke =
     (ink.box && ink.paint.fill?.(style.underlineColor, ink.box(run))) ??
     ink.paint.color(style.underlineColor) ??
-    ink.paint.color(style.color) ??
-    ink.paint.defaultColor;
+    inkOf(run, ink.paint);
   const base = y - scriptShift(style) * ownFontPx(run);
   const width = style.underlineWidth && style.underlineWidth * PX_PER_PT;
   const offsets = run.rtl ? undefined : run.charOffsets;
@@ -633,8 +650,9 @@ function lineHighlights(
       ? undefined
       : paint.color(run.inline.style?.backgroundColor);
     if (bg && run.text.trim()) {
+      const opacity = fillOpacity(run.inline.style?.backgroundColor);
       out.push(
-        `<rect ${attrs({ x: lineX + run.x, y: lineY, width: run.width, height: line.height, fill: bg })}/>`,
+        `<rect ${attrs({ x: lineX + run.x, y: lineY, width: run.width, height: line.height, fill: bg, 'fill-opacity': opacity })}/>`,
       );
     }
   }
@@ -653,6 +671,8 @@ function lineContent(
   const segments: LayoutRun[][] = [[]];
   for (const run of runs) {
     const image = run.inline.style?.image;
+    // One that floats is drawn with the page.
+    if (run.floating) continue;
     if (image) {
       const h = run.imageHeight ?? image.height ?? line.height;
       const bottom = lineY + (line.textHeight ?? line.height);
@@ -673,6 +693,18 @@ function lineContent(
   }
   const maxPx = Math.max(0, ...runs.map(runFontPx));
   const y = baselineY(line, lineY, maxPx || DEFAULT_FONT_PT * PX_PER_PT);
+  for (const run of runs) {
+    // An underscore is half an em wide in most faces, a dot or dash a quarter.
+    const leader = tabLeaderText(
+      run,
+      (char) => runFontPx(run) * (char === '_' ? 0.5 : 0.25),
+    );
+    if (!leader) continue;
+    const { x, text } = leader;
+    out.push(
+      `<text ${attrs({ x: lineX + x, y, textLength: run.x + run.width - x })}>${tspan(run, text, faceInk(paint), false)}</text>`,
+    );
+  }
   if (runs.some((r) => r.vertical)) {
     const draw = (ink: Ink) =>
       line.runs.map((r) => verticalRun(r, lineX, y, ink)).join('');
@@ -848,6 +880,7 @@ export function paintListMarker(
   label: string | undefined,
   paint: TextPaint,
 ): string {
+  if (isMarkerCollapsed(block)) return '';
   const first = block.inlines?.[0]?.style ?? {};
   const fontPx = markerFontSize(block, DEFAULT_FONT_PT) * PX_PER_PT;
   const marker = listMarkerText(block, label);

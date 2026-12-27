@@ -109,3 +109,34 @@ export const FONT_LINE_METRICS: Readonly<Record<string, readonly [number, number
   "work sans": [0.93, 0.243],
   "zilla slab": [0.944, 0.256],
 };
+
+/**
+ * The same for faces of a user's own system, which another face may stand in
+ * for. Only paragraphs with `BlockStyle.namedFontLines` take these.
+ */
+export const NAMED_FONT_LINE_METRICS: Readonly<Record<string, readonly [number, number]>> = {
+  "batang": [1.0084, 0.2916],
+  "batangche": [1.0084, 0.2916],
+  "calibri": [0.9707, 0.25],
+  "cambria": [0.9502, 0.2222],
+  "dotum": [1.0084, 0.2916],
+  "dotumche": [1.0084, 0.2916],
+  "gulim": [1.0084, 0.2916],
+  "gulimche": [1.0084, 0.2916],
+  "gungsuh": [1.0084, 0.2916],
+  "gungsuhche": [1.0084, 0.2916],
+  "haansoft batang": [1.0084, 0.2916],
+  "haansoft dotum": [1.0084, 0.2916],
+  "hcr batang": [1.265, 0.425],
+  "hcr dotum": [1.265, 0.425],
+  "hyheadline m": [1.0084, 0.2916],
+  "malgun gothic": [1.2879, 0.4412],
+  "ms gothic": [1.009, 0.291],
+  "ms mincho": [1.009, 0.291],
+  "ms pgothic": [1.009, 0.291],
+  "ms pmincho": [1.009, 0.291],
+  "nanummyeongjo": [1.0925, 0.403],
+  "palatino linotype": [1.0649, 0.2842],
+  "segoe ui symbol": [1.0791, 0.251],
+  "휴먼명조": [1.0176, 0.3535],
+};

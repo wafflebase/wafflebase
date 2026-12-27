@@ -551,6 +551,25 @@ describe('Doc table operations', () => {
     });
   });
 
+  it('keeps the width of an imported table when a column is set', () => {
+    const doc = Doc.create();
+    const tableId = doc.insertTable(0, 1, 2);
+    doc.resizeColumn(tableId, 0, 0.2, 0.4);
+    doc.setColumnWidth(tableId, 0, 0.5);
+    expect(doc.getBlock(tableId).tableData!.columnWidths.map((w) => +w.toFixed(6))).toEqual([0.5, 0.1]);
+  });
+
+  it('keeps the width of an imported table when columns come and go', () => {
+    const doc = Doc.create();
+    const tableId = doc.insertTable(0, 1, 2);
+    doc.resizeColumn(tableId, 0, 0.2, 0.4);
+    const widths = () => doc.getBlock(tableId).tableData!.columnWidths;
+    doc.insertColumn(tableId, 2);
+    expect(widths().map((w) => +w.toFixed(6))).toEqual([0.2, 0.2, 0.2]);
+    doc.deleteColumn(tableId, 0);
+    expect(widths().map((w) => +w.toFixed(6))).toEqual([0.3, 0.3]);
+  });
+
   describe('setRowHeight', () => {
     it('should set a row minimum height', () => {
       const doc = Doc.create();

@@ -122,6 +122,19 @@ describe('docs-tree-edit', () => {
       expect(read().footer?.blocks[0].id).toBe('f');
     });
 
+    it('inserts at the end before the regions of other pages', () => {
+      seed({
+        blocks: [para('a', [t('a')])],
+        firstHeader: { blocks: [para('fh', [t('first')])], marginFromEdge: 36 },
+        evenFooter: { blocks: [para('ef', [t('even')])], marginFromEdge: 36 },
+      });
+      const [e] = parseMarkdownToBlocks('end');
+      doc.update((root) => insertDocsBlocks(root, [e], { position: 'end' }));
+      expect(ids()).toEqual(['a', e.id]);
+      expect(read().firstHeader?.blocks[0].id).toBe('fh');
+      expect(read().evenFooter?.blocks[0].id).toBe('ef');
+    });
+
     it('inserts a table', () => {
       const blocks = parseMarkdownToBlocks('| x | y |\n|---|---|\n| 1 | 2 |');
       doc.update((root) => {

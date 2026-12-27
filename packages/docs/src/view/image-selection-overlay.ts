@@ -1,6 +1,7 @@
 import type { DocumentLayout, LayoutBlock } from './layout.js';
 import type { PaginatedLayout } from './pagination.js';
 import { getPageXOffset, getPageYOffset } from './pagination.js';
+import { floatsOnPage } from './floats.js';
 import { Theme, lineContentBottom } from './theme.js';
 import { docsViewMessages } from './messages.js';
 import { cellPaddingY } from './table-geometry.js';
@@ -15,6 +16,10 @@ export interface ImageRect {
   y: number;
   width: number;
   height: number;
+  /** Set by `collectImageRects` for a picture that takes no room in the text. */
+  layer?: 'front' | 'behind';
+  /** With `layer`: the page the picture is on, which is that of its text. */
+  page?: { x: number; y: number; width: number; height: number };
 }
 
 /**
@@ -285,6 +290,9 @@ export function cursorForHandle(handle: ImageHandle): string {
  * `selectedImage.offset` value the editor stores and the value it
  * passes to `cursor.moveTo` / `doc.applyInlineStyle`, which are
  * already cell-aware downstream.
+ *
+ * The rects come topmost first: what floats over the text, the pictures in
+ * it, what lies behind it.
  */
 export function collectImageRects(
   layout: DocumentLayout,
@@ -295,6 +303,21 @@ export function collectImageRects(
   if (paginatedLayout.pages.length === 0) return map;
 
   const pageX = getPageXOffset(paginatedLayout, canvasWidth);
+  const behind: [string, ImageRect][] = [];
+  for (const page of paginatedLayout.pages) {
+    const pageY = getPageYOffset(paginatedLayout, page.pageIndex);
+    for (const float of floatsOnPage(page, layout.blocks).reverse()) {
+      const { x, y, width, height } = float;
+      const rect: ImageRect = {
+        x: pageX + x, y: pageY + y, width, height,
+        layer: float.behind ? 'behind' : 'front',
+        page: { x: pageX, y: pageY, width: page.width, height: page.height },
+      };
+      const key = `${float.blockId}:${float.offset}`;
+      if (float.behind) behind.push([key, rect]);
+      else map.set(key, rect);
+    }
+  }
 
   // The math here MUST match `DocCanvas.renderRun`'s image branch
   // exactly or the selection overlay drifts off the picture:
@@ -329,7 +352,7 @@ export function collectImageRects(
       }
 
       for (const run of line.runs) {
-        if (run.inline.style.image) {
+        if (run.inline.style.image && !run.floating) {
           const drawHeight = run.imageHeight ?? lineHeight;
           const x = pageX + pl.x + run.x;
           const y = pageY + pl.y + lineContentBottom(pl.line) - drawHeight;
@@ -340,6 +363,7 @@ export function collectImageRects(
       }
     }
   }
+  for (const [key, rect] of behind) map.set(key, rect);
   return map;
 }
 
@@ -431,7 +455,7 @@ function collectTableCellImageRects(
       }
 
       for (const run of line.runs) {
-        if (run.inline.style.image) {
+        if (run.inline.style.image && !run.floating) {
           const drawHeight = run.imageHeight ?? line.height;
           const x = cellX + padding + run.x;
           const y = cellY + paddingY + line.y + lineContentBottom(line) - drawHeight;
@@ -514,7 +538,7 @@ function collectNestedTableImageRects(
         }
 
         for (const run of line.runs) {
-          if (run.inline.style.image) {
+          if (run.inline.style.image && !run.floating) {
             const drawHeight = run.imageHeight ?? line.height;
             const x = cellX + padding + run.x;
             const y = cellY + paddingY + line.y + lineContentBottom(line) - drawHeight;
@@ -531,15 +555,17 @@ function collectNestedTableImageRects(
 /**
  * Given a map of image rects (produced by `collectImageRects`) and a
  * pointer position, return the first image whose rect contains the
- * pointer. `null` if the pointer isn't over any image.
+ * pointer. `null` if the pointer isn't over any image. `isOverText` tells
+ * where a picture behind the text cannot be picked.
  */
 export function findImageAtPoint(
   rects: Map<string, ImageRect>,
   x: number,
   y: number,
+  isOverText?: (x: number, y: number) => boolean,
 ): { blockId: string; offset: number; rect: ImageRect } | null {
   for (const [key, rect] of rects) {
-    if (hitTestImageRect(rect, x, y)) {
+    if (hitTestImageRect(rect, x, y) && !(rect.layer === 'behind' && isOverText?.(x, y))) {
       const sep = key.lastIndexOf(':');
       const blockId = key.slice(0, sep);
       const offset = Number.parseInt(key.slice(sep + 1), 10);
@@ -631,4 +657,18 @@ export function computePreviewRect(
     y = startRect.y + startRect.height - previewHeight;
   }
   return { x, y, width: previewWidth, height: previewHeight };
+}
+
+/** Least of a picture that stays on its page while it is moved, in px. */
+const MIN_ON_PAGE = 20;
+
+/** `rect` moved by (`dx`, `dy`), but not off its page, which would hide it for good. */
+export function moveRect(rect: ImageRect, dx: number, dy: number): ImageRect {
+  const { page } = rect;
+  if (!page) return rect;
+  const keep = (at: number, size: number, from: number, room: number) => {
+    const least = Math.min(size, MIN_ON_PAGE);
+    return Math.max(from + least - size, Math.min(from + room - least, at));
+  };
+  return { ...rect, x: keep(rect.x + dx, rect.width, page.x, page.width), y: keep(rect.y + dy, rect.height, page.y, page.height) };
 }

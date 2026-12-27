@@ -67,6 +67,30 @@ describe('docsSingleLineMetrics', () => {
       .toEqual(docsSingleLineMetrics('Noto Sans KR'));
   });
 
+  // Word at 10 pt: Gulim 13.0, MS Gothic 12.95 (learn.microsoft.com
+  // answers/a/10270532); the rest follow from the fonts' own `hhea`.
+  for (const [family, single] of Object.entries({
+    굴림: 1.3, 'MS Gothic': 1.295, 바탕체: 1.3, HY신명조: 1.3, 한양신명조: 1.3,
+    '맑은 고딕': 1.7291, 함초롬바탕: 1.69, Calibri: 1.2207, 'Calibri Light': 1.2207, Cambria: 1.1724,
+  })) {
+    it(`gives ${family} the line Word gives it, whatever face paints it`, () => {
+      const m = docsSingleLineMetrics(family, true);
+      expect(Math.abs(m.above + m.below - single)).toBeLessThan(0.006);
+    });
+  }
+
+  // Values from before those lines were known. Stored line spacing, that of
+  // Hangul imports above all, was solved for them: never change these.
+  for (const [family, single] of Object.entries({
+    '맑은 고딕': 1.8824, HY헤드라인M: 1.8824, 'HYHeadLine M': 1.1499, 바탕: 1.8681, Cambria: 1.1362,
+    굴림: 1.1499, 돋움체: 1.1499, 궁서: 1.1499, 함초롬바탕: 1.1499, 휴먼명조: 1.1499, NanumGothic: 1.1499, 'MS Gothic': 1.1499, Calibri: 1.1499,
+  })) {
+    it(`keeps the line of ${family} for stored paragraphs`, () => {
+      const m = docsSingleLineMetrics(family);
+      expect(m.above + m.below).toBeCloseTo(single, 4);
+    });
+  }
+
   it('falls back to Arial for a family it does not know, or none', () => {
     const arial = docsSingleLineMetrics('Arial');
     expect(docsSingleLineMetrics('Not A Real Font')).toEqual(arial);
@@ -268,9 +292,8 @@ describe('font-relative leading: review round 2', () => {
   it('resolves weight-suffixed and aliased families the way the painter does', () => {
     expect(docsSingleLineMetrics('Gothic A1 Bold')).toEqual(docsSingleLineMetrics('Gothic A1'));
     expect(docsSingleLineMetrics('gothic a1 bold')).toEqual(docsSingleLineMetrics('Gothic A1'));
-    // 맑은 고딕 paints as Malgun Gothic where installed, else Noto Sans KR; the
-    // table knows only the latter, which is what everyone else sees.
     expect(docsSingleLineMetrics('맑은 고딕')).toEqual(docsSingleLineMetrics('Noto Sans KR'));
+    expect(docsSingleLineMetrics('맑은 고딕', true)).toEqual(docsSingleLineMetrics('Malgun Gothic', true));
     // An unknown Latin family is not routed to the injected Korean fallback.
     expect(docsSingleLineMetrics('Unknown Brand Sans')).toEqual(docsSingleLineMetrics('Arial'));
   });

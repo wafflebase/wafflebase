@@ -262,8 +262,8 @@ Checked by rendering samples side by side with rhwp's SVG export:
   page's text boxes stands in for an empty header (the same text near the
   top of every page). Other master pages with content are reported;
   master pages bound to the last page or page N get their own notice
-  (`pageMasterPagesDropped`), since the model has one header for every
-  page.
+  (`pageMasterPagesDropped`), since the model has headers for the first,
+  even and other pages only, and this import fills just the last.
 - **Master text placement** (`master-page.ts`). Readers keep a floating
   object's position (HWP5 common attr bits 3–12 and the signed offsets,
   HWPX `hp:pos`) and a text box's frame (inner margins, vertical
@@ -578,16 +578,19 @@ count converted to text.
   8192 px output; failures return nothing and count as unsupported.
 - **Never** decode EPS/PS or OLE — drop and report. Historic HWP malware
   relies on EPS (Ghostscript) and embedded OLE.
+- Line multipliers are solved against `docsSingleLineMetrics`, and stored. Its
+  values for a paragraph without `namedFontLines` must therefore never change:
+  with other ones a stored 160 % line of 바탕 would shrink to 1.11 em.
 - Picture crops are baked into the upload: `convertImage(bytes, mime,
   insets)` re-encodes only the visible window (the browser converter draws
   it onto the canvas), uploaded as `<id>-crop.<ext>` under
   `cropKey(id, crop)`. The hidden part is lost, which an import can
-  afford: `ImageData.crop*` is not persisted to Yorkie, painted or
-  exported, so a model crop would show the whole image. A crop that cannot
+  afford; it dates from when a model crop was not painted. A crop that cannot
   be baked (CLI without a converter, a WMF/EMF source, a failed re-encode, a bitmap
   whose header size is unreadable or over `maxDecodePixels` /
   `maxTotalCropPixels`)
-  falls back to the uncropped upload with the model fields set.
+  falls back to the uncropped upload with the model fields set, which
+  `model/image-crop.ts` stores, paints and exports.
   HWPX gives insets against `hp:imgDim`. An HWP 5 record keeps the visible
   rectangle in HWPUNIT against the *image's* extent, which the component's
   original size (the object's) often is not: when the rect does not line

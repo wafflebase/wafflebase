@@ -1,14 +1,16 @@
+import { drawCropped } from '../model/image-crop.js';
 import type { LayoutTable, LayoutTableCell } from './table-layout.js';
 import type { LayoutRun } from './layout.js';
 import type { TableCell, TableData, BorderStyle } from '../model/types.js';
 import { DEFAULT_BORDER_STYLE, borderDashPattern, borderStrokeOffsets } from '../model/types.js';
-import { listMarkerText, listMarkerX } from '../model/list-geometry.js';
+import { isMarkerCollapsed, listMarkerText, listMarkerX } from '../model/list-geometry.js';
 import { normalizeListLevel } from '../model/list-level.js';
-import { defaultColorResolver, resolveStoredColor } from '../model/color.js';
+import { automaticColor, defaultColorResolver, resolveStoredColor } from '../model/color.js';
 import { Theme, buildFont, ptToPx, lineBaselineY, lineContentBottom } from './theme.js';
 import { getOrLoadImage } from './image-cache.js';
 import { imageIntersectsSelection } from './image-selection-overlay.js';
 import {
+  cellContentClip,
   computeCellLineLayouts,
   getBlockIndexForLine,
   isLineInBand,
@@ -30,6 +32,27 @@ export {
 } from './table-geometry.js';
 export type { MergedCellLineLayout } from './table-geometry.js';
 import type { TableBand } from './table-geometry.js';
+
+/** Wider than any page: the page's own clip bounds the sides. */
+const SIDE_ROOM = 10_000;
+
+/**
+ * Open a state that cuts a cell's content to its row, where the row's height is
+ * exact and the content is taller. Returns whether there is one to restore.
+ */
+function clipExactRow(
+  ctx: CanvasRenderingContext2D, tableData: TableData, tableLayout: LayoutTable,
+  row: number, cell: TableCell, layoutCell: LayoutTableCell, tableX: number, tableY: number,
+): boolean {
+  const band = cellContentClip(tableLayout, tableData, row, cell, layoutCell.lines);
+  if (!band) return false;
+  ctx.save();
+  ctx.beginPath();
+  // The height only: indented text may lie outside the cell.
+  ctx.rect(tableX - SIDE_ROOM, tableY + band.top, tableLayout.totalWidth + 2 * SIDE_ROOM, band.bottom - band.top);
+  ctx.clip();
+  return true;
+}
 
 /**
  * Compute the absolute Y coordinate of every line in a cell so the
@@ -119,7 +142,8 @@ export function renderTableBackgrounds(
     const clipY = tableY + rowYOffsets[pageStart] + rowSplitOffset;
     ctx.save();
     ctx.beginPath();
-    ctx.rect(tableX, clipY, tableLayout.totalWidth, rowSplitHeight);
+    // The fragment's height only: indented text may lie outside the table.
+    ctx.rect(tableX - SIDE_ROOM, clipY, tableLayout.totalWidth + 2 * SIDE_ROOM, rowSplitHeight);
     ctx.clip();
   }
 
@@ -176,6 +200,7 @@ export function renderTableBackgrounds(
       //       cover the translucent selection / search / peer
       //       highlights drawn between the two passes.
       const cellX = tableX + columnXOffsets[c];
+      const cut = clipExactRow(ctx, tableData, tableLayout, r, cell, layoutCell, tableX, tableY);
       const lineAbsoluteYs = computeCellLineAbsoluteYs(
         layoutCell, cell, r, pageStart, rowEnd, tableY, rowYOffsets, rowHeights,
         earlier,
@@ -206,6 +231,7 @@ export function renderTableBackgrounds(
           defaultColorResolver,
         );
       }
+      if (cut) ctx.restore();
     }
   }
 
@@ -263,6 +289,8 @@ export function renderTableContent(
   earlier: TableBand[] = [],
   /** From `tableExtentOnPage`: where a merged cell's box closes. */
   extent?: { top: number; bottom: number },
+  /** Fills under a nested table, nearest first. */
+  outerFills: ReadonlyArray<string | undefined> = [],
 ): void {
   const { rows } = tableData;
   const { cells, columnXOffsets, columnPixelWidths, rowYOffsets, rowHeights } = tableLayout;
@@ -277,7 +305,8 @@ export function renderTableContent(
     const clipY = tableY + rowYOffsets[pageStart] + rowSplitOffset;
     ctx.save();
     ctx.beginPath();
-    ctx.rect(tableX, clipY, tableLayout.totalWidth, rowSplitHeight);
+    // The fragment's height only: indented text may lie outside the table.
+    ctx.rect(tableX - SIDE_ROOM, clipY, tableLayout.totalWidth + 2 * SIDE_ROOM, rowSplitHeight);
     ctx.clip();
   }
 
@@ -305,6 +334,7 @@ export function renderTableContent(
       }
 
       const cellX = tableX + columnXOffsets[c];
+      const fills = [cell.style?.backgroundColor, ...outerFills];
 
       // Line placement (vertical alignment, and the row-by-row flow of a
       // top-aligned merged cell) comes from the helper the caret,
@@ -313,6 +343,8 @@ export function renderTableContent(
       const lineLayouts = computeCellLineLayouts(
         layoutCell.lines, cell, r, rowYOffsets, rowHeights,
       );
+
+      const cut = clipExactRow(ctx, tableData, tableLayout, r, cell, layoutCell, tableX, tableY);
 
       // Render each line's runs
       for (let li = 0; li < layoutCell.lines.length; li++) {
@@ -335,7 +367,7 @@ export function renderTableContent(
               nestedX, nestedY,
               0, undefined, undefined,
               requestRender, dragImageRun, selectionRects, focused,
-              undefined, undefined, pageNumber,
+              undefined, undefined, pageNumber, undefined, undefined, fills,
             );
           }
           continue;
@@ -356,7 +388,7 @@ export function renderTableContent(
           // Soft line break run (`\n`): emitted by `layoutBlock` to keep
           // cursor / selection offsets continuous, but it has no glyphs
           // to paint. Same skip as in `renderRun` for the body path.
-          if (run.text === '\n') continue;
+          if (run.text === '\n' || run.floating) continue;
           // Image inlines carry the Object Replacement Character (￼) in
           // `run.text`; drawing them via fillText would paint that glyph
           // instead of the picture. Mirror the image path used for body
@@ -376,7 +408,7 @@ export function renderTableContent(
               requestRender?.();
             });
             if (img) {
-              ctx.drawImage(img, imgX, imgY, run.width, drawHeight);
+              drawCropped(ctx, img, style.image, imgX, imgY, run.width, drawHeight);
             }
             // Re-draw selection overlay on top of the opaque image,
             // mirroring the body path in DocCanvas.render — including
@@ -409,7 +441,8 @@ export function renderTableContent(
           // instead of being assigned to `ctx.fillStyle`, where the canvas
           // ignores it and the run inherits the preceding selection fill.
           const runTextColor =
-            resolveStoredColor(defaultColorResolver, style.color) ?? Theme.defaultColor;
+            resolveStoredColor(defaultColorResolver, style.color)
+            ?? automaticColor(Theme.defaultColor, style.backgroundColor, ...fills);
           ctx.fillStyle = runTextColor;
           ctx.textBaseline = 'alphabetic';
 
@@ -493,6 +526,7 @@ export function renderTableContent(
             listCounters.set(level, count);
           }
 
+          if (isMarkerCollapsed(cellBlock)) continue;
           const firstLineIdx = blockBoundaries[bi];
           if (firstLineIdx === undefined || firstLineIdx >= layoutCell.lines.length) continue;
           const firstLine = layoutCell.lines[firstLineIdx];
@@ -518,10 +552,11 @@ export function renderTableContent(
           // Same '' guard as the cell-text pass above (issue #728).
           ctx.fillStyle =
             resolveStoredColor(defaultColorResolver, cellBlock.inlines[0]?.style.color)
-            ?? Theme.defaultColor;
+            ?? automaticColor(Theme.defaultColor, ...fills);
           ctx.fillText(marker, markerX, baselineY);
         }
       }
+      if (cut) ctx.restore();
     }
   }
 

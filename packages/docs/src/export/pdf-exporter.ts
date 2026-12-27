@@ -17,7 +17,8 @@ import {
   type PdfFontResolver,
 } from './pdf-fonts.js';
 import { computeLayout, computeListCounters, DOCS_LAYOUT_OPTIONS } from '../view/layout.js';
-import { layoutForPage, pushBodyMargins } from '../view/header-footer-layout.js';
+import type { RegionSide } from '../model/page-regions.js';
+import { layoutForPage, layoutRegions, pushPageMargins, regionOnPage } from '../view/header-footer-layout.js';
 import { paginateLayout } from '../view/pagination.js';
 import type { TextMeasurer } from '../view/measurer.js';
 import { PdfPainter } from './pdf-painter.js';
@@ -106,19 +107,16 @@ export class PdfExporter {
     // instead of baking `#B0B0B0` headings onto white paper. Never pass the
     // editor's options object here (see `LayoutOptions.surface`).
     const { layout } = computeLayout(doc.blocks, measurer, contentWidth, undefined, undefined, undefined, doc.styles, DOCS_LAYOUT_OPTIONS);
-    // Header/footer block lists are independent of body pagination —
-    // their layout is computed once here and reused by every page so
-    // headers/footers appear identically across the document (with only
+    // Headers and footers do not depend on how the body is paginated: each is
+    // laid out once and reused by every page that shows it (with only
     // `pageNumber` sized and substituted per page below).
-    const headerLayout = doc.header && doc.header.blocks.length > 0
-      ? computeLayout(doc.header.blocks, measurer, contentWidth, undefined, undefined, undefined, doc.styles, DOCS_LAYOUT_OPTIONS).layout
-      : null;
-    const footerLayout = doc.footer && doc.footer.blocks.length > 0
-      ? computeLayout(doc.footer.blocks, measurer, contentWidth, undefined, undefined, undefined, doc.styles, DOCS_LAYOUT_OPTIONS).layout
-      : null;
-    const pagination = paginateLayout(
-      layout, pushBodyMargins(setup, doc.header, headerLayout, doc.footer, footerLayout),
-    );
+    const regionLayouts = layoutRegions(doc, (blocks) =>
+      computeLayout(blocks, measurer, contentWidth, undefined, undefined, undefined, doc.styles, DOCS_LAYOUT_OPTIONS).layout);
+    const pagination = paginateLayout(layout, pushPageMargins(doc, setup, regionLayouts));
+    const regionAt = (side: RegionSide, pageIndex: number) => {
+      const region = regionOnPage(doc, regionLayouts, side, pageIndex);
+      return region && { ...region, layout: layoutForPage(region.layout, pageIndex + 1, measurer) };
+    };
 
     // 3. Ordered list counters: computed once over the body block list
     // so every page sees the same item numbers regardless of where the
@@ -152,7 +150,7 @@ export class PdfExporter {
       }
     }
 
-    // 5. Image fetch + embed. Walks the body, header, and footer block
+    // 5. Image fetch + embed. Walks the body, header and footer block
     // lists for image inlines, fetches each unique src via the caller-
     // supplied fetcher, and embeds them into the PDF up-front so the
     // painter can look them up by src in O(1) per draw.
@@ -176,8 +174,8 @@ export class PdfExporter {
         doc,
         imageMap,
         pageNumber: i + 1,
-        headerLayout: headerLayout && layoutForPage(headerLayout, i + 1, measurer),
-        footerLayout: footerLayout && layoutForPage(footerLayout, i + 1, measurer),
+        header: regionAt('header', i),
+        footer: regionAt('footer', i),
         listCounters,
         layoutBlocks: layout.blocks,
         embeddableFamilies,

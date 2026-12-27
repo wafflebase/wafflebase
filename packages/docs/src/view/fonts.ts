@@ -14,8 +14,31 @@ const FONT_MAP: Record<string, string> = {
   // `stackContainsKoreanFamily` keys off when deciding whether to
   // double-append the script fallback, so keeping Korean entries
   // consistent here makes the capability set self-deriving.
-  '맑은 고딕': "'Malgun Gothic', 'Noto Sans KR', sans-serif",
-  'Malgun Gothic': "'Malgun Gothic', 'Noto Sans KR', sans-serif",
+  //
+  // Windows and Hangul faces have syllables 1 em wide. Where they are missing
+  // Gothic A1 (0.961 em) and Noto Serif KR (0.966 em) are the closest the
+  // editor loads; the fixed-pitch ones match Nanum Gothic Coding exactly. See
+  // "Fonts the reader lacks" in docs-docx-import-export.md.
+  '맑은 고딕': "'Malgun Gothic', 'Gothic A1', 'Noto Sans KR', sans-serif",
+  'Malgun Gothic': "'Malgun Gothic', 'Gothic A1', 'Noto Sans KR', sans-serif",
+  '굴림': "'Gulim', 'Gothic A1', 'Noto Sans KR', sans-serif",
+  'Gulim': "'Gulim', 'Gothic A1', 'Noto Sans KR', sans-serif",
+  '돋움': "'Dotum', 'Gothic A1', 'Noto Sans KR', sans-serif",
+  'Dotum': "'Dotum', 'Gothic A1', 'Noto Sans KR', sans-serif",
+  '굴림체': "'GulimChe', 'Nanum Gothic Coding', 'Noto Sans KR', sans-serif",
+  'GulimChe': "'GulimChe', 'Nanum Gothic Coding', 'Noto Sans KR', sans-serif",
+  '돋움체': "'DotumChe', 'Nanum Gothic Coding', 'Noto Sans KR', sans-serif",
+  'DotumChe': "'DotumChe', 'Nanum Gothic Coding', 'Noto Sans KR', sans-serif",
+  '바탕체': "'BatangChe', 'Noto Serif KR', serif",
+  'BatangChe': "'BatangChe', 'Noto Serif KR', serif",
+  '궁서': "'Gungsuh', 'Noto Serif KR', serif",
+  'Gungsuh': "'Gungsuh', 'Noto Serif KR', serif",
+  '궁서체': "'GungsuhChe', 'Noto Serif KR', serif",
+  'GungsuhChe': "'GungsuhChe', 'Noto Serif KR', serif",
+  '함초롬바탕': "'HCR Batang', 'Noto Serif KR', serif",
+  'HCR Batang': "'HCR Batang', 'Noto Serif KR', serif",
+  '함초롬돋움': "'HCR Dotum', 'Gothic A1', 'Noto Sans KR', sans-serif",
+  'HCR Dotum': "'HCR Dotum', 'Gothic A1', 'Noto Sans KR', sans-serif",
   '바탕': "'Batang', 'Noto Serif KR', serif",
   'Batang': "'Batang', 'Noto Serif KR', serif",
   'Noto Sans KR': "'Noto Sans KR', sans-serif",
@@ -25,7 +48,9 @@ const FONT_MAP: Record<string, string> = {
   'Gothic A1': "'Gothic A1', 'Noto Sans KR', sans-serif",
   'Gowun Dodum': "'Gowun Dodum', 'Noto Sans KR', sans-serif",
   'Gowun Batang': "'Gowun Batang', 'Noto Serif KR', serif",
-  'HY헤드라인M': "'Noto Sans KR', sans-serif",
+  'NanumGothic': "'NanumGothic', 'Nanum Gothic', 'Noto Sans KR', sans-serif",
+  'NanumMyeongjo': "'NanumMyeongjo', 'Nanum Myeongjo', 'Noto Serif KR', serif",
+  'HY헤드라인M': "'HYHeadLine M', 'Gothic A1', 'Noto Sans KR', sans-serif",
   'Arial': "'Arial', sans-serif",
   'Helvetica': "'Helvetica', 'Arial', sans-serif",
   'Roboto': "'Roboto', sans-serif",
@@ -33,7 +58,9 @@ const FONT_MAP: Record<string, string> = {
   'Verdana': "'Verdana', sans-serif",
   'Times New Roman': "'Times New Roman', 'Times', serif",
   'Georgia': "'Georgia', serif",
-  'Cambria': "'Cambria', 'Georgia', serif",
+  // Open faces drawn to the same widths and line height.
+  'Calibri': "'Calibri', 'Carlito', 'Arial', sans-serif",
+  'Cambria': "'Cambria', 'Caladea', 'Georgia', serif",
   'Courier New': "'Courier New', 'Courier', monospace",
 };
 
@@ -52,11 +79,59 @@ export function setSymbolFontLoader(load: () => void): void {
   RESOLVE_CACHE.clear();
 }
 
+/** Web fonts that only stand in for others, so no menu pick loads them. */
+export const SUBSTITUTE_FONTS = ['Carlito', 'Caladea', 'Nanum Gothic Coding'] as const;
+
+let onSubstituteFont: ((family: string) => void) | undefined;
+/** `load` runs when a chain with one of {@link SUBSTITUTE_FONTS} is first used. */
+export function setSubstituteFontLoader(load: (family: string) => void): void {
+  onSubstituteFont = load;
+  RESOLVE_CACHE.clear();
+}
+
+/** The open face with the widths of `family`, for hosts that embed files. */
+export function metricTwin(family: string): string | undefined {
+  const chain = fontFamilyCandidates(family);
+  return ['Carlito', 'Caladea'].find((twin) => chain.includes(twin));
+}
+
+/** A Korean face by name: these ship under names in Hangul, or `HY…`. */
+const KOREAN_NAME = /[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]|^HY[A-Z]/;
+const KOREAN_SERIF_NAME = /명조|바탕|궁서|batang|myeong|gungsuh/i;
+
+export function isKoreanFaceName(family: string): boolean {
+  return KOREAN_NAME.test(family);
+}
+
+/** Korean faces of Windows and Hancom under their English names. */
+const EM_WIDE_NAME = /^(?:(?:batang|gulim|dotum|gungsuh)(?:che)?|malgun gothic|(?:hcr|haansoft) (?:batang|dotum))$/i;
+const NARROW_NAME = /나눔|nanum/i;
+
+/**
+ * How wide Hangul is in a Korean face: `'em'` for those of Windows, Hanyang
+ * and Hancom, `'own'` for a narrower one that is painted as itself.
+ * `undefined` for any other face, and for one whose width is not known here.
+ */
+export function hangulWidth(family: string | undefined): 'em' | 'own' | undefined {
+  if (!family) return undefined;
+  if (NARROW_NAME.test(family)) return FONT_MAP_INDEX.has(family.toLowerCase()) ? 'own' : undefined;
+  return EM_WIDE_NAME.test(family) || isKoreanFaceName(family) ? 'em' : undefined;
+}
+
+/** Whether `family` is painted from a serif chain. */
+export function isSerifFamily(family: string): boolean {
+  if (SERIF_FONTS_INDEX.has(family.toLowerCase())) return true;
+  const name = (FONT_MAP_INDEX.has(family.toLowerCase()) ? family : stripTypefaceSuffixes(family)).toLowerCase();
+  return SERIF_FONTS_INDEX.has(name)
+    || (!FONT_MAP_INDEX.has(name) && isKoreanFaceName(family) && KOREAN_SERIF_NAME.test(family));
+}
+
 const SERIF_FONTS = new Set([
-  '바탕', 'Batang',
+  '바탕', 'Batang', '바탕체', 'BatangChe', '궁서', 'Gungsuh', '궁서체', 'GungsuhChe',
+  '함초롬바탕', 'HCR Batang', 'NanumMyeongjo',
   'Noto Serif KR',
   'Nanum Myeongjo', 'Gowun Batang',
-  'Times New Roman', 'Georgia', 'Cambria',
+  'Times New Roman', 'Times', 'Georgia', 'Cambria',
 ]);
 
 const MONOSPACE_FONTS = new Set(['Courier New', 'Courier', 'Consolas']);
@@ -280,7 +355,7 @@ export function resolveFontFamily(family: string): string {
   const lookupKey = (mapped?.canonical ?? family).toLowerCase();
   const generic: 'sans-serif' | 'serif' | 'monospace' = MONOSPACE_FONTS_INDEX.has(lookupKey)
     ? 'monospace'
-    : SERIF_FONTS_INDEX.has(lookupKey)
+    : isSerifFamily(mapped?.canonical ?? family)
       ? 'serif'
       : 'sans-serif';
 
@@ -298,11 +373,13 @@ export function resolveFontFamily(family: string): string {
         ? `'${escapeFontFamily(family)}', ${mapped.stack}`
         : mapped.stack;
   } else {
-    base = `'${escapeFontFamily(family)}', ${generic}`;
+    const korean = isKoreanFaceName(family) && generic === 'sans-serif' ? "'Gothic A1', 'Noto Sans KR', " : '';
+    base = `'${escapeFontFamily(family)}', ${korean}${generic}`;
   }
 
   const result = generic === 'monospace' ? base : injectKoreanFallback(base, generic);
   RESOLVE_CACHE.set(family, result);
+  for (const name of SUBSTITUTE_FONTS) if (result.includes(`'${name}'`)) onSubstituteFont?.(name);
   return result;
 }
 

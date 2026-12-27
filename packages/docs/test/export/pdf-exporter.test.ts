@@ -220,6 +220,20 @@ describe('PdfExporter (header/footer/page-number)', () => {
     expect(page.map((t) => t.text).sort()).toEqual(['1', 'body', 'cell']);
   });
 
+  it('paints the first and even pages with their own header and footer', async () => {
+    const region = (text: string, count = 1) => ({ blocks: Array.from({ length: count }, () => para(text)), marginFromEdge: 48 });
+    const pages = await drawn({
+      blocks: Array.from({ length: 150 }, () => para('body')),
+      header: region('usual'), firstHeader: region('first', 8), evenHeader: { blocks: [], marginFromEdge: 48 },
+      footer: region('foot'), evenFooter: region('even'),
+    });
+    const words = pages.map((page) => [...new Set(page.map((t) => t.text))].sort());
+    expect(words.slice(0, 3)).toEqual([['body', 'first', 'foot'], ['body', 'even'], ['body', 'foot', 'usual']]);
+    const top = (page: number) => pages[page].find((t) => t.text === 'body')!.y;
+    expect(top(0)).toBeLessThan(top(1));
+    expect(top(1)).toBe(top(2));
+  });
+
   it('starts the body below a header taller than the margin', async () => {
     const header = { blocks: Array.from({ length: 6 }, () => para('head')), marginFromEdge: 48 };
     const [page] = await drawn({ blocks: [para('body')], header });

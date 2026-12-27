@@ -226,7 +226,7 @@ function resolveFontKey(
   if (!needsCustomFont && embeddable?.has(family)) {
     return customFontKey(family, !!style.bold);     // custom:<family>:regular|bold
   }
-  const isSerif = SERIF_FONTS.has(family);
+  const isSerif = isSerifFamily(family);
   if (needsCustomFont) {
     return isSerif
       ? (style.bold ? 'kr-serif-bold' : 'kr-serif-regular')
@@ -344,7 +344,8 @@ as PNG.
 
 Coordinates and dimensions come straight from the `LayoutRun` produced by
 `paginateLayout`, so image scaling and aspect ratios match the Canvas
-output exactly.
+output exactly. pdf-lib draws whole pictures only, so a cropped one is drawn
+larger and clipped to its box.
 
 ### Hyperlinks
 
