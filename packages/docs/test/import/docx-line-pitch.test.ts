@@ -26,6 +26,29 @@ describe('DOCX import: lines of the named font', () => {
   });
 });
 
+describe('DOCX import: spaces', () => {
+  const text = (words: string, pPr = '') => `<w:p><w:pPr>${pPr}</w:pPr><w:r><w:t>${words}</w:t></w:r></w:p>`;
+  const BALANCE = '<w:balanceSingleByteDoubleByteWidth/>';
+  const mode = (n: number) => `<w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="${n}"/>`;
+
+  it('are half an em between Hangul where the file balances them', async () => {
+    const body = text('가 나') + text('a b');
+    const [korean, latin] = await load(body, '', BALANCE);
+    expect(korean.style.halfEmSpaces).toBe(true);
+    expect(latin.style).not.toHaveProperty('halfEmSpaces');
+    expect((await load(body, '', ''))[0].style).not.toHaveProperty('halfEmSpaces');
+  });
+
+  it('shrink in justified text since Word 2013, unless it breaks inside Korean words', async () => {
+    const both = '<w:jc w:val="both"/>';
+    const body = text('a b', both) + text('a b') + text('가 나', `<w:wordWrap w:val="0"/>${both}`);
+    const flags = (blocks: Awaited<ReturnType<typeof load>>) => blocks.map((b) => b.style.shrinkSpaces);
+    expect(flags(await load(body, '', mode(15)))).toEqual([true, undefined, undefined]);
+    expect(flags(await load(body, '', mode(14)))).toEqual([undefined, undefined, undefined]);
+    expect(flags(await load(body, '', ''))).toEqual([undefined, undefined, undefined]);
+  });
+});
+
 describe('DOCX import: document grid', () => {
   it('gives each line whole steps of the pitch, times the line spacing', async () => {
     const [single, half, tall] = await load(

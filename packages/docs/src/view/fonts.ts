@@ -103,6 +103,21 @@ export function isKoreanFaceName(family: string): boolean {
   return KOREAN_NAME.test(family);
 }
 
+/** Korean faces of Windows and Hancom under their English names. */
+const EM_WIDE_NAME = /^(?:(?:batang|gulim|dotum|gungsuh)(?:che)?|malgun gothic|(?:hcr|haansoft) (?:batang|dotum))$/i;
+const NARROW_NAME = /나눔|nanum/i;
+
+/**
+ * How wide Hangul is in a Korean face: `'em'` for those of Windows, Hanyang
+ * and Hancom, `'own'` for a narrower one that is painted as itself.
+ * `undefined` for any other face, and for one whose width is not known here.
+ */
+export function hangulWidth(family: string | undefined): 'em' | 'own' | undefined {
+  if (!family) return undefined;
+  if (NARROW_NAME.test(family)) return FONT_MAP_INDEX.has(family.toLowerCase()) ? 'own' : undefined;
+  return EM_WIDE_NAME.test(family) || isKoreanFaceName(family) ? 'em' : undefined;
+}
+
 /** Whether `family` is painted from a serif chain. */
 export function isSerifFamily(family: string): boolean {
   if (SERIF_FONTS_INDEX.has(family.toLowerCase())) return true;

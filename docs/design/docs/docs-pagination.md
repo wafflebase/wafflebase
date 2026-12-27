@@ -174,7 +174,8 @@ a phone". Otherwise:
 3. Walk all lines across all blocks sequentially:
    - Apply block `marginTop` before first line of a block (skip if at page top).
    - If `currentY + line.height > contentHeight`, start a new page and reset
-     `currentY = 0`. `BlockStyle.widowControl`, `keepLines` and `keepNext` move
+     `currentY = 0`. With `BlockStyle.spacingOverflow` only the text of the line
+     has to fit, not the space its line height puts below. `widowControl`, `keepLines` and `keepNext` move
      this break up so that lines kept together share a page. Only the DOCX
      import sets them; without them a page may end after any line.
    - A block with `pageTop` and `pageBottom` gives the page it starts, or else

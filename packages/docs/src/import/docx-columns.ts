@@ -8,7 +8,7 @@ import type { Block } from '../model/types.js';
 import { MAX_TABLE_NESTING_DEPTH } from '../model/table-nesting.js';
 import { estimateHeight } from './docx-estimate.js';
 import type { DocxFloats } from './docx-floating.js';
-import { layoutRow, nestTables } from './docx-nested-tables.js';
+import { layoutRow, nesting, nestTables } from './docx-nested-tables.js';
 import { isColumnBreak, pageBreakBlock } from './docx-page-breaks.js';
 import { childElements, childNamed, childVal, intOr, isOn, W, wAttr } from './docx-xml.js';
 import { emusToPx, twipsToPx } from './units.js';
@@ -267,17 +267,6 @@ export function flattened(blocks: Block[], section: DocxSection | undefined): Bl
   // With one column, the next one is on the next page.
   if (!section?.columns) return blocks.map((block) => (isColumnBreak(block) ? pageBreakBlock() : block));
   return blocks.filter((block) => !isColumnBreak(block));
-}
-
-function nesting(blocks: Block[]): number {
-  // Not by spreading: a section has more blocks than a call takes arguments.
-  let deepest = 0;
-  for (const { tableData } of blocks) {
-    for (const row of tableData?.rows ?? []) {
-      for (const cell of row.cells) deepest = Math.max(deepest, 1 + nesting(cell.blocks));
-    }
-  }
-  return deepest;
 }
 
 const isBlank = (block: Block) => !block.tableData && block.inlines.every((inline) => inline.text.trim() === '');

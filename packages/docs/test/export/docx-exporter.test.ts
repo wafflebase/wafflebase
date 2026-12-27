@@ -41,6 +41,22 @@ describe('DocxExporter', () => {
     expect(reimported.blocks[0].inlines[0].text).toBe('Hello World');
   });
 
+  it('writes the spacing of a Word document back to its settings', async () => {
+    const block = (style: object, text = '가 나') =>
+      ({ id: generateBlockId(), type: 'paragraph' as const, inlines: [{ text, style: {} }], style: { ...DEFAULT_BLOCK_STYLE, ...style } });
+    const flags = async (blocks: Document['blocks']) => {
+      const zip = await JSZip.loadAsync(await (await DocxExporter.export({ blocks })).arrayBuffer());
+      const again = await DocxImporter.import(await zip.generateAsync({ type: 'arraybuffer' }));
+      return { settings: zip.file('word/settings.xml'), styles: again.blocks.map(({ style: s }) => [s.halfEmSpaces, s.shrinkSpaces]) };
+    };
+    const word = await flags([block({ halfEmSpaces: true, shrinkSpaces: true, alignment: 'justify' })]);
+    expect(word.styles).toEqual([[true, true]]);
+    const table = createTableBlock(1, 1);
+    table.tableData!.rows[0].cells[0].blocks = [block({ halfEmSpaces: true })];
+    expect((await flags([table])).settings).not.toBeNull();
+    expect((await flags([block({})])).settings).toBeNull();
+  });
+
   it('should export styled text', async () => {
     const doc: Document = {
       blocks: [{

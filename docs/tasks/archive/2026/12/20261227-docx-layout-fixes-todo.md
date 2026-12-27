@@ -29,22 +29,33 @@ files are visibly broken, 9 of them outside those 37.
 - [x] Found while going through what still differed: top and bottom margins of
       a section, empty paragraphs that only end one, place of floating tables
 
+## Third round, in the same PR
+
+- [x] Paragraphs beside floating tables, empty lines beside boxes
+- [x] Width of Korean lines, half-em spaces, spaces that shrink
+- [x] Space of a multiple line height at the foot of a page, hidden table rows
+
 ## Result
 
-77 of 89 files match Word's page count, up from 52; the page counts are off by
-12 pages in total, down from 48. The other 12, each off by one page:
+82 of 89 files match Word's page count, up from 52; the page counts are off by
+8 pages in total, down from 48. The other 7:
 
-- Text beside a floating table or text box has no place in the model:
-  ko-101122b84aba (one page longer than before this work), en-000cf39c346c
-- Word stored counts that the fonts named in the file do not give. The likely
-  reason is a machine without them, which the file cannot tell:
-  ko-0b3e5fee96f9, ko-076e43a2a9a9
-- A page is over- or underfull by one to three lines, cause not found:
-  en-000308bc296a, en-000407cd6c79, en-000c2f182dad, ko-0b6dafc666a8,
-  ko-036150fbc3d8, ko-0f54a0dfe924, ko-107500a82f34, en-0008ea8f8d8e
+- ko-0d2d4ec5d28d (7, Word 9): two of the page breaks Word stored are inside
+  hidden text, so it counted with that text showing. Not comparable.
+- en-000cf39c346c (2, Word 1): a text box over the bottom margin. The model has
+  no floating text.
+- ko-076e43a2a9a9 (2, Word 1): fits one page only with Korean lines of 1.34 em;
+  the font it names has 1.73. A machine without the font would explain it.
+- ko-0b6dafc666a8 (1, Word 2) and ko-0b3e5fee96f9 (3, Word 4): Word's breaks
+  need taller lines than the fonts they name. Also not told by the file.
+- ko-036150fbc3d8 (6, Word 5): 11 px over on page 3. Leaving out the space after
+  the footer's last paragraph fixes it, but no other file supports that rule.
+- ko-0f54a0dfe924 (16, Word 17): lines with Latin letters hold a little more
+  than in Word. The Latin widths of its font are not known here.
 
 ## Left for later
 
-- Text that runs beside tables, pictures and boxes
+- Floating text; text that runs on below the table or picture beside it
+- Trailing spaces split over two runs can start a line, in every document
 - A first page of its own for later sections; pages of different sizes
 - `w:tblCellSpacing`, bar tabs

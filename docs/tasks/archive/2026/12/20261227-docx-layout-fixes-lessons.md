@@ -30,6 +30,10 @@
 - **Ask where Word broke the page.** `w:lastRenderedPageBreak` in the files
   that differed showed at once that a section break's own paragraph takes no
   page, where page counts and pictures had not.
+- **A match can be two errors that cancel.** A minimum of a quarter inch for
+  empty lines beside a box made one more file match, with a wrong first page.
+  Two agents disagreed on it; adding up the page against both stored breaks
+  settled it. Judge a rule by where pages break, not by how many there are.
 
 ## Self-review
 
@@ -46,3 +50,4 @@
   was also charged for diagrams that were never drawn. One minor finding was
   wrong: the preview paints a color object's `alpha` opaque, as the editor and
   the PDF do.
+- The third round of work came after that and has had no review round.

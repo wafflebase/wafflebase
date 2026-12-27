@@ -209,9 +209,20 @@ the font the file names, whichever face paints it.
   a font's substitute changed (Cambria, Calibri).
 - **Width** comes from the closest face we can serve. Carlito and Caladea have
   exactly the widths of Calibri and Cambria. Windows Korean syllables are 1 em
-  wide; Gothic A1 (0.961) and Noto Serif KR (0.966) come closest, so such lines
-  still hold about 4 % more text than in Word. Fixed-pitch 굴림체 and 돋움체 match
-  Nanum Gothic Coding.
+  wide; Gothic A1 (0.961) and Noto Serif KR (0.966) come closest. Layout gives
+  what they lack to the spaces of the paragraph (`view/word-widths.ts`), at most
+  0.4 em each: painters have no spacing for Hangul alone. It measures the face
+  that is painted, so nothing is added where the reader has the font.
+  Fixed-pitch 굴림체 and 돋움체 match Nanum Gothic Coding.
+- **Spaces** follow two settings of the file. With
+  `w:balanceSingleByteDoubleByteWidth` a single space between Hangul is half an
+  em (`halfEmSpaces`). From compatibility mode 15 a justified line takes one more
+  word if its spaces shrink by at most 20 % and by less than they would grow
+  without it (`shrinkSpaces`). Text that breaks inside Korean words
+  (`w:wordWrap` off) does not shrink. Export writes both settings back when a
+  paragraph has them.
+- Not done: `w:autoSpaceDE` and `w:autoSpaceDN`, the quarter em between Hangul
+  and Latin letters or digits.
 - Faces that only stand in for others (`SUBSTITUTE_FONTS`) load when a document
   first uses them (`setSubstituteFontLoader`). PDF export embeds the twin
   (`metricTwin`), or falls back to Helvetica or Times as before.
@@ -369,6 +380,11 @@ inherited values as if they were direct.
 - `w:lineRule="atLeast"` is `minLineHeightPt`: each line is single-spaced but
   never shorter than that. `lineHeight` keeps an approximate multiple for
   clients that do not know the field, and for slides and boards.
+- A line fits on a page where its text does: Word lets the space that a multiple
+  line height puts below go into the bottom margin. Import marks paragraphs with
+  more than single spacing (`spacingOverflow`); stored documents keep their page
+  breaks. The page breaks Word stored in double-spaced files show it. `exact`,
+  `atLeast` and the document grid are left out: no file tells.
 - Between two paragraphs Word leaves the larger of the space after and the
   space before, unless `w:doNotUseHTMLParagraphAutoSpacing` is set; the layout
   adds them up, so the import drops the smaller. Automatic spacing
@@ -441,7 +457,9 @@ into a `page-break` block, splitting the paragraph around it; what follows is
 the same paragraph going on, so it takes no space before, first-line indent or
 list label. `w:pageBreakBefore` and a section break also start a page, unless
 the next section is `continuous` or `nextColumn`. In a table cell, header or
-footer, where the model holds no page break, it stays a line break. An empty
+footer, where the model holds no page break, it stays a line break. A paragraph
+with only a page background (a picture behind the text over half the page or
+more) starts a page where Word stored one (`w:lastRenderedPageBreak`). An empty
 paragraph that only ends its section is left out, since the break stands for
 it: on a full page it would take one of its own.
 
@@ -526,13 +544,23 @@ picture beside a text box of its paragraph does not float: the box goes into
 the text, and needs a column of its own to stay clear of it.
 
 `DocxFloats` places the floating tables, the other pictures and the text boxes
-of the body, a header or a footer once its blocks are converted. It estimates paragraph heights and line widths
-to find the paragraph an object is drawn at. A picture or box with free room
-beside that text shares a borderless one-row table with it; otherwise it goes
-on a line of its own, aligned or indented to its place. Objects drawn over the
-text (`wrapNone`) take the room of the blank paragraphs they cover. Nothing
-moves across a page or section break, past a table, or when its place is not
-clear, and table cells are left alone.
+of the body, a header or a footer once its blocks are converted. It estimates
+paragraph heights (from the font's line) and line widths (without the spaces at
+the end, unless underlined) to find the paragraph an object is drawn at. A
+picture or box with free room beside that text shares a borderless one-row table
+with it; otherwise it goes on a line of its own, aligned or indented to its
+place. Objects drawn over the text (`wrapNone`) take the room of the blank
+paragraphs they cover. Those that only blank ones wrap around, with half an inch
+free, replace as many of them as they are tall here: in Word the lines go on
+beside them, and the text below stays where it was. Text beside a `wrapNone`
+object keeps its right edge in the column (a negative `marginRight` in its
+cell), since Word does not narrow it: spaces and tabs at its end do not wrap.
+Paragraphs that start beside a floating table (`w:tblpPr`) go into such a row
+with it when an inch is left for them; blank ones alone beside it are dropped,
+from half an inch on. A box over the page margin, with no blank paragraph under
+it, still takes room of its own: the model has no floating text. Nothing moves
+across a page or section break, past a table, or when its place is not clear,
+and table cells are left alone.
 
 `import/docx-shapes.ts` draws a diagram as one picture: three or more shapes
 anchored to a paragraph with no text of its own, at least two of them without
@@ -588,6 +616,7 @@ not know, a picture or a table in the diagram leaves the paragraph as it was.
 |----------------|------------------|
 | `<w:tblGrid><w:gridCol w:w="N"/>` | `columnWidths` (shares of the text width of the last section) |
 | `<w:jc>`, `<w:tblInd>`, `<w:tblpPr>` (across the page) | the table block's `marginLeft`; before Word 2013 mode the first cell's text, not the edge, lines up |
+| `<w:hidden/>` in `<w:trPr>` | the row is left out, unless it is in a vertical merge, holds text that is not hidden, or no other row is left |
 | `<w:gridSpan w:val="2"/>` | `colSpan: 2` |
 | `<w:vMerge w:val="restart"/>` | `rowSpan` (count consecutive vMerge cells) |
 | `<w:vMerge/>` (continue) | `colSpan: 0` (covered cell) |

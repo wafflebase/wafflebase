@@ -176,9 +176,21 @@ export interface BlockStyle {
    * Lines are as high as in the font the text names, though another face may
    * be painted for it. Only the DOCX import writes it. Without it lines take
    * the height stored documents were laid out with; HWP imports solved their
-   * `lineHeight` for that one.
+   * `lineHeight` for that one. Korean lines are also as wide as in that font
+   * (`view/word-widths.ts`).
    */
   namedFontLines?: boolean;
+  /**
+   * A space between Hangul is half an em wide whatever the font: Word's
+   * `w:balanceSingleByteDoubleByteWidth`. Only the DOCX import writes it.
+   */
+  halfEmSpaces?: boolean;
+  /**
+   * A justified line may squeeze its spaces to hold one more word, as Word does
+   * since 2013. Only the DOCX import writes it, and not with `breakCjk`: Word
+   * then breaks a Korean word instead.
+   */
+  shrinkSpaces?: boolean;
   marginTop: number;
   marginBottom: number;
   textIndent: number;
@@ -204,6 +216,12 @@ export interface BlockStyle {
    * PowerPoint has it.
    */
   wordTabs?: boolean;
+  /**
+   * The space that `lineHeight` puts under a line may go over the end of the
+   * page: a line fits where its text does, as in Word. Only the DOCX import
+   * writes it, so that stored documents keep their page breaks.
+   */
+  spacingOverflow?: boolean;
   /** At least two lines of the paragraph stay together at either end of a page. */
   widowControl?: boolean;
   /** The paragraph stays on the page of what follows it. */

@@ -121,6 +121,18 @@ export function sectionEndedBy(pEl: Element): Element | null {
   return childNamed(childNamed(pEl, 'pPr'), 'sectPr');
 }
 
+/**
+ * Whether Word stored that a page starts with this paragraph, which has only
+ * the background of the page: a picture behind the text over half of it or
+ * more. Where a few pixels of text are missing above, it would show on the
+ * page before.
+ */
+export function startsWithBackground(pEl: Element, { inlines }: Block, page: { width: number; height: number }): boolean {
+  return inlines.every(({ text, style: { image } }) => image || text.trim() === '')
+    && inlines.some(({ style: { image } }) => image?.float?.behind && image.width >= page.width / 2 && image.height >= page.height / 2)
+    && pEl.getElementsByTagNameNS(W, 'lastRenderedPageBreak').length > 0;
+}
+
 /** Whether a paragraph shows nothing at all, a list label or a drawing beside the text included. */
 export function isBlank(pEl: Element, { type, inlines }: Block): boolean {
   return type === 'paragraph' && inlines.every(({ text }) => text === '')

@@ -8,12 +8,13 @@
  * the paragraphs around it are; where either says too little, the object stays
  * at its anchor.
  */
-import { layoutRow, nestTables } from './docx-nested-tables.js';
+import { layoutRow, nesting, nestTables } from './docx-nested-tables.js';
 import {
   DEFAULT_BLOCK_STYLE, createBlock, getEffectiveDimensions, resolvePageSetup,
   type Block, type BlockStyle, type ImageData, type ImageFloat, type Inline, type PageSetup,
 } from '../model/types.js';
 import { normalizeFloat } from '../model/image-float.js';
+import { MAX_TABLE_NESTING_DEPTH } from '../model/table-nesting.js';
 import { LINE_EM, emPx, estimateBlocks, estimateHeight, inLineImage, lineSpans } from './docx-estimate.js';
 import { sectionEndedBy } from './docx-page-breaks.js';
 import { childElements, childNamed, intOr, own, wAttr, W } from './docx-xml.js';
@@ -26,6 +27,10 @@ const MAX_REACH = 300;
 const MAX_BESIDE = 50;
 /** Word sets text beside an object only where an inch is left for it. */
 const MIN_BESIDE = 96;
+/** Most of a line, by which the text beside a table may start above it. */
+const MAX_GAP = 24;
+/** An empty line stands in less: a file shows it in 0.54 inch. */
+const MIN_BLANK_BESIDE = 48;
 
 /** The column a stretch of the body is laid out in, in px. */
 interface Area {
@@ -398,22 +403,80 @@ export class DocxFloats {
       const offset = twipsToPx(intOr(wAttr(tblpPr, 'tblpY'), 0));
       const from = wAttr(tblpPr, 'vertAnchor') ?? 'margin';
       const start = from === 'text' ? 0 : this.topOnPage(blocks, i);
-      if (!(offset > 0) || start === undefined) continue;
+      if (start === undefined) continue;
       const above = offset + (from === 'margin' ? area.top : 0) - start;
       let end = i + 1;
       let height = 0;
-      while (end - i <= MAX_REACH && isParagraph(blocks[end]) && this.areaOf.get(blocks[end]) === area) {
-        height += estimateHeight(blocks[end], area.width);
-        if (height > above + 1) break;
+      while (offset > 0 && end - i <= MAX_REACH && isParagraph(blocks[end]) && this.areaOf.get(blocks[end]) === area) {
+        const next = height + estimateHeight(blocks[end], area.width);
+        if (next > above + 1) break;
+        height = next;
         end++;
       }
-      if (end === i + 1) continue;
-      const [table] = blocks.splice(i, 1);
-      blocks.splice(end - 1, 0, table);
+      const moves = end > i + 1;
+      if (moves) {
+        const [table] = blocks.splice(i, 1);
+        blocks.splice(end - 1, 0, table);
+        i = end - 1;
+      }
+      this.fillBeside(blocks, i, above - height, tblpPr);
       // The caret needs a place after the last table.
-      if (end === blocks.length) blocks.push(createBlock());
-      i = end - 1;
+      if (moves && i === blocks.length - 1) blocks.push(createBlock());
     }
+  }
+
+  /**
+   * Give the paragraphs after the table at `index` their place next to it,
+   * where Word leaves room for them. `gap` is how far below the top of the
+   * first one the table was put.
+   */
+  private fillBeside(blocks: Block[], index: number, gap: number, tblpPr: Element): void {
+    const table = blocks[index];
+    const area = this.areaOf.get(table)!;
+    // One that starts further up lies beside text before it, and lower down in the middle of a paragraph.
+    if (gap < -4 || gap > MAX_GAP) return;
+    const x = table.style.marginLeft;
+    const width = table.tableData!.columnWidths.reduce((a, b) => a + b, 0) * area.width;
+    const clearance = (side: string) => Math.max(0, twipsToPx(intOr(wAttr(tblpPr, side), 0)));
+    const left = x - clearance('leftFromText');
+    const right = Math.max(x, 0) + width + clearance('rightFromText');
+    const onLeft = area.width - right >= left;
+    const room = onLeft ? area.width - right : left;
+    if (!(room >= MIN_BLANK_BESIDE)) return;
+
+    const bottom = gap + estimateHeight(table, area.width);
+    const lines: { block: Block; style: BlockStyle }[] = [];
+    let texts = 0;
+    let top = 0;
+    for (let i = index + 1; i - index <= MAX_REACH; i++) {
+      const block = blocks[i];
+      if (!isParagraph(block) || this.areaOf.get(block) !== area || this.floatsFrom(block) || holdsFloats(block)) break;
+      const blank = isBlank(block);
+      if (!blank && room < MIN_BESIDE) break;
+      const style = onLeft ? outdented(block.style, right)
+        : { ...block.style, marginRight: Math.max(0, (block.style.marginRight ?? 0) - (area.width - left)) };
+      const height = estimateHeight({ ...block, style }, room);
+      if (top + (blank ? height / 2 : 2) >= bottom) break;
+      if (!blank) texts = lines.length + 1;
+      lines.push({ block, style });
+      top += height;
+    }
+
+    if (texts === 0) {
+      // Empty lines next to the table show nothing; one keeps it apart from another table.
+      const next = blocks[index + 1 + lines.length];
+      const drop = next && next.type !== 'table' ? lines.length : lines.length - 1;
+      if (drop > 0) blocks.splice(index + 1, drop);
+      return;
+    }
+    // Word would let long text run on under the table; a cell cannot. The row may go into a column.
+    if (top > bottom * 1.5 + 40 || bottom > area.height || x + width > area.width + 1 || nesting([table]) + 2 >= MAX_TABLE_NESTING_DEPTH) return;
+    for (const { block, style } of lines) block.style = style;
+    const text = { width: room, blocks: lines.map(({ block }) => block) };
+    if (!onLeft) table.style.marginLeft = x - left;
+    const beside = { width: area.width - room, blocks: [table] };
+    blocks.splice(index, 1 + lines.length, sideBySide(onLeft ? [beside, text] : [text, beside], area.width));
+    if (!blocks[index + 1] || blocks[index + 1].type === 'table') blocks.splice(index + 1, 0, createBlock());
   }
 
   private placeDrawings(blocks: Block[]): void {
@@ -547,8 +610,18 @@ export class DocxFloats {
       // What a box over text belongs to is the paragraph it is anchored in.
       if (boxes && top + (bottom - top) / 2 >= 0 && index <= at && !lines[at].blank) index = at + 1;
       const over = row.every((item) => item.wrap === 'over');
+      // Empty lines go on beside the object. It takes no height of its own in
+      // Word, but does here, so it replaces as many of them as it is tall.
+      const wrapped = row.every((item) => item.wrap === 'beside') && covered.every((l) => l.blank)
+        && widestGap(row, area.width) >= MIN_BLANK_BESIDE;
+      let room = Math.max(...row.map((item) => estimateBlocks(item.blocks, area.width)));
       covered.forEach((l, i) => {
-        if (l.blank && (over ? middle(l) > top : first + i === at && !boxes)) gone.add(first + i);
+        if (!l.blank) return;
+        if (wrapped) {
+          if (room < l.height / 2) return;
+          room -= l.height;
+        } else if (over ? middle(l) <= top : first + i !== at || boxes) return;
+        gone.add(first + i);
       });
       // A picture always took the place of its empty paragraph.
       if (!boxes && lines[at].blank) gone.add(at);
@@ -582,6 +655,17 @@ function rowsOf(items: Item[]): Item[][] {
     else rows.push([item]);
   }
   return rows.map((row) => row.sort((a, b) => a.x - b.x));
+}
+
+/** The widest room that `row`, from left to right, leaves in a column of `width`. */
+function widestGap(row: Item[], width: number): number {
+  let edge = 0;
+  let widest = 0;
+  for (const item of row) {
+    widest = Math.max(widest, item.x - edge);
+    edge = Math.max(edge, item.x + item.width);
+  }
+  return Math.max(widest, width - edge);
 }
 
 /** Push the content of a column down or to the right, as it was drawn. */
@@ -632,16 +716,18 @@ function beside(row: Item[], covered: Line[], top: number, area: Area): { block:
   const clear = stop < 0 ? covered : covered.slice(0, stop);
   const narrowed = clear.map(({ block }) => ({
     ...block,
-    // A right indent counts from the edge of the column, not from the object.
+    // A right indent counts from the edge of the column, not from the object. A
+    // line that does not wrap around that one breaks at its own edge as well:
+    // spaces and tabs at the end run on under the object.
     style: onLeft
       ? outdented(block.style, right)
-      : { ...block.style, marginRight: Math.max(0, (block.style.marginRight ?? 0) - (area.width - left)) },
+      : { ...block.style, marginRight: Math.max(wraps ? 0 : -Infinity, (block.style.marginRight ?? 0) - (area.width - left)) },
   }));
   // Lines that wrap beside the object are more, and leave less text next to it.
   const bottom = Math.max(...row.map((item) => item.y + item.height));
   let at = clear[0]?.top ?? 0;
   let count = 0;
-  for (; count < clear.length && at + 2 < bottom; count++) at += estimateHeight(narrowed[count], room);
+  for (; count < clear.length && at + 2 < bottom; count++) at += estimateHeight(narrowed[count], wraps || onLeft ? room : area.width);
   const lines = clear.slice(0, count);
   if (lines.every((l) => l.blank)) return undefined;
   // Word would let long text run on under the object; a cell cannot.

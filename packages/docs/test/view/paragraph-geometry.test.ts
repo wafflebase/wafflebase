@@ -72,6 +72,26 @@ describe('paragraphs kept together', () => {
     expect(pages([lines(2), ...many]).map((page) => Object.keys(page).length)).toEqual([3, 5]);
   });
 
+  it('lets the space under the last line go over the end where the paragraph says so', () => {
+    // Lines of 30 px each, about half of it space: 90 px, then text that ends within the 100.
+    const spaced = (n: number, style = {}) => {
+      const block = lines(n, { lineHeightPt: 0, lineHeight: 2, authoredLineHeight: true, ...style });
+      block.inlines[0].style = { fontSize: 9.75 };
+      return block;
+    };
+    const on = { spacingOverflow: true };
+    const [first] = lay([spaced(1)]).blocks[0].lines;
+    expect(3 * first.height).toBeLessThan(100);
+    expect(3 * first.height + first.textHeight!).toBeGreaterThan(100);
+    const pitch = { ...setup, paperSize: { ...setup.paperSize, height: 3 * first.height + first.textHeight! + 1 } };
+    const split = (blocks: Block[]) => paginateLayout(lay(blocks), pitch).pages.map((page) => page.lines.length);
+    expect(split([spaced(5)])).toEqual([3, 2]);
+    expect(split([spaced(5, on)])).toEqual([4, 1]);
+    // Also where lines are kept together, and never the least height a line is given.
+    expect(split([spaced(2), spaced(2, { ...on, keepLines: true })])).toEqual([4]);
+    expect(split([spaced(5, { ...on, minLineHeightPt: first.height * 0.75 })])).toEqual([3, 2]);
+  });
+
   it('takes the end of a long paragraph along with the next one', () => {
     const next = { keepNext: true };
     expect(pages([lines(1), lines(4, next), lines(1)])).toEqual([{ 0: 1, 1: 3 }, { 1: 1, 2: 1 }]);
@@ -121,7 +141,7 @@ describe('paragraphs kept together', () => {
 });
 
 describe('storing them', () => {
-  const style = { marginRight: -12, breakCjk: true, widowControl: true, keepNext: true, keepLines: true };
+  const style = { marginRight: -12, breakCjk: true, spacingOverflow: true, widowControl: true, keepNext: true, keepLines: true };
 
   it('survives the tree attributes, the clipboard and DOCX', () => {
     const block = para('a', style);

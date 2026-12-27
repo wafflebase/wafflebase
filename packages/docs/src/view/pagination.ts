@@ -96,13 +96,19 @@ const MAX_KEPT_LINES = 3;
 /** Most paragraphs a `keepNext` chain is followed for: it is walked once per block of it. */
 const MAX_KEPT_BLOCKS = 200;
 
+/** What of a line has to be on the page; see `BlockStyle.spacingOverflow`. */
+function fitHeight({ style }: LayoutBlock['block'], { height, textHeight = height }: LayoutLine): number {
+  const spaced = style.spacingOverflow && !((style.lineHeightPt ?? 0) > 0 || (style.minLineHeightPt ?? 0) > 0);
+  return spaced ? Math.min(height, textHeight) : height;
+}
+
 /** Least height of a block's start: what of it a page may not end within. */
 function startHeight(lb: LayoutBlock): number {
   const { block, lines, layoutTable } = lb;
   if (layoutTable) return layoutTable.rowHeights.length > 0 ? rowsKeptHeight(lb, 0, () => 0) : 0;
   let count = 1;
   while (count < lines.length && !canSplitAfter(block, count, lines.length)) count++;
-  return lines.slice(0, count).reduce((sum, line) => sum + line.height, 0);
+  return lines.slice(0, count).reduce((sum, line, i) => sum + (i < count - 1 ? line.height : fitHeight(block, line)), 0);
 }
 
 /**
@@ -384,7 +390,7 @@ export function paginateLayout(
         // no content of its own, so it never opens a page: that one would
         // hold nothing but the marker.
         if (
-          currentY + line.height > contentHeight && !isPageTop
+          currentY + fitHeight(block, line) > contentHeight && !isPageTop
           && block.type !== 'page-break'
         ) {
           // Take along the lines this one may not be parted from. The first

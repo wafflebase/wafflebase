@@ -85,6 +85,59 @@ describe('DOCX import: floating tables', () => {
   });
 });
 
+describe('DOCX import: text beside floating tables', () => {
+  // A row for each 20 px line of text beside it.
+  const narrow = (width: number, rows: number, tblpPr: string) =>
+    `<w:tbl><w:tblPr>${tblpPr && `<w:tblpPr w:leftFromText="150" w:rightFromText="150" ${tblpPr}/>`}<w:tblW w:w="${width}" w:type="dxa"/></w:tblPr>`
+    + `<w:tblGrid><w:gridCol w:w="${width}"/></w:tblGrid>${`<w:tr><w:tc>${p(t('T'))}</w:tc></w:tr>`.repeat(rows)}</w:tbl>`;
+  const TEXT = 'w:vertAnchor="text" w:horzAnchor="margin" w:tblpY="30"';
+  const lines = (...names: string[]) => names.map((name) => p(name && t(name))).join('');
+  const T3 = [['T'], ['T'], ['T']].map((cell) => [cell]);
+
+  it('sets the paragraphs Word draws next to a table there, as far down as it goes', async () => {
+    const [row, after] = await load(narrow(1500, 3, TEXT) + lines('a', '', 'b', 'c', 'after'));
+    // The table ends 62 px down, two into the fourth line.
+    expect(show(row)).toEqual([[[T3], ['a', '', 'b']]]);
+    expect(show(after)).toBe('c');
+    const { columnWidths, rows } = row.tableData!;
+    // 100 px of table, and 10 to the text.
+    expect(columnWidths[0] * 624).toBeCloseTo(110);
+    expect(rows[0].cells[0].blocks[0].tableData!.columnWidths[0] * 110).toBeCloseTo(100);
+  });
+
+  it('does so left of a table on the right', async () => {
+    const [row] = await load(narrow(1500, 2, `${TEXT} w:tblpXSpec="right"`) + lines('a', 'b', 'c'));
+    expect(show(row)).toEqual([[['a', 'b'], [T3.slice(1)]]]);
+    const { columnWidths, rows } = row.tableData!;
+    expect(columnWidths[0] * 624).toBeCloseTo(514);
+    const table = rows[0].cells[1].blocks[0];
+    expect(table.style.marginLeft).toBeCloseTo(10);
+    expect(table.tableData!.columnWidths[0] * 110).toBeCloseTo(100);
+  });
+
+  it('drops the empty lines next to a table, which also stand in a narrow gap', async () => {
+    expect(await outline(narrow(8000, 3, TEXT) + lines('', '', '', '', 'after'))).toEqual([T3, '', 'after']);
+    // No text goes into it, and none into less than three quarters of an inch.
+    expect(await outline(narrow(8000, 3, TEXT) + lines('', 'a'))).toEqual([T3, 'a']);
+    expect(await outline(narrow(8500, 3, TEXT) + lines('', '', 'a'))).toEqual([T3, '', '', 'a']);
+    // One stays between two tables, and at the end.
+    expect(await outline(narrow(8000, 3, TEXT) + lines('', '') + table('X'))).toEqual([T3, '', boxed('X')]);
+    expect(await outline(narrow(8000, 3, TEXT) + lines('', ''))).toEqual([T3, '']);
+  });
+
+  it('keeps a table and the text apart where a cell cannot stand for the wrapping', async () => {
+    const stacked = async (body: string) => expect((await outline(body))[0]).toEqual(T3);
+    await stacked(narrow(1500, 3, '') + lines('a', 'b'));
+    await stacked(narrow(1500, 3, 'w:vertAnchor="text" w:tblpY="-900"') + lines('a', 'b'));
+    await stacked(narrow(1500, 3, TEXT) + p(t('long text '.repeat(200))));
+    await stacked(narrow(1500, 3, TEXT) + p(picture({ x: 0, y: 0, w: 50, h: 50 }) + t('a')));
+  });
+
+  it('leaves an empty line where Word needs one after the last table', async () => {
+    expect(await outline(narrow(1500, 3, TEXT) + lines('a'))).toEqual([[[[T3], ['a']]], '']);
+  });
+});
+
 describe('DOCX import: placing floating pictures', () => {
   const INDENT = '<w:ind w:left="3000"/>';
 
@@ -112,6 +165,28 @@ describe('DOCX import: placing floating pictures', () => {
     const at = { x: 100, y: -20, w: 90, h: 40, fromH: 'page', wrap: 'wrapSquare' };
     expect(await outline(p(t('before')) + BLANK + p(picture(at) + t('title'), INDENT)))
       .toEqual(['before', [[['[pic]'], ['', 'title']]], '']);
+  });
+
+  it('lets empty lines stand beside an object that text wraps around', async () => {
+    const at = { x: 0, y: 0, w: 150, h: 55, wrap: 'wrapSquare' };
+    const anchored = (width: number, make = box, more = {}) =>
+      p(make({ ...at, w: width, ...more }, p(t('big')))) + BLANK + BLANK + p(t('after'));
+    // A picture is as tall here as in Word; a box is as tall as its text.
+    expect(await outline(anchored(150))).toEqual(['big', '', '', 'after']);
+    expect(await outline(anchored(150, picture))).toEqual(['[pic]', 'after']);
+    // Too wide, or with text above and below only: they stay under it.
+    expect(await outline(anchored(590))).toEqual(['big', '', '', '', 'after']);
+    expect(await outline(anchored(150, box, { wrap: 'wrapTopAndBottom' }))).toEqual(['big', '', '', '', 'after']);
+    // Those further down stay as well.
+    expect(await outline(anchored(150, box, { h: 25 }))).toEqual(['big', '', '', 'after']);
+  });
+
+  it('breaks lines beside a box they do not wrap around at the edge of the column', async () => {
+    const lines = (wrap?: string) => p(box({ x: 300, y: 0, w: 200, h: 35, wrap }, p(t('box'))) + t('a')) + p(t(`b${' '.repeat(90)}`), '<w:ind w:right="150"/>');
+    const right = async (wrap?: string) =>
+      (await load(lines(wrap)))[0].tableData!.rows[0].cells[0].blocks.map(({ style }) => style.marginRight ?? 0);
+    expect((await right()).map(Math.round)).toEqual([-324, -314]);
+    expect(await right('wrapSquare')).toEqual([0, 0]);
   });
 
   it('measures the right indent of text left of a picture from the column, not from the picture', async () => {
@@ -200,6 +275,19 @@ describe('DOCX import: pictures behind and in front of the text', () => {
     expect(await float(page)).toEqual({ x: -96, y: 0, fromPage: true, behind: true });
     // With nowhere to put it, it must not take a page of its own.
     expect(await outline(p(picture({ ...page, fromV: 'bottomMargin' }) + t('a')))).toEqual(['a']);
+  });
+
+  it('starts a page with a background where Word stored that one begins', async () => {
+    const stored = '<w:r><w:lastRenderedPageBreak/></w:r>';
+    const at = { x: -96, y: -96, w: 816, h: 1056, attrs: 'behindDoc="1"' };
+    expect(await outline(p(t('a')) + p(stored + picture(at)) + p(t('b')))).toEqual(['a', '---', '[pic]', 'b']);
+    const kept = ['a', '[pic]', 'b'];
+    expect(await outline(p(t('a')) + p(picture(at)) + p(t('b')))).toEqual(kept);
+    expect(await outline(p(t('a')) + p(stored + picture({ ...at, h: 300 })) + p(t('b')))).toEqual(kept);
+    expect(await outline(p(t('a')) + p(stored + picture({ ...at, attrs: '' })) + p(t('b')))).toEqual(kept);
+    // Not twice, nor before the first page.
+    expect(await outline(p(stored + picture(at)) + p(t('b')))).toEqual(['[pic]', 'b']);
+    expect(await outline(p('<w:r><w:br w:type="page"/></w:r>') + p(stored + picture(at)) + p(t('b')))).toEqual(['---', '[pic]', 'b']);
   });
 
   it('places one in a cell by what its text says only', async () => {
@@ -293,6 +381,15 @@ describe('DOCX import: cropped pictures', () => {
 });
 
 describe('DOCX import: placing text boxes', () => {
+  it('puts a wrapped box in the place of as many blank lines as it is tall here', async () => {
+    const wide = { x: 50, y: 0, w: 524, h: 80, wrap: 'wrapSquare' };
+    const body = (at: At) => p(box(at, p(t('one')) + p(t('two')))) + BLANK.repeat(5) + p(t('after'));
+    // Two lines of text for two of the six blank ones: 'after' stays the seventh.
+    expect(await outline(body(wide))).toEqual(['one', 'two', '', '', '', '', 'after']);
+    // No line fits beside a box as wide as the text.
+    expect(await outline(body({ ...wide, x: 0, w: 624 }))).toEqual(['one', 'two', '', '', '', '', '', '', 'after']);
+  });
+
   it('puts a box drawn over the empty lines above its anchor in their place', async () => {
     const at = { x: 0, y: -60, w: 600, h: 40 };
     expect(await outline(p(t('head')) + BLANK + BLANK + BLANK + p(box(at, p(t('in'))) + t('below'))))

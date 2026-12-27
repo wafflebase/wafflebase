@@ -1,6 +1,7 @@
 /**
  * Static OOXML boilerplate templates for .docx export.
  */
+import type { BlockStyle } from '../model/types.js';
 
 export const CONTENT_TYPES = (extras: string) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
@@ -85,8 +86,15 @@ export const DOC_RELS = (extras: string) => `<?xml version="1.0" encoding="UTF-8
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
 ${extras}</Relationships>`;
 
-/** `word/settings.xml`. The schema has the tab stop before the even pages. */
-export const SETTINGS = (defaultTabTwips: number | undefined, evenPages: boolean) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+/** How the text of a document that came from Word is spaced; see `BlockStyle`. */
+export type SpacingFlags = Pick<BlockStyle, 'halfEmSpaces' | 'shrinkSpaces'>;
+
+const COMPAT = ({ halfEmSpaces, shrinkSpaces }: SpacingFlags) => (halfEmSpaces || shrinkSpaces ? `<w:compat>${
+  halfEmSpaces ? '<w:balanceSingleByteDoubleByteWidth/>' : ''}${
+  shrinkSpaces ? '<w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/>' : ''}</w:compat>` : '');
+
+/** `word/settings.xml`, in the order of the schema. */
+export const SETTINGS = (defaultTabTwips: number | undefined, evenPages: boolean, spacing: SpacingFlags) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">${
   defaultTabTwips === undefined ? '' : `<w:defaultTabStop w:val="${defaultTabTwips}"/>`}${
-  evenPages ? '<w:evenAndOddHeaders/>' : ''}</w:settings>`;
+  evenPages ? '<w:evenAndOddHeaders/>' : ''}${COMPAT(spacing)}</w:settings>`;

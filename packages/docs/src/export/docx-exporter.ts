@@ -1,6 +1,6 @@
 import { normalizeCrop, type ImageCrop } from '../model/image-crop.js';
 import JSZip from 'jszip';
-import type { Document, Block, ImageData, Inline, TableData, PageSetup, HeaderFooter } from '../model/types.js';
+import type { Document, Block, BlockStyle, ImageData, Inline, TableData, PageSetup, HeaderFooter } from '../model/types.js';
 import { DEFAULT_CELL_STYLE, DEFAULT_HEADER_MARGIN_FROM_EDGE, getEffectiveDimensions, resolvePageSetup } from '../model/types.js';
 import { normalizeCellPadding, normalizeFontSize } from '../model/numeric-attrs.js';
 import { readDefaultTab } from '../model/tab-stops.js';
@@ -183,10 +183,15 @@ export class DocxExporter {
       docRels.push(`  <Relationship Id="${e.rId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="${e.path}"/>`);
     }
     docRels.push(...regionRels);
-    const defaultTab = firstDefaultTab([...doc.blocks, ...regionsOf(doc).flatMap(([, region]) => region.blocks)]);
+    const allBlocks = [...doc.blocks, ...regionsOf(doc).flatMap(([, region]) => region.blocks)];
+    const defaultTab = firstStyle(allBlocks, (style) => readDefaultTab(style.defaultTab));
+    const spacing = {
+      halfEmSpaces: firstStyle(allBlocks, (style) => style.halfEmSpaces || undefined),
+      shrinkSpaces: firstStyle(allBlocks, (style) => style.shrinkSpaces || undefined),
+    };
     const evenPages = hasEvenPageRegions(doc);
-    if (defaultTab !== undefined || evenPages) {
-      zip.file('word/settings.xml', SETTINGS(defaultTab === undefined ? undefined : pxToTwips(defaultTab), evenPages));
+    if (defaultTab !== undefined || evenPages || spacing.halfEmSpaces || spacing.shrinkSpaces) {
+      zip.file('word/settings.xml', SETTINGS(defaultTab === undefined ? undefined : pxToTwips(defaultTab), evenPages, spacing));
       hfContentTypes.push('  <Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/>');
       docRels.push(`  <Relationship Id="${nextDocRId()}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/>`);
     }
@@ -622,11 +627,11 @@ ${rels}
   }
 }
 
-/** The first default tab distance of `blocks`: Word has one for the whole file. */
-function firstDefaultTab(blocks: readonly Block[]): number | undefined {
+/** The first that `read` finds in the styles of `blocks`, for what Word has once for the whole file. */
+function firstStyle<T>(blocks: readonly Block[], read: (style: BlockStyle) => T | undefined): T | undefined {
   for (const { style, tableData } of blocks) {
     const cells = tableData?.rows.flatMap((row) => row.cells.flatMap((cell) => cell.blocks)) ?? [];
-    const found = readDefaultTab(style.defaultTab) ?? firstDefaultTab(cells);
+    const found = read(style) ?? firstStyle(cells, read);
     if (found !== undefined) return found;
   }
   return undefined;

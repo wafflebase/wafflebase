@@ -27,6 +27,7 @@ import { decimalLead, hasRtlText, lineLevels, orderLine } from './bidi-line.js';
 import { centerLines, columnWidth, flowColumns, type FlowedColumns, type TextColumns } from './flow-lines.js';
 import { canBreakBefore } from './line-break.js';
 import { measureDrawnText, type VerticalGlyphs } from './drawn-text.js';
+import { withWordWidths } from './word-widths.js';
 
 const scriptFaces = ({ eaFontFamily: ea, csFontFamily: cs }: ResolvedFont): string =>
   ea || cs ? `|${ea ?? ''}|${cs ?? ''}` : '';
@@ -287,6 +288,8 @@ export interface LayoutLine {
   y: number;
   height: number;
   width: number;
+  /** Wider than its room until alignment squeezes its spaces (`BlockStyle.shrinkSpaces`). */
+  shrunk?: true;
   /**
    * The tallest run font size on this line, in px (see
    * `getLineMaxFontSizePx`). Painters derive a line-common baseline from
@@ -880,7 +883,13 @@ export function layoutBlock(
   vertical?: VerticalGlyphs,
 ): LayoutLine[] {
   // Resolve named-style inline defaults into inlines before measurement
-  const resolved = resolveBlockInlines(block, docStyles, surface);
+  const resolved = withWordWidths(
+    resolveBlockInlines(block, docStyles, surface), block.style,
+    (text, { letterSpacing: _l, wordSpacing: _w, charScale: _c, ...style }) => {
+      const font = resolveInlineFont(style);
+      return cachedMeasureText(measurer, text, font) / font.size;
+    },
+  );
   // Splice in view-local IME composing text for this block, if any, so it
   // reflows like real text without being written to the document model.
   // `composingIndex` is the index of the injected inline within `inlines`;
@@ -916,15 +925,30 @@ export function layoutBlock(
   let lineStartX = marginLeft + textIndent;
   let effectiveWidth = textEnd - marginLeft - textIndent;
 
+  // Width of the spaces on the line, and whether it takes some of it away.
+  let spaceWidth = 0;
+  let shrunk = false;
+  const canShrink = block.style.shrinkSpaces && block.style.alignment === 'justify';
+  /** Whether squeezing the spaces for a word is less of a change than spreading them without it. */
+  const fitsShrunk = (visibleWidth: number) => {
+    if (!canShrink || currentRuns.some((run) => run.tab)) return false;
+    const over = lineWidth + visibleWidth - effectiveWidth;
+    const last = currentRuns[currentRuns.length - 1];
+    const gap = effectiveWidth - (lineWidth - (last ? trailingSpaceWidth({ runs: [last] }) : 0));
+    return over <= gap && over <= spaceWidth * MAX_SPACE_SHRINK;
+  };
+
   const pushLine = () => {
     let width = joinSplitWords(currentRuns, lineStartX, measurer) ?? lineWidth;
     if (ruler) width = settleTabs(currentRuns, lineStartX, effectiveWidth, ruler);
-    lines.push({ runs: currentRuns, y: 0, height: 0, width });
+    lines.push({ runs: currentRuns, y: 0, height: 0, width, ...(shrunk && { shrunk: true as const }) });
   };
 
   const flushLine = () => {
     pushLine();
     currentRuns = [];
+    spaceWidth = 0;
+    shrunk = false;
     lineWidth = 0;
     lineStartX = marginLeft;
     effectiveWidth = textEnd - marginLeft;
@@ -1106,8 +1130,10 @@ export function layoutBlock(
     }
     const visibleWidth = unitWidth - segments[end].trailingWidth;
     if (lineWidth + visibleWidth > effectiveWidth && lineHasContent()) {
-      flushLine();
+      if (fitsShrunk(visibleWidth)) shrunk = true;
+      else flushLine();
     }
+    for (let i = si; i <= end; i++) spaceWidth += segments[i].trailingWidth;
     // A unit wider than a whole line falls back to breaking anywhere.
     const breakAnywhere = visibleWidth > effectiveWidth;
     for (; si < end; si++) pushText(segments[si], breakAnywhere);
@@ -1198,6 +1224,12 @@ export function assignLineHeights(
     blockY += lineHeight;
   }
 }
+
+/**
+ * How much of its spaces a line gives up for one more word. LibreOffice found
+ * this limit for Word 2013 and later (tdf#119908, tdf#158776).
+ */
+const MAX_SPACE_SHRINK = 0.2;
 
 /** Where the baseline sits in a line of exact pitch, as a fraction of it. */
 const EXACT_BASELINE_RATIO = 0.75;
@@ -1662,7 +1694,7 @@ function spacedLength(text: string): number {
 }
 
 /** Width of the whitespace a line ends with, which alignment ignores. */
-function trailingSpaceWidth(line: LayoutLine): number {
+function trailingSpaceWidth(line: Pick<LayoutLine, 'runs'>): number {
   let width = 0;
   for (let i = line.runs.length - 1; i >= 0; i--) {
     const run = line.runs[i];
@@ -1673,6 +1705,20 @@ function trailingSpaceWidth(line: LayoutLine): number {
     if (ink > 0) break;
   }
   return width;
+}
+
+/** Take `over` out of the spaces between a line's words, from each by its width. */
+function squeezeSpaces(line: LayoutLine, over: number): void {
+  const spaces = line.runs.map((run) => trailingSpaceWidth({ runs: [run] }));
+  const lastInk = line.runs.reduce((last, run, i) => (trimmedLength(run.text) > 0 ? i : last), -1);
+  const total = spaces.reduce((sum, width, i) => (i < lastInk ? sum + width : sum), 0);
+  if (over <= 0 || total <= 0) return;
+  let shift = 0;
+  line.runs.forEach((run, i) => {
+    run.x -= shift;
+    if (i < lastInk) shift += (over * spaces[i]) / total;
+  });
+  line.width -= over;
 }
 
 /**
@@ -1689,6 +1735,10 @@ export function applyAlignment(
 
   const textWidth = line.width - trailingSpaceWidth(line);
   if (alignment === 'justify') {
+    if (line.shrunk) {
+      squeezeSpaces(line, textWidth - maxWidth);
+      return;
+    }
     // Don't justify the last line of a block
     if (isLastLine || line.runs.length <= 1) return;
     const extraSpace = maxWidth - textWidth;

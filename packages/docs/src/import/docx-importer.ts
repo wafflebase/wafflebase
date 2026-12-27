@@ -12,7 +12,7 @@ import {
 import { emusToPx, twipsToPx } from './units.js';
 import { DocxNumbering, applyListLabels, type ListLabel } from './docx-numbering.js';
 import { DocxNotes, NOTE_KINDS, type NoteKind } from './docx-notes.js';
-import { columnBreakBlock, indexAfterBreaks, isBlank, isColumnBreak, pageBreakBlock, sectionEndedBy, sectionsEndingPage, splitAtPageBreaks } from './docx-page-breaks.js';
+import { columnBreakBlock, indexAfterBreaks, isBlank, isColumnBreak, pageBreakBlock, sectionEndedBy, sectionsEndingPage, splitAtPageBreaks, startsWithBackground } from './docx-page-breaks.js';
 import { columnTable, flattened, hasSpanningBox, pageSection, readSections, type DocxSection } from './docx-columns.js';
 import type { PageSize } from './docx-drawings.js';
 import { estimateHeight } from './docx-estimate.js';
@@ -71,6 +71,8 @@ interface SharedParts {
   grid: LineGrid | undefined;
   geometry: ParagraphGeometry;
   addSpacing: boolean;
+  halfEmSpaces: boolean;
+  shrinkSpaces: boolean;
   /** Where tables go across the page; unknown without a page. */
   span?: PageSpan;
   setup?: PageSetup;
@@ -98,6 +100,10 @@ interface PartContext {
   geometry: ParagraphGeometry;
   /** `w:doNotUseHTMLParagraphAutoSpacing`: gaps between paragraphs add up. */
   addSpacing: boolean;
+  /** `w:balanceSingleByteDoubleByteWidth`; see `BlockStyle.halfEmSpaces`. */
+  halfEmSpaces: boolean;
+  /** Compatibility mode of Word 2013 or later; see `BlockStyle.shrinkSpaces`. */
+  shrinkSpaces: boolean;
   span?: PageSpan;
   numbering: DocxNumbering;
   /** A field may span paragraphs; see `ParagraphContext`. */
@@ -193,6 +199,17 @@ function tablePlacement(
   if (!(span.width > 0) || indent + width > span.width + span.marginRight) return undefined;
   if (place && indent < -span.marginLeft) return undefined;
   return { ratio: width / span.width, indent };
+}
+
+/**
+ * Whether Word leaves a table row out: `w:hidden`, with nothing in it but
+ * hidden text. One that takes part in a vertical merge is kept.
+ */
+function isHiddenRow(trEl: Element): boolean {
+  if (!isOn(childNamed(childNamed(trEl, 'trPr'), 'hidden'))) return false;
+  if (trEl.getElementsByTagNameNS(W, 'vMerge').length > 0) return false;
+  return Array.from(trEl.getElementsByTagNameNS(W, 'r')).every((run) =>
+    isOn(childNamed(childNamed(run, 'rPr'), 'vanish')) || childElements(run).every((el) => el.localName === 'rPr'));
 }
 
 /**
@@ -313,6 +330,8 @@ export class DocxImporter {
         sectPrEl, settingsEl, pageSetup && page && page.width - pageSetup.margins.left - pageSetup.margins.right,
       ),
       addSpacing: isOn(childNamed(compat, 'doNotUseHTMLParagraphAutoSpacing')),
+      halfEmSpaces: isOn(childNamed(compat, 'balanceSingleByteDoubleByteWidth')),
+      shrinkSpaces: Number(wAttr(compatMode, 'val')) >= 15,
       setup: pageSetup,
       span: pageSetup && page && {
         width: page.width - pageSetup.margins.left - pageSetup.margins.right,
@@ -365,7 +384,9 @@ export class DocxImporter {
       const current = sections.at(sectionAt);
       if (el.localName === 'p') {
         const [block, ...boxes] = DocxImporter.convertParagraph(el, part, undefined, 0, true);
-        if (part.pageBreakBefore.has(block) && !startsPage()) blocks.push(pageBreakBlock());
+        const newPage = part.pageBreakBefore.has(block)
+          || (!!page && !current?.columns && startsWithBackground(el, block, page));
+        if (newPage && !startsPage()) blocks.push(pageBreakBlock());
         const ended = sectionEndedBy(el);
         // The break after it stands for a paragraph that only ends the
         // section. On a full page it would take one of its own.
@@ -488,6 +509,8 @@ export class DocxImporter {
       grid: shared.grid,
       geometry: shared.geometry,
       addSpacing: shared.addSpacing,
+      halfEmSpaces: shared.halfEmSpaces,
+      shrinkSpaces: shared.shrinkSpaces,
       span: shared.span,
       numbering: new DocxNumbering(shared.numberingXml),
       images,
@@ -648,7 +671,10 @@ export class DocxImporter {
       style: blockStyle,
     };
     if (block.inlines.some(({ style }) => hasOwnLine(style.fontFamily))) blockStyle.namedFontLines = true;
+    if (part.halfEmSpaces && block.inlines.some(({ text }) => /[\uAC00-\uD7A3]/.test(text))) blockStyle.halfEmSpaces = true;
+    if (part.shrinkSpaces && blockStyle.alignment === 'justify' && !blockStyle.breakCjk) blockStyle.shrinkSpaces = true;
     if (part.grid && parsed.followsGrid) snapToGrid(block, part.grid.pitchPt);
+    if (blockStyle.lineHeight > 1 && !blockStyle.lineHeightPt && !blockStyle.minLineHeightPt) blockStyle.spacingOverflow = true;
     if (headingLevel) block.headingLevel = headingLevel as Block['headingLevel'];
     part.contextual.set(block, { styleId: parsed.styleId, on: parsed.contextualSpacing, auto: parsed.autoSpacing });
     if (parsed.hidden) {
@@ -724,10 +750,10 @@ export class DocxImporter {
       Object.assign(tableMargins, cellMargins(DocxImporter.findDirectChild(props, 'tblCellMar')));
     }
 
-    const formats = new TableFormats(
-      part.styles, tableStyleId, tblPr,
-      [...DocxImporter.blockChildElements(tblEl)].filter((el) => el.localName === 'tr').length,
-    );
+    let rowEls = [...DocxImporter.blockChildElements(tblEl)].filter((el) => el.localName === 'tr');
+    const shown = rowEls.filter((el) => !isHiddenRow(el));
+    if (shown.length > 0) rowEls = shown; // A table needs a row.
+    const formats = new TableFormats(part.styles, tableStyleId, tblPr, rowEls.length);
     /** Where each cell is, for the borders its table style gives it. */
     const places = new Map<TableCell, CellPlace>();
 
@@ -797,9 +823,7 @@ export class DocxImporter {
     // alongside `cantSplit` to recognise Word's keep-together idiom below.
     const rowKeepNext: boolean[] = [];
 
-    for (const trEl of DocxImporter.blockChildElements(tblEl)) {
-      if (trEl.localName !== 'tr') continue;
-
+    for (const trEl of rowEls) {
       // <w:trPr> can declare w:gridBefore / w:gridAfter to leave N leading or
       // trailing grid columns empty. These rows ship fewer <w:tc> children
       // than the table has grid columns; without padding we would end up

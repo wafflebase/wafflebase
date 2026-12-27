@@ -48,3 +48,15 @@ export function nestTables(blocks: Block[], from: number, to: number): void {
     style.marginLeft = Math.max(0, Math.min(style.marginLeft, to * (1 - sum * scale)));
   }
 }
+
+/** How many tables deep `blocks` go. */
+export function nesting(blocks: Block[]): number {
+  // Not by spreading: a section has more blocks than a call takes arguments.
+  let deepest = 0;
+  for (const { tableData } of blocks) {
+    for (const row of tableData?.rows ?? []) {
+      for (const cell of row.cells) deepest = Math.max(deepest, 1 + nesting(cell.blocks));
+    }
+  }
+  return deepest;
+}

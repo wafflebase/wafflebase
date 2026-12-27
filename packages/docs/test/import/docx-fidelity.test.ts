@@ -285,6 +285,32 @@ describe('DOCX import: styles.xml', () => {
     expect((await load(p('a'))).blocks[0].style).not.toHaveProperty('widowControl');
   });
 
+  it('lets the space of a multiple line height go over the end of a page', async () => {
+    const line = (attrs: string) => p('a', `<w:spacing ${attrs}/>`);
+    const { blocks } = await load(
+      line('w:line="360" w:lineRule="auto"') + line('w:line="240" w:lineRule="auto"')
+        + line('w:line="360" w:lineRule="exact"') + line('w:line="360" w:lineRule="atLeast"'),
+      { styles: DEFAULTS },
+    );
+    expect(blocks.map(({ style }) => style.spacingOverflow)).toEqual([true, undefined, undefined, undefined]);
+  });
+
+  it('leaves out table rows Word hides, unless they hold something', async () => {
+    const row = (name: string, trPr = '', rPr = '', tcPr = '') =>
+      `<w:tr><w:trPr>${trPr}</w:trPr><w:tc><w:tcPr>${tcPr}</w:tcPr>${p(name, '', rPr)}</w:tc></w:tr>`;
+    const rows = async (...trs: string[]) =>
+      (await load(`<w:tbl><w:tblGrid><w:gridCol w:w="5000"/></w:tblGrid>${trs.join('')}</w:tbl>`))
+        .blocks[0].tableData!.rows.map(({ cells: [cell] }) => cell.blocks.map(text).join());
+    const [hidden, vanish] = ['<w:hidden/>', '<w:vanish/>'];
+    expect(await rows(row('a'), row('b', hidden, vanish), row('c'))).toEqual(['a', 'c']);
+    expect(await rows(row('a'), row('b', hidden), row('c', '<w:hidden w:val="0"/>'))).toEqual(['a', 'b', 'c']);
+    // A merge across it, and a table with no other row, stay whole.
+    const merge = (val: string) => `<w:vMerge w:val="${val}"/>`;
+    const merged = row('a', '', '', merge('restart')) + row('b', hidden, vanish, merge('continue')) + row('c', '', '', merge('continue'));
+    expect(await rows(merged)).toHaveLength(3);
+    expect(await rows(row('b', hidden, vanish))).toHaveLength(1);
+  });
+
   describe('width and place of a table', () => {
     // A page with 600 px for the text and 100 px beside it.
     const sect = '<w:sectPr><w:pgSz w:w="12000" w:h="15000"/><w:pgMar w:left="1500" w:right="1500" w:top="0" w:bottom="0"/></w:sectPr>';
