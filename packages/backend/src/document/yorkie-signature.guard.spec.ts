@@ -9,10 +9,13 @@ import { YorkieSignatureGuard } from './yorkie-signature.guard';
 
 const SECRET = 'test-secret-key';
 
-function makeGuard(secret?: string): YorkieSignatureGuard {
+function makeGuard(secret?: string, signingKey?: string): YorkieSignatureGuard {
+  const values: Record<string, string | undefined> = {
+    YORKIE_SECRET_KEY: secret,
+    YORKIE_WEBHOOK_SIGNING_KEY: signingKey,
+  };
   const config = {
-    get: (key: string) =>
-      key === 'YORKIE_SECRET_KEY' ? secret : undefined,
+    get: (key: string) => values[key],
   } as unknown as ConfigService;
   return new YorkieSignatureGuard(config);
 }
@@ -45,6 +48,21 @@ describe('YorkieSignatureGuard', () => {
 
   it('accepts a correctly signed request', () => {
     const guard = makeGuard(SECRET);
+    expect(guard.canActivate(contextFor(body, sign(body, SECRET)))).toBe(true);
+  });
+
+  it('uses the separate signing key when there is one', () => {
+    const guard = makeGuard(SECRET, 'signing-key');
+    expect(guard.canActivate(contextFor(body, sign(body, 'signing-key')))).toBe(
+      true,
+    );
+    expect(() =>
+      guard.canActivate(contextFor(body, sign(body, SECRET))),
+    ).toThrow(UnauthorizedException);
+  });
+
+  it('treats an empty signing key as absent', () => {
+    const guard = makeGuard(SECRET, '');
     expect(guard.canActivate(contextFor(body, sign(body, SECRET)))).toBe(true);
   });
 

@@ -1,0 +1,19 @@
+# Every database external: two by URL, storage by an existing Secret.
+publicUrl: https://office.example.com/
+postgres:
+  enabled: false
+  external:
+    url: postgresql://app:pw@pg.example.com:5432/app
+mongo:
+  enabled: false
+  external:
+    existingSecret: atlas
+    existingSecretKey: uri
+minio:
+  enabled: false
+  region: eu-west-1
+  external:
+    endpoint: https://s3.eu-west-1.amazonaws.com
+    existingSecret: s3-keys
+networkPolicy:
+  enabled: true

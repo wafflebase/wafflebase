@@ -77,6 +77,7 @@ import {
   type WorksheetAxes,
 } from "@wafflebase/sheets";
 import { getLocale } from "@wafflebase/core/i18n";
+import { randomUuid } from "@wafflebase/core/uuid";
 import {
   isJumpableSheetTab,
   type UndoJumpTarget,
@@ -534,7 +535,7 @@ function DocumentLayout({ documentId }: { documentId: string }) {
         r.tabOrder.push(tabId);
         r.sheets[tabId] = createWorksheet({
           pivotTable: {
-            id: crypto.randomUUID(),
+            id: randomUuid(),
             sourceTabId,
             sourceRange,
             rowFields: [],

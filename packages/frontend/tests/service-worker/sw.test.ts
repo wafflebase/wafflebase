@@ -208,9 +208,27 @@ describe("offline app-shell service worker", () => {
     ["the docs root", "/docs", { mode: "navigate" }],
     ["a same-origin sign-in route", "/auth/github", { mode: "navigate" }],
     ["a same-origin API route", "/api/v1/workspaces", {}],
+    [
+      "a sign-in under a self-hosted /backend",
+      "/backend/auth/github",
+      { mode: "navigate" },
+    ],
     ["an unhashed public file", "/icon.svg", {}],
   ])("leaves %s alone", async (_label, url, init) => {
     expect(await sw.request(url, init)).toBe("passthrough");
+  });
+
+  test("keeps the address file of a same-origin build for offline starts", async () => {
+    const shell =
+      '<script src="/config.js"></script><script src="/assets/index-a.js"></script>';
+    const own = boot(manifest(), { shell });
+    await own.lifecycle("install");
+    own.state.requests.length = 0;
+    await own.request("/config.js");
+    expect(own.state.requests).toEqual([`${ORIGIN}/config.js`]);
+    own.state.online = false;
+    const answer = await own.request("/config.js");
+    expect(await (answer as Response).text()).toBe("body of /config.js");
   });
 
   test("a new build drops the old shell and chunks it no longer ships", async () => {

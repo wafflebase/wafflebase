@@ -3,6 +3,7 @@ import {
   ExecutionContext,
   Injectable,
   Logger,
+  NotFoundException,
 } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import type { Request, Response } from 'express';
@@ -12,7 +13,18 @@ import {
   cliStateCookieOptions,
   useSecureCookies,
 } from './oauth-state';
+import { githubAuthConfigured } from './oauth-providers';
 import { startWebOAuthLogin } from './web-oauth-login';
+
+/**
+ * Refuse the route where this deployment has no GitHub OAuth app, for the
+ * reason `assertGoogleConfigured` gives (`google-auth.guard.ts`).
+ */
+function assertGitHubConfigured() {
+  if (!githubAuthConfigured()) {
+    throw new NotFoundException('GitHub sign-in is not enabled');
+  }
+}
 
 /** Hostnames the browser treats as a secure context over plain http. */
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
@@ -291,6 +303,7 @@ export class GitHubAuthGuard extends AuthGuard('github') {
   private warnedInsecureOrigin = false;
 
   canActivate(context: ExecutionContext) {
+    assertGitHubConfigured();
     const http = context.switchToHttp();
     // Typed rather than left as `any`: this method reads five different query
     // parameters off it, and an untyped request makes each read an unchecked
@@ -343,6 +356,15 @@ export class GitHubAuthGuard extends AuthGuard('github') {
         'so). Point GITHUB_CALLBACK_URL at the https URL your users reach, ' +
         'or set COOKIE_SECURE=true if TLS terminates at a proxy.',
     );
+  }
+}
+
+/** `GET /auth/github/callback`: the same 404, without minting a state. */
+@Injectable()
+export class GitHubCallbackGuard extends AuthGuard('github') {
+  canActivate(context: ExecutionContext) {
+    assertGitHubConfigured();
+    return super.canActivate(context);
   }
 }
 

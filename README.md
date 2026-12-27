@@ -9,8 +9,9 @@ and scalable performance, and bridges the gap between traditional spreadsheets
 and database tools for handling large datasets.
 
 > **Status:** Actively developed, pre-1.0. Wafflebase ships tagged releases,
-> publishes [`@wafflebase/cli`](packages/cli/README.md) to npm and a
-> `yorkieteam/wafflebase` image to Docker Hub, and runs the public site at
+> publishes [`@wafflebase/cli`](packages/cli/README.md) to npm and the
+> `yorkieteam/wafflebase` and `yorkieteam/wafflebase-web` images to Docker
+> Hub, and runs the public site at
 > [wafflebase.io](https://wafflebase.io). Every document type below works
 > today, including external PostgreSQL and lakehouse data sources — but there
 > is no 1.0 release and we don't call it production-ready yet.
@@ -96,6 +97,22 @@ and database tools for handling large datasets.
 - **CLI & REST API** — Workspace-scoped API keys, a `/api/v1/` surface, and
   the [`wafflebase`](packages/cli/README.md) command-line client.
 
+## Self-hosting
+
+A machine with Docker is enough. This starts the whole suite with its
+databases, and prints the address and the first account:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/wafflebase/wafflebase/main/docker/selfhost/install.sh | sh
+```
+
+The script writes only to a new `wafflebase` directory. To read it first, or
+to install without it, see the guide below.
+
+From a checkout, `docker/selfhost/install.sh --build` does the same with images
+built from source. Domains, backups, upgrades, and Kubernetes are in the
+[self-hosting guide](https://wafflebase.io/docs/developers/self-hosting/).
+
 ## Tech Stack
 
 | Layer | Technology |
@@ -106,7 +123,7 @@ and database tools for handling large datasets.
 | Slides engine | Canvas + DOM-overlay editor, theme/master/layout model, reuses Docs rich-text engine in text boxes |
 | Notes engine | CodeMirror 6 source editor, single Yorkie `Text` CRDT |
 | Board engine | Slides scene engine under an injected pan/zoom viewport |
-| Backend | NestJS, Prisma, PostgreSQL, GitHub OAuth + JWT |
+| Backend | NestJS, Prisma, PostgreSQL, password / OAuth sign-in + JWT |
 
 ## Project Structure
 

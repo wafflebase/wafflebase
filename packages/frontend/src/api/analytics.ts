@@ -1,3 +1,4 @@
+import { randomUuid } from "@wafflebase/core/uuid";
 import { accountApiMessages } from "./account.messages";
 import { fetchWithAuth } from "./auth";
 import { assertOk } from "./http-error";
@@ -36,18 +37,6 @@ export interface DocumentAnalytics {
   byTarget: { target: string; views: number }[];
 }
 
-/**
- * Opaque random id. `crypto.randomUUID` only exists in secure contexts
- * (HTTPS/localhost); fall back so analytics never throws on plain-HTTP LAN
- * testing.
- */
-function randomId(): string {
-  if (typeof crypto !== "undefined" && crypto.randomUUID) {
-    return crypto.randomUUID();
-  }
-  return `id-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-}
-
 /** Stable, opaque, per-browser id for returning-visitor counting (not PII). */
 export function getVisitorId(): string {
   // localStorage access throws (SecurityError) when cookies are disabled or in
@@ -55,18 +44,18 @@ export function getVisitorId(): string {
   try {
     let id = localStorage.getItem(VISITOR_KEY);
     if (!id) {
-      id = randomId();
+      id = randomUuid();
       localStorage.setItem(VISITOR_KEY, id);
     }
     return id;
   } catch {
-    return randomId();
+    return randomUuid();
   }
 }
 
 /** Fresh id per visit; groups events for dwell-time computation. */
 export function newSessionId(): string {
-  return randomId();
+  return randomUuid();
 }
 
 interface SendInput {

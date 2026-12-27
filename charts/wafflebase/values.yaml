@@ -1,0 +1,217 @@
+# Defaults give a complete install, databases included, reached through
+#   kubectl port-forward svc/wafflebase-web 8080:80
+# For production, set at least publicUrl and ingress, and prefer external
+# databases: the bundled ones are single instances with no backups.
+
+# The address people type in the browser, with no path. Links, cookies and the
+# MCP and OAuth metadata are built from it, so it must match exactly, port
+# included. An https address turns on Secure cookies.
+publicUrl: http://localhost:8080
+
+image:
+  # Prefix of every image below. Point it at a mirror that keeps the same
+  # paths, or set it to "" to use the names as written.
+  registry: docker.io
+  # Tag of the web and backend images. Empty means the chart's appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+  # - name: my-registry-credentials
+  pullSecrets: []
+
+# Email and password accounts. Everyone but the administrator signs up from a
+# workspace invite link.
+localLogin: true
+
+admin:
+  # The first account, created when the backend first starts.
+  email: admin@example.com
+  # 10 characters or more. Empty generates one. Used on the first install only:
+  # changing it later does not change the account's password.
+  password: ""
+  # User ids that may open the admin pages, comma-separated. On a new database
+  # the account above gets id 1. On an existing database, set the right id.
+  userIds: "1"
+
+# Name of a Secret you manage, used instead of the generated one.
+#
+# The chart generates its secrets on the first install and reads them back from
+# the cluster on every upgrade. Tools that render without cluster access (Argo
+# CD, `helm template | kubectl apply`) cannot read them back and would generate
+# new ones each time, which locks the backend out of its own databases. With
+# such a tool, create this Secret first, with every key:
+#
+#   jwt-secret, jwt-refresh-secret      any long random strings
+#   datasource-encryption-key           64 hex characters
+#   secrets-encryption-key              64 hex characters
+#   admin-password                      10 characters or more
+#   yorkie-admin-password
+#   yorkie-secret-key                   32 characters or more
+#   postgres-password, mongo-password   letters and digits only (used in URLs)
+#   minio-password                      8 characters or more
+existingSecret: ""
+
+ingress:
+  # Also set publicUrl and web.trustedProxies.
+  enabled: false
+  className: ""
+  # Empty means the host of publicUrl.
+  host: ""
+  # Two limits of the ingress controller matter:
+  #   Body size: uploads go up to 100 MB.
+  #   Timeouts: chat, notifications and live editing hold a response open, so
+  #   idle or read timeouts must be well above a minute.
+  # ingress-nginx:
+  #   nginx.ingress.kubernetes.io/proxy-body-size: 110m
+  #   nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+  #   nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+  # AWS Load Balancer Controller:
+  #   alb.ingress.kubernetes.io/target-type: ip
+  #   alb.ingress.kubernetes.io/load-balancer-attributes: idle_timeout.timeout_seconds=3600
+  annotations: {}
+  # - secretName: wafflebase-tls
+  #   hosts: [office.example.com]
+  tls: []
+
+web:
+  image: yorkieteam/wafflebase-web
+  replicas: 1
+  # Addresses of the proxy in front of the web pod, space-separated CIDRs, such
+  # as "10.244.0.0/16". Required with ingress.enabled: use the pod network your
+  # ingress controller runs in.
+  #
+  # Sign-in rate limits count per client address. The web pod reports one to the
+  # backend, which trusts only the web pod. That address is the TCP peer, and
+  # any X-Forwarded-For is ignored, unless the peer is listed here. So leave
+  # this empty when nothing is in front, or clients can forge their address;
+  # and do not list ranges that clients themselves connect from.
+  trustedProxies: ""
+  service:
+    # With LoadBalancer or NodePort, also set externalTrafficPolicy: Local, or
+    # the web pod sees a node's address instead of the client's.
+    type: ClusterIP
+    port: 80
+    externalTrafficPolicy: ""
+    annotations: {}
+  podSecurityContext:
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+
+backend:
+  image: yorkieteam/wafflebase
+  replicas: 1
+  # Further backend variables, such as GITHUB_CLIENT_ID. Do not repeat a name
+  # that the chart already sets. All of them are listed at
+  # https://wafflebase.io/docs/developers/self-hosting/configuration
+  extraEnv: []
+  # - secretRef:
+  #     name: wafflebase-github
+  extraEnvFrom: []
+  podSecurityContext:
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+  resources:
+    requests: { cpu: 100m, memory: 384Mi }
+
+yorkie:
+  image: yorkieteam/yorkie:0.7.29
+  # Keep 1. Two Yorkie servers that do not know each other corrupt the order of
+  # edits. More needs a Yorkie cluster and a router that sends each document to
+  # one server, which this chart does not set up. It refuses other values.
+  replicas: 1
+  extraArgs: []
+  extraEnv: []
+  podSecurityContext:
+    runAsUser: 1000
+    runAsGroup: 1000
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+
+# Accounts, workspaces and document metadata.
+postgres:
+  # false uses `external` instead.
+  enabled: true
+  external:
+    # postgresql://user:password@host:5432/dbname
+    url: ""
+    # Or a Secret that holds the URL.
+    existingSecret: ""
+    existingSecretKey: url
+  image: library/postgres:16
+  # Cannot be changed after the install; grow the volume claim itself instead.
+  persistence: { size: 5Gi, storageClass: "" }
+  podSecurityContext:
+    runAsUser: 999
+    runAsGroup: 999
+    fsGroup: 999
+    fsGroupChangePolicy: OnRootMismatch
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+
+# Document contents, written by Yorkie.
+mongo:
+  enabled: true
+  external:
+    # mongodb://user:password@host:27017/?authSource=admin
+    url: ""
+    existingSecret: ""
+    existingSecretKey: url
+  image: library/mongo:8.0
+  # Without a limit MongoDB takes half of the node's memory.
+  cacheSizeGB: 0.25
+  persistence: { size: 10Gi, storageClass: "" }
+  podSecurityContext:
+    runAsUser: 999
+    runAsGroup: 999
+    fsGroup: 999
+    fsGroupChangePolicy: OnRootMismatch
+  resources:
+    requests: { cpu: 50m, memory: 384Mi }
+
+# Uploaded files and images.
+minio:
+  enabled: true
+  external:
+    # Any S3-compatible store, such as https://s3.eu-west-1.amazonaws.com
+    endpoint: ""
+    accessKey: ""
+    secretKey: ""
+    # Or a Secret that holds both keys.
+    existingSecret: ""
+    accessKeyKey: access-key
+    secretKeyKey: secret-key
+  # The backend creates missing buckets if its credentials allow it.
+  region: us-east-1
+  filesBucket: wafflebase-files
+  imagesBucket: wafflebase-images
+  # MinIO no longer publishes images. This is a community build of the same
+  # server, pinned by digest.
+  image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
+  persistence: { size: 10Gi, storageClass: "" }
+  podSecurityContext:
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+    fsGroupChangePolicy: OnRootMismatch
+  resources:
+    requests: { cpu: 50m, memory: 192Mi }
+
+# Lets only the pods that need a database reach it. Works only if the cluster's
+# network plugin enforces policies.
+networkPolicy:
+  enabled: false
+  # Who may reach the web pod, as NetworkPolicy `from` entries. Empty means
+  # everyone. With an ingress, name its controller here: web.trustedProxies
+  # covers the whole pod network, so any other pod could otherwise forge a
+  # client address and get around the sign-in rate limit.
+  # - namespaceSelector:
+  #     matchLabels: { kubernetes.io/metadata.name: ingress-nginx }
+  webFrom: []
+
+# Applied to every pod.
+nodeSelector: {}
+tolerations: []
+affinity: {}

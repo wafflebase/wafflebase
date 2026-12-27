@@ -26,7 +26,10 @@ permissions: {}
 
 env:
   REGISTRY: docker.io
-  IMAGE_NAME: yorkieteam/wafflebase
+  # Both images carry the same tags, so the self-hosted packages name one
+  # version for the pair: `wafflebase` is the backend, `wafflebase-web` the app
+  # and its proxy (docs/design/self-hosting.md).
+  IMAGE_OWNER: yorkieteam
 
 # Coalescing, and it is the answer to "should we deploy once every few PRs?" —
 # no policy needed. Several merges in quick succession each queue a deploy; all
@@ -43,7 +46,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build (${{ matrix.platform }})
+    name: Build ${{ matrix.image }} (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     permissions:
@@ -85,13 +88,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        image: [wafflebase, wafflebase-web]
+        arch: [amd64, arm64]
+        # Each entry adds its keys to the combinations it matches.
         include:
-          - platform: linux/amd64
-            arch: amd64
+          - arch: amd64
+            platform: linux/amd64
             runner: ubuntu-24.04
-          - platform: linux/arm64
-            arch: arm64
+          - arch: arm64
+            platform: linux/arm64
             runner: ubuntu-24.04-arm
+          - image: wafflebase
+            dockerfile: Dockerfile
+          - image: wafflebase-web
+            dockerfile: docker/web/Dockerfile
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -131,8 +141,9 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
+          file: ${{ matrix.dockerfile }}
           platforms: ${{ matrix.platform }}
-          outputs: type=image,name=${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true
+          outputs: type=image,name=${{ env.IMAGE_OWNER }}/${{ matrix.image }},push-by-digest=true,name-canonical=true,push=true
 
       - name: Export digest
         run: |
@@ -143,24 +154,31 @@ jobs:
       - name: Upload digest
         uses: actions/upload-artifact@v4
         with:
-          name: digests-${{ matrix.arch }}
+          # The image last: the merge job selects by suffix, and one image's
+          # name is a prefix of the other's.
+          name: digests-${{ matrix.arch }}-${{ matrix.image }}
           path: ${{ runner.temp }}/digests/*
           if-no-files-found: error
           retention-days: 1
 
   merge:
-    name: Merge & push manifest
+    name: Merge & push ${{ matrix.image }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # Every build of both images: a tag must not move for one of the pair only.
     needs: build
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [wafflebase, wafflebase-web]
     steps:
       - name: Download digests
         uses: actions/download-artifact@v4
         with:
           path: ${{ runner.temp }}/digests
-          pattern: digests-*
+          pattern: digests-*-${{ matrix.image }}
           merge-multiple: true
 
       - name: Log in to Docker Hub
@@ -180,7 +198,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ${{ env.IMAGE_NAME }}
+          images: ${{ env.IMAGE_OWNER }}/${{ matrix.image }}
           tags: |
             type=raw,value=latest
             type=raw,value=${{ github.event.release.tag_name }},enable=${{ github.event_name == 'release' }}
@@ -190,8 +208,8 @@ jobs:
         run: |
           docker buildx imagetools create \
             $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
-            $(printf '${{ env.IMAGE_NAME }}@sha256:%s ' *)
+            $(printf '${{ env.IMAGE_OWNER }}/${{ matrix.image }}@sha256:%s ' *)
 
       - name: Inspect image
         run: |
-          docker buildx imagetools inspect ${{ env.IMAGE_NAME }}:latest
+          docker buildx imagetools inspect ${{ env.IMAGE_OWNER }}/${{ matrix.image }}:latest

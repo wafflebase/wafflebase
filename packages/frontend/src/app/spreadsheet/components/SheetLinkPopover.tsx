@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { IconCheck, IconCopy, IconExternalLink } from "@tabler/icons-react";
 import { isSafeUrl } from "@wafflebase/core/url";
+import { copyText } from "@wafflebase/core/clipboard";
 import { spreadsheetMessages } from "../messages";
 
 interface SheetLinkPopoverProps {
@@ -92,7 +93,7 @@ export function SheetLinkPopover({
               // a cross-origin frame — and showing the check mark regardless
               // tells the user their clipboard holds something it does not.
               // The URL is not logged: it is cell content.
-              navigator.clipboard.writeText(url).then(
+              copyText(url).then(
                 () => setCopied(url),
                 (error) => console.warn('copying a cell link failed', error),
               );

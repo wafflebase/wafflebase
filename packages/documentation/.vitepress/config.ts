@@ -218,6 +218,8 @@ export default defineConfig({
           text: "Self-host",
           items: [
             { text: "Overview", link: "/developers/self-hosting/" },
+            { text: "Install with Docker Compose", link: "/developers/self-hosting/docker-compose" },
+            { text: "Deploy on Kubernetes", link: "/developers/self-hosting/kubernetes" },
             { text: "Local development", link: "/developers/self-hosting/local-development" },
           ],
         },

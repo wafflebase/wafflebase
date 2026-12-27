@@ -6,6 +6,7 @@ import {
   RequestMethod,
 } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
+import { SampleModule } from '../sample/sample.module';
 import { UserModule } from '../user/user.module';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import type ms from 'ms';
@@ -27,12 +28,17 @@ import { GitHubStrategy } from './github.strategy';
 import { GoogleStrategy } from './google.strategy';
 import { JwtStrategy } from './jwt.strategy';
 import {
+  appleAuthConfigured,
   appleAuthMisconfigured,
   appleAuthProblems,
+  githubAuthConfigured,
+  githubAuthPartiallyConfigured,
   googleAuthConfigured,
   googleAuthPartiallyConfigured,
+  missingGitHubAuthVars,
   missingGoogleAuthVars,
 } from './oauth-providers';
+import { localLoginEnabled, LocalLoginService } from './local-login.service';
 
 /**
  * Google is registered only where it is configured.
@@ -70,6 +76,14 @@ const googleStrategyProvider = {
   inject: [ConfigService],
 };
 
+/** The same factory, for the same reason: GitHub is optional too. */
+const githubStrategyProvider = {
+  provide: GitHubStrategy,
+  useFactory: (configService: ConfigService): GitHubStrategy | null =>
+    githubAuthConfigured() ? new GitHubStrategy(configService) : null,
+  inject: [ConfigService],
+};
+
 @Module({
   imports: [
     ConfigModule.forRoot(),
@@ -78,12 +92,13 @@ const googleStrategyProvider = {
       useFactory: (configService: ConfigService) => ({
         secret: configService.get<string>('JWT_SECRET'),
         signOptions: {
-          expiresIn:
-            (configService.get<string>('JWT_ACCESS_EXPIRES_IN') ?? '1h') as ms.StringValue,
+          expiresIn: (configService.get<string>('JWT_ACCESS_EXPIRES_IN') ??
+            '1h') as ms.StringValue,
         },
       }),
       inject: [ConfigService],
     }),
+    SampleModule,
     UserModule,
   ],
   // Onboarding sits here with the other `users/me` routes
@@ -98,20 +113,40 @@ const googleStrategyProvider = {
     AppleAuthGuard,
     AppleSignInService,
     JwtStrategy,
-    GitHubStrategy,
+    githubStrategyProvider,
     googleStrategyProvider,
+    LocalLoginService,
   ],
   exports: [AuthService],
 })
 export class AuthModule implements NestModule {
   /**
-   * Say so when Google is *half* configured.
+   * Say so when a provider is *half* configured, or when nobody can sign in.
    *
    * The symptom otherwise is a button that never appears and a route that
    * answers 404, with nothing anywhere saying which variable is missing —
    * the one failure mode of making the provider optional.
    */
   constructor() {
+    if (githubAuthPartiallyConfigured()) {
+      new Logger(AuthModule.name).warn(
+        `GitHub sign-in is disabled: ${missingGitHubAuthVars().join(', ')} ` +
+          'not set. Set both GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET to ' +
+          'enable it.',
+      );
+    }
+    if (
+      !githubAuthConfigured() &&
+      !googleAuthConfigured() &&
+      !appleAuthConfigured() &&
+      !localLoginEnabled()
+    ) {
+      new Logger(AuthModule.name).warn(
+        'Nobody can sign in: no OAuth provider is configured and local ' +
+          'accounts are off. Set LOCAL_LOGIN_ENABLED=true with ' +
+          'LOCAL_ADMIN_EMAIL and LOCAL_ADMIN_PASSWORD, or configure GitHub.',
+      );
+    }
     if (googleAuthPartiallyConfigured()) {
       new Logger(AuthModule.name).warn(
         `Google sign-in is disabled: ${missingGoogleAuthVars().join(', ')} ` +

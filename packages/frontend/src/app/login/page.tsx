@@ -26,6 +26,9 @@ export default function LoginPage() {
   // away rather than waiting on a request; the call never rejects, so an
   // unreachable backend degrades to GitHub only.
   const [googleEnabled, setGoogleEnabled] = useState(false);
+  const [githubEnabled, setGithubEnabled] = useState(true);
+  // Accounts with their own password, for an install with no OAuth app.
+  const [localEnabled, setLocalEnabled] = useState(false);
   // Sign in with Apple, optional the same way.
   const [appleEnabled, setAppleEnabled] = useState(false);
   // The reviewer email + password form, on only where accounts are set.
@@ -39,6 +42,8 @@ export default function LoginPage() {
     let cancelled = false;
     void fetchAuthProviders().then((providers) => {
       if (cancelled) return;
+      setGithubEnabled(providers.github);
+      setLocalEnabled(providers.local);
       setGoogleEnabled(providers.google);
       setAppleEnabled(providers.apple);
       setReviewEnabled(providers.review);
@@ -83,6 +88,8 @@ export default function LoginPage() {
             <LoginForm
               error={searchParams.get("error")}
               returnTo={searchParams.get("returnTo")}
+              githubEnabled={githubEnabled}
+              localEnabled={localEnabled}
               googleEnabled={googleEnabled}
               appleEnabled={appleEnabled}
               reviewEnabled={reviewEnabled}

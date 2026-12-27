@@ -115,6 +115,7 @@ test("ci.yml job structure", async (t) => {
       "verify-browser-lanes",
       "verify-integration",
       "verify-backend-image",
+      "verify-selfhost",
     ]) {
       const job = jobs.find((j) => j.name === name);
       assert.ok(job, `${name} not found`);
@@ -513,6 +514,8 @@ test("the heavy jobs do not wait for verify-self", () => {
     "verify-browser-lanes",
     "verify-integration",
     "verify-backend-image",
+    "verify-selfhost",
+    "verify-helm-chart",
   ]) {
     const job = jobs.find((j) => j.name === name);
     assert.ok(job, `${name} not found`);

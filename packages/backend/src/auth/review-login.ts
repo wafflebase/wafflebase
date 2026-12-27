@@ -1,5 +1,11 @@
 import { ForbiddenException, Logger } from '@nestjs/common';
-import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import {
+  hashPassword,
+  matchesPasswordHash,
+  MAX_PASSWORD_LENGTH,
+  parsePasswordHash,
+  type PasswordHash,
+} from './password-hash';
 
 /**
  * Reviewer-only email + password sign-in (`docs/design/remote-mcp.md`
@@ -32,26 +38,18 @@ export const REVIEW_MAX_DAYS = 31;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** scrypt cost. 128 * N * r = 16 MiB, under Node's default 32 MiB `maxmem`. */
-export const REVIEW_SCRYPT_PARAMS = { N: 16384, r: 8, p: 1 } as const;
-export const REVIEW_SALT_BYTES = 16;
-export const REVIEW_KEY_BYTES = 64;
-
 /** Longer passwords are refused before hashing, so one cannot cost more. */
-export const REVIEW_MAX_PASSWORD_LENGTH = 1024;
+export const REVIEW_MAX_PASSWORD_LENGTH = MAX_PASSWORD_LENGTH;
 
-export interface ReviewAccount {
+export interface ReviewAccount extends PasswordHash {
   /** Lower-cased. */
   email: string;
-  salt: Buffer;
-  key: Buffer;
   /** Exclusive: midnight UTC after the entry's date. */
   expiresAt: Date;
 }
 
 const logger = new Logger('ReviewLogin');
 
-const B64URL = /^[A-Za-z0-9_-]+$/;
 const EMAIL = /^[^\s@=;]+@[^\s@=;]+$/;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
@@ -79,18 +77,6 @@ function parseExpiry(text: string): Date | null {
   return new Date(start + DAY_MS);
 }
 
-function scryptAsync(password: string, salt: Buffer): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    scrypt(
-      password,
-      salt,
-      REVIEW_KEY_BYTES,
-      REVIEW_SCRYPT_PARAMS,
-      (error, key) => (error ? reject(error) : resolve(key)),
-    );
-  });
-}
-
 /**
  * One `REVIEW_LOGIN_ACCOUNTS` entry for `email` and `password`, live through
  * the UTC date `expires` (`YYYY-MM-DD`, see `reviewExpiryDate`).
@@ -100,9 +86,7 @@ export async function hashReviewEntry(
   password: string,
   expires: string,
 ): Promise<string> {
-  const salt = randomBytes(REVIEW_SALT_BYTES);
-  const key = await scryptAsync(password, salt);
-  return `${email.trim().toLowerCase()}=scrypt$${salt.toString('base64url')}$${key.toString('base64url')}@${expires}`;
+  return `${email.trim().toLowerCase()}=${await hashPassword(password)}@${expires}`;
 }
 
 /**
@@ -155,16 +139,9 @@ function parseEntry(entry: string): ReviewAccount | null {
   if (at < 0) return null;
   const expiresAt = parseExpiry(value.slice(at + 1));
   if (!expiresAt) return null;
-  const parts = value.slice(0, at).split('$');
-  if (parts.length !== 3 || parts[0] !== 'scrypt') return null;
-  const [, saltText, keyText] = parts;
-  if (!B64URL.test(saltText) || !B64URL.test(keyText)) return null;
-  const salt = Buffer.from(saltText, 'base64url');
-  const key = Buffer.from(keyText, 'base64url');
-  if (salt.length !== REVIEW_SALT_BYTES || key.length !== REVIEW_KEY_BYTES) {
-    return null;
-  }
-  return { email, salt, key, expiresAt };
+  const hash = parsePasswordHash(value.slice(0, at));
+  if (!hash) return null;
+  return { email, ...hash, expiresAt };
 }
 
 let cached: { raw: string; accounts: Map<string, ReviewAccount> } | null = null;
@@ -230,12 +207,6 @@ export function reviewAccessAllowed(
   );
 }
 
-/** Hashed against when the email is unknown, so timing does not tell. */
-const DUMMY_ACCOUNT: Pick<ReviewAccount, 'salt' | 'key'> = {
-  salt: randomBytes(REVIEW_SALT_BYTES),
-  key: randomBytes(REVIEW_KEY_BYTES),
-};
-
 /**
  * The configured (lower-cased) email this pair signs in as, or `null`.
  *
@@ -251,9 +222,7 @@ export async function verifyReviewCredentials(
   if (typeof email !== 'string' || typeof password !== 'string') return null;
   if (!password || password.length > REVIEW_MAX_PASSWORD_LENGTH) return null;
   const account = accounts.get(email.trim().toLowerCase());
-  const target = account ?? DUMMY_ACCOUNT;
-  const key = await scryptAsync(password, target.salt);
-  const matches = timingSafeEqual(key, target.key);
+  const matches = await matchesPasswordHash(password, account ?? null);
   return account && matches ? account.email : null;
 }
 

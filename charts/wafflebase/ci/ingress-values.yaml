@@ -1,0 +1,31 @@
+# Behind an ingress, with GitOps-managed secrets.
+publicUrl: https://office.example.com
+existingSecret: wafflebase-managed
+image:
+  registry: registry.example.com
+  tag: v0.8.1
+  pullSecrets:
+    - name: regcred
+web:
+  trustedProxies: 10.244.0.0/16
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: 110m
+  tls:
+    - secretName: office-tls
+      hosts: [office.example.com]
+backend:
+  replicas: 2
+  extraEnv:
+    - name: GITHUB_CALLBACK_URL
+      value: https://office.example.com/backend/auth/github/callback
+  extraEnvFrom:
+    - secretRef:
+        name: github
+networkPolicy:
+  enabled: true
+  webFrom:
+    - namespaceSelector:
+        matchLabels: { kubernetes.io/metadata.name: ingress-nginx }

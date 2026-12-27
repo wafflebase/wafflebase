@@ -115,6 +115,7 @@ import {
   IconMessage,
   IconTable,
 } from "@tabler/icons-react";
+import { randomUuid } from "@wafflebase/core/uuid";
 
 type PeerJumpTarget = {
   activeCell: NonNullable<UserPresenceType["activeCell"]>;
@@ -1138,7 +1139,7 @@ function SharedDocumentBody({
   // currentUserId`, so a shared `""` fallback would let every anonymous
   // editor-link guest edit and delete each other's comments. A unique id per
   // session scopes edit/delete to the guest's own comments.
-  const anonUserId = useMemo(() => `anon-${crypto.randomUUID()}`, []);
+  const anonUserId = useMemo(() => `anon-${randomUuid()}`, []);
 
   // Both viewer and editor share-link access count as a view; this mounts
   // once per SharedDocumentBody render (all document types, including the

@@ -1,0 +1,61 @@
+{{- if .Values.postgres.enabled }}
+{{- include "wafflebase.databaseService" (list . "postgres" 5432) }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "wafflebase.fullname" . }}-postgres
+  labels:
+    {{- include "wafflebase.labels" (list . "postgres") | nindent 4 }}
+spec:
+  serviceName: {{ include "wafflebase.fullname" . }}-postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "wafflebase.selector" (list . "postgres") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "wafflebase.selector" (list . "postgres") | nindent 8 }}
+    spec:
+      {{- include "wafflebase.pod" (list . .Values.postgres) | nindent 6 }}
+      containers:
+        - name: postgres
+          image: {{ include "wafflebase.image" (list . .Values.postgres.image) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- include "wafflebase.containerSecurityContext" . | nindent 12 }}
+          env:
+            - name: POSTGRES_USER
+              value: wafflebase
+            - name: POSTGRES_DB
+              value: wafflebase
+            {{- include "wafflebase.secretEnv" (list . "POSTGRES_PASSWORD" "postgres-password") | nindent 12 }}
+            # A directory below the mount: a new volume can hold lost+found,
+            # which initdb refuses.
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          ports:
+            - name: postgres
+              containerPort: 5432
+          # First boot creates the database; a restart in the middle of that
+          # would leave it half made.
+          startupProbe:
+            tcpSocket: { port: postgres }
+            periodSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            tcpSocket: { port: postgres }
+            timeoutSeconds: 5
+            failureThreshold: 6
+          readinessProbe:
+            tcpSocket: { port: postgres }
+            timeoutSeconds: 5
+          resources:
+            {{- toYaml .Values.postgres.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+  volumeClaimTemplates:
+    {{- include "wafflebase.volumeClaim" .Values.postgres.persistence | nindent 4 }}
+{{- end }}

@@ -10,6 +10,18 @@ const IMG = '11111111-2222-3333-4444-555555555555.png';
 const ORIGIN = 'https://api.example.com';
 
 describe('parseImageRef', () => {
+  it('accepts an API served under a path prefix, and only that prefix', () => {
+    const base = `${ORIGIN}/backend`;
+    const path = `/api/v1/workspaces/ws-1/images/${IMG}`;
+    expect(parseImageRef(`${base}${path}`, base)).toEqual({
+      url: `${base}${path}`,
+      workspaceId: 'ws-1',
+      imageId: IMG,
+    });
+    expect(parseImageRef(`${ORIGIN}/other${path}`, base)).toBeNull();
+    expect(parseImageRef(`https://evil.test/backend${path}`, base)).toBeNull();
+  });
+
   it('reads a relative workspace image URL', () => {
     expect(parseImageRef(`/api/v1/workspaces/ws-1/images/${IMG}`)).toEqual({
       url: `/api/v1/workspaces/ws-1/images/${IMG}`,

@@ -1,0 +1,12 @@
+# Builds both images from this checkout instead of pulling them:
+#   ./install.sh --build
+services:
+  migrate:
+    build: &backend
+      context: ../..
+  backend:
+    build: *backend
+  web:
+    build:
+      context: ../..
+      dockerfile: docker/web/Dockerfile

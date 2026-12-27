@@ -1,12 +1,13 @@
 import { IconCopy } from "@tabler/icons-react";
 import { toast } from "sonner";
+import { copyText } from "@wafflebase/core/clipboard";
 
 import { Button } from "@/components/ui/button";
 import { messageMessages } from "./message.messages";
 
 async function copyCode(text: string) {
   try {
-    await navigator.clipboard.writeText(text);
+    await copyText(text);
     toast.success(messageMessages().toasts.codeCopied);
   } catch {
     toast.error(messageMessages().toasts.codeCopyFailed);

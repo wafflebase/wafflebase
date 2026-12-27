@@ -1,0 +1,58 @@
+{{- if .Values.minio.enabled }}
+{{- include "wafflebase.databaseService" (list . "minio" 9000) }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "wafflebase.fullname" . }}-minio
+  labels:
+    {{- include "wafflebase.labels" (list . "minio") | nindent 4 }}
+spec:
+  serviceName: {{ include "wafflebase.fullname" . }}-minio
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "wafflebase.selector" (list . "minio") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "wafflebase.selector" (list . "minio") | nindent 8 }}
+    spec:
+      {{- include "wafflebase.pod" (list . .Values.minio) | nindent 6 }}
+      containers:
+        - name: minio
+          image: {{ include "wafflebase.image" (list . .Values.minio.image) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: [server, /data]
+          securityContext:
+            {{- include "wafflebase.containerSecurityContext" . | nindent 12 }}
+          env:
+            - name: HOME
+              value: /tmp
+            - name: MINIO_ROOT_USER
+              value: wafflebase
+            {{- include "wafflebase.secretEnv" (list . "MINIO_ROOT_PASSWORD" "minio-password") | nindent 12 }}
+          ports:
+            - name: s3
+              containerPort: 9000
+          # First boot creates the database; a restart in the middle of that
+          # would leave it half made.
+          startupProbe:
+            httpGet: { path: /minio/health/ready, port: s3 }
+            periodSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            httpGet: { path: /minio/health/ready, port: s3 }
+            timeoutSeconds: 5
+            failureThreshold: 6
+          readinessProbe:
+            httpGet: { path: /minio/health/ready, port: s3 }
+            timeoutSeconds: 5
+          resources:
+            {{- toYaml .Values.minio.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+  volumeClaimTemplates:
+    {{- include "wafflebase.volumeClaim" .Values.minio.persistence | nindent 4 }}
+{{- end }}

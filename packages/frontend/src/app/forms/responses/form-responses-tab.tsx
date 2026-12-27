@@ -11,6 +11,7 @@ import {
   type FormResponsesPage,
   type FormStatus,
 } from "@wafflebase/core/forms";
+import { copyText } from "@wafflebase/core/clipboard";
 import {
   fetchFormResponses,
   fetchFormStatus,
@@ -594,7 +595,7 @@ function EmptyResponses({
   const url = status.respondUrl ?? formRespondUrl(publication.publicId);
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(url);
+      await copyText(url);
       toast.success(t.linkCopied);
     } catch {
       toast.error(t.copyFailed);

@@ -164,7 +164,9 @@ checklist's "create a document"). Content, ≤ one screen:
 Kept as a pure function `welcomeNoteMarkdown({ workspaceSlug })` in
 `packages/backend/src/sample/welcome-note.ts` with a snapshot test.
 
-**Seeding.** `SampleSeedService.seedWelcome(workspaceId: string): Promise<void>`
+**Seeding.** `SampleSeedService.seedWelcome(workspaceId: string): Promise<boolean>`
+(false when it could not write; only the self-hosted administrator's boot-time
+seed retries)
 (`packages/backend/src/sample/sample-seed.service.ts`, module `SampleModule`,
 imported by `UserModule` and `WorkspaceModule`; `YorkieModule` is global):
 

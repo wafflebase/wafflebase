@@ -23,7 +23,7 @@ const TAB_ID_LENGTH = 12;
  *
  * `getRandomValues`, not `randomUUID`: this package runs in the browser, and
  * `randomUUID` is unavailable outside secure contexts (see
- * `api/analytics.ts`). `getRandomValues` has no such restriction and is
+ * `@wafflebase/core/uuid`). `getRandomValues` has no such restriction and is
  * already what `createWorksheetAxisId` uses for the same reason.
  */
 export function generateTabId(): string {

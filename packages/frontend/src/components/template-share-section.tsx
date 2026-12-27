@@ -23,6 +23,7 @@ import {
 } from "@/api/templates";
 import { isAuthExpiredError } from "@/api/auth";
 import { resolveCategory } from "@wafflebase/core/templates";
+import { copyText } from "@wafflebase/core/clipboard";
 import { TemplateCategoryItems } from "@/components/template-category-items";
 import { userFacingError } from "@/api/http-error";
 import { shareMessages } from "@/components/share.messages";
@@ -177,7 +178,7 @@ export function TemplateShareSection({
    */
   const copyToClipboard = async (url: string, ok: string): Promise<void> => {
     try {
-      await navigator.clipboard.writeText(url);
+      await copyText(url);
       toast.success(ok);
     } catch {
       toast.error(shareMessages().template.copyFailed);

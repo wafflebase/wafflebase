@@ -32,9 +32,10 @@ document work in Wafflebase on its own deployment.
 
 Three things together, which a hosted suite cannot truthfully claim:
 
-- **Self-hosted and open source.** Apache-2.0; the whole stack ships as a
-  Docker image (`yorkieteam/wafflebase`) and the data stays on the team's own
-  infrastructure.
+- **Self-hosted and open source.** Apache-2.0; one command starts the whole
+  stack from public Docker images (`yorkieteam/wafflebase` for the backend,
+  `yorkieteam/wafflebase-web` for the app, plus Yorkie and its databases), with
+  no OAuth app, and the data stays on the team's own infrastructure.
 - **Every document type in one place.** Sheets, Docs, Slides, Notes, Board and
   files share one workspace, one sharing model, one comment and notification
   system, and one version history, all on Yorkie CRDTs.
@@ -64,8 +65,9 @@ Three things together, which a hosted suite cannot truthfully claim:
 - Outbound webhooks: signed, thin events for document, folder and member
   changes, so an integration re-fetches through `/api/v1` instead of polling.
 - Workspace-wide document title search.
-- Sign-in through GitHub OAuth (GitHub Enterprise supported), and optionally
-  Google and Sign in with Apple.
+- Sign-in through GitHub OAuth (GitHub Enterprise supported), Google, Sign in
+  with Apple, or, on a self-hosted install, email and password accounts
+  created from an invite link. Each is optional.
 
 ## Capabilities and Constraints
 

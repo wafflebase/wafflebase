@@ -43,9 +43,10 @@ export class SampleSeedService {
   /**
    * Seed the "Welcome to Wafflebase" note into `workspaceId`. Idempotent:
    * `@@unique([workspaceId, sampleKey])` turns a second seed into a no-op.
-   * Resolves within {@link SAMPLE_SEED_TIMEOUT_MS} whatever happens.
+   * Resolves within {@link SAMPLE_SEED_TIMEOUT_MS} whatever happens, to
+   * whether there is nothing left to seed.
    */
-  async seedWelcome(workspaceId: string): Promise<void> {
+  async seedWelcome(workspaceId: string): Promise<boolean> {
     let timer: NodeJS.Timeout | undefined;
     const timeout = new Promise<'timeout'>((resolve) => {
       timer = setTimeout(() => resolve('timeout'), SAMPLE_SEED_TIMEOUT_MS);
@@ -56,7 +57,7 @@ export class SampleSeedService {
         this.logger.warn(
           `welcome sample seed failed for workspace ${workspaceId}: ${String(error)}`,
         );
-        return 'done' as const;
+        return 'failed' as const;
       },
     );
     try {
@@ -70,6 +71,7 @@ export class SampleSeedService {
             `${SAMPLE_SEED_TIMEOUT_MS} ms`,
         );
       }
+      return outcome === 'done';
     } finally {
       clearTimeout(timer);
     }

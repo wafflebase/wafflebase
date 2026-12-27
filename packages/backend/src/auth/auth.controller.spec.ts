@@ -15,6 +15,7 @@ import { AuthService } from './auth.service';
 import { AppleSignInService } from './apple-signin';
 import { CliAuthStore, hashCliVerifier } from './cli-auth.store';
 import { JwtStrategy } from './jwt.strategy';
+import type { LocalLoginService } from './local-login.service';
 import { hashReviewEntry, reviewExpiryDate } from './review-login';
 import {
   cliStateCookieName,
@@ -63,12 +64,15 @@ describe('AuthController', () => {
 
   const cliAuthStore = new CliAuthStore();
 
+  const localLogin = { verify: jest.fn(), signUp: jest.fn() };
+
   const controller = new AuthController(
     authService,
     userService,
     configService,
     cliAuthStore,
     new AppleSignInService(),
+    localLogin as unknown as LocalLoginService,
   );
 
   beforeEach(() => {
@@ -925,6 +929,20 @@ describe('AuthController', () => {
       delete process.env.APPLE_SIGNIN_CLIENT_ID;
       // So is the reviewer form.
       delete process.env.REVIEW_LOGIN_ACCOUNTS;
+      delete process.env.LOCAL_LOGIN_ENABLED;
+      process.env.GITHUB_CLIENT_ID = 'id';
+      process.env.GITHUB_CLIENT_SECRET = 'secret';
+    });
+
+    it('reports every GitHub sign-in off without an OAuth app', () => {
+      delete process.env.GITHUB_CLIENT_ID;
+      process.env.LOCAL_LOGIN_ENABLED = 'true';
+      expect(controller.authProviders()).toMatchObject({
+        github: false,
+        desktop: { github: false },
+        mobile: { github: false },
+        local: true,
+      });
     });
 
     it('reports Google off until all three variables are set', () => {
@@ -943,6 +961,7 @@ describe('AuthController', () => {
         },
         mobile: { github: true, apple: false },
         review: false,
+        local: false,
       });
 
       process.env.GOOGLE_CLIENT_ID = 'id';
@@ -965,6 +984,7 @@ describe('AuthController', () => {
         },
         mobile: { github: true, apple: false },
         review: false,
+        local: false,
       });
     });
 
@@ -1876,6 +1896,143 @@ describe('AuthController', () => {
       expect(res.redirect).toHaveBeenCalledWith(
         303,
         'http://localhost:5173/login?error=desktop_session',
+      );
+    });
+  });
+
+  describe('local accounts', () => {
+    const saved = { ...process.env };
+    const user = {
+      id: 5,
+      kind: 'human',
+      authProvider: 'local',
+      username: 'Ada',
+      email: 'ada@example.com',
+    };
+
+    const post = (
+      body: Record<string, unknown>,
+      origin: string | null = 'http://localhost:5173',
+    ) =>
+      ({
+        headers: origin === null ? {} : { origin },
+        body,
+        cookies: {},
+      }) as unknown as Request;
+
+    beforeEach(() => {
+      process.env.FRONTEND_URL = 'http://localhost:5173';
+      process.env.LOCAL_LOGIN_ENABLED = 'true';
+      (authService.createTokens as jest.Mock).mockReturnValue({
+        accessToken: 'at',
+        refreshToken: 'rt',
+      });
+      localLogin.verify.mockResolvedValue(user);
+      localLogin.signUp.mockResolvedValue({ user });
+    });
+
+    afterEach(() => {
+      process.env = { ...saved };
+    });
+
+    const routes = [
+      [
+        'login',
+        (req: Request, res: Response) => controller.localSignIn(req, res),
+      ],
+      [
+        'signup',
+        (req: Request, res: Response) => controller.localSignUp(req, res),
+      ],
+    ] as const;
+
+    it.each(routes)('answers 404 on %s while off', async (_name, call) => {
+      delete process.env.LOCAL_LOGIN_ENABLED;
+      await expect(call(post({}), createMockResponse())).rejects.toThrow(
+        NotFoundException,
+      );
+    });
+
+    it.each(routes)('answers 403 on %s from elsewhere', async (_name, call) => {
+      for (const origin of ['https://evil.example', 'null', null]) {
+        await expect(
+          call(post({}, origin), createMockResponse()),
+        ).rejects.toThrow(ForbiddenException);
+      }
+      expect(localLogin.verify).not.toHaveBeenCalled();
+      expect(localLogin.signUp).not.toHaveBeenCalled();
+    });
+
+    it('signs in and returns to a safe path only', async () => {
+      const res = createMockResponse();
+      await controller.localSignIn(
+        post({ email: 'a', password: 'b', returnTo: '/w/x' }),
+        res,
+      );
+      expect(res.cookie).toHaveBeenCalledWith(
+        'wafflebase_session',
+        'at',
+        expect.objectContaining({ httpOnly: true }),
+      );
+      expect(res.redirect).toHaveBeenCalledWith(
+        303,
+        'http://localhost:5173/w/x',
+      );
+
+      const unsafe = createMockResponse();
+      await controller.localSignIn(
+        post({ email: 'a', password: 'b', returnTo: 'https://evil.example/' }),
+        unsafe,
+      );
+      expect(unsafe.redirect).toHaveBeenCalledWith(
+        303,
+        'http://localhost:5173',
+      );
+    });
+
+    it('gives no session to an account that may not hold one', async () => {
+      localLogin.verify.mockResolvedValue({ ...user, kind: 'bot' });
+      const res = createMockResponse();
+      await controller.localSignIn(post({}), res);
+      expect(res.cookie).not.toHaveBeenCalled();
+      expect(res.redirect).toHaveBeenCalledWith(
+        303,
+        'http://localhost:5173/login?error=local_login_failed',
+      );
+    });
+
+    it('sends a refused sign-in back with its return path', async () => {
+      localLogin.verify.mockResolvedValue(null);
+      const res = createMockResponse();
+      await controller.localSignIn(post({ returnTo: '/w/x' }), res);
+      expect(res.cookie).not.toHaveBeenCalled();
+      expect(res.redirect).toHaveBeenCalledWith(
+        303,
+        'http://localhost:5173/login?error=local_login_failed&returnTo=%2Fw%2Fx',
+      );
+    });
+
+    it('signs up from an invite and lands on that invite', async () => {
+      const res = createMockResponse();
+      await controller.localSignUp(
+        // `returnTo` is ignored here: the invite decides where this goes.
+        post({ inviteToken: 'tok', name: 'Ada', returnTo: '/w/x' }),
+        res,
+      );
+      expect(res.redirect).toHaveBeenCalledWith(
+        303,
+        'http://localhost:5173/invite/tok',
+      );
+    });
+
+    it('sends a refused sign-up back to the invited page', async () => {
+      localLogin.signUp.mockResolvedValue({ error: 'local_email_taken' });
+      const res = createMockResponse();
+      await controller.localSignUp(post({ inviteToken: 'tok' }), res);
+      expect(res.cookie).not.toHaveBeenCalled();
+      expect(res.redirect).toHaveBeenCalledWith(
+        303,
+        'http://localhost:5173/login?error=local_email_taken&returnTo=%2Finvite%2Ftok',
       );
     });
   });

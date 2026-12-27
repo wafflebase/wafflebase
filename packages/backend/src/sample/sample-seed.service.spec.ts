@@ -109,7 +109,7 @@ describe('SampleSeedService.seedWelcome', () => {
     const { prisma, documents } = makePrisma();
     const { yorkie, docs } = makeYorkie();
 
-    await service(prisma, yorkie).seedWelcome(WS);
+    await expect(service(prisma, yorkie).seedWelcome(WS)).resolves.toBe(true);
 
     expect(documents).toHaveLength(1);
     const id = documents[0].id as string;
@@ -137,7 +137,7 @@ describe('SampleSeedService.seedWelcome', () => {
     const seeder = service(prisma, yorkie);
 
     await seeder.seedWelcome(WS);
-    await seeder.seedWelcome(WS);
+    await expect(seeder.seedWelcome(WS)).resolves.toBe(true);
 
     expect(documents).toHaveLength(1);
     expect(withDocument).toHaveBeenCalledTimes(1);
@@ -150,9 +150,7 @@ describe('SampleSeedService.seedWelcome', () => {
       withDocument: jest.fn().mockRejectedValue(new Error('yorkie is down')),
     };
 
-    await expect(service(prisma, yorkie).seedWelcome(WS)).resolves.toBe(
-      undefined,
-    );
+    await expect(service(prisma, yorkie).seedWelcome(WS)).resolves.toBe(false);
 
     expect(prisma.document.create).not.toHaveBeenCalled();
     expect(documents).toHaveLength(0);
@@ -166,9 +164,7 @@ describe('SampleSeedService.seedWelcome', () => {
     prisma.document.create.mockRejectedValue(new Error('db is down'));
     const { yorkie } = makeYorkie();
 
-    await expect(service(prisma, yorkie).seedWelcome(WS)).resolves.toBe(
-      undefined,
-    );
+    await expect(service(prisma, yorkie).seedWelcome(WS)).resolves.toBe(false);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('db is down'));
   });
 
@@ -235,7 +231,7 @@ describe('SampleSeedService.seedWelcome', () => {
 
     const seeding = service(prisma, yorkie).seedWelcome(WS);
     await jest.advanceTimersByTimeAsync(SAMPLE_SEED_TIMEOUT_MS);
-    await seeding;
+    await expect(seeding).resolves.toBe(false);
     expect(documents).toHaveLength(0);
 
     finish();

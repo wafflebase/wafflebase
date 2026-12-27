@@ -81,7 +81,7 @@ imports the full module set listed below.
 | Module | Responsibility |
 |--------|---------------|
 | **AppModule** | Root module. Imports ConfigModule (global), LoggerModule (nestjs-pino), ThrottlerModule, plus the feature modules: AuthModule, DocumentModule, ShareLinkModule, DataSourceModule, WorkspaceModule, ApiKeyModule, YorkieModule, ApiV1Module, ImageModule, FileModule, HealthModule, UserDocStylesModule, AnalyticsModule, FolderModule, MiroModule. |
-| **AuthModule** | GitHub (and optionally Google) OAuth + JWT authentication. Provides AuthService, GitHubStrategy, JwtStrategy, CliAuthStore, and `GoogleStrategy` **only** where `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`/`GOOGLE_CALLBACK_URL` are all set. Imports UserModule for user lookup/creation. Configures one middleware, `CliLoginConfirmMiddleware`, on `GET /auth/github`. |
+| **AuthModule** | GitHub, Google and Apple OAuth, local password accounts ([self-hosting.md](self-hosting.md)) and JWT authentication; each sign-in method is optional. Provides AuthService, JwtStrategy, CliAuthStore, LocalLoginService, `GitHubStrategy` **only** where the GitHub client ID and secret are set, and `GoogleStrategy` **only** where `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`/`GOOGLE_CALLBACK_URL` are all set. Imports UserModule for user lookup/creation. Configures one middleware, `CliLoginConfirmMiddleware`, on `GET /auth/github`. |
 | **UserModule** | User CRUD via Prisma. Exports UserService for use by AuthModule and DocumentModule. |
 | **DocumentModule** | Document REST endpoints. Uses DocumentService + UserService + PrismaService. |
 | **ShareLinkModule** | URL-based document sharing with token-based access. Manages share link CRUD and public token resolution for anonymous access. |

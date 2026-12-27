@@ -2,6 +2,7 @@ import type { Element, Frame } from '../../../model/element';
 import type { SlidesStore } from '../../../store/store';
 import type { InsertKind, SlidesEditorOptions } from '../editor';
 import type { Selection } from '../selection';
+import { copyText } from '@wafflebase/core/clipboard';
 import {
   isEditableTarget as isTextEntryTarget,
   matchesAny,
@@ -448,27 +449,8 @@ export function buildKeyRules(ctx: KeyboardContext): KeyRule[] {
         if (!slide) return;
         const clip = await readClipboard();
         if (clip === null) return;
-        const sources = clip.elements;
         e.preventDefault();
-        // On a board, drop any pasted table (top-level or nested inside a
-        // pasted group) — a board's `SlidesStore` has no table support and
-        // would throw the moment the user tried to edit the pasted table's
-        // cells/rows/columns. Everything else in the clipboard still pastes.
-        const pasteSources = ctx.suppressSlideChrome
-          ? sources.filter((el) => !containsElementType(el, 'table'))
-          : sources;
-        const { dx, dy } = pasteOffsetFor(ctx, pasteSources, 'paste');
-        const fonts =
-          clip.fonts.length > 0
-            ? deckFontsFor(clip.fonts, collectElementFontFamilies(pasteSources))
-            : [];
-        let newIds: string[] = [];
-        ctx.store.batch(() => {
-          newIds = pasteElements(ctx.store, slide.id, pasteSources, dx, dy);
-          if (fonts.length > 0) ctx.store.addDeckFonts(fonts);
-        });
-        ctx.selection.set(newIds);
-        ctx.requestRender();
+        pasteClipboard(ctx, slide.id, clip);
       },
     },
 
@@ -1000,10 +982,10 @@ async function writeClipboard(
   } catch (err) {
     // Last-resort fallback: text/plain only. Triggered when the browser
     // refuses the ClipboardItem (older Chrome without web-prefix support,
-    // OS-level clipboard permission denied, etc.).
+    // OS-level clipboard permission denied, etc.) or has none (plain http).
     console.warn('[slides] clipboard write fell back to text/plain:', err);
     try {
-      await navigator.clipboard.writeText(json);
+      await copyText(json);
     } catch (innerErr) {
       console.warn('[slides] clipboard write failed entirely:', innerErr);
     }
@@ -1011,6 +993,48 @@ async function writeClipboard(
 }
 
 type ClipboardContent = ReturnType<typeof deserializeClipboard>;
+
+function pasteClipboard(
+  ctx: KeyboardContext,
+  slideId: string,
+  clip: ClipboardContent,
+): void {
+  const sources = clip.elements;
+  // On a board, drop any pasted table (top-level or nested inside a
+  // pasted group) — a board's `SlidesStore` has no table support and
+  // would throw the moment the user tried to edit the pasted table's
+  // cells/rows/columns. Everything else in the clipboard still pastes.
+  const pasteSources = ctx.suppressSlideChrome
+    ? sources.filter((el) => !containsElementType(el, 'table'))
+    : sources;
+  const { dx, dy } = pasteOffsetFor(ctx, pasteSources, 'paste');
+  const fonts =
+    clip.fonts.length > 0
+      ? deckFontsFor(clip.fonts, collectElementFontFamilies(pasteSources))
+      : [];
+  let newIds: string[] = [];
+  ctx.store.batch(() => {
+    newIds = pasteElements(ctx.store, slideId, pasteSources, dx, dy);
+    if (fonts.length > 0) ctx.store.addDeckFonts(fonts);
+  });
+  ctx.selection.set(newIds);
+  ctx.requestRender();
+}
+
+/**
+ * Paste elements from the browser's own `paste` event: over plain http
+ * (outside localhost) there is no `navigator.clipboard` for the Mod+V rule to
+ * read. Where there is one, that rule has already pasted.
+ */
+export function pasteFromEvent(e: ClipboardEvent, ctx: KeyboardContext): void {
+  if (navigator.clipboard || isEditableTarget(e.target)) return;
+  const slide = currentSlide(ctx);
+  if (!slide) return;
+  const clip = tryDeserialize(e.clipboardData?.getData('text/plain') ?? '');
+  if (clip === null) return;
+  e.preventDefault();
+  pasteClipboard(ctx, slide.id, clip);
+}
 
 /**
  * Read elements from the system clipboard. Tries the custom MIME type
