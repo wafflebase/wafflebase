@@ -1128,8 +1128,9 @@ for visual regression.
 corpus, renders its slides with the real canvas code and reports the share of
 pixels that differ from a PDF PowerPoint exported from the same file. A deck
 without PowerPoint pages is only painted, into contact sheets to look through,
-with its import notices in `painted.json`. The corpus holds third-party decks and stays out of the repository, so no CI lane
-runs this; regressions it finds are pinned by synthetic unit fixtures.
+with its import notices in a JSON file beside them. The corpus holds
+third-party decks and stays out of the repository, so no CI lane runs this;
+regressions it finds are pinned by synthetic unit fixtures.
 
 ### Integration (frontend, in `packages/frontend/tests/app/slides/`)
 
