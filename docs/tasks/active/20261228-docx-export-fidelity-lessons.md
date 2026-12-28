@@ -24,3 +24,7 @@
   merges stand side by side, and that a plain list inside a numbered one started
   it over. Both fixed. The first legacy test had one merge only: a repair for
   old files needs their shapes, not one example.
+- Round 2: the dispute held. Correctness blocked on text: characters XML cannot
+  hold were dropped from attributes only. Fixed with the HWPX exporter's
+  `stripIllegalXml`, along with the order of `w:rPr` and missing tests. Not
+  taken: `paddingY: 0` is stored as `"0"`, so it does survive.

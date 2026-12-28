@@ -19,6 +19,7 @@ import { CONTENT_TYPES, ROOT_RELS, STYLES, SETTINGS, DOC_RELS } from './docx-tem
 import { externalHref } from '../import/docx-links.js';
 import { blockTextIndents, listMarkerX } from '../model/list-geometry.js';
 import { DocxLists } from './docx-lists.js';
+import { stripIllegalXml } from './hwpx/xml.js';
 import { hasEvenPageRegions, regionReferencesXml } from './docx-regions.js';
 import { regionSide, regionsOf, type RegionKey } from '../model/page-regions.js';
 import { ownMargins } from '../view/header-footer-layout.js';
@@ -397,7 +398,7 @@ ${bodyXml}
         + part('<w:t>1</w:t>')
         + part('<w:fldChar w:fldCharType="end"/>');
     }
-    const escapedText = inline.text
+    const escapedText = stripIllegalXml(inline.text)
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')

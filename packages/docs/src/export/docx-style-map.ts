@@ -7,6 +7,7 @@ import { defaultColorResolver, toRgbHexColor } from '../model/color.js';
 import { pointsToHalfPoints, pxToTwips } from '../import/units.js';
 import { hasHangul } from '../view/fonts.js';
 import { LIST_PARAGRAPH_STYLE_ID } from './docx-templates.js';
+import { stripIllegalXml } from './hwpx/xml.js';
 
 /**
  * Default Latin face the docs view paints unstyled runs with — kept in
@@ -17,10 +18,6 @@ import { LIST_PARAGRAPH_STYLE_ID } from './docx-templates.js';
 const DEFAULT_LATIN_FAMILY = 'Arial';
 const DEFAULT_EAST_ASIAN_FAMILY = 'Noto Sans KR';
 
-/** Characters XML 1.0 has no way to write, lone surrogates included. */
-// eslint-disable-next-line no-control-regex
-const NOT_XML = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;
-
 /**
  * Escape a value for safe interpolation into a double-quoted XML
  * attribute. Style values like `fontFamily` and `color` originate from
@@ -29,12 +26,10 @@ const NOT_XML = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]|[\ud800-\u
  * `<w:rFonts>` element or inject attributes. The five canonical replacements cover
  * every reserved character inside attribute content per the XML 1.0
  * spec — applied to `&` first so subsequent escapes don't get
- * re-escaped. What XML cannot hold at all is dropped: one such character
- * makes the whole part unreadable.
+ * re-escaped. What XML cannot hold at all is dropped.
  */
 export function escapeXmlAttr(value: string): string {
-  return value
-    .replace(NOT_XML, '')
+  return stripIllegalXml(value)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -104,6 +99,7 @@ export function buildCellBordersXml(style: CellStyle): string {
  * Returns empty string if no properties to set.
  */
 export function buildRunPropertiesXml(style: InlineStyle): string {
+  // In the order of `CT_RPr`.
   const parts: string[] = [];
 
   // Always emit `<w:rFonts>` so DOCX viewers (Word, LibreOffice, Pages)
@@ -126,23 +122,9 @@ export function buildRunPropertiesXml(style: InlineStyle): string {
   );
   if (style.bold) parts.push('<w:b/>');
   if (style.italic) parts.push('<w:i/>');
-  if (style.underline) parts.push('<w:u w:val="single"/>');
   if (style.caps === 'all') parts.push('<w:caps/>');
   else if (style.caps === 'small') parts.push('<w:smallCaps/>');
   if (style.strikethrough) parts.push('<w:strike/>');
-  // ST_SignedTwipsMeasure; `CT_RPr` has it before `w:w`.
-  const spacing = Number.isFinite(style.letterSpacing) ? Math.round(clampSpacing(style.letterSpacing!) * 20) : 0;
-  if (spacing !== 0) parts.push(`<w:spacing w:val="${spacing}"/>`);
-  const charScale = normalizeCharScale(style.charScale);
-  // ST_TextScale: a whole percent, 1..600.
-  if (charScale !== undefined) {
-    parts.push(`<w:w w:val="${Math.max(1, Math.round(charScale * 100))}"/>`);
-  }
-  if (style.fontSize) {
-    const hp = pointsToHalfPoints(style.fontSize);
-    parts.push(`<w:sz w:val="${hp}"/>`);
-    parts.push(`<w:szCs w:val="${hp}"/>`);
-  }
   // DOCX export resolves theme colors through the default resolver:
   // role-bound colors are dropped (no theme registered at the docs
   // layer), srgb/string forms render verbatim. Slides decks that need
@@ -158,6 +140,20 @@ export function buildRunPropertiesXml(style: InlineStyle): string {
   if (colorHex) {
     parts.push(`<w:color w:val="${colorHex}"/>`);
   }
+  // ST_SignedTwipsMeasure.
+  const spacing = Number.isFinite(style.letterSpacing) ? Math.round(clampSpacing(style.letterSpacing!) * 20) : 0;
+  if (spacing !== 0) parts.push(`<w:spacing w:val="${spacing}"/>`);
+  const charScale = normalizeCharScale(style.charScale);
+  // ST_TextScale: a whole percent, 1..600.
+  if (charScale !== undefined) {
+    parts.push(`<w:w w:val="${Math.max(1, Math.round(charScale * 100))}"/>`);
+  }
+  if (style.fontSize) {
+    const hp = pointsToHalfPoints(style.fontSize);
+    parts.push(`<w:sz w:val="${hp}"/>`);
+    parts.push(`<w:szCs w:val="${hp}"/>`);
+  }
+  if (style.underline) parts.push('<w:u w:val="single"/>');
   const bgHex = toDocxHexColor(defaultColorResolver(style.backgroundColor));
   if (bgHex) {
     parts.push(`<w:shd w:val="clear" w:color="auto" w:fill="${bgHex}"/>`);

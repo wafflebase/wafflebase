@@ -75,6 +75,14 @@ describe('lists in a DOCX export', () => {
     expect(labels((await roundTrip({ blocks })).doc.blocks)).toEqual(labels(blocks));
   });
 
+  it('gives a marker without a look of its own that of the text', async () => {
+    const block = item('a', 'unordered');
+    block.inlines[0].style = { fontFamily: 'Georgia', fontSize: 20, color: '#FF0000' };
+    const { part } = await roundTrip({ blocks: [block] });
+    const [mark] = /<w:rPr>.*?<\/w:rPr><\/w:pPr>/.exec(await part('word/document.xml'))!;
+    for (const xml of ['w:ascii="Georgia"', '<w:sz w:val="40"/>', '<w:color w:val="FF0000"/>']) expect(mark).toContain(xml);
+  });
+
   it('draws a number as bold as the editor does', async () => {
     const bold = (marker?: BlockMarker) => {
       const block = item('a', 'ordered', 0, marker);
@@ -125,7 +133,7 @@ describe('lists in a DOCX export', () => {
     const table = createTableBlock(1, 2);
     const [left, right] = table.tableData!.rows[0].cells;
     left.blocks = [item('a', 'ordered'), item('b', 'ordered')];
-    right.blocks = [item('c', 'ordered'), item('d', 'ordered', 1)];
+    right.blocks = [item('c', 'ordered', 0, { numbering: 'romanUcPeriod', startAt: 4 }), item('d', 'ordered', 1)];
     const { cells } = (await roundTrip({ blocks: [item('z', 'ordered'), table] })).doc.blocks[1].tableData!.rows[0];
     expect(cells.map((c) => labels(c.blocks))).toEqual([['1.', '2.'], ['1.', '1.']]);
   });
@@ -215,8 +223,12 @@ describe('cells and spacing in a DOCX export', () => {
   });
 
   it('keeps letter spacing', async () => {
-    const blocks = [para('a', { letterSpacing: 1.5 }), para('b', { letterSpacing: -0.25 }), para('c', { letterSpacing: NaN })];
-    expect((await roundTrip({ blocks })).doc.blocks.map((b) => b.inlines[0].style.letterSpacing)).toEqual([1.5, -0.25, undefined]);
+    const blocks = [para('a', { letterSpacing: 1.5, color: '#FF0000', underline: true, fontSize: 9, charScale: 0.5 }), para('b', { letterSpacing: -0.25 }), para('c', { letterSpacing: NaN })];
+    const { doc, part } = await roundTrip({ blocks });
+    expect(doc.blocks.map((b) => b.inlines[0].style.letterSpacing)).toEqual([1.5, -0.25, undefined]);
+    // The order of CT_RPr.
+    const [rPr] = /<w:r><w:rPr>.*?<\/w:rPr>/.exec(await part('word/document.xml'))!;
+    expect([...rPr.matchAll(/<w:(\w+) /g)].map(([, name]) => name)).toEqual(['rFonts', 'color', 'spacing', 'w', 'sz', 'szCs', 'u']);
   });
 
   /** What exports up to v0.7.4 made of `xml`: a continuation cell for every column. */
@@ -244,6 +256,13 @@ describe('cells and spacing in a DOCX export', () => {
     const back = await DocxImporter.import(await zip.generateAsync({ type: 'arraybuffer' }));
     expect(shape(back.blocks[0])).toEqual(shape(block));
     expect(shape(doc.blocks[0])).toEqual(shape(block));
+  });
+});
+
+describe('text in a DOCX export', () => {
+  it('drops the characters XML cannot hold, one of which would break the file', async () => {
+    const { doc } = await roundTrip({ blocks: [para('a\u0001b\ud800c\t\u{1F600}<&')] });
+    expect(doc.blocks[0].inlines.map((i) => i.text).join('')).toBe('abc\t\u{1F600}<&');
   });
 });
 
