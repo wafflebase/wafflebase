@@ -30,3 +30,6 @@
 - **A passing count is not proof that the new test ran.** A type error kept
   the suspension suite from compiling, and a filtered run still printed
   "29 passed". Check that the file itself is listed as passed.
+- Round 3: 2 blocking, both carried over. The conditional format one quotes
+  code that round 2 replaced; `OIDC_TRUST_EMAIL` stays as decided. Stopped at
+  the three-round bound.

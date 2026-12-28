@@ -15,7 +15,7 @@ One PR, built by five parallel workstreams in their own worktrees. Found by the
 - [x] **D. Sign-up limits, OIDC, account suspension.**
 - [x] **E. Audit log.**
 - [x] Integrate, emit D's events into E's log, exercise in the running app.
-- [ ] Self-review, full verify, PR.
+- [x] Self-review (three rounds), full verify, PR.
 
 ## Decisions
 
@@ -87,3 +87,6 @@ Known limits:
   warning. No file was opened in Excel itself.
 - Renaming a tab does not rewrite the formulas that name it.
 - The server log is a CSV download; it has no page.
+- Events a suspended person's webhooks missed are not sent when the account is
+  restored; an owner can redeliver them one by one.
+- `OIDC_TRUST_EMAIL` also links to existing accounts (see the design doc).
