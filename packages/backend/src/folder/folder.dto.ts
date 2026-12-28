@@ -23,3 +23,14 @@ export class UpdateFolderDto {
   @IsUUID()
   parentId?: string | null;
 }
+
+/**
+ * The web route's update, which can also change the workspace. `/api/v1`
+ * takes {@link UpdateFolderDto}: a key is bound to one workspace, so
+ * `workspaceId` has no meaning there.
+ */
+export class MoveFolderDto extends UpdateFolderDto {
+  @IsOptional()
+  @IsUUID()
+  workspaceId?: string;
+}

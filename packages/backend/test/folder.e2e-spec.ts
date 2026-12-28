@@ -8,6 +8,8 @@ import { PrismaService } from 'src/database/prisma.service';
 import { YorkieService } from 'src/yorkie/yorkie.service';
 import { YorkieAdminService } from 'src/yorkie/yorkie-admin.service';
 import { FolderService } from 'src/folder/folder.service';
+import { loadWebhookConfig } from 'src/webhook/webhook-config';
+import { WebhookEventService } from 'src/webhook/webhook-event.service';
 import {
   applyGlobalBootstrap,
   describeDb,
@@ -292,5 +294,244 @@ describeDb('FolderService integration (Prisma-backed)', () => {
     const after = await prisma.document.findUnique({ where: { id: doc.id } });
     expect(after?.workspaceId).toBe(otherWs.id);
     expect(after?.folderId).toBeNull();
+  });
+
+  it('moves a sample document into a workspace that has its own sample', async () => {
+    const otherWs = await createWorkspace(prisma, user.id);
+    const sample = { title: 'Welcome', type: 'note', sampleKey: 'welcome' };
+    const doc = await prisma.document.create({
+      data: { ...sample, workspaceId },
+    });
+    await prisma.document.create({
+      data: { ...sample, workspaceId: otherWs.id },
+    });
+    await request(app.getHttpServer())
+      .patch(`/documents/${doc.id}`)
+      .set('Cookie', authCookie(user))
+      .send({ workspaceId: otherWs.id })
+      .expect(200);
+    const after = await prisma.document.findUnique({ where: { id: doc.id } });
+    expect(after).toMatchObject({ workspaceId: otherWs.id, sampleKey: null });
+  });
+
+  describe('moving a folder to another workspace', () => {
+    let otherId: string;
+    let member: typeof user;
+
+    beforeEach(async () => {
+      otherId = (await createWorkspace(prisma, user.id)).id;
+      member = await createUser();
+      for (const id of [workspaceId, otherId]) {
+        await prisma.workspaceMember.create({
+          data: { workspaceId: id, userId: member.id, role: 'member' },
+        });
+      }
+    });
+
+    const folder = (
+      name: string,
+      over: { parentId?: string; authorID?: number; workspaceId?: string } = {},
+    ) =>
+      prisma.folder.create({
+        data: { name, workspaceId, authorID: userId, ...over },
+      });
+    const document = (
+      title: string,
+      over: Record<string, unknown> & { folderId: string },
+    ) =>
+      prisma.document.create({
+        data: { title, workspaceId, authorID: userId, ...over },
+      });
+    const move = (id: string, body: object, as = user) =>
+      request(app.getHttpServer())
+        .patch(`/folders/${id}`)
+        .set('Cookie', authCookie(as))
+        .send(body);
+    const docRow = (id: string) =>
+      prisma.document.findUniqueOrThrow({ where: { id } });
+    const folderRow = (id: string) =>
+      prisma.folder.findUniqueOrThrow({ where: { id } });
+
+    it('takes sub-folders and documents along and keeps the tree', async () => {
+      const outer = await folder('Outer');
+      const a = await folder('A', { parentId: outer.id });
+      const b = await folder('B', { parentId: a.id });
+      const sibling = await folder('Sibling', { parentId: outer.id });
+      const inA = await document('in A', { folderId: a.id });
+      const inB = await document('in B', { folderId: b.id });
+      const stays = await document('stays', { folderId: sibling.id });
+
+      // No parentId: the target's root, not the old parent.
+      const res = await move(a.id, { workspaceId: otherId }).expect(200);
+      expect(res.body).toMatchObject({ workspaceId: otherId, parentId: null });
+
+      expect(await folderRow(b.id)).toMatchObject({
+        workspaceId: otherId,
+        parentId: a.id,
+      });
+      expect(await docRow(inA.id)).toMatchObject({
+        workspaceId: otherId,
+        folderId: a.id,
+        updatedAt: inA.updatedAt,
+      });
+      expect(await docRow(inB.id)).toMatchObject({
+        workspaceId: otherId,
+        folderId: b.id,
+      });
+      expect((await folderRow(sibling.id)).workspaceId).toBe(workspaceId);
+      expect((await docRow(stays.id)).workspaceId).toBe(workspaceId);
+    });
+
+    it('files the folder under a folder of the target workspace', async () => {
+      const a = await folder('A');
+      const dest = await folder('Dest', { workspaceId: otherId });
+      await move(a.id, { workspaceId: otherId, parentId: dest.id }).expect(200);
+      expect((await folderRow(a.id)).parentId).toBe(dest.id);
+    });
+
+    it('refuses a parent outside the target workspace and moves nothing', async () => {
+      const a = await folder('A');
+      const local = await folder('Local');
+      const doc = await document('D', { folderId: a.id });
+      await move(a.id, { workspaceId: otherId, parentId: local.id }).expect(
+        400,
+      );
+      expect((await folderRow(a.id)).workspaceId).toBe(workspaceId);
+      expect((await docRow(doc.id)).workspaceId).toBe(workspaceId);
+    });
+
+    it('refuses a folder holding what the caller does not manage, moving nothing', async () => {
+      const a = await folder('A', { authorID: member.id });
+      const theirs = await folder('Theirs', { parentId: a.id });
+      const mine = await document('mine', {
+        folderId: a.id,
+        authorID: member.id,
+      });
+      await document('not mine', { folderId: theirs.id });
+
+      const res = await move(a.id, { workspaceId: otherId }, member).expect(
+        403,
+      );
+      expect(res.body.message).toContain('1 document and 1 folder');
+      expect((await folderRow(a.id)).workspaceId).toBe(workspaceId);
+      expect((await docRow(mine.id)).workspaceId).toBe(workspaceId);
+
+      // The owner manages everything in the workspace.
+      await move(a.id, { workspaceId: otherId }).expect(200);
+    });
+
+    it('lets a member move a folder that is wholly theirs', async () => {
+      const a = await folder('A', { authorID: member.id });
+      const doc = await document('D', { folderId: a.id, authorID: member.id });
+      await move(a.id, { workspaceId: otherId }, member).expect(200);
+      expect((await docRow(doc.id)).workspaceId).toBe(otherId);
+    });
+
+    it('refuses a caller who is not in the target workspace', async () => {
+      const outsider = await createWorkspace(prisma, member.id);
+      const a = await folder('A');
+      await move(a.id, { workspaceId: outsider.id }).expect(403);
+      expect((await folderRow(a.id)).workspaceId).toBe(workspaceId);
+    });
+
+    it('leaves trashed documents in the source trash, outside any folder', async () => {
+      const a = await folder('A', { authorID: member.id });
+      // Somebody else's: it stays, so it does not block the move either.
+      const trashed = await document('T', {
+        folderId: a.id,
+        deletedAt: new Date(),
+      });
+      await move(a.id, { workspaceId: otherId }, member).expect(200);
+      expect(await docRow(trashed.id)).toMatchObject({
+        workspaceId,
+        folderId: null,
+      });
+    });
+
+    it('moves a sample document out of its sample slot', async () => {
+      const a = await folder('A');
+      const sample = { type: 'note', sampleKey: 'welcome' };
+      const doc = await document('Welcome', { folderId: a.id, ...sample });
+      await prisma.document.create({
+        data: { title: 'Welcome', workspaceId: otherId, ...sample },
+      });
+      await move(a.id, { workspaceId: otherId }).expect(200);
+      expect(await docRow(doc.id)).toMatchObject({
+        workspaceId: otherId,
+        sampleKey: null,
+      });
+    });
+
+    it('tells each workspace its own side of the move', async () => {
+      const parent = await folder('Parent');
+      const a = await folder('A', { parentId: parent.id });
+      const sub = await folder('Sub', { parentId: a.id });
+      const doc = await document('D', { folderId: sub.id });
+      const hook = (id: string) =>
+        prisma.webhook.create({
+          data: {
+            workspaceId: id,
+            createdBy: userId,
+            name: 'hook',
+            url: 'https://example.test/hook',
+            secretEnc: 'unused',
+          },
+        });
+      const source = await hook(workspaceId);
+      const target = await hook(otherId);
+      const service = new FolderService(
+        prisma,
+        new WebhookEventService(
+          loadWebhookConfig({ WAFFLEBASE_WEBHOOKS_ENABLED: 'true' }),
+          prisma,
+        ),
+      );
+      await service.moveToWorkspace(a, {
+        workspaceId: otherId,
+        parentId: null,
+        actor: { userId, role: 'owner' },
+      });
+
+      const sent = async (webhookId: string) => {
+        const rows = await prisma.webhookDelivery.findMany({
+          where: { webhookId },
+        });
+        return new Map(
+          rows.map((r) => [
+            r.eventType,
+            (r.payload as { data: Record<string, any> }).data,
+          ]),
+        );
+      };
+      const left = await sent(source.id);
+      expect([...left.keys()].sort()).toEqual([
+        'document.moved',
+        'folder.deleted',
+      ]);
+      expect(left.get('folder.deleted')?.folder.id).toBe(a.id);
+      expect(left.get('document.moved')).toMatchObject({
+        from_folder: { id: sub.id },
+        to_folder: null,
+      });
+      const entered = await sent(target.id);
+      expect([...entered.keys()].sort()).toEqual([
+        'document.moved',
+        'folder.created',
+      ]);
+      expect(entered.get('document.moved')).toMatchObject({
+        document: { id: doc.id },
+        from_folder: null,
+        to_folder: { id: sub.id },
+      });
+    });
+
+    it('treats the folder’s own workspace as a move within it', async () => {
+      const a = await folder('A', { authorID: member.id });
+      const dest = await folder('Dest');
+      // Somebody else's document does not block a move nobody loses access to.
+      await document('not mine', { folderId: a.id });
+      await move(a.id, { workspaceId, parentId: dest.id }, member).expect(200);
+      expect((await folderRow(a.id)).parentId).toBe(dest.id);
+    });
   });
 });

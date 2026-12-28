@@ -462,9 +462,10 @@ describe('DocumentService webhook events', () => {
       expect(prisma.templateListing.updateMany).toHaveBeenCalledWith(
         listingSync('w2', ['a']),
       );
-      // Two document updates plus the listing sync, in the one batch.
+      // The sample-key drop, two document updates and the listing sync, in
+      // the one batch.
       const [[ops]] = prisma.$transaction.mock.calls as [[unknown[]]];
-      expect(ops).toHaveLength(3);
+      expect(ops).toHaveLength(4);
       expect(ops).toContain(sync);
     });
 

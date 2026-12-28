@@ -128,8 +128,6 @@ export const documentListMessages = defineMessages({
       folderMoved: "Folder moved",
       documentsMoved: (n: number) =>
         n === 1 ? "Document moved" : `${n} documents moved`,
-      foldersStayed:
-        "Folders can't move to another workspace. Only the documents moved.",
       moveFailed: "Couldn't move the selected items. Try again.",
       moveDocsFailed: "Couldn't move the documents. Try again.",
       createFolderFailed: "Couldn't create the folder. Try again.",
@@ -142,7 +140,10 @@ export const documentListMessages = defineMessages({
       rename: "Rename",
       moveTitle: (title: string) => `Move “${title}”`,
       moveDescription: "Choose the workspace and folder to move it to.",
-      moveFoldersNote: "Folders only move within their current workspace.",
+      moveAccessNote:
+        "Only members of the new workspace will have access. Share links keep working.",
+      moveFolderAccessNote:
+        "Everything inside the folder moves too. Only members of the new workspace will have access. Share links keep working.",
       workspace: "Workspace",
       selectWorkspace: "Select a workspace",
       folder: "Folder",
@@ -314,8 +315,6 @@ export const documentListMessages = defineMessages({
       folderMoved: "폴더를 이동했습니다",
       documentsMoved: (n: number) =>
         n === 1 ? "문서를 이동했습니다" : `문서 ${n}개를 이동했습니다`,
-      foldersStayed:
-        "폴더는 다른 워크스페이스로 이동할 수 없습니다. 문서만 이동했습니다.",
       moveFailed: "선택한 항목을 이동하지 못했습니다. 다시 시도하세요.",
       moveDocsFailed: "문서를 이동하지 못했습니다. 다시 시도하세요.",
       createFolderFailed: "폴더를 만들지 못했습니다. 다시 시도하세요.",
@@ -328,7 +327,10 @@ export const documentListMessages = defineMessages({
       rename: "이름 바꾸기",
       moveTitle: (title: string) => `“${title}” 이동`,
       moveDescription: "옮길 워크스페이스와 폴더를 선택하세요.",
-      moveFoldersNote: "폴더는 현재 워크스페이스 안에서만 이동합니다.",
+      moveAccessNote:
+        "이동하면 새 워크스페이스의 멤버만 접근할 수 있습니다. 공유 링크는 그대로 유지됩니다.",
+      moveFolderAccessNote:
+        "폴더 안의 항목도 모두 함께 이동합니다. 이동하면 새 워크스페이스의 멤버만 접근할 수 있습니다. 공유 링크는 그대로 유지됩니다.",
       workspace: "워크스페이스",
       selectWorkspace: "워크스페이스 선택",
       folder: "폴더",

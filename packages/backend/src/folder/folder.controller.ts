@@ -17,7 +17,7 @@ import { AuthenticatedRequest } from 'src/auth/auth.types';
 import { WorkspaceService } from '../workspace/workspace.service';
 import { isDocumentManager } from '../document/document-access';
 import { FolderService } from './folder.service';
-import { CreateFolderDto, UpdateFolderDto } from './folder.dto';
+import { CreateFolderDto, MoveFolderDto } from './folder.dto';
 
 @Controller()
 @UseGuards(JwtAuthGuard)
@@ -78,12 +78,37 @@ export class FolderController {
   async update(
     @Param('id') id: string,
     @Req() req: AuthenticatedRequest,
-    @Body() body: UpdateFolderDto,
+    @Body() body: MoveFolderDto,
   ): Promise<Folder> {
     const folder = await this.folderService.getById(id);
     if (!folder) throw new NotFoundException('Folder not found');
     const userId = Number(req.user.id);
-    const isManager = await this.resolveFolderManager(folder, userId);
+    const { role } = await this.workspaceService.assertMember(
+      folder.workspaceId,
+      userId,
+    );
+    const isManager = isDocumentManager(role, folder.authorID, userId);
+
+    // To another workspace the folder takes its whole subtree along, so the
+    // caller needs more than this folder: see `moveToWorkspace`. Naming the
+    // folder's own workspace is an ordinary move within it.
+    if (
+      body.workspaceId !== undefined &&
+      body.workspaceId !== folder.workspaceId
+    ) {
+      if (!isManager) {
+        throw new ForbiddenException(
+          'Only the workspace owner or folder owner can move this folder',
+        );
+      }
+      await this.workspaceService.assertMember(body.workspaceId, userId);
+      return this.folderService.moveToWorkspace(folder, {
+        workspaceId: body.workspaceId,
+        parentId: body.parentId ?? null,
+        name: body.name,
+        actor: { userId, role },
+      });
+    }
 
     const data: { name?: string; parentId?: string | null } = {};
     if (body.name !== undefined) data.name = body.name;

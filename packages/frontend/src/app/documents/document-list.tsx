@@ -843,11 +843,6 @@ export function DocumentList({
   // The documents the rows, the selection and the bulk actions work on.
   const docs = search.active ? search.documents : data;
 
-  // The current workspace's real UUID. Every document in a workspace-scoped
-  // list shares it — used to gate folder moves (moveFolder has no workspace
-  // param, so folders can only be reparented within their own workspace).
-  const listWorkspaceId = (data[0] ?? docs[0])?.workspaceId ?? "";
-
   // Folders that live directly under the folder currently being viewed.
   const childFolders = useMemo(
     () =>
@@ -855,11 +850,22 @@ export function DocumentList({
     [folders, folderId],
   );
 
+  const firstDocument = data[0] ?? docs[0];
   const { data: workspaces = [] } = useQuery<Workspace[]>({
     queryKey: ["workspaces"],
     queryFn: fetchWorkspaces,
-    enabled: moving !== null,
+    enabled: moving !== null || (!!workspaceId && !firstDocument),
   });
+
+  // The current workspace's real UUID — where a folder in this list moves
+  // from. Every document in a workspace-scoped list carries it; a view with
+  // only folders in it has no document to read, and the prop may be the slug,
+  // so there it comes from the workspaces themselves.
+  const listWorkspaceId =
+    firstDocument?.workspaceId ??
+    workspaces.find((w) => w.id === workspaceId || w.slug === workspaceId)
+      ?.id ??
+    "";
 
   const { data: moveTargetFolders = [] } = useQuery<Folder[]>({
     queryKey: ["workspaces", targetWorkspaceId, "folders"],
@@ -1189,8 +1195,7 @@ export function DocumentList({
     onSettled: () => invalidateLists(),
   });
 
-  // Move documents (possibly across workspaces) and folders (within the
-  // current workspace only) in one confirm.
+  // Move documents and folders, possibly to another workspace, in one confirm.
   const moveItemsMutation = useMutation({
     mutationFn: async ({
       docIds,
@@ -1203,24 +1208,19 @@ export function DocumentList({
       workspaceId: string;
       folderId: string | null;
     }) => {
+      // Folders first, one by one: the server refuses a folder holding
+      // something the person doesn't manage, which this list cannot foresee,
+      // and a refusal should stop the rest rather than leave them half moved.
+      for (const id of folderIds) await moveFolder(id, targetFid, targetWs);
       if (docIds.length) {
         await moveDocuments(docIds, {
           workspaceId: targetWs,
           folderId: targetFid,
         });
       }
-      // moveFolder only reparents within a workspace, so folders move only when
-      // the target workspace is their own. Cross-workspace folder moves are
-      // skipped (surfaced as a warning in onSuccess).
-      if (folderIds.length && targetWs === listWorkspaceId) {
-        await Promise.all(folderIds.map((id) => moveFolder(id, targetFid)));
-      }
     },
     onSuccess: (_res, vars) => {
-      invalidateLists();
-      const moved =
-        vars.docIds.length +
-        (vars.workspaceId === listWorkspaceId ? vars.folderIds.length : 0);
+      const moved = vars.docIds.length + vars.folderIds.length;
       const t = documentListMessages().toast;
       toast.success(
         moved > 1
@@ -1229,9 +1229,6 @@ export function DocumentList({
             ? t.documentMoved
             : t.folderMoved,
       );
-      if (vars.folderIds.length && vars.workspaceId !== listWorkspaceId) {
-        toast.warning(t.foldersStayed);
-      }
       setMoving(null);
       setTargetWorkspaceId("");
       setTargetFolderId(null);
@@ -1244,6 +1241,8 @@ export function DocumentList({
       toast.error(
         userFacingError(err, documentListMessages().toast.moveFailed),
       ),
+    // Settled, not success: folders moved before a refused one have moved.
+    onSettled: () => invalidateLists(),
   });
 
   // Document-only move used by drag-and-drop onto a folder row and onto the
@@ -2551,12 +2550,6 @@ export function DocumentList({
             </DialogTitle>
             <DialogDescription>
               {t.dialogs.moveDescription}
-              {moving && moving.folderIds.length > 0 && (
-                <>
-                  {" "}
-                  {t.dialogs.moveFoldersNote}
-                </>
-              )}
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4 py-2">
@@ -2605,6 +2598,20 @@ export function DocumentList({
                 </SelectContent>
               </Select>
             </div>
+            {/* Always mounted, so a screen reader hears the note appear; out of
+                flow while empty, so it takes no gap. */}
+            <p
+              role="status"
+              className="text-sm text-muted-foreground empty:absolute"
+            >
+              {moving &&
+              targetWorkspaceId &&
+              targetWorkspaceId !== moving.workspaceId
+                ? moving.folderIds.length > 0
+                  ? t.dialogs.moveFolderAccessNote
+                  : t.dialogs.moveAccessNote
+                : null}
+            </p>
           </div>
           <DialogFooter>
             <Button
