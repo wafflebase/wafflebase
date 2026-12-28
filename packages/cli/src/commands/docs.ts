@@ -15,6 +15,7 @@ import { seg } from '../client/url.js';
 import { parseContentFormat, runDocsContent } from '../docs/content.js';
 import { exportPdf } from '../docs/pdf-export.js';
 import { exportDocx } from '../docs/docx-export.js';
+import { exportHwpx } from '../docs/hwpx-export.js';
 import { createImageFetcher } from '../docs/image-fetcher.js';
 import { parsePageRange } from '../docs/page-range.js';
 import { writeBinary } from '../output/binary.js';
@@ -39,7 +40,7 @@ interface ContentOpts {
   force: boolean;
 }
 
-const VALID_EXPORT_FORMATS = ['pdf', 'docx'] as const;
+const VALID_EXPORT_FORMATS = ['pdf', 'docx', 'hwpx'] as const;
 type ExportFormat = (typeof VALID_EXPORT_FORMATS)[number];
 
 function detectExportFormat(file: string, formatFlag?: string): ExportFormat {
@@ -52,8 +53,9 @@ function detectExportFormat(file: string, formatFlag?: string): ExportFormat {
   const ext = extname(file).toLowerCase();
   if (ext === '.pdf') return 'pdf';
   if (ext === '.docx') return 'docx';
+  if (ext === '.hwpx') return 'hwpx';
   throw new Error(
-    `Cannot infer format from "${file}". Pass --format pdf|docx, or use a .pdf/.docx extension.`,
+    `Cannot infer format from "${file}". Pass --format pdf|docx|hwpx, or use a .pdf/.docx/.hwpx extension.`,
   );
 }
 
@@ -288,7 +290,7 @@ export function registerDocsCommand(program: Command) {
 
   doc
     .command('export <doc-id> <file>')
-    .description('Export a document to PDF or DOCX')
+    .description('Export a document to PDF, DOCX or HWPX (Hangul)')
     // NOTE: `--format` reuses the global option for the same reason
     // documented on `docs content` above; we route through `opts.format`
     // and use commander's `getOptionValueSourceWithGlobals` to tell a
@@ -324,7 +326,7 @@ export function registerDocsCommand(program: Command) {
         if (!res.ok) return forwardUpstreamError(res, this);
         const fetchedDoc = res.data;
 
-        // Image inlines reference URLs that PdfExporter and DocxExporter
+        // Image inlines reference URLs that the exporters
         // can't resolve on their own. The fetcher walks each unique
         // `src`, gates it (document content is attacker-influenced, so
         // internal addresses are refused — see `image-fetcher.ts`), GETs
@@ -376,13 +378,19 @@ export function registerDocsCommand(program: Command) {
         } else {
           if (local.pages && !opts.quiet) {
             console.error(
-              'DOCX has no page concept — exporting full document, --pages ignored.',
+              `${format.toUpperCase()} has no page concept — exporting full document, --pages ignored.`,
             );
           }
-          bytes = await exportDocx(fetchedDoc, {
-            includeHeaderFooter: local.includeHeaderFooter,
-            imageFetcher,
-          });
+          if (format === 'hwpx') {
+            const hwpx = await exportHwpx(fetchedDoc, { imageFetcher });
+            bytes = hwpx.bytes;
+            if (hwpx.notices.length > 0 && !opts.quiet) console.error(hwpx.summary);
+          } else {
+            bytes = await exportDocx(fetchedDoc, {
+              includeHeaderFooter: local.includeHeaderFooter,
+              imageFetcher,
+            });
+          }
         }
 
         writeBinary(bytes, file, { force: local.force, quiet: opts.quiet });

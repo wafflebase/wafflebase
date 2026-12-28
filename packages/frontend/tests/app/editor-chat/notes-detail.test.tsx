@@ -1,4 +1,6 @@
-import { vi } from "vitest";
+import { screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { expect, it, vi } from "vitest";
 
 const doc = vi.hoisted(() => ({ current: null as unknown }));
 
@@ -30,9 +32,12 @@ vi.mock("@/components/share-dialog", () => ({ ShareDialog: () => null }));
 vi.mock("@/components/user-presence", () => ({ UserPresence: () => null }));
 vi.mock("@/app/notes/notes-view", () => ({ NotesView: () => null }));
 vi.mock("@/app/notes/notes-toolbar", () => ({ NotesToolbar: () => null }));
+vi.mock("@/app/notes/notes-export-button", () => ({
+  NotesExportButton: () => <button>Export note</button>,
+}));
 
 import { NotesDetail } from "@/app/notes/notes-detail";
-import { describeEditorChatPanel, fakeDoc } from "./harness";
+import { describeEditorChatPanel, fakeDoc, renderEditor } from "./harness";
 
 doc.current = fakeDoc();
 
@@ -43,4 +48,19 @@ describeEditorChatPanel("notes", {
   element: () => <NotesDetail />,
   other: { label: "version history", testId: "history-panel" },
   preview: true,
+});
+
+it("withholds the note's Export menu while a revision preview is open", async () => {
+  renderEditor({ route: "/n/:id", url: "/n/note-1", element: <NotesDetail /> });
+  await screen.findByTestId("slot-export");
+
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Show version history" }),
+  );
+  await userEvent.click(await screen.findByText("Preview revision"));
+  await screen.findByTestId("revision-preview");
+  expect(screen.queryByTestId("slot-export")).toBeNull();
+
+  await userEvent.click(screen.getByText("Close preview"));
+  expect(await screen.findByTestId("slot-export")).toBeInTheDocument();
 });

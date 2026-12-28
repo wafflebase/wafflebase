@@ -100,6 +100,10 @@ vi.mock('@/components/user-presence', () => ({
   UserPresence: () => null,
 }));
 
+vi.mock('@/app/spreadsheet/sheet-export-button', () => ({
+  SheetExportButton: () => null,
+}));
+
 vi.mock('@/components/comments/components/CommentSidePanel', () => ({
   CommentSidePanel: () => null,
 }));

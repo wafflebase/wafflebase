@@ -78,7 +78,7 @@ export const compareMessages = defineMessages({
       board: "Infinite canvas with stickies, shapes and connectors; imports Miro boards.",
       forms: "Responses arrive as rows in a sheet.",
       officeFiles:
-        "Imports XLSX, DOCX and PPTX; exports DOCX and PPTX, but not XLSX.",
+        "Imports and exports XLSX, DOCX and PPTX; XLSX export leaves out charts.",
       coediting: "Live cursors, comments and version history in every editor.",
       chat: "Channels and DMs beside every document; send a cell range, text or slide to a channel.",
       offline: "Documents need a connection to the server.",
@@ -98,7 +98,7 @@ export const compareMessages = defineMessages({
         ],
         pickThem: [
           "You want email, calendar, video meetings and storage on the same plan.",
-          "You need a long-established product: Wafflebase is pre-1.0, has no offline editing, and does not export XLSX yet.",
+          "You need a long-established product: Wafflebase is pre-1.0, has no offline editing, and leaves charts out of XLSX exports.",
           "Nobody on your team wants to run a server.",
         ],
         them: {
@@ -266,7 +266,7 @@ export const compareMessages = defineMessages({
       board: "스티커 메모, 도형, 연결선이 있는 무한 캔버스. Miro 보드를 가져올 수 있습니다.",
       forms: "응답이 시트의 행으로 들어옵니다.",
       officeFiles:
-        "XLSX, DOCX, PPTX를 가져오고 DOCX, PPTX로 내보냅니다. XLSX 내보내기는 아직 없습니다.",
+        "XLSX, DOCX, PPTX를 가져오고 내보냅니다. XLSX로 내보낼 때 차트는 빠집니다.",
       coediting: "모든 편집기에서 실시간 커서, 댓글, 버전 기록.",
       chat: "모든 문서 옆의 채널과 DM. 셀 범위, 텍스트, 슬라이드를 채널로 보낼 수 있습니다.",
       offline: "문서를 열려면 서버에 연결되어 있어야 합니다.",
@@ -286,7 +286,7 @@ export const compareMessages = defineMessages({
         ],
         pickThem: [
           "메일, 캘린더, 화상 회의, 저장공간을 한 요금제로 쓰고 싶을 때.",
-          "오래 검증된 제품이 필요할 때. Wafflebase는 1.0 이전이고, 오프라인 편집이 없으며, 아직 XLSX로 내보내지 못합니다.",
+          "오래 검증된 제품이 필요할 때. Wafflebase는 1.0 이전이고, 오프라인 편집이 없으며, XLSX로 내보낼 때 차트가 빠집니다.",
           "팀에 서버를 운영할 사람이 없을 때.",
         ],
         them: {

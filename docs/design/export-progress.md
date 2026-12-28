@@ -30,7 +30,6 @@ then surfaces progress through a lightweight Sonner toast ("Exporting … 12 /
 - Cancellation (the chosen toast UX has no cancel button).
 - Web workers / off-main-thread export (much larger change; deferred).
 - A determinate progress-bar modal (rejected in favor of the lighter toast).
-- Sheets export (out of scope for this task).
 
 ## Proposal Details
 
@@ -57,6 +56,11 @@ Per-export progress unit:
 | Slides PPTX   | slide       | `slides`    | `packages/slides/src/export/pptx/index.ts` per-slide   |
 | Docs PDF      | page        | `pages`     | `packages/docs/src/export/pdf-exporter.ts` per-page    |
 | Docs DOCX     | image fetch | `images`    | `packages/docs/src/export/docx-exporter.ts` per-image  |
+| Sheets XLSX   | cell        | `cells`     | `packages/sheets/src/export/xlsx-exporter.ts` per-row  |
+| Sheets CSV    | cell        | `cells`     | `packages/sheets/src/export/csv-exporter.ts` per-row   |
+
+A sheet has far more units than a deck has slides, so the two Sheets exporters
+report and yield per 16ms slice (`ExportPacer`), not per unit.
 
 DOCX reports on image fetches (the actual bottleneck for large files,
 identical to import's "Embedding images X / Y"); when a document has no

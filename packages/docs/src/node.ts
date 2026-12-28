@@ -335,6 +335,10 @@ export type {
   ImageConverter as HwpImageConverter,
 } from './import/hwp/index.js';
 
+// HWPX export — used by `wafflebase docs export`. No DOM and no Canvas.
+export { HwpxExporter, HwpxExportReport } from './export/hwpx/index.js';
+export type { HwpxExportResult, HwpxNotice, HwpxNoticeKind } from './export/hwpx/index.js';
+
 // Markdown import — DOM-free, used by the REST/MCP "insert markdown" route.
 // Exported from this entry only: the browser bundle (`index.ts`) does not
 // need it, and leaving it out keeps `markdown-it` out of the editor chunk.

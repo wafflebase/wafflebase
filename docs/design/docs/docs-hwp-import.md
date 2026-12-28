@@ -48,7 +48,8 @@ for record layouts alongside Hancom's published specifications.
 
 ### Non-Goals
 
-- HWP / HWPX export (possible later via the same IR; out of scope here).
+- Export: `.hwpx` has a writer of its own, see
+  [docs-hwp-export.md](docs-hwp-export.md); binary `.hwp` has none.
 - HWPML (`.hml`, the pre-OWPML XML format) — rare; revisit on demand.
 - Password-encrypted documents (rejected with a clear error). Distribution
   (배포용) documents *are* supported: their ViewText is decrypted (the key is

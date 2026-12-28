@@ -9,7 +9,7 @@ audience: editor
 
 Upload files from your computer to a workspace, and each one becomes a document you can open, share, and organize.
 
-Wafflebase picks the document type from the file extension. Spreadsheets, Word documents, and PowerPoint decks are converted so you can edit them. PDFs and images open in a viewer. Any other file is stored as-is so you can download it again.
+Wafflebase picks the document type from the file extension. Spreadsheets, Word documents, PowerPoint decks, and Markdown files are converted so you can edit them. PDFs and images open in a viewer. Any other file is stored as-is so you can download it again.
 
 ::: info Before you start
 - You need to be a member of the workspace.
@@ -47,13 +47,14 @@ Tap **New**, then **Upload files…**. Your phone's file picker opens, so you ca
 | `.docx` | A [doc](/docs-editor/). |
 | `.hwp`, `.hwpx` | A doc. See [Hangul documents](/files/import-export#hangul-documents). |
 | `.pptx` | A [presentation](/slides/). |
+| `.md`, `.markdown` | A [note](/notes/). |
 | `.pdf` | A [PDF](/files/pdfs) you can read and comment on. The file is not converted. |
 | `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp` | An [image](/files/images) you can view and download. |
 | Anything else | A stored file with no preview. You can download it again. |
 
 A converted document is named after the file without its extension, so `budget.xlsx` becomes **budget**. A PDF, image, or other stored file keeps its full file name, such as `report.pdf`.
 
-Uploading a Markdown (`.md`) file stores it as a file. It does not create a [note](/notes/). To turn a Markdown file into a note, use `wafflebase notes import` in the [command-line tool](/developers/cli/documents#notes).
+A Markdown file over 4 MB, or one that isn't UTF-8 text, is stored as a file instead of a note. The **Uploads** panel says so.
 
 For what each conversion keeps and the size and row limits, see [Import and export](/files/import-export).
 

@@ -75,7 +75,7 @@ async function buildWorkbook(options: FixtureOptions = {}): Promise<Uint8Array> 
   if (withTheme) {
     zip.file('xl/theme/theme7.xml', THEME_XML);
   }
-  // Column B is 20 chars (145px); row 3 is 30pt (40px); others default
+  // Column B is width 20 (140px); row 3 is 30pt (40px); others default
   // (64px x 20px).
   zip.file(
     'xl/worksheets/sheet1.xml',
@@ -140,15 +140,15 @@ describe('importXlsxWorkbook drawings', () => {
       anchor: 'B2',
       offsetX: 10,
       offsetY: 5,
-      // x: (64 + 10) → (64 + 145 + 64 + 20); y: (20 + 5) → (20 + 20 + 40).
-      width: 219,
+      // x: (64 + 10) → (64 + 140 + 64 + 20); y: (20 + 5) → (20 + 20 + 40).
+      width: 214,
       height: 55,
       element: { type: 'shape' },
       name: 'Rectangle 1',
     });
     expect(sheet.worksheet.shapes?.[shape.id]).toBe(shape);
     // The stale `<a:xfrm>` (999px) never reaches the parser.
-    expect(calls[0].width).toBe(219);
+    expect(calls[0].width).toBe(214);
     expect(calls[0].height).toBe(55);
   });
 
@@ -186,9 +186,9 @@ describe('importXlsxWorkbook drawings', () => {
 
   it('places one-cell and absolute anchors', async () => {
     const oneCell = `<xdr:oneCellAnchor>${marker('from', 2, 0, 0, 0)}${ext(100, 50)}${sp(3, 'One')}<xdr:clientData/></xdr:oneCellAnchor>`;
-    // x = 64 + 145 + 30 lands 30px into C; y = 20 + 20 + 10 lands 10px into
+    // x = 64 + 140 + 30 lands 30px into C; y = 20 + 20 + 10 lands 10px into
     // the 40px-tall row 3.
-    const absolute = `<xdr:absoluteAnchor><xdr:pos x="${239 * EMU}" y="${50 * EMU}"/>${ext(80, 40)}${sp(4, 'Abs')}<xdr:clientData/></xdr:absoluteAnchor>`;
+    const absolute = `<xdr:absoluteAnchor><xdr:pos x="${234 * EMU}" y="${50 * EMU}"/>${ext(80, 40)}${sp(4, 'Abs')}<xdr:clientData/></xdr:absoluteAnchor>`;
     const { parser } = recordingParser();
     const [sheet] = await importXlsxWorkbook(
       await buildWorkbook({ drawing: oneCell + absolute }),
@@ -234,9 +234,9 @@ describe('importXlsxWorkbook drawings', () => {
     );
     // Hidden A and row 1 take no space, so (5, 3) falls inside B2.
     expect(byName.get('Abs')).toMatchObject({ anchor: 'B2', offsetX: 5, offsetY: 3 });
-    // Default col 10 chars = 75px, default row 15pt = 20px.
-    // x: (0 + 10) → (75 + 75 + 20); y: (0 + 5) → (20 + 20 + 0).
-    expect(byName.get('Two')).toMatchObject({ width: 160, height: 35 });
+    // Default col width 10 = 70px, default row 15pt = 20px.
+    // x: (0 + 10) → (70 + 70 + 20); y: (0 + 5) → (20 + 20 + 0).
+    expect(byName.get('Two')).toMatchObject({ width: 150, height: 35 });
   });
 
   it('measures positions inside a multi-column width span', async () => {
@@ -246,9 +246,9 @@ describe('importXlsxWorkbook drawings', () => {
       <sheetData/>
       <drawing r:id="rId7"/>
     </worksheet>`;
-    // 145 * 2 + 10 lands 10px into C; 145 * 3 + 64 + 1 lands 1px into E.
-    const inC = `<xdr:absoluteAnchor><xdr:pos x="${300 * EMU}" y="0"/>${ext(10, 10)}${sp(3, 'InC')}<xdr:clientData/></xdr:absoluteAnchor>`;
-    const inE = `<xdr:absoluteAnchor><xdr:pos x="${500 * EMU}" y="0"/>${ext(10, 10)}${sp(4, 'InE')}<xdr:clientData/></xdr:absoluteAnchor>`;
+    // 140 * 2 + 10 lands 10px into C; 140 * 3 + 64 + 1 lands 1px into E.
+    const inC = `<xdr:absoluteAnchor><xdr:pos x="${290 * EMU}" y="0"/>${ext(10, 10)}${sp(3, 'InC')}<xdr:clientData/></xdr:absoluteAnchor>`;
+    const inE = `<xdr:absoluteAnchor><xdr:pos x="${485 * EMU}" y="0"/>${ext(10, 10)}${sp(4, 'InE')}<xdr:clientData/></xdr:absoluteAnchor>`;
     const { parser } = recordingParser();
     const [sheet] = await importXlsxWorkbook(
       await buildWorkbook({ drawing: inC + inE + twoCell(sp(2, 'Two')), sheetXml }),
@@ -260,8 +260,8 @@ describe('importXlsxWorkbook drawings', () => {
     );
     expect(byName.get('InC')).toMatchObject({ anchor: 'C1', offsetX: 10 });
     expect(byName.get('InE')).toMatchObject({ anchor: 'E1', offsetX: 1 });
-    // x: (145 + 10) → (145 * 3 + 20).
-    expect(byName.get('Two')).toMatchObject({ width: 300 });
+    // x: (140 + 10) → (140 * 3 + 20).
+    expect(byName.get('Two')).toMatchObject({ width: 290 });
   });
 
   it('hands the parser a self-contained object XML and drawing context', async () => {
@@ -377,7 +377,7 @@ describe('importXlsxWorkbook drawings', () => {
       anchor: 'B2',
       offsetX: 10,
       offsetY: 5,
-      width: 219,
+      width: 214,
       height: 55,
       originalWidth: 3,
       originalHeight: 2,

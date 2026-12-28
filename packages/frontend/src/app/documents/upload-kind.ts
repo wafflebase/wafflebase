@@ -12,6 +12,7 @@ export type UploadKind =
   | "sheet"
   | "doc"
   | "slides"
+  | "note"
   | "pdf"
   | "image"
   | "board"
@@ -31,6 +32,8 @@ const EXT_TO_KIND: Record<string, UploadKind> = {
   hwp: "doc",
   hwpx: "doc",
   pptx: "slides",
+  md: "note",
+  markdown: "note",
   pdf: "pdf",
   png: "image",
   jpg: "image",

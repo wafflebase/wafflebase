@@ -1,4 +1,4 @@
-import { Client, Document } from "@yorkie-js/sdk";
+import { Client, Document, Text } from "@yorkie-js/sdk";
 import { fetchYorkieToken } from "@/api/auth";
 import { initialSpreadsheetDocument } from "@wafflebase/sheets";
 import type { SpreadsheetDocument } from "@wafflebase/sheets";
@@ -14,6 +14,7 @@ import { SYNTHETIC_SLIDE_ID } from "@wafflebase/board";
 import { initialDocsRoot, type YorkieDocsRoot } from "@/types/docs-document";
 import type { YorkieSlidesRoot } from "@/types/slides-document";
 import { initialBoardRoot, type YorkieBoardRoot } from "@/types/board-document";
+import type { YorkieNotesRoot } from "@/types/notes-document";
 import { YorkieDocStore } from "@/app/docs/yorkie-doc-store";
 import { writeImportedComments } from "@/app/slides/comments/slides-comment-store";
 import { ensureSlidesRoot } from "@/app/slides/yorkie-slides-store";
@@ -28,13 +29,14 @@ export type ImportedContent =
   | { type: "sheet"; document: SpreadsheetDocument }
   | { type: "doc"; document: DocsDocument }
   | { type: "slides"; document: SlidesDocument; comments?: SlideCommentThread[] }
-  | { type: "board"; elements: ElementInit[] };
+  | { type: "board"; elements: ElementInit[] }
+  | { type: "note"; markdown: string };
 
 /**
  * The docKey Yorkie attaches to for each editable document type. Mirrors the
  * inline template literals the editor `DocumentProvider`s use
  * (`document-detail.tsx`, `docs-detail.tsx`, `slides-detail.tsx`,
- * `board-detail.tsx`).
+ * `board-detail.tsx`, `notes-detail.tsx`).
  */
 function buildDocKey(type: ImportedContent["type"], docId: string): string {
   switch (type) {
@@ -46,6 +48,8 @@ function buildDocKey(type: ImportedContent["type"], docId: string): string {
       return `sheet-${docId}`;
     case "board":
       return `board-${docId}`;
+    case "note":
+      return `note-${docId}`;
   }
 }
 
@@ -247,6 +251,21 @@ export async function applyImportedContent(
         // The store subscribes to the doc in its constructor — release it
         // before detaching.
         store.dispose();
+      }
+      await client.detach(doc);
+    } else if (content.type === "note") {
+      const doc = new Document<YorkieNotesRoot>(docKey);
+      // Not `initialNotesRoot()`: its `Text` comes from `@yorkie-js/react`,
+      // and a CRDT value has to be built by the SDK copy that owns the
+      // document (see `types/notes-document.ts`).
+      await client.attach(doc, { initialRoot: { content: new Text() } });
+      // Replace the whole text, so a retry never appends. Text an earlier
+      // attempt already saved is left alone: rewriting it would leave a
+      // tombstone of the same size, which counts against the document cap.
+      if (doc.getRoot().content.toString() !== content.markdown) {
+        doc.update((r) => {
+          r.content.edit(0, r.content.length, content.markdown);
+        });
       }
       await client.detach(doc);
     } else {

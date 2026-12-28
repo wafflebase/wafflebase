@@ -1,0 +1,199 @@
+/** Docs run, paragraph and cell formatting → the shapes of the HWPX header. */
+import type { Block, BlockStyle, BorderStyle, CellStyle, InlineStyle } from '../../model/types.js';
+import { DEFAULT_BORDER_STYLE, DEFAULT_INLINE_STYLE, LIST_INDENT_PX } from '../../model/types.js';
+import { automaticColor, defaultColorResolver, resolveStoredColor, toRgbHexColor, type StoredColor } from '../../model/color.js';
+import { normalizeCharScale, normalizeFontSize, normalizeLineHeightPt } from '../../model/numeric-attrs.js';
+import { authoredMarginLeft, blockTextIndents } from '../../model/list-geometry.js';
+import { normalizeListLevel } from '../../model/list-level.js';
+import { readTabStops, type TabLeader } from '../../model/tab-stops.js';
+import type { BlockSpacing } from '../../model/named-styles.js';
+import { docsSingleLineMetrics } from '../../view/font-metrics.js';
+import { pointsToHwpUnit, pxToHwpUnit } from '../../import/units.js';
+import { NO_EDGE, TEXT_BORDER_ID, type BorderFill, type CharShape, type Edge, type ParaShape, type TabStopEntry } from './tables.js';
+
+const LINK_COLOR = '#1155CC';
+
+/**
+ * Hangul's names for the two broken lines are the reverse of what it draws:
+ * `DASH` is the dotted line, `DOT` the dashed one (rhwp checked both against
+ * Hangul 2024; the importer reads them so).
+ */
+const DOTTED = 'DASH';
+const DASHED = 'DOT';
+
+const UNDERLINE_SHAPES: Record<NonNullable<InlineStyle['underlineStyle']>, string> = {
+  single: 'SOLID',
+  heavy: 'SOLID',
+  double: 'DOUBLE_SLIM',
+  dotted: DOTTED,
+  dashed: DASHED,
+  wavy: 'WAVE',
+};
+
+const BORDER_SHAPES: Record<BorderStyle['style'], string> = {
+  none: 'NONE',
+  solid: 'SOLID',
+  double: 'DOUBLE_SLIM',
+  dotted: DOTTED,
+  dashed: DASHED,
+};
+
+const LEADERS: Record<TabLeader, string> = { dot: DOTTED, hyphen: DASHED, underscore: 'SOLID' };
+
+/** Every line width Hangul has, in mm, as it writes them. */
+const LINE_WIDTHS = ['0.1', '0.12', '0.15', '0.2', '0.25', '0.3', '0.4', '0.5', '0.6', '0.7', '1.0', '1.5', '2.0', '3.0', '4.0', '5.0'];
+
+const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
+
+function hex(color: StoredColor | undefined): string | undefined {
+  const rgb = toRgbHexColor(resolveStoredColor(defaultColorResolver, color));
+  return rgb && `#${rgb}`;
+}
+
+/** The face a run names, without the rest of a CSS list. */
+function faceOf({ fontFamily }: Pick<InlineStyle, 'fontFamily'>): string {
+  const face = (fontFamily ?? '').split(',')[0].trim().replace(/^['"]|['"]$/g, '');
+  return face || DEFAULT_INLINE_STYLE.fontFamily!;
+}
+
+export function fontSizeOf(style: InlineStyle): number {
+  return normalizeFontSize(style.fontSize) ?? DEFAULT_INLINE_STYLE.fontSize!;
+}
+
+/** `style` with its named style's defaults under it, over `fills` (nearest first). */
+export function charShape(style: InlineStyle, fills: readonly (StoredColor | undefined)[]): CharShape {
+  const size = fontSizeOf(style);
+  const ratio = clamp(Math.round((normalizeCharScale(style.charScale) ?? 1) * 100), 50, 200);
+  const spacing = Number.isFinite(style.letterSpacing)
+    ? clamp(Math.round(style.letterSpacing! / (size * ratio / 100) * 100), -50, 50)
+    : 0;
+  const color = hex(style.color)
+    ?? (style.href ? LINK_COLOR : automaticColor('#000000', style.backgroundColor, ...fills).toUpperCase());
+  const shape: CharShape = {
+    font: faceOf(style),
+    ...(style.eaFontFamily && { eastAsianFont: faceOf({ fontFamily: style.eaFontFamily }) }),
+    height: pointsToHwpUnit(size),
+    color,
+    shade: hex(style.backgroundColor) ?? 'none',
+    ratio,
+    spacing,
+    // `wordSpacing` is how the importer keeps Hangul's half-em space. A run
+    // without it was laid out with the spaces of its own font.
+    fontSpaces: !style.wordSpacing,
+    bold: style.bold === true,
+    italic: style.italic === true,
+  };
+  if (style.underline ?? style.href !== undefined) {
+    shape.underline = {
+      shape: UNDERLINE_SHAPES[style.underlineStyle ?? 'single'] ?? 'SOLID',
+      color: hex(style.underlineColor) ?? color,
+    };
+  }
+  if (style.strikethrough) shape.strikeout = style.strikeStyle === 'double' ? 'DOUBLE_SLIM' : 'SOLID';
+  if (style.superscript) shape.script = 'supscript';
+  else if (style.subscript) shape.script = 'subscript';
+  return shape;
+}
+
+/** Whether `style` has something a character shape only approximates. */
+export function losesTextEffects(style: InlineStyle): boolean {
+  return Boolean(style.caps || style.textEffects || (style.underline && style.underlineStyle === 'heavy'));
+}
+
+const ALIGN: Record<BlockStyle['alignment'], string> = {
+  left: 'LEFT', center: 'CENTER', right: 'RIGHT', justify: 'JUSTIFY',
+};
+
+/**
+ * Line spacing. A percentage is of the font *size* in Hangul but of the font's
+ * single line here, so it is solved for the same pitch — the inverse of
+ * `hwpLineHeight` in the importer. `font` is the paragraph's tallest.
+ */
+function lineSpacing(style: BlockStyle, lineHeight: number, font: InlineStyle): ParaShape['lineSpacing'] {
+  const exact = normalizeLineHeightPt(style.lineHeightPt);
+  if (exact !== undefined) return { type: 'FIXED', value: pointsToHwpUnit(exact) };
+  const least = normalizeLineHeightPt(style.minLineHeightPt);
+  if (least !== undefined) return { type: 'AT_LEAST', value: pointsToHwpUnit(least) };
+  const { above, below } = docsSingleLineMetrics(faceOf(font), style.namedFontLines);
+  // The layout never sets lines closer than the font is high.
+  return { type: 'PERCENT', value: clamp(Math.round(lineHeight * (above + below) * 100), 100, 500) };
+}
+
+/** Where a list item's marker starts, from the edge of its column. */
+function markerLeft(block: Block): number {
+  if (block.marker?.marginLevel !== undefined) return authoredMarginLeft(block) + (block.style.textIndent ?? 0);
+  // Where `listMarkerX` draws it, moved by the item's own margin.
+  return (block.style.marginLeft ?? 0) + LIST_INDENT_PX * normalizeListLevel(block.listLevel) + LIST_INDENT_PX / 2 - 4;
+}
+
+export function paraShape(
+  block: Block,
+  spacing: BlockSpacing,
+  font: InlineStyle,
+  tabPrId: number,
+  heading: ParaShape['heading'] = { type: 'NONE', idRef: 0, level: 0 },
+): ParaShape {
+  const { style } = block;
+  let { marginLeft: left, textIndent: indent } = blockTextIndents(block);
+  if (heading.type === 'NUMBER' || heading.type === 'BULLET') {
+    // Hangul puts the marker at the margin and hangs the text after it.
+    left = markerLeft(block);
+    indent = 0;
+  } else if (indent < 0) {
+    // Its margin is that of the first line; the others go in by the indent.
+    left += indent;
+  }
+  return {
+    align: style.alignment === 'justify' && style.justifyKind === 'distribute' ? 'DISTRIBUTE' : ALIGN[style.alignment] ?? 'LEFT',
+    heading,
+    breakSyllables: style.breakCjk === true,
+    widowOrphan: style.widowControl === true,
+    keepWithNext: style.keepNext === true,
+    keepLines: style.keepLines === true,
+    indent: pxToHwpUnit(indent || 0),
+    left: pxToHwpUnit(Math.max(0, left || 0)),
+    right: pxToHwpUnit(style.marginRight || 0),
+    before: pxToHwpUnit(Math.max(0, spacing.marginTop)),
+    after: pxToHwpUnit(Math.max(0, spacing.marginBottom)),
+    lineSpacing: lineSpacing(style, spacing.lineHeight, font),
+    tabPrId,
+    borderFillId: TEXT_BORDER_ID,
+  };
+}
+
+export function tabStops(style: Partial<BlockStyle>): TabStopEntry[] {
+  return (readTabStops(style.tabStops) ?? []).map(({ pos, align, leader }) => ({
+    pos: pxToHwpUnit(pos),
+    type: align.toUpperCase(),
+    leader: leader ? LEADERS[leader] : 'NONE',
+  }));
+}
+
+function edge(border: BorderStyle | undefined): Edge {
+  const { width, color, style } = border ?? DEFAULT_BORDER_STYLE;
+  if (style === 'none' || !(width > 0)) return NO_EDGE;
+  // Hangul's width of a double line is that of both lines and the gap.
+  const mm = (style === 'double' ? width * 3 : width) * 25.4 / 96;
+  const nearest = LINE_WIDTHS.reduce((best, w) => (Math.abs(Number(w) - mm) < Math.abs(Number(best) - mm) ? w : best));
+  return { type: BORDER_SHAPES[style] ?? 'SOLID', width: `${nearest} mm`, color: hex(color) ?? '#000000' };
+}
+
+/** A cell's lines and fill; an edge it does not name is drawn as the editor does. */
+export function cellBorderFill(style: CellStyle): BorderFill {
+  const fill = hex(style.backgroundColor);
+  return {
+    left: edge(style.borderLeft),
+    right: edge(style.borderRight),
+    top: edge(style.borderTop),
+    bottom: edge(style.borderBottom),
+    ...(fill && { fill }),
+  };
+}
+
+/** The line a horizontal rule is, as the bottom border of an empty paragraph. */
+export const RULE_BORDER: BorderFill = {
+  left: NO_EDGE,
+  right: NO_EDGE,
+  top: NO_EDGE,
+  bottom: { type: 'SOLID', width: '0.25 mm', color: '#000000' },
+};

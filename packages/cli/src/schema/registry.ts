@@ -218,17 +218,17 @@ const registry: CommandSchema[] = [
   },
   {
     name: 'docs.export',
-    description: 'Export a document to PDF or DOCX',
+    description: 'Export a document to PDF, DOCX or HWPX (Hangul)',
     safety: 'read-only',
     parameters: {
       'doc-id': { type: 'string', required: true, description: 'Document ID' },
       file: { type: 'string', required: true, description: 'Output path or - for stdout' },
-      '--format': { type: 'string', required: false, description: 'Output format (pdf|docx); default from extension' },
+      '--format': { type: 'string', required: false, description: 'Output format (pdf|docx|hwpx); default from extension' },
       '--pages': { type: 'string', required: false, description: 'Page range (PDF only)' },
       '--include-header-footer': { type: 'boolean', required: false, description: 'Include header/footer regions', default: 'true' },
       '--force': { type: 'boolean', required: false, description: 'Overwrite existing output file', default: 'false' },
     },
-    response: { type: 'binary', description: 'PDF or DOCX bytes' },
+    response: { type: 'binary', description: 'PDF, DOCX or HWPX bytes' },
     aliases: ['doc.export', 'document.export', 'documents.export'],
   },
   {

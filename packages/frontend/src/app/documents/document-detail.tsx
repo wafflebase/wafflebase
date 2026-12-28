@@ -90,6 +90,7 @@ import { LazyHistoryPanel as HistoryPanel } from "@/components/history/history-p
 import { useRightPanels } from "@/components/use-right-panels";
 import { ChatPanelProvider } from "@/components/chat/chat-panel-provider";
 import type { SheetAnchor } from "@/components/chat/document-link";
+import { SheetExportButton } from "@/app/spreadsheet/sheet-export-button";
 import { useAnchorParam } from "@/components/chat/use-anchor-param";
 import {
   resolveSheetChatAnchor,
@@ -881,6 +882,17 @@ function DocumentLayout({ documentId }: { documentId: string }) {
             chat: (
               <EditingChrome previewing={previewing}>
                 <ChatPanelToggle workspaceId={documentData?.workspaceId} documentId={documentId} />
+              </EditingChrome>
+            ),
+            // Withheld during a preview: it would export the live workbook,
+            // not the version on screen.
+            export: (
+              <EditingChrome previewing={previewing}>
+                <SheetExportButton
+                  root={root}
+                  activeTabId={activeTabId}
+                  title={documentData?.title ?? ""}
+                />
               </EditingChrome>
             ),
             share: <ShareDialog documentId={documentId} />,

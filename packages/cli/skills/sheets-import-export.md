@@ -123,7 +123,7 @@ wafflebase sheets import "$DST" out.csv   # =SUM(B2:B100) is a formula again
 These commands operate on **spreadsheet** documents only. For
 word-processor (`type: doc`) documents, use:
 
-- `wafflebase docs export <doc-id> <file.pdf|docx>` — see `docs-export-pdf.md` / `docs-export-docx.md`
+- `wafflebase docs export <doc-id> <file.pdf|docx|hwpx>` — see `docs-export-pdf.md` / `docs-export-docx.md`
 - `wafflebase docs import <file.docx|hwp|hwpx>` — see `docs-import-docx.md`
 
 ## Safety

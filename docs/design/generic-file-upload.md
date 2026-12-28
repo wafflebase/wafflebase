@@ -55,6 +55,8 @@ state disappears from the upload queue entirely.
   Multer memory profile does not change.
 - **Previews for new types** (video player, text/CSV/markdown viewer, Office
   preview). A `file` document shows a card and a download button, nothing more.
+  (`.md` / `.markdown` uploads have since become notes; see
+  [`notes.md`](notes/notes.md).)
 - **Comments / presence on `file` documents.** The `file-` Yorkie key prefix is
   reserved so this stays additive later, but nothing attaches it.
 - Server-side virus scanning, archive inspection, or content sniffing.

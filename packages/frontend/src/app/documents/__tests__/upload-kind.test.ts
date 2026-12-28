@@ -15,6 +15,8 @@ describe("classifyUploadKind", () => {
     expect(classifyUploadKind("보고서.hwp")).toBe("doc");
     expect(classifyUploadKind("Report.HWPX")).toBe("doc");
     expect(classifyUploadKind("deck.pptx")).toBe("slides");
+    expect(classifyUploadKind("README.md")).toBe("note");
+    expect(classifyUploadKind("Plan.MARKDOWN")).toBe("note");
     expect(classifyUploadKind("report.pdf")).toBe("pdf");
   });
 

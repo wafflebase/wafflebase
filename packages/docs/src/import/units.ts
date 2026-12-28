@@ -55,6 +55,16 @@ export function hwpUnitToPx(v: number): number {
   return v / 7200 * 96;
 }
 
+/** CSS pixels → HWPUNIT. Rounded because OWPML lengths are integers. */
+export function pxToHwpUnit(px: number): number {
+  return Math.round(px * 7200 / 96);
+}
+
+/** Points → HWPUNIT, which is also the char-shape height unit (1/100 pt). */
+export function pointsToHwpUnit(points: number): number {
+  return Math.round(points * 100);
+}
+
 /** Hangul char-shape height (1/100 pt) → points. */
 export function hwpHeightToPt(v: number): number {
   return v / 100;

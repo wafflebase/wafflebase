@@ -170,6 +170,7 @@ describe('Export in the phone More menu', () => {
     const rows = within(group).getAllByRole('menuitem');
     expect(rows.map((r) => r.textContent)).toEqual([
       'Word (.docx)',
+      'Hangul (.hwpx)',
       'PDF (.pdf)',
       'Markdown (.md)',
       'Plain text (.txt)',

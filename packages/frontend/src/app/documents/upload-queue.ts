@@ -1,5 +1,6 @@
 import { classifyUploadKind, type UploadKind } from "./upload-kind";
 import { uploadSizeError } from "./file-meta";
+import { readNoteFile } from "./note-import";
 import { getDocumentPath as getDocumentPathDefault } from "./document-list-utils";
 import { sheetImportBaseName } from "@/app/spreadsheet/sheet-import-name";
 import type { importSheetFile } from "@/app/spreadsheet/sheet-import-actions";
@@ -523,6 +524,24 @@ async function runItem(item: UploadItem): Promise<void> {
             created,
             report.hasNotices() ? report.summary() : undefined,
           );
+        } else if (item.kind === "note") {
+          patchItem(item.id, { status: "parsing" });
+          // Read before the document exists: the fallback creates another type.
+          const markdown = await readNoteFile(file);
+          if (markdown === null) {
+            // Not something a note can hold, but still a file worth keeping:
+            // store it, as every other unconvertible upload is.
+            patchItem(item.id, { kind: "file" });
+            continue;
+          }
+          const title = stripExt(
+            item.fileName,
+            transfersMessages().upload.importedNote,
+          );
+          const created = await getOrCreateDoc(item, { title, type: "note" });
+          patchItem(item.id, { status: "uploading" });
+          await d.applyContent(created.id, { type: "note", markdown });
+          finish(item.id, created);
         } else if (
           item.kind === "pdf" ||
           item.kind === "image" ||
@@ -577,7 +596,14 @@ async function runItem(item: UploadItem): Promise<void> {
           if (item.kind !== "file") {
             d.publishThumbnail(created.id, file, item.kind);
           }
-          finish(item.id, created);
+          // A markdown file stored here is one the note branch handed over.
+          const keptAsFile =
+            item.kind === "file" && classifyUploadKind(item.fileName) === "note";
+          finish(
+            item.id,
+            created,
+            keptAsFile ? transfersMessages().upload.noteKeptAsFile : undefined,
+          );
         }
         break;
       } catch (err) {

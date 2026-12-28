@@ -323,6 +323,14 @@ import type {
   XlsxFileLike,
   XlsxImportOptions,
 } from './import/xlsx-importer';
+import { exportWorksheetCsv, type CsvExportOptions } from './export/csv-exporter';
+import {
+  exportXlsxWorkbook,
+  XLSX_MIME_TYPE,
+  type XlsxExportOptions,
+  type XlsxExportReport,
+  type XlsxExportResult,
+} from './export/xlsx-exporter';
 import { importJsonText } from './import/json-importer';
 import type {
   JsonImportMode,
@@ -519,6 +527,9 @@ export {
   toNotifiableUserId,
   importXlsxFile,
   importXlsxWorkbook,
+  exportXlsxWorkbook,
+  exportWorksheetCsv,
+  XLSX_MIME_TYPE,
   importedSheetTabId,
   importJsonText,
   createTableWriter,
@@ -621,6 +632,10 @@ export type {
   XlsxDrawingObjectParser,
   XlsxFileLike,
   XlsxImportOptions,
+  XlsxExportOptions,
+  XlsxExportReport,
+  XlsxExportResult,
+  CsvExportOptions,
   JsonImportMode,
   JsonImportOptions,
   ImportedTable,

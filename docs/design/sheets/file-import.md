@@ -80,8 +80,8 @@ for its tabs.
 - **Re-implementing XLSX import** — it already exists and is multi-sheet; only
   incremental polish (e.g., styles/formulas fidelity) is in scope, tracked
   separately.
-- Writing edited cells back to the source file (export is a separate roadmap
-  item).
+- Writing edited cells back to the source file. Exporting a new file is
+  [xlsx-export.md](xlsx-export.md).
 - Schema mapping UI / transforms beyond header + type inference (later).
 - Recursively expanding nested JSON objects/arrays into additional columns.
   Client import keeps the table one level deep and stores nested values as

@@ -52,7 +52,7 @@ describe('DocsExportButton', () => {
   beforeEach(() => downloadBlob.mockClear());
   afterEach(() => vi.restoreAllMocks());
 
-  it('offers Word, PDF, Markdown and plain text', async () => {
+  it('offers Word, Hangul, PDF, Markdown and plain text', async () => {
     render(
       <TooltipProvider>
         <DocsExportButton editor={makeEditor()} title="Report" />
@@ -61,6 +61,7 @@ describe('DocsExportButton', () => {
     openMenu();
 
     await screen.findByText('Word (.docx)');
+    expect(screen.getByText('Hangul (.hwpx)')).toBeTruthy();
     expect(screen.getByText('PDF (.pdf)')).toBeTruthy();
     expect(screen.getByText('Markdown (.md)')).toBeTruthy();
     expect(screen.getByText('Plain text (.txt)')).toBeTruthy();
@@ -96,6 +97,51 @@ describe('DocsExportButton', () => {
     const [blob, name] = downloadBlob.mock.calls[0] as [Blob, string];
     expect(name).toBe('Report.txt');
     expect(blob.type).toBe('text/plain;charset=utf-8');
+  });
+
+  it('downloads a .hwpx file from the Hangul entry', async () => {
+    const success = vi.spyOn(toast, 'success').mockReturnValue('t');
+    const warning = vi.spyOn(toast, 'warning').mockReturnValue('t');
+    render(
+      <TooltipProvider>
+        <DocsExportButton editor={makeEditor()} title="Report" />
+      </TooltipProvider>,
+    );
+    openMenu();
+
+    fireEvent.click(await screen.findByText('Hangul (.hwpx)'));
+
+    await waitFor(() => expect(success).toHaveBeenCalled());
+    const [blob, name] = downloadBlob.mock.calls[0] as [Blob, string];
+    expect(name).toBe('Report.hwpx');
+    expect(blob.type).toBe('application/hwp+zip');
+    expect(warning).not.toHaveBeenCalled();
+  });
+
+  it('says what a .hwpx file is missing', async () => {
+    const warning = vi.spyOn(toast, 'warning').mockReturnValue('t');
+    const doc = {
+      blocks: [{
+        id: 'p', type: 'paragraph', style: {},
+        inlines: [{ text: 'hello', style: { href: 'file:///etc/hosts' } }],
+      }],
+    };
+    const editor = { getStore: () => ({ getDocument: () => doc }) } as unknown as EditorAPI;
+    render(
+      <TooltipProvider>
+        <DocsExportButton editor={editor} title="Report" />
+      </TooltipProvider>,
+    );
+    openMenu();
+
+    fireEvent.click(await screen.findByText('Hangul (.hwpx)'));
+
+    await waitFor(() => expect(warning).toHaveBeenCalled());
+    expect(warning.mock.calls[0]).toEqual([
+      'Exported "Report"',
+      expect.objectContaining({ description: 'Exported with 1 link(s) reduced to text.' }),
+    ]);
+    expect(downloadBlob).toHaveBeenCalledOnce();
   });
 
   it('reports a failed export as a toast, and re-enables the menu', async () => {

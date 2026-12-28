@@ -269,7 +269,7 @@
               "--pages"
             ],
             "safety": "read-only",
-            "description": "Export a document to PDF or DOCX",
+            "description": "Export a document to PDF, DOCX or HWPX (Hangul)",
             "localOutputArg": 1
           },
           "get": {
