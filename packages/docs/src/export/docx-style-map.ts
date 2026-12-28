@@ -17,6 +17,10 @@ import { LIST_PARAGRAPH_STYLE_ID } from './docx-templates.js';
 const DEFAULT_LATIN_FAMILY = 'Arial';
 const DEFAULT_EAST_ASIAN_FAMILY = 'Noto Sans KR';
 
+/** Characters XML 1.0 has no way to write, lone surrogates included. */
+// eslint-disable-next-line no-control-regex
+const NOT_XML = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;
+
 /**
  * Escape a value for safe interpolation into a double-quoted XML
  * attribute. Style values like `fontFamily` and `color` originate from
@@ -25,10 +29,12 @@ const DEFAULT_EAST_ASIAN_FAMILY = 'Noto Sans KR';
  * `<w:rFonts>` element or inject attributes. The five canonical replacements cover
  * every reserved character inside attribute content per the XML 1.0
  * spec — applied to `&` first so subsequent escapes don't get
- * re-escaped.
+ * re-escaped. What XML cannot hold at all is dropped: one such character
+ * makes the whole part unreadable.
  */
 export function escapeXmlAttr(value: string): string {
   return value
+    .replace(NOT_XML, '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')

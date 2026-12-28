@@ -68,6 +68,45 @@ describe('lists in a DOCX export', () => {
     expect(labels((await roundTrip({ blocks })).doc.blocks)).toEqual(labels(blocks));
   });
 
+  it('does not start a scheme over for a plain list inside it', async () => {
+    const scheme = { numbering: 'arabicPeriod' };
+    const blocks = [item('a', 'ordered', 0, scheme), item('b', 'ordered', 1), item('c', 'ordered', 0, scheme)];
+    expect(labels(blocks)).toEqual(['1.', 'a.', '2.']);
+    expect(labels((await roundTrip({ blocks })).doc.blocks)).toEqual(labels(blocks));
+  });
+
+  it('draws a number as bold as the editor does', async () => {
+    const bold = (marker?: BlockMarker) => {
+      const block = item('a', 'ordered', 0, marker);
+      block.inlines[0].style = { bold: true };
+      return block;
+    };
+    const { part } = await roundTrip({ blocks: [bold({ numbering: 'arabicPeriod' }), bold()] });
+    const marks = [...(await part('word/document.xml')).matchAll(/<w:pPr>.*?<\/w:pPr>/g)].map(([pPr]) => pPr.includes('<w:b/>'));
+    expect(marks).toEqual([true, false]);
+  });
+
+  it('names every scheme so that Word shows the label the editor does', async () => {
+    const schemes = {
+      alphaUcParenR: ['upperLetter', '%1)'], romanLcParenBoth: ['lowerRoman', '(%1)'], arabicPlain: ['decimal', '%1'],
+      arabicDbPeriod: ['decimalFullWidth', '%1．'], ea1ChsPeriod: ['chineseCountingThousand', '%1.'], ea1ChtPlain: ['taiwaneseCountingThousand', '%1'],
+      ea1JpnKorPeriod: ['japaneseCounting', '%1.'], ea1JpnChsDbPeriod: ['japaneseCounting', '%1．'], circleNumWdBlackPlain: ['decimalEnclosedCircle', '%1'],
+      arabic1Minus: ['arabicAlpha', '%1-'], arabic2Minus: ['arabicAbjad', '%1-'], hebrew2Minus: ['hebrew2', '%1-'],
+      thaiAlphaPeriod: ['thaiLetters', '%1.'], thaiNumParenR: ['thaiNumbers', '%1)'],
+      hindiAlphaPeriod: ['hindiConsonants', '%1.'], hindiAlpha1Period: ['hindiVowels', '%1.'], hindiNumParenR: ['hindiNumbers', '%1)'],
+    };
+    const { part } = await roundTrip({ blocks: Object.keys(schemes).map((numbering) => item('a', 'ordered', 0, { numbering })) });
+    const levels = [...(await part('word/numbering.xml')).matchAll(/<w:lvl w:ilvl="0">.*?<w:numFmt w:val="(.*?)"\/><w:lvlText w:val="(.*?)"/g)];
+    expect(levels.map(([, format, text]) => [format, text])).toEqual(Object.values(schemes));
+  });
+
+  it('leaves the font of a marker without one to the text', async () => {
+    const { part } = await roundTrip({ blocks: [item('a', 'ordered', 0, { color: '#FF0000' })] });
+    const xml = await part('word/numbering.xml');
+    expect(xml).toContain('<w:rPr><w:color w:val="FF0000"/></w:rPr>');
+    expect(xml).not.toContain('rFonts');
+  });
+
   it('keeps the look of a marker, and its place', async () => {
     const blocks = [
       item('a', 'unordered', 0, { char: '§', fontFamily: 'Wingdings', fontSize: 14, color: '#FF0000', marginLevel: 0 }, { marginLeft: 48, textIndent: -24 }),
@@ -91,18 +130,25 @@ describe('lists in a DOCX export', () => {
     expect(cells.map((c) => labels(c.blocks))).toEqual([['1.', '2.'], ['1.', '1.']]);
   });
 
-  it('numbers headers too, and writes no part without a list', async () => {
+  it('numbers headers too, and names the part only when there is a list', async () => {
     const header = { blocks: [item('h', 'ordered')], marginFromEdge: 48 };
-    expect((await roundTrip({ blocks: [para('x')], header })).doc.header!.blocks[0].listKind).toBe('ordered');
+    const numbered = await roundTrip({ blocks: [para('x')], header });
+    expect(numbered.doc.header!.blocks[0].listKind).toBe('ordered');
+    expect(await numbered.part('[Content_Types].xml')).toContain('PartName="/word/numbering.xml"');
+    // From the main part, for the headers too: ECMA-376 Part 1, 11.3.11.
+    expect(await numbered.part('word/_rels/document.xml.rels')).toContain('/relationships/numbering" Target="numbering.xml"');
     const { part } = await roundTrip({ blocks: [para('x')] });
     expect(await part('word/numbering.xml')).toBe('');
     expect(await part('[Content_Types].xml')).not.toContain('numbering');
   });
 
   it('escapes the bullet and the font a document holds', async () => {
-    const blocks = [item('a', 'unordered', 0, { char: '"/><x>\u0001', fontFamily: 'A"&<B' })];
+    const blocks = [item('a', 'unordered', 0, { char: '"/><x>\u0001\ud800', fontFamily: 'A"&<B\u0001\udc00' }), item('b', 'unordered', 0, { char: '\u{1F600}' })];
     const { doc, part } = await roundTrip({ blocks });
-    expect(await part('word/numbering.xml')).not.toContain('<x>');
+    const xml = await part('word/numbering.xml');
+    expect(xml).toContain('w:lvlText w:val="&quot;/&gt;&lt;x&gt;"');
+    expect(xml).toContain('w:ascii="A&quot;&amp;&lt;B"');
+    expect(xml).toContain('w:lvlText w:val="\u{1F600}"');
     expect(doc.blocks[0].type).toBe('list-item');
   });
 });
@@ -112,17 +158,19 @@ describe('links in a DOCX export', () => {
     const table = createTableBlock(1, 1);
     table.tableData!.rows[0].cells[0].blocks = [para('cell', { href: 'mailto:a@example.com' })];
     const body = para('one', { href: 'https://example.com/?a=1&b=2#c' });
-    body.inlines.push({ text: 'two', style: { href: 'https://example.com/?a=1&b=2#c', bold: true } }, { text: 'three', style: {} });
+    body.inlines.push({ text: 'two', style: { href: 'https://example.com/?a=1&b=2#c', bold: true } }, { text: 'three', style: {} }, { text: 'four', style: { href: 'https://example.com/?a=1&b=2#c' } });
     const { doc, part } = await roundTrip({
       blocks: [body, table], header: { blocks: [para('head', { href: 'https://example.com/h' })], marginFromEdge: 48 },
     });
     expect(doc.blocks[0].inlines.map((i) => [i.text, i.style.href])).toEqual([
       ['one', 'https://example.com/?a=1&b=2#c'], ['two', 'https://example.com/?a=1&b=2#c'], ['three', undefined],
+      ['four', 'https://example.com/?a=1&b=2#c'],
     ]);
     expect(doc.blocks[1].tableData!.rows[0].cells[0].blocks[0].inlines[0].style.href).toBe('mailto:a@example.com');
     expect(doc.header!.blocks[0].inlines[0].style.href).toBe('https://example.com/h');
-    expect((await part('word/document.xml')).match(/<w:hyperlink /g)).toHaveLength(2);
-    expect(await part('word/_rels/document.xml.rels')).toContain('TargetMode="External"');
+    expect((await part('word/document.xml')).match(/<w:hyperlink /g)).toHaveLength(3);
+    // One relationship per target.
+    expect((await part('word/_rels/document.xml.rels')).match(/TargetMode="External"/g)).toHaveLength(2);
   });
 
   it('leaves the text of a target it may not write', async () => {
@@ -171,22 +219,37 @@ describe('cells and spacing in a DOCX export', () => {
     expect((await roundTrip({ blocks })).doc.blocks.map((b) => b.inlines[0].style.letterSpacing)).toEqual([1.5, -0.25, undefined]);
   });
 
-  it('reads the merged cells earlier exports wrote one column at a time', async () => {
-    const { part } = await roundTrip({ blocks: [table([[cell('M', { colSpan: 2, rowSpan: 2 }), covered(), cell('x')], [covered(), covered(), cell('y')]])] });
-    const xml = (await part('word/document.xml')).replace(
-      /<w:tc><w:tcPr>(?:<w:tcW[^>]*>)?<w:gridSpan w:val="2"\/><w:vMerge\/><\/w:tcPr><w:p\/><\/w:tc>/, '<w:tc><w:tcPr><w:vMerge/></w:tcPr><w:p/></w:tc>'.repeat(2),
-    );
-    expect(xml).toContain('<w:vMerge/></w:tcPr><w:p/></w:tc><w:tc><w:tcPr><w:vMerge/>');
+  /** What exports up to v0.7.4 made of `xml`: a continuation cell for every column. */
+  const columnwise = (xml: string) => xml.replace(
+    /<w:tc><w:tcPr>(?:<w:tcW[^>]*>)?(?:<w:gridSpan w:val="(\d)"\/>)?<w:vMerge\/><\/w:tcPr><w:p\/><\/w:tc>/g,
+    (_, span = '1') => '<w:tc><w:tcPr><w:vMerge/></w:tcPr><w:p/></w:tc>'.repeat(Number(span)),
+  );
+  const merged = (text: string, colSpan: number, rowSpan = 2) => cell(text, { colSpan, rowSpan });
+
+  it.each([
+    ['one merge', [[merged('M', 2), covered(), cell('x')], [covered(), covered(), cell('y')]]],
+    ['a merge of one column beside it', [[merged('A', 2), covered(), merged('B', 1), cell('x')], [covered(), covered(), covered(), cell('y')]]],
+    ['a wide merge beside it', [[merged('A', 2), covered(), merged('B', 2), covered(), cell('x')], [covered(), covered(), covered(), covered(), cell('y')]]],
+    ['a merge that ended above', [
+      [cell('a'), merged('S', 1), cell('b')], [cell('c'), covered(), cell('d')],
+      [merged('M', 2), covered(), cell('x')], [covered(), covered(), cell('y')],
+    ]],
+  ])('reads the merged cells earlier exports wrote one column at a time: %s', async (_, rows) => {
+    const block = table(rows);
+    const { doc, part } = await roundTrip({ blocks: [block] });
+    const xml = await part('word/document.xml');
+    expect(columnwise(xml)).not.toBe(xml);
     const zip = new JSZip();
-    zip.file('word/document.xml', xml);
+    zip.file('word/document.xml', columnwise(xml));
     const back = await DocxImporter.import(await zip.generateAsync({ type: 'arraybuffer' }));
-    expect(shape(back.blocks[0])).toEqual([['M2x2', '-', 'x1x1'], ['-', '-', 'y1x1']]);
+    expect(shape(back.blocks[0])).toEqual(shape(block));
+    expect(shape(doc.blocks[0])).toEqual(shape(block));
   });
 });
 
 describe('fonts in a DOCX export', () => {
   it('names a Korean font we do not have', async () => {
-    const fonts = ['HY중고딕', '휴먼명조', '한컴돋움', 'HYHeadLine M', 'NanumBarunGothic'];
+    const fonts = ['HY중고딕', '휴먼명조', '한컴돋움', 'HYHeadLine M', 'NanumBarunGothic', 'Haansoft Batang', 'Apple SD Gothic Neo', 'Noto Sans CJK KR'];
     const { doc, part } = await roundTrip({ blocks: fonts.map((fontFamily) => para('한글', { fontFamily })) });
     expect(doc.blocks.map((b) => b.inlines[0].style.fontFamily)).toEqual(fonts);
     expect(await part('word/document.xml')).not.toContain('Noto Sans KR');
@@ -197,6 +260,7 @@ describe('fonts in a DOCX export', () => {
     const { doc } = await roundTrip({ blocks: [para('', style), para('', { fontFamily: 'Georgia' }), para('text')] });
     expect(doc.blocks[0].inlines[0].style).toMatchObject(style);
     expect(doc.blocks[1].inlines[0].style.fontFamily).toBe('Georgia');
+    expect(await (await roundTrip({ blocks: [para('', { bold: false, color: '' })] })).part('word/document.xml')).not.toContain('<w:pPr><w:rPr>');
   });
 
   it('keeps the font a line of pictures takes its height from', async () => {

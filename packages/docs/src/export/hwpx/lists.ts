@@ -1,7 +1,7 @@
 /** Which numbering each ordered list item belongs to, and what it looks like. */
 import type { Block } from '../../model/types.js';
 import { normalizeListLevel } from '../../model/list-level.js';
-import { isListNumbering, normalizeListStart } from '../../model/list-numbering.js';
+import { isListNumbering, normalizeListStart, splitListNumbering } from '../../model/list-numbering.js';
 import type { HeaderTables, NumberLevel, Numbering } from './tables.js';
 
 /** `ORDERED_FORMATS` in Hangul's names. */
@@ -19,22 +19,15 @@ const FORMATS: Record<string, string> = {
   ea1Cht: 'IDEOGRAPH',
   ea1JpnKor: 'IDEOGRAPH',
 };
-const AFFIXES: Record<string, (n: string) => string> = {
-  ParenBoth: (n) => `(${n})`,
-  ParenR: (n) => `${n})`,
-  Period: (n) => `${n}.`,
-  Plain: (n) => n,
-};
 
 /** A numbering scheme (`BlockMarker.numbering`) at a level; `exact` when Hangul has it. */
 function schemeLevel(scheme: string, level: number): { text: string; format: string; exact: boolean } {
-  const [, name, affix] = /^(.*?)(ParenBoth|ParenR|Period|Plain|Minus)$/.exec(scheme) ?? [];
+  const { format: name, affix, wrap } = splitListNumbering(scheme);
   const format = FORMATS[name];
-  const wrap = AFFIXES[affix];
   return {
-    text: (wrap ?? AFFIXES.Period)(`^${level + 1}`),
+    text: wrap(`^${level + 1}`),
     format: format ?? 'DIGIT',
-    exact: format !== undefined && wrap !== undefined,
+    exact: format !== undefined && affix !== 'Minus',
   };
 }
 

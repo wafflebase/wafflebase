@@ -624,6 +624,7 @@ not know, a picture or a table in the diagram leaves the paragraph as it was.
 | `<w:vMerge w:val="restart"/>` | `rowSpan` (count consecutive vMerge cells) |
 | `<w:vMerge/>` (continue) | `colSpan: 0` (covered cell); the export writes one per row, as wide as the merged cell |
 | `<w:shd w:fill="E7E6E6"/>` | `style.backgroundColor: '#E7E6E6'` |
+| `<w:vAlign w:val="center"/>` | `style.verticalAlign: 'middle'` |
 | `<w:tcBorders>` | `style.borderTop/Right/Bottom/Left` |
 | `<w:tcMar>`, `<w:tblCellMar>`, table style: left/right | `style.padding` (the larger; 108 twips when absent, as in Word) |
 | `<w:tblHeader/>` on the leading rows | `TableRow.repeatHeader` |

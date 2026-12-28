@@ -863,6 +863,11 @@ export class DocxImporter {
       /** Columns of a merged cell taken before the row's own cells for them came. */
       let taken = 0;
       const tcEls = [...DocxImporter.blockChildElements(trEl)].filter((el) => el.localName === 'tc');
+      // Then the cells are as wide as they say, whatever they continue.
+      const fillsGrid = numCols === tcEls.reduce((sum, tc) => {
+        const props = DocxImporter.findDirectChild(tc, 'tcPr');
+        return sum + ((props && mapTableCellProperties(props).colSpan) || 1);
+      }, gridBefore + gridAfter);
       for (const tcEl of tcEls) {
         // Before the vMerge branch: a continuation cell's paragraph is part
         // of the row too (the exporter writes `<w:keepNext/>` there as well).
@@ -888,7 +893,7 @@ export class DocxImporter {
         }
 
         // Exports up to v0.7.4 continued a merged cell column by column.
-        if (vMerge === 'continue' && taken > 0 && !vMergeTracker.has(colIdx)) {
+        if (vMerge === 'continue' && taken > 0 && fillsGrid) {
           taken -= colSpan;
           continue;
         }

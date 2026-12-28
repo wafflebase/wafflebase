@@ -1,7 +1,7 @@
 /** Which Word numbering each list item belongs to, and `word/numbering.xml`. */
 import { listMarkerText } from '../model/list-geometry.js';
 import { MAX_LIST_LEVEL, normalizeListLevel } from '../model/list-level.js';
-import { isListNumbering, normalizeListStart } from '../model/list-numbering.js';
+import { isListNumbering, normalizeListStart, splitListNumbering } from '../model/list-numbering.js';
 import { LIST_INDENT_PX, UNORDERED_MARKERS, type Block, type BlockMarker } from '../model/types.js';
 import { pxToTwips } from '../import/units.js';
 import { buildRunPropertiesXml, escapeXmlAttr } from './docx-style-map.js';
@@ -23,9 +23,6 @@ const FORMATS = new Map([
   ['hebrew2', 'hebrew2'], ['thaiAlpha', 'thaiLetters'], ['thaiNum', 'thaiNumbers'],
   ['hindiAlpha', 'hindiConsonants'], ['hindiAlpha1', 'hindiVowels'], ['hindiNum', 'hindiNumbers'],
 ]);
-const AFFIXES = new Map<string, (n: string) => string>([
-  ['ParenBoth', (n) => `(${n})`], ['ParenR', (n) => `${n})`], ['Period', (n) => `${n}.`], ['Minus', (n) => `${n}-`], ['Plain', (n) => n],
-]);
 
 interface Look {
   format: string;
@@ -33,9 +30,8 @@ interface Look {
 }
 
 function schemeLook(scheme: string, level: number): Look {
-  const [, name = '', affix = ''] = /^(.*?)(ParenBoth|ParenR|Period|Plain|Minus)$/.exec(scheme) ?? [];
-  const wrap = AFFIXES.get(affix) ?? AFFIXES.get('Period')!;
-  return { format: FORMATS.get(name) ?? 'decimal', text: wrap(`%${level + 1}`) };
+  const { format, wrap } = splitListNumbering(scheme);
+  return { format: FORMATS.get(format) ?? 'decimal', text: wrap(`%${level + 1}`) };
 }
 
 const builtInLook = (level: number): Look => ({ format: BUILT_IN[level % BUILT_IN.length], text: `%${level + 1}.` });
@@ -48,14 +44,11 @@ function markerProperties({ fontFamily, fontSize, color }: BlockMarker = {}): st
   return fontFamily ? xml : xml.replace(/<w:rFonts[^>]*>/, '');
 }
 
-// eslint-disable-next-line no-control-regex
-const NOT_XML = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;
-
 function levelXml(level: number, { format, text }: Look, rPr: string): string {
   // Where the editor puts a marker without a place of its own (`listMarkerX`).
   const hanging = pxToTwips(LIST_INDENT_PX / 2 + 4);
   return `<w:lvl w:ilvl="${level}"><w:start w:val="1"/><w:numFmt w:val="${format}"/>`
-    + `<w:lvlText w:val="${escapeXmlAttr(text.replace(NOT_XML, ''))}"/><w:lvlJc w:val="left"/>`
+    + `<w:lvlText w:val="${escapeXmlAttr(text)}"/><w:lvlJc w:val="left"/>`
     + `<w:pPr><w:ind w:left="${pxToTwips(LIST_INDENT_PX * (level + 1))}" w:hanging="${hanging}"/></w:pPr>${rPr}</w:lvl>`;
 }
 
@@ -68,8 +61,9 @@ function levelXml(level: number, { format, text }: Look, rPr: string): string {
  */
 export class DocxLists {
   private readonly references = new Map<Block, ListReference>();
-  /** `w:lvl`s of an abstract list → its id. */
+  /** `w:lvl`s of an abstract list, and whether it is a built-in one → its id. */
   private readonly abstracts = new Map<string, number>();
+  private readonly levels: string[] = [];
   private readonly nums: string[] = [];
   private readonly bullets = new Map<number, number>();
 
@@ -114,10 +108,14 @@ export class DocxLists {
     const rPr = markerProperties(block.marker);
     const levels = Array.from({ length: MAX_LIST_LEVEL + 1 }, (_, at) =>
       levelXml(at, at === level && own ? own : look(at), level === undefined || at === level ? rPr : '')).join('');
-    const known = this.abstracts.get(levels);
+    // Lists of one abstract count together, and a built-in list starts all levels
+    // over: it must not share one with the scheme it stands in.
+    const key = `${level === undefined}${levels}`;
+    const known = this.abstracts.get(key);
     if (known !== undefined) return known;
-    this.abstracts.set(levels, this.abstracts.size);
-    return this.abstracts.size - 1;
+    this.abstracts.set(key, this.abstracts.size);
+    this.levels.push(levels);
+    return this.levels.length - 1;
   }
 
   private bullet(block: Block, level: number): number {
@@ -141,7 +139,7 @@ export class DocxLists {
   /** `word/numbering.xml`; empty when the document has no list. */
   xml(): string {
     if (this.nums.length === 0) return '';
-    const abstracts = [...this.abstracts].map(([levels, id]) =>
+    const abstracts = this.levels.map((levels, id) =>
       `<w:abstractNum w:abstractNumId="${id}"><w:multiLevelType w:val="hybridMultilevel"/>${levels}</w:abstractNum>`);
     return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">${abstracts.join('')}${this.nums.join('')}</w:numbering>`;

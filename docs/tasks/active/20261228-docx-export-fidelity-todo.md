@@ -34,3 +34,8 @@ repository) through our exporters and importers showed what is lost.
 - HWPX round trips keep the page count of 83 files; not looked into.
 - Negative left indents are not exported.
 - Opening the files in Word or Hangul is unverified; neither was available.
+- A run of built-in numbers takes the marker look of its first item, and a
+  first-line indent of a list item is not written: Word has no place for either
+  beside a marker of the level.
+- An empty bullet or built-in number loses bold and italic: on the mark they
+  would make Word draw the marker so, which the editor does not.

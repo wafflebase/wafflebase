@@ -436,6 +436,15 @@
         ],
         "createdAt": "2026-12-28T10:18:26.798Z",
         "reason": "Claude triage: font name is DOCX import/export test input, not UI typography"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "맑은 고딕",
+        "files": [
+          "packages/docs/test/view/table-hwp-cell-layout.test.ts"
+        ],
+        "createdAt": "2026-12-28T10:54:50.307Z",
+        "reason": "Claude triage: font name of an imported HWP document in a layout test, not UI typography"
       }
     ]
   },

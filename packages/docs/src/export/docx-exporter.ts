@@ -26,6 +26,7 @@ import { ownMargins } from '../view/header-footer-layout.js';
 // image" — is one rule for both exporters, so it has one definition.
 import type { ImageErrorReporter } from './pdf-image-painter.js';
 
+/** The `Blob` has to implement `arrayBuffer()`, which jsdom's does not. */
 export type ImageFetcher = (url: string) => Promise<Blob>;
 
 /** What is cropped off a picture, in thousandths of a percent. */
@@ -345,12 +346,14 @@ ${bodyXml}
     const fontSize = normalizeFontSize(block.style.markFontSize ?? (empty ? first?.style.fontSize : undefined));
     if (block.type !== 'list-item') {
       const style = { ...(empty && first?.style), fontSize };
-      return Object.values(style).every((value) => value === undefined) ? '' : buildRunPropertiesXml(style);
+      return Object.values(style).some(Boolean) ? buildRunPropertiesXml(style) : '';
     }
     // Like the editor, Word draws a marker in the style of the text unless it has its own.
-    const { fontFamily, color, fontSize: textSize } = first?.style ?? {};
-    const size = fontSize ?? normalizeFontSize(textSize);
-    return size || fontFamily || color ? buildRunPropertiesXml({ fontSize: size, fontFamily, color }) : '';
+    const { fontFamily, color, fontSize: textSize, bold, italic } = first?.style ?? {};
+    // Bold and italic only for numbers of a scheme (`listMarkerFont`).
+    const face = block.listKind === 'ordered' && block.marker?.numbering ? { bold, italic } : {};
+    const style = { fontSize: fontSize ?? normalizeFontSize(textSize), fontFamily, color, ...face };
+    return Object.values(style).some(Boolean) ? buildRunPropertiesXml(style) : '';
   }
 
   private static inlineToXml(
@@ -504,7 +507,7 @@ ${bodyXml}
         // Per CT_TcPr ordering, tcW precedes gridSpan.
         const span = cell.colSpan && cell.colSpan > 1 ? cell.colSpan : 1;
         const cellTwips = widthOf(c, Math.min(c + span, nCols));
-        tcPrParts.push(widthXml(c, Math.min(c + span, nCols)));
+        if (cellTwips > 0) tcPrParts.push(widthXml(c, Math.min(c + span, nCols)));
         if (cell.colSpan && cell.colSpan > 1) tcPrParts.push(`<w:gridSpan w:val="${cell.colSpan}"/>`);
         if (cell.rowSpan && cell.rowSpan > 1) tcPrParts.push(`<w:vMerge w:val="restart"/>`);
         // CT_TcPr order: tcW, gridSpan, vMerge, tcBorders, shd, tcMar, vAlign.

@@ -12,3 +12,15 @@
 - A paragraph mark is formatting too: in Word it alone gives an empty line its
   height. Restoring its font, and Korean font names, moved 11 files to the right
   page count; lists, links and merges had moved one.
+
+## Self-review
+
+- Round 1: blast-radius blocked on headers having no numbering relationship of
+  their own. Disputed: ECMA-376 Part 1, 11.3.9 and 11.3.11 allow it from the
+  main part only. Fixed of the minor ones: characters XML cannot hold in font
+  names, an empty `w:tcPr`, one place that takes scheme names apart (`．` was
+  lost), a stale HWP fixture, missing tests.
+- Before round 2, a fresh reviewer found that old exports still lost text where
+  merges stand side by side, and that a plain list inside a numbered one started
+  it over. Both fixed. The first legacy test had one merge only: a repair for
+  old files needs their shapes, not one example.

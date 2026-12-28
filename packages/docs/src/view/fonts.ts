@@ -165,7 +165,8 @@ export function isKoreanFaceName(family: string): boolean {
 
 /** Whether `family` has Hangul: a face we know to, or one whose name says so. */
 export function hasHangul(family: string): boolean {
-  return isKoreanCapableFamily(family) || isKoreanFaceName(family) || NARROW_NAME.test(family);
+  return isKoreanCapableFamily(family) || isKoreanFaceName(family)
+    || NARROW_NAME.test(family) || EM_WIDE_NAME.test(family) || /^Apple SD Gothic|\bCJK KR\b/i.test(family);
 }
 
 /** Korean faces of Windows and Hancom under their English names. */
