@@ -1,6 +1,6 @@
 ---
 title: docs-hwp-export
-target-version: 0.8.0
+target-version: 0.7.5
 ---
 
 # HWPX Export
@@ -15,7 +15,8 @@ Hancom Hangul, from the Export menu and from
 **Opening the files in Hangul is unverified.** No copy of Hangul was available
 during development. The writer follows Hancom's published object model and is
 tested against it and against our own importer; neither proves that Hangul
-accepts or lays out a file as intended. Check that by hand before announcing
+accepts or lays out a file as intended. The menu row says "beta" until then.
+Check that by hand before announcing
 the feature.
 
 ### Goals

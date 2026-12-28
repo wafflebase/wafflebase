@@ -572,3 +572,34 @@ describe('HwpxExportReport', () => {
     expect((await open([para('x')])).report.hasNotices()).toBe(false);
   });
 });
+
+describe('HWPX losses and defaults', () => {
+  it('does not fetch pictures of a first-page header it leaves out', async () => {
+    const fetcher = vi.fn(fetchPng);
+    const { report, zip } = await open({
+      blocks: [para('body')],
+      firstHeader: { blocks: [picture()], marginFromEdge: 20 },
+    } as Document, fetcher);
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(Object.keys(zip.files).some((name) => name.startsWith('BinData/image'))).toBe(false);
+    expect(report.firstPageRegions).toBe(1);
+  });
+
+  it('counts margin changes in the body and lists notices in display order', async () => {
+    const { report } = await open([
+      para('a', { href: 'javascript:x' }),
+      para('b', {}, { pageTop: 10 } as Partial<BlockStyle>),
+    ]);
+    expect(report.notices().map(({ kind }) => kind)).toEqual(['pageMarginChanges', 'linksDropped']);
+    expect(report.summary('en')).toBe('Exported with 1 change(s) of page margins ignored, 1 link(s) reduced to text.');
+  });
+
+  it('draws a rule as a bottom border and keeps an East Asian face', async () => {
+    const { header } = await open([
+      block({ type: 'horizontal-rule', inlines: [] }),
+      para('가', { fontFamily: 'Arial', eaFontFamily: 'Batang' }),
+    ]);
+    expect(all(header, 'hh:bottomBorder').map((e) => e.getAttribute('type'))).toContain('SOLID');
+    expect(all(header, 'hh:font').map((e) => e.getAttribute('face'))).toEqual(expect.arrayContaining(['Arial', 'Batang']));
+  });
+});

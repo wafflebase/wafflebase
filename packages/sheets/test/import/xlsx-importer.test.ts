@@ -49,7 +49,7 @@ async function buildWorkbook(): Promise<Uint8Array> {
         <row r="2">
           <c r="A2"><v>42</v></c>
           <c r="B2" t="b"><v>1</v></c>
-          <c r="C2" t="str"><f>SUM(A2:A2)</f><v>42</v></c>
+          <c r="C2" t="str"><f>_xlfn.CONCAT(A2:A2)</f><v>42</v></c>
         </row>
         <row r="3">
           <c r="A3" t="inlineStr"><is><t>Inline</t></is></c>
@@ -91,7 +91,7 @@ describe('importXlsxWorkbook', () => {
       'TRUE',
     );
     expect(getWorksheetCell(sheets[0].worksheet, { r: 2, c: 3 })).toEqual({
-      f: '=SUM(A2:A2)',
+      f: '=CONCAT(A2:A2)',
       v: '42',
     });
     expect(getWorksheetCell(sheets[0].worksheet, { r: 3, c: 1 })?.v).toBe(

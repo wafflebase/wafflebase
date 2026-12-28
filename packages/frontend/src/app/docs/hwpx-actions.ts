@@ -34,7 +34,7 @@ export async function exportHwpxAndDownload(
     onProgress,
     // One picture that can't be fetched must not cost the whole document: it
     // is left out and counted in the report.
-    (src, error) => console.warn(`HWPX export: skipped image ${src}`, error),
+    (_src, error) => console.warn("HWPX export: skipped an image", error),
   );
   downloadBlob(blob, safeFilename(title, "hwpx"));
   return report.hasNotices() ? report.summary() : undefined;

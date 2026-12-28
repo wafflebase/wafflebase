@@ -78,7 +78,7 @@ export const compareMessages = defineMessages({
       board: "Infinite canvas with stickies, shapes and connectors; imports Miro boards.",
       forms: "Responses arrive as rows in a sheet.",
       officeFiles:
-        "Imports and exports XLSX, DOCX and PPTX; XLSX export leaves out charts.",
+        "Imports and exports XLSX, DOCX and PPTX; XLSX export leaves out charts, images and comments.",
       coediting: "Live cursors, comments and version history in every editor.",
       chat: "Channels and DMs beside every document; send a cell range, text or slide to a channel.",
       offline: "Documents need a connection to the server.",
@@ -266,7 +266,7 @@ export const compareMessages = defineMessages({
       board: "스티커 메모, 도형, 연결선이 있는 무한 캔버스. Miro 보드를 가져올 수 있습니다.",
       forms: "응답이 시트의 행으로 들어옵니다.",
       officeFiles:
-        "XLSX, DOCX, PPTX를 가져오고 내보냅니다. XLSX로 내보낼 때 차트는 빠집니다.",
+        "XLSX, DOCX, PPTX를 가져오고 내보냅니다. XLSX로 내보낼 때 차트, 이미지, 댓글은 빠집니다.",
       coediting: "모든 편집기에서 실시간 커서, 댓글, 버전 기록.",
       chat: "모든 문서 옆의 채널과 DM. 셀 범위, 텍스트, 슬라이드를 채널로 보낼 수 있습니다.",
       offline: "문서를 열려면 서버에 연결되어 있어야 합니다.",

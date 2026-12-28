@@ -87,7 +87,7 @@ export function SheetExportButton({
   const m = sheetExportMessages();
 
   const isSheetTab = (id: string) =>
-    root?.tabs[id]?.type === "sheet" && !!root.sheets[id];
+    (root?.tabs[id]?.type ?? "sheet") === "sheet" && !!root?.sheets[id];
 
   const runExport = async (kind: "xlsx" | "csv") => {
     if (!root || exporting) return;

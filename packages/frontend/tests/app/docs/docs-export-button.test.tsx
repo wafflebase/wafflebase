@@ -61,7 +61,7 @@ describe('DocsExportButton', () => {
     openMenu();
 
     await screen.findByText('Word (.docx)');
-    expect(screen.getByText('Hangul (.hwpx)')).toBeTruthy();
+    expect(screen.getByText('Hangul, beta (.hwpx)')).toBeTruthy();
     expect(screen.getByText('PDF (.pdf)')).toBeTruthy();
     expect(screen.getByText('Markdown (.md)')).toBeTruthy();
     expect(screen.getByText('Plain text (.txt)')).toBeTruthy();
@@ -109,7 +109,7 @@ describe('DocsExportButton', () => {
     );
     openMenu();
 
-    fireEvent.click(await screen.findByText('Hangul (.hwpx)'));
+    fireEvent.click(await screen.findByText('Hangul, beta (.hwpx)'));
 
     await waitFor(() => expect(success).toHaveBeenCalled());
     const [blob, name] = downloadBlob.mock.calls[0] as [Blob, string];
@@ -134,7 +134,7 @@ describe('DocsExportButton', () => {
     );
     openMenu();
 
-    fireEvent.click(await screen.findByText('Hangul (.hwpx)'));
+    fireEvent.click(await screen.findByText('Hangul, beta (.hwpx)'));
 
     await waitFor(() => expect(warning).toHaveBeenCalled());
     expect(warning.mock.calls[0]).toEqual([

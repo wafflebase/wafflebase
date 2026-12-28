@@ -8,3 +8,14 @@
 - A menu's rows are pinned in more than its own test
   (`site-header-phone-slots.test.tsx`). Running only the touched folders
   missed it; the commit hook caught it.
+
+- Round 1 (`spec-to-pr.mjs review`): three lenses blocked. Fixed: a stored
+  tab without a `type` made the workbook "have no sheets"; the WebP path of
+  the HWPX image fetcher had no test; HWPX was offered as finished although
+  no one has opened a file in Hangul, so its menu row now says beta. Also
+  fixed from the minor findings: values under a merge, a refused formula's
+  value typed as computed, a tab without a worksheet missing from the report,
+  pictures fetched for a header that is not written. Disputed: "a scheme list
+  restarts at a nested level" is what `computeListCounters` does too.
+- A persisted Yorkie field can be missing whatever its TypeScript type says.
+  Look at how the existing readers default it before reading it strictly.

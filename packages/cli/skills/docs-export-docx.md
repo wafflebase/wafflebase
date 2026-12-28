@@ -54,7 +54,7 @@ Without `--force`, the CLI refuses to clobber an existing target.
 
 DOCX and HWPX have no native page concept — Word repaginates on every open
 based on the user's printer/system fonts. The CLI prints a stderr
-warning ("DOCX has no page concept — exporting full document, --pages
+warning ("<FORMAT> has no page concept — exporting full document, --pages
 ignored.") and exports the whole document.
 
 To get exact page subsets, export to PDF instead — see

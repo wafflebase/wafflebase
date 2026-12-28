@@ -667,3 +667,41 @@ describe('xlsx round trip', () => {
     expect(back.hiddenColumns).toEqual([3]);
   });
 });
+
+describe('XLSX export of stored documents', () => {
+  it('reads a tab without a type as a sheet', async () => {
+    const doc = book({ Old: sheet({ A1: 'x' }) });
+    delete (doc.tabs.t0 as Partial<(typeof doc.tabs)[string]>).type;
+    const { report } = await exportXlsxWorkbook(doc);
+    expect(report.tabs).toEqual([]);
+  });
+
+  it('reports a sheet tab that has no worksheet', async () => {
+    const doc = book({ Kept: sheet({ A1: 'x' }), Lost: sheet({}) });
+    delete doc.sheets.t1;
+    expect((await exportXlsxWorkbook(doc)).report.tabs).toEqual(['Lost']);
+  });
+
+  it('leaves out what a merge covers', async () => {
+    const { value, cell } = await exported(
+      book({
+        S: sheet(
+          { A1: 'top', B1: { f: '=1+1', v: '2' } },
+          { merges: { A1: { rs: 1, cs: 2 } } },
+        ),
+      }),
+    );
+    expect(value('A1')).toBe('s:top');
+    expect(value('B1')).toBeUndefined();
+    expect(cell('B1')?.querySelector('f') ?? null).toBeNull();
+  });
+
+  it('types the value of a refused formula as a literal', async () => {
+    const digits = '12345678901234567';
+    const { value, report } = await exported(
+      book({ S: sheet({ A1: { f: '=REGEXEXTRACT(B1,"x")', v: digits } }) }),
+    );
+    expect(report.formulas).toBe(1);
+    expect(value('A1')).toBe(`s:${digits}`);
+  });
+});

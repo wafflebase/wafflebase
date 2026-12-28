@@ -224,8 +224,10 @@ export class SectionWriter {
       const spacing = effectiveBlockSpacing(block, this.doc.styles, { ...SPACING, prev: blocks[i - 1], next: blocks[i + 1] });
       const defaults = resolveStyleInline(blockStyleId(block), this.doc.styles);
       const inlines = block.inlines.map(({ text, style }) => ({ text, style: { ...defaults, ...style } }));
-      const font = inlines.filter(({ style }) => !style.image)
-        .reduce<InlineStyle>((tallest, { style }) => (fontSizeOf(style) > fontSizeOf(tallest) ? style : tallest), inlines[0]?.style ?? defaults);
+      const [first, ...others] = inlines.filter(({ style }) => !style.image).map(({ style }) => style);
+      const font = others.reduce<InlineStyle>(
+        (tallest, style) => (fontSizeOf(style) > fontSizeOf(tallest) ? style : tallest), first ?? defaults,
+      );
       const heading = this.heading(block) ?? this.listHeading(block, numbering?.id, at);
       const shape = paraShape(block, spacing, font, this.tables.tabPr(tabStops(block.style)), heading);
       if (block.type === 'horizontal-rule') shape.borderFillId = this.tables.borderFill(RULE_BORDER);

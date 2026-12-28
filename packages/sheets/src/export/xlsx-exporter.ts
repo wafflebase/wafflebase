@@ -454,21 +454,23 @@ class SheetWriter {
     const { ctx } = this;
     const sref = toSref(ref);
     const anchor = this.merged.get(sref);
+    const covered = !!anchor && (anchor.r !== ref.r || anchor.c !== ref.c);
+    // Neither does the grid show or compute what a merge covers.
+    if (covered) cell = undefined;
     // The grid draws one box for a merge, with the anchor's format. Excel
     // draws each cell of it, so each needs that format for the outer borders.
     const style =
-      anchor && (anchor.r !== ref.r || anchor.c !== ref.c)
+      covered
         ? (resolveWorksheetCellStyle(this.ws, anchor) ?? {})
         : this.styles.at(ref.r, ref.c, cell?.s);
-    const value = cell?.v
-      ? toXlsxValue(cell.v, style, !!cell.f)
-      : undefined;
+    const formula = cell?.f ? this.formula(ref, sref, cell) : undefined;
+    // Without its formula a value is a literal, and is typed as one.
+    const value = cell?.v ? toXlsxValue(cell.v, style, !!formula) : undefined;
     const styleId = ctx.styles.idOf(
       style,
       value?.kind ?? 'blank',
       value?.type === 'text' && value.text.includes('\n'),
     );
-    const formula = cell?.f ? this.formula(ref, sref, cell) : undefined;
     if (!value && !formula) {
       return styleId ? `<c r="${sref}" s="${styleId}"/>` : '';
     }
@@ -619,10 +621,13 @@ export async function exportXlsxWorkbook(
 ): Promise<XlsxExportResult> {
   const report = emptyReport();
   const tabs = doc.tabOrder.map((id) => doc.tabs[id]).filter((tab) => !!tab);
+  // A tab stored before tabs had types is a sheet, as the API reads it.
+  const sheets = tabs.filter(
+    (tab) => (tab.type ?? 'sheet') === 'sheet' && doc.sheets[tab.id],
+  );
   report.tabs = tabs
-    .filter((tab) => tab.type !== 'sheet')
+    .filter((tab) => !sheets.includes(tab))
     .map((tab) => tab.name);
-  const sheets = tabs.filter((tab) => tab.type === 'sheet' && doc.sheets[tab.id]);
   if (sheets.length === 0) throw new Error('The workbook has no sheet to export.');
 
   const names = toXlsxSheetNames(sheets.map((tab) => tab.name));

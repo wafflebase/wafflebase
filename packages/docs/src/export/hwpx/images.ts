@@ -46,7 +46,9 @@ export async function collectImages(
   onProgress?: (done: number, total: number, phase: string) => void,
   onImageError?: ImageErrorReporter,
 ): Promise<HwpxImages> {
-  const blocks = [doc.blocks, ...regionsOf(doc).map(([, region]) => region.blocks)].flat();
+  // First-page regions are not written, so their pictures are not needed.
+  const regions = regionsOf(doc).filter(([key]) => !key.startsWith('first'));
+  const blocks = [doc.blocks, ...regions.map(([, region]) => region.blocks)].flat();
   const sources = new Set([...imagesIn(blocks)].map((image) => image.src));
   const images: HwpxImages = new Map();
   if (sources.size > 0 && !fetcher) {
