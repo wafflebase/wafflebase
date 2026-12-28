@@ -360,12 +360,13 @@ documents move. Several selected folders are not atomic together.
 ## Risks and Mitigation
 
 - **Filing into a folder while it changes workspace** → a document or sub-folder
-  whose workspace check ran just before the move can land in the folder just
-  after it, keeping the old `workspaceId`; it then shows in neither workspace's
-  folder until it is moved again. The lock covers writes already under way, not
-  a check that has already passed. Accepted: the window is milliseconds, and
-  nothing is lost. A fix would re-check the folder inside every filing write.
-
+  whose workspace check ran just before the move would otherwise land in the
+  folder just after it, keep its old `workspaceId`, and show in neither
+  workspace. Mitigated in the services: every write that files something
+  re-reads the folder after the write, in the same transaction
+  (`assertFiledInWorkspace`), and rolls back with a `400` when the folder has
+  left. The move's row locks make such a write wait, so the re-read sees where
+  the folder ended up.
 - **Move cycles** → a folder made its own ancestor would corrupt the tree.
   Mitigated by a service-side walk-up guard that rejects with `400` before the
   write; `parentId: null` is always safe. The guard also carries a `visited`-set

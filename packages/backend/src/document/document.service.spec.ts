@@ -183,6 +183,7 @@ describe('DocumentService webhook events', () => {
   });
   let prisma: {
     document: Record<string, jest.Mock>;
+    folder: { findUnique: jest.Mock };
     templateListing: { updateMany: jest.Mock };
     $transaction: jest.Mock;
   };
@@ -209,6 +210,9 @@ describe('DocumentService webhook events', () => {
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         updateManyAndReturn: jest.fn().mockResolvedValue([]),
         deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      folder: {
+        findUnique: jest.fn().mockResolvedValue({ workspaceId: 'w1' }),
       },
       templateListing: {
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -331,6 +335,7 @@ describe('DocumentService webhook events', () => {
     prisma.document.update.mockResolvedValue(
       row({ workspaceId: 'w2', folderId: 'layoffs', title: 'Plan v2' }),
     );
+    prisma.folder.findUnique.mockResolvedValue({ workspaceId: 'w2' });
     await service.updateDocument(
       {
         where: { id: 'd1' },
@@ -448,26 +453,38 @@ describe('DocumentService webhook events', () => {
       expect(prisma.templateListing.updateMany).not.toHaveBeenCalled();
     });
 
-    it('batches them with the document updates while disabled', async () => {
-      events.enabled = false;
-      const sync = Symbol('sync');
-      prisma.templateListing.updateMany.mockReturnValue(sync);
-      await service.moveDocuments(
-        [
-          { id: 'a', data: toW2 },
-          { id: 'b', data: { folder: { connect: { id: 'f' } } } },
-        ],
-        7,
-      );
-      expect(prisma.templateListing.updateMany).toHaveBeenCalledWith(
-        listingSync('w2', ['a']),
-      );
-      // The sample-key drop, two document updates and the listing sync, in
-      // the one batch.
-      const [[ops]] = prisma.$transaction.mock.calls as [[unknown[]]];
-      expect(ops).toHaveLength(4);
-      expect(ops).toContain(sync);
-    });
+    it.each([true, false])(
+      'drops the sample key first, then moves, then re-points (events: %s)',
+      async (enabled) => {
+        events.enabled = enabled;
+        await service.moveDocuments(
+          [
+            { id: 'a', data: toW2 },
+            { id: 'b', data: { folder: { disconnect: true } } },
+          ],
+          7,
+        );
+        // Only the document changing workspace, and only if it really does.
+        expect(tx.document.updateMany).toHaveBeenCalledTimes(1);
+        expect(tx.document.updateMany).toHaveBeenCalledWith({
+          where: {
+            id: { in: ['a'] },
+            workspaceId: { not: 'w2' },
+            sampleKey: { not: null },
+          },
+          data: { sampleKey: null },
+        });
+        expect(tx.templateListing.updateMany).toHaveBeenCalledWith(
+          listingSync('w2', ['a']),
+        );
+        // The key must be gone before the move hits the unique index.
+        const [dropped] = tx.document.updateMany.mock.invocationCallOrder;
+        const [moved] = tx.document.update.mock.invocationCallOrder;
+        const [synced] = tx.templateListing.updateMany.mock.invocationCallOrder;
+        expect(dropped).toBeLessThan(moved);
+        expect(moved).toBeLessThan(synced);
+      },
+    );
 
     it('leaves them alone on a same-workspace folder move', async () => {
       prisma.document.findMany.mockResolvedValue([row({ id: 'a' })]);

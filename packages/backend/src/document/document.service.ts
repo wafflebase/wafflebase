@@ -6,6 +6,7 @@ import {
   emitDocumentChange,
   moveListings,
 } from './document-move';
+import { assertFiledInWorkspace } from '../folder/folder-filing';
 import { LIVE_DOCUMENT, TRASHED_DOCUMENT } from './live-document';
 import {
   WebhookEventService,
@@ -180,11 +181,18 @@ export class DocumentService {
     data: Prisma.DocumentCreateInput,
     event: DocumentCreatedEvent,
   ): Promise<Document> {
-    return writeWithEvents(this.prisma, this.webhookEvents, async (tx) => {
+    const write = async (tx: Prisma.TransactionClient) => {
       const doc = await tx.document.create({ data });
+      if (data.folder) {
+        await assertFiledInWorkspace(tx, doc.folderId, doc.workspaceId);
+      }
       if (event) await this.emitCreated(tx, doc, event);
       return doc;
-    });
+    };
+    // The folder check must be able to undo the create.
+    return data.folder
+      ? this.prisma.$transaction(write)
+      : writeWithEvents(this.prisma, this.webhookEvents, write);
   }
 
   /**
@@ -234,6 +242,7 @@ export class DocumentService {
     // spuriously re-sort the document to the top of the list.
     const nextData =
       Object.keys(data).length > 0 ? { ...data, updatedAt: new Date() } : data;
+    const moves = !!(data.workspace || data.folder);
     const write = async (tx: Prisma.TransactionClient) => {
       const before = this.webhookEvents?.enabled
         ? await tx.document.findUnique({ where })
@@ -246,6 +255,9 @@ export class DocumentService {
       if (targetWorkspaceId) {
         await moveListings(tx, [after.id], targetWorkspaceId);
       }
+      if (moves) {
+        await assertFiledInWorkspace(tx, after.folderId, after.workspaceId);
+      }
       if (before && this.webhookEvents) {
         const batch = this.webhookEvents.batch(tx);
         await emitDocumentChange(batch, before, after, actorId);
@@ -253,9 +265,9 @@ export class DocumentService {
       }
       return after;
     };
-    // A workspace move also writes its sample key and listing, so it needs
-    // a transaction even when no webhook event does.
-    return data.workspace && !this.webhookEvents?.enabled
+    // A move also writes the sample key and listing and checks the folder,
+    // so it needs a transaction even when no webhook event does.
+    return moves
       ? this.prisma.$transaction(write)
       : writeWithEvents(this.prisma, this.webhookEvents, write);
   }
@@ -272,52 +284,51 @@ export class DocumentService {
   ): Promise<number> {
     if (updates.length === 0) return 0;
     const at = new Date();
-    const events = this.webhookEvents;
+    const events = this.webhookEvents?.enabled ? this.webhookEvents : null;
     const byTarget = idsByTargetWorkspace(updates);
-    if (!events?.enabled) {
-      await this.prisma.$transaction([
-        ...byTarget.map(([workspaceId, ids]) =>
-          dropSampleKeys(this.prisma, ids, workspaceId),
-        ),
-        ...updates.map((u) =>
-          this.prisma.document.update({
-            where: { id: u.id },
-            data: { ...u.data, updatedAt: at },
-          }),
-        ),
-        ...byTarget.map(([workspaceId, ids]) =>
-          moveListings(this.prisma, ids, workspaceId),
-        ),
-      ]);
-      return updates.length;
-    }
     // One `document.moved` per document, inside the move's transaction. The
     // rows before the move are read in one query and the events written in
     // one batch, so the per-document cost is the update itself; the
     // timeout still grows with the batch, since that much cannot shrink.
     await this.prisma.$transaction(
       async (tx) => {
-        const beforeRows = await tx.document.findMany({
-          where: { id: { in: updates.map((u) => u.id) } },
-        });
+        const beforeRows = events
+          ? await tx.document.findMany({
+              where: { id: { in: updates.map((u) => u.id) } },
+            })
+          : [];
         const before = new Map(beforeRows.map((d) => [d.id, d]));
-        const batch = events.batch(tx);
-        await batch.preloadFolders(beforeRows.map((d) => d.folderId));
         for (const [workspaceId, ids] of byTarget) {
           await dropSampleKeys(tx, ids, workspaceId);
         }
+        const moved: Document[] = [];
         for (const u of updates) {
-          const after = await tx.document.update({
-            where: { id: u.id },
-            data: { ...u.data, updatedAt: at },
-          });
-          const prior = before.get(u.id);
-          if (prior) await emitDocumentChange(batch, prior, after, actorId);
+          moved.push(
+            await tx.document.update({
+              where: { id: u.id },
+              data: { ...u.data, updatedAt: at },
+            }),
+          );
         }
         for (const [workspaceId, ids] of byTarget) {
           await moveListings(tx, ids, workspaceId);
         }
-        await batch.flush();
+        // A bulk move has one destination, so this is one read, not N.
+        const filed = new Map(
+          moved.map((d) => [`${d.workspaceId}/${d.folderId}`, d]),
+        );
+        for (const { folderId, workspaceId } of filed.values()) {
+          await assertFiledInWorkspace(tx, folderId, workspaceId);
+        }
+        if (events) {
+          const batch = events.batch(tx);
+          await batch.preloadFolders(beforeRows.map((d) => d.folderId));
+          for (const after of moved) {
+            const prior = before.get(after.id);
+            if (prior) await emitDocumentChange(batch, prior, after, actorId);
+          }
+          await batch.flush();
+        }
       },
       { timeout: bulkTimeoutMs(updates.length) },
     );

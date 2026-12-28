@@ -13,6 +13,7 @@ import {
   moveListings,
 } from '../document/document-move';
 import { LIVE_DOCUMENT, TRASHED_DOCUMENT } from '../document/live-document';
+import { assertFiledInWorkspace } from './folder-filing';
 import {
   WebhookEventService,
   writeWithEvents,
@@ -72,8 +73,9 @@ export class FolderService {
     },
     actorId: number | null = null,
   ): Promise<Folder> {
-    return writeWithEvents(this.prisma, this.webhookEvents, async (tx) => {
+    return this.prisma.$transaction(async (tx) => {
       const folder = await tx.folder.create({ data });
+      await assertFiledInWorkspace(tx, folder.parentId, folder.workspaceId);
       await this.webhookEvents.emitFolderEvent(tx, {
         type: 'folder.created',
         actor: actorId,
@@ -89,11 +91,14 @@ export class FolderService {
     data: { name?: string; parentId?: string | null },
     actorId: number | null = null,
   ): Promise<Folder> {
-    return writeWithEvents(this.prisma, this.webhookEvents, async (tx) => {
+    return this.prisma.$transaction(async (tx) => {
       const before = this.webhookEvents.enabled
         ? await tx.folder.findUnique({ where: { id } })
         : null;
       const folder = await tx.folder.update({ where: { id }, data });
+      if (data.parentId !== undefined) {
+        await assertFiledInWorkspace(tx, folder.parentId, folder.workspaceId);
+      }
       if (
         before &&
         (before.name !== folder.name || before.parentId !== folder.parentId)
@@ -137,8 +142,9 @@ export class FolderService {
     const { userId, role } = target.actor;
     return this.prisma.$transaction(
       async (tx) => {
-        // Locked, so a folder or document filed into the subtree meanwhile
-        // waits for the move instead of slipping past the check below.
+        // Locked, so whatever is being filed into the subtree meanwhile
+        // waits for the move, then finds the folder gone
+        // (`assertFiledInWorkspace`).
         const folders = await tx.$queryRaw<
           Array<Pick<Folder, 'id' | 'authorID'>>
         >`
@@ -164,6 +170,14 @@ export class FolderService {
           workspaceId: sourceId,
           folderId: { in: folderIds },
         } satisfies Prisma.DocumentWhereInput;
+        // Locked too, so none is refiled or trashed between here and the
+        // writes below.
+        await tx.$queryRaw`
+          SELECT "id" FROM "Document"
+          WHERE "workspaceId" = ${sourceId}
+            AND "folderId" IN (${Prisma.join(folderIds)})
+          ORDER BY "id"
+          FOR UPDATE`;
         const documents = await tx.document.findMany({
           where: { ...inSubtree, ...LIVE_DOCUMENT },
         });
@@ -209,6 +223,7 @@ export class FolderService {
           where: { id },
           data: { parentId: target.parentId, name: target.name },
         });
+        await assertFiledInWorkspace(tx, after.parentId, after.workspaceId);
 
         if (this.webhookEvents.enabled) {
           await this.webhookEvents.emitFolderEvent(tx, {

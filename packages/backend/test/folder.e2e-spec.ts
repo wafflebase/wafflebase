@@ -7,6 +7,7 @@ import { AppModule } from 'src/app.module';
 import { PrismaService } from 'src/database/prisma.service';
 import { YorkieService } from 'src/yorkie/yorkie.service';
 import { YorkieAdminService } from 'src/yorkie/yorkie-admin.service';
+import { DocumentService } from 'src/document/document.service';
 import { FolderService } from 'src/folder/folder.service';
 import { loadWebhookConfig } from 'src/webhook/webhook-config';
 import { WebhookEventService } from 'src/webhook/webhook-event.service';
@@ -25,12 +26,18 @@ describeDb('FolderService integration (Prisma-backed)', () => {
   let moduleRef: TestingModule;
   let prisma: PrismaService;
   let folderService: FolderService;
+  let documentService: DocumentService;
   let jwtService: JwtService;
   let createUser: ReturnType<typeof createUserFactory>;
 
   let userId: number;
   let workspaceId: string;
-  let user: { id: number; username: string; email: string; photo: string | null };
+  let user: {
+    id: number;
+    username: string;
+    email: string;
+    photo: string | null;
+  };
 
   function authCookie(u: {
     id: number;
@@ -84,6 +91,7 @@ describeDb('FolderService integration (Prisma-backed)', () => {
 
     prisma = moduleRef.get(PrismaService);
     folderService = moduleRef.get(FolderService);
+    documentService = moduleRef.get(DocumentService, { strict: false });
     jwtService = moduleRef.get(JwtService);
     createUser = createUserFactory(prisma, 'folder');
     await prisma.$connect();
@@ -446,6 +454,77 @@ describeDb('FolderService integration (Prisma-backed)', () => {
         workspaceId,
         folderId: null,
       });
+    });
+
+    // Each write passed its workspace check before the move, waits on the
+    // move's lock, and must not land in a folder that has since left.
+    it.each<[string, (folderId: string, docId: string) => Promise<unknown>]>([
+      [
+        'filing a document',
+        (folderId, docId) =>
+          documentService.updateDocument(
+            {
+              where: { id: docId },
+              data: { folder: { connect: { id: folderId } } },
+            },
+            userId,
+          ),
+      ],
+      [
+        'a bulk move',
+        (folderId, docId) =>
+          documentService.moveDocuments(
+            [{ id: docId, data: { folder: { connect: { id: folderId } } } }],
+            userId,
+          ),
+      ],
+      [
+        'creating a document',
+        (folderId) =>
+          documentService.createDocument(
+            {
+              title: 'New',
+              workspace: { connect: { id: workspaceId } },
+              folder: { connect: { id: folderId } },
+            },
+            null,
+          ),
+      ],
+      [
+        'creating a sub-folder',
+        (folderId) =>
+          folderService.create({
+            name: 'New',
+            workspaceId,
+            parentId: folderId,
+            authorID: userId,
+          }),
+      ],
+    ])('refuses %s that raced the move', async (_name, file) => {
+      const a = await folder('A');
+      const loose = await prisma.document.create({
+        data: { title: 'loose', workspaceId, authorID: userId },
+      });
+      let racing: Promise<unknown> = Promise.resolve();
+      await prisma.$transaction(async (tx) => {
+        await tx.folder.update({
+          where: { id: a.id },
+          data: { workspaceId: otherId },
+        });
+        // `FOR UPDATE` as the move takes it: a plain update of a non-key
+        // column would not make a foreign key wait.
+        await tx.$queryRaw`SELECT 1 FROM "Folder" WHERE "id" = ${a.id} FOR UPDATE`;
+        racing = file(a.id, loose.id).then(
+          () => 'filed',
+          (e: Error) => e.message,
+        );
+        await new Promise((r) => setTimeout(r, 300));
+      });
+      expect(await racing).toBe('Folder must belong to the same workspace');
+      expect(await prisma.document.count({ where: { folderId: a.id } })).toBe(
+        0,
+      );
+      expect(await prisma.folder.count({ where: { parentId: a.id } })).toBe(0);
     });
 
     it('moves a sample document out of its sample slot', async () => {
