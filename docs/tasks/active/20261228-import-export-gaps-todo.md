@@ -28,7 +28,7 @@ in one PR.
 - [x] HWPX exporter in `packages/docs`, Docs menu row, CLI format
 - [x] User docs, compare pages, design index
 - [x] Round trip each format in the running app, phone width and keyboard
-- [ ] `/self-review`, `verify:self`, PR
+- [x] `/self-review`, `verify:self`, PR
 
 ## Review
 

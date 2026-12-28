@@ -22,5 +22,8 @@
   region whenever it exists. A test pins it. Fixed from the minor findings:
   pictures in row-spanned cells, a spill claiming another anchor's cells, the
   home page's format sentences, the beta note in the CLI skill.
+- Round 3: clean, and the round 2 dispute was upheld for this branch. Left as
+  known limitations: `wafflebase notes import` has neither the 4 MB nor the
+  UTF-8 check of the app, and the CSV guard is a copy of the CLI's.
 - A persisted Yorkie field can be missing whatever its TypeScript type says.
   Look at how the existing readers default it before reading it strictly.
