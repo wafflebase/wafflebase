@@ -299,12 +299,14 @@ export async function importConditionalFormats(params: {
       if (isStop) break;
       continue;
     }
+    const dxfId = el.getAttribute('dxfId');
+    const style = dxfId === null ? undefined : dxfs[Number(dxfId)];
+    // A color scale, say: it is left out whatever its size, and stops nothing.
+    if ((!style || extension) && !isStop) continue;
     budget -= ranges.length;
     // The rest are of a lower priority, so none of them hides one that stays.
     if (budget < 0) break;
 
-    const dxfId = el.getAttribute('dxfId');
-    const style = dxfId === null ? undefined : dxfs[Number(dxfId)];
     // The sheet applies every rule that matches. A rule under one that stops
     // is the same there only if it sets nothing the stopping one does not.
     const stopped = stops.some(

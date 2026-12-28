@@ -254,7 +254,7 @@ export async function renderSheetThumbnail(
     // The first round may only have brought the code that knows the fonts.
     for (let i = 0; i < 2 && rendered && (await sheetFontsLoaded()); i++) {
       rendered = await paint();
-      await withTimeout(document.fonts.ready);
+      await withTimeout(Promise.resolve(document.fonts?.ready));
       rendered &&= await paint();
     }
     // No completed paint (a hidden tab gets no frames): publish without a

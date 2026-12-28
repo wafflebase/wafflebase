@@ -21,3 +21,12 @@
   (now turned off, and back on with the account), and the push filter had no
   test. Disputed: linking under `OIDC_TRUST_EMAIL` (off by default, and the
   documented meaning of the setting). Also fixed seven minor findings.
+- Round 2: 6 blocking. Fixed: skipped conditional formats used up the range
+  budget of the ones below them, and two accounts differing only in case had
+  no test. Disputed: two docs findings said the OIDC code and `ff`/`fs` do not
+  exist (they do), and the push test was added in round 1. Upheld against us:
+  linking under `OIDC_TRUST_EMAIL`; kept as a design decision and put first
+  under the PR's known limitations.
+- **A passing count is not proof that the new test ran.** A type error kept
+  the suspension suite from compiling, and a filtered run still printed
+  "29 passed". Check that the file itself is listed as passed.

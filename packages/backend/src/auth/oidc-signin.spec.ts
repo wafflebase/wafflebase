@@ -12,7 +12,7 @@ const CALLBACK = 'https://api.example.com/auth/oidc/callback';
 
 /**
  * The protocol half, against a real (in-process) provider. What an identity
- * resolves to is `test/oidc-login.e2e-spec.ts`, which has a database.
+ * resolves to is `test/oidc-and-suspension.e2e-spec.ts`, which has a database.
  */
 describe('OidcSignInService', () => {
   const saved = { ...process.env };

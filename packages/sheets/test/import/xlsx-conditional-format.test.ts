@@ -172,5 +172,11 @@ describe('XLSX conditional formatting import', () => {
     );
     expect(rules).toHaveLength(1);
     expect(skipped).toBe(1);
+    // A rule left out anyway takes no room from the ones below it.
+    const scale = '<cfRule type="colorScale" priority="1"><colorScale/></cfRule>';
+    const below = await imported(
+      cf(sqref, scale) + cf(sqref, more('2', 'dxfId="0" priority="2"')),
+    );
+    expect(below).toMatchObject({ rules: [{ value: '2' }], skipped: 1 });
   });
 });

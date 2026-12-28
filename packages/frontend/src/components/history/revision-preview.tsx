@@ -31,6 +31,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useTheme } from '@/components/theme-provider';
 import { attachDocsPreviewZoom } from '@/app/docs/docs-zoom';
 import { ensureDeckFonts } from '@/app/slides/deck-fonts';
+import '@/app/spreadsheet/sheet-fonts';
 
 import {
   parseBoardSnapshot,

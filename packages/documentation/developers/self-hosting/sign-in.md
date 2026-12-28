@@ -73,7 +73,7 @@ OIDC_TRUST_EMAIL=true
 ```
 
 ::: danger
-Set `OIDC_TRUST_EMAIL` only if your administrators assign the email addresses. If people can choose their own, someone could enter a colleague's address and open their account.
+Set `OIDC_TRUST_EMAIL` only if your administrators assign the email addresses. If people can choose their own, someone could enter a colleague's address and open their account. It also makes their addresses count as verified for `SIGNUP_ALLOWED_DOMAINS`.
 :::
 
 **Limits.** This works in the browser only. The desktop and iOS apps and `wafflebase login` cannot use it; use an API key for the CLI. Changing the client or the issuer can change every person's identity at the provider. If people then see "The account for that email address belongs to a different identity", delete the old issuer's rows from the `UserIdentity` table and have them sign in again.

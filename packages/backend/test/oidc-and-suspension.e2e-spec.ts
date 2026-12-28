@@ -196,6 +196,21 @@ describeDb('OIDC sign-in, sign-up limits and suspension', () => {
       expect(await prisma.user.count()).toBe(1);
     });
 
+    it('does not guess between two accounts that differ only in case', async () => {
+      for (const email of ['ADA@example.com', 'Ada@example.com']) {
+        await prisma.user.create({
+          data: {
+            authProvider: 'github',
+            username: email,
+            email,
+            emailVerifiedAt: new Date(),
+          },
+        });
+      }
+      await expect(login(ada)).resolves.toEqual(refusal('email_conflict'));
+      expect(await prisma.userIdentity.count()).toBe(0);
+    });
+
     it('does not treat _ in an address as a wildcard', async () => {
       await login({ ...ada, sub: 's1', email: 'aXb@example.com' });
       await login({ ...ada, sub: 's2', email: 'a_b@example.com' });
@@ -393,7 +408,7 @@ describeDb('OIDC sign-in, sign-up limits and suspension', () => {
 
       // One webhook where they stay an owner, one where they are removed later.
       const left = await createWorkspace(prisma, person.id);
-      const hooks = [];
+      const hooks: { id: string }[] = [];
       for (const workspaceId of [workspace.id, left.id]) {
         hooks.push(
           await prisma.webhook.create({
