@@ -68,6 +68,9 @@ function parseHolder(line) {
   }
 }
 
+/** The text came over a socket: keep it from driving the terminal. */
+const printable = (value) => String(value).replace(/[^\x20-\x7e\u00a0-\uffff]/g, "?").slice(0, 300);
+
 /** Resolves when the holder is gone; rejects when the port is not a queue. */
 function waitForHolder(onHolder) {
   return new Promise((resolve, reject) => {
@@ -104,7 +107,7 @@ function waitForHolder(onHolder) {
 
 function describe({ pid, cwd, command: running, startedAt }) {
   const minutes = Math.floor((Date.now() - startedAt) / 60_000);
-  return `\`${running}\` in ${cwd} (pid ${pid}, running for ${minutes} min)`;
+  return `\`${printable(running)}\` in ${printable(cwd)} (pid ${printable(pid)}, running for ${minutes} min)`;
 }
 
 async function acquire() {
@@ -114,10 +117,10 @@ async function acquire() {
       const server = await tryAcquire();
       if (server) return server;
       await waitForHolder((holder) => {
-        clearInterval(reminder);
         say(`waiting for ${describe(holder)}`);
         reminder = setInterval(() => say(`still waiting for ${describe(holder)}`), REMINDER_MS);
       });
+      clearInterval(reminder);
       // Several runs wake together; spread them, and do not spin on a port
       // that refuses both a listener and a client.
       await new Promise((resolve) => setTimeout(resolve, 20 + Math.random() * 80));

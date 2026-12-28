@@ -45,29 +45,40 @@ function parse(md: string, images: boolean): Block[] {
   );
 }
 
+/** Node before 22.19 has only the process-wide clock, the next best one. */
 function cpuMs(): number {
-  const { user, system } = process.threadCpuUsage();
+  const { user, system } = process.threadCpuUsage?.() ?? process.cpuUsage();
   return (user + system) / 1000;
 }
 
 /** Best of two runs, so one GC pause does not decide the case. */
-function bestMs(md: string, images: boolean): number {
+function bestMs(work: () => void): number {
   let best = Infinity;
   for (let i = 0; i < 2; i++) {
     const start = cpuMs();
-    parse(md, images);
+    work();
     best = Math.min(best, cpuMs() - start);
   }
   return best;
 }
 
-function timed(build: Build, images = false, n = N): Block[] {
-  const small = bestMs(build(n / 4), images);
-  const full = bestMs(build(n), images);
+/** `full` is the same work as `quarter` on four times the input. */
+function expectLinear(quarterWork: () => void, fullWork: () => void): void {
+  const small = bestMs(quarterWork);
+  const full = bestMs(fullWork);
   if (full >= FLOOR_MS) {
     expect(full / Math.max(small, 1)).toBeLessThan(MAX_GROWTH);
   }
-  return parse(build(n), images);
+}
+
+function timed(build: Build, images = false, n = N): Block[] {
+  const quarter = build(n / 4);
+  const full = build(n);
+  expectLinear(
+    () => parse(quarter, images),
+    () => parse(full, images),
+  );
+  return parse(full, images);
 }
 
 /** Warm the parser and the JIT so the first case is not charged for it. */
@@ -77,6 +88,16 @@ function warmUp(): void {
 
 describe('markdown importer: pathological inputs stay linear', () => {
   warmUp();
+
+  it('the growth check itself rejects quadratic work', () => {
+    let sink = 0;
+    const quadratic = (n: number) => () => {
+      for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) sink += i ^ j;
+    };
+    quadratic(3_000)();
+    expect(() => expectLinear(quadratic(3_000), quadratic(12_000))).toThrow();
+    expect(sink).not.toBe(0);
+  });
 
   describe('trailing block attributes ({.title} / {align=})', () => {
     it.each([

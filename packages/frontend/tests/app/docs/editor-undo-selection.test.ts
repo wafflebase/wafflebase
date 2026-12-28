@@ -103,6 +103,17 @@ function installCanvasShim(): () => void {
   };
 }
 
+/**
+ * Spell check starts 300 ms after mounting and lazily imports a dictionary. A
+ * slow run reaches that, and an import still pending when the file ends fails
+ * the whole run.
+ */
+function mountEditor(container: HTMLElement, store: YorkieDocStore): EditorAPI {
+  const editor = initialize(container, store);
+  editor.setSpellCheckEnabled(false);
+  return editor;
+}
+
 function makeBlock(text: string): Block {
   return {
     id: generateBlockId(),
@@ -132,7 +143,7 @@ describe('editor undo restores the selection (issue #340, toolbar style path)', 
     store.setDocument({ blocks: [makeBlock('Hello World')] });
     container = document.createElement('div');
     document.body.appendChild(container);
-    editor = initialize(container, store);
+    editor = mountEditor(container, store);
   });
 
   afterEach(() => {
@@ -199,7 +210,7 @@ describe('multi-block paste undo cost', () => {
     store.setDocument({ blocks: [makeBlock('seed')] });
     container = document.createElement('div');
     document.body.appendChild(container);
-    editor = initialize(container, store);
+    editor = mountEditor(container, store);
   });
 
   afterEach(() => {
@@ -316,7 +327,7 @@ describe('select-all then type is one undo unit (issue #1045)', () => {
     });
     container = document.createElement('div');
     document.body.appendChild(container);
-    editor = initialize(container, store);
+    editor = mountEditor(container, store);
   });
 
   afterEach(() => {
@@ -593,7 +604,7 @@ describe('indenting a multi-block selection is one undo unit (issue #1045)', () 
     });
     container = document.createElement('div');
     document.body.appendChild(container);
-    editor = initialize(container, store);
+    editor = mountEditor(container, store);
   });
 
   afterEach(() => {
@@ -693,7 +704,7 @@ describe('toolbar block mutators over a multi-block selection are one undo unit 
     store.setDocument({ blocks });
     container = document.createElement('div');
     document.body.appendChild(container);
-    editor = initialize(container, store);
+    editor = mountEditor(container, store);
   }
 
   afterEach(() => {
@@ -826,7 +837,7 @@ describe('find & replace undo cost (issue #1045)', () => {
     });
     container = document.createElement('div');
     document.body.appendChild(container);
-    editor = initialize(container, store);
+    editor = mountEditor(container, store);
     find = new FindReplaceState(editor.getDoc(), () =>
       editor.getStore().snapshot(),
     );
@@ -916,7 +927,7 @@ describe('cell-range writes are one undo unit (issue #1045)', () => {
     tableId = table.id;
     container = document.createElement('div');
     document.body.appendChild(container);
-    editor = initialize(container, store);
+    editor = mountEditor(container, store);
     selectWholeTable();
   });
 
@@ -1004,7 +1015,7 @@ describe("insertLink's plain multi-block arm is one undo unit (issue #1045)", ()
     });
     container = document.createElement('div');
     document.body.appendChild(container);
-    editor = initialize(container, store);
+    editor = mountEditor(container, store);
     const blocks = store.getDocument().blocks;
     const last = blocks[blocks.length - 1];
     editor._setSelectionForTest({
@@ -1090,7 +1101,7 @@ describe('named-style redefinition undo cost (DocStore.batch seam)', () => {
     store.setDocument({ blocks: [block, untouched] });
     container = document.createElement('div');
     document.body.appendChild(container);
-    editor = initialize(container, store);
+    editor = mountEditor(container, store);
     editor._setSelectionForTest({
       anchor: { blockId: block.id, offset: 0 },
       focus: { blockId: block.id, offset: 0 },
@@ -1219,7 +1230,7 @@ describe('a batched edit publishes the caret it ends at', () => {
     store.setDocument({ blocks: [makeBlock('Hello')] });
     container = document.createElement('div');
     document.body.appendChild(container);
-    editor = initialize(container, store);
+    editor = mountEditor(container, store);
     published = [];
     editor.onCursorMove((pos, sel) => {
       published.push(pos);

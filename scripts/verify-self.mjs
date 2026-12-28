@@ -277,9 +277,8 @@ const LANES = [
   // `pnpm frontend lint` have nothing to do with each other, but no filter can
   // run one without the other while they share a lane.
   //
-  // `pnpm verify:fast` itself is UNCHANGED and still the pre-commit gate: it is
-  // the one command a human wants when the question is "is this committable",
-  // and `.githooks/pre-commit` runs it. The duplication between the two is
+  // `pnpm verify:fast` is still the pre-commit gate: it is the one command a
+  // human wants when the question is "is this committable", and `.githooks/pre-commit` runs it. The duplication between the two is
   // deliberate and cheap; the chain re-running `pnpm core build` is why these
   // lanes no longer do.
   //

@@ -119,6 +119,10 @@ your change.
 | `pnpm verify:integration:docker` | When touching backend, datasource, share-link, or Yorkie code paths. Spins up Postgres, MinIO, and Azurite automatically. |
 | `pnpm verify:browser:docker`     | When touching frontend rendering or interaction. Visual + interaction suites in Docker — **not** part of `verify:self`. |
 
+`verify:fast` and `verify:self` run one at a time per machine: a second one,
+from another worktree or clone, waits for the first and says so. Set
+`WAFFLEBASE_VERIFY_QUEUE=off` to run without waiting.
+
 `verify:integration:docker` does **not** start Yorkie. The Yorkie-attached
 suites are gated on `YORKIE_RPC_ADDR`, which CI sets after launching the
 server; locally, run `docker compose up -d` and export it yourself if you

@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -19,6 +19,12 @@ async function freePort() {
   return port;
 }
 
+/** A failed assertion must not leave a holder running, or this file never ends. */
+const children = new Set();
+after(() => {
+  for (const child of children) child.kill("SIGTERM");
+});
+
 /** Runs `node -e <code>` through the queue, away from the caller's CI/queue env. */
 function queued(port, code, env = {}) {
   const base = { ...process.env };
@@ -32,6 +38,8 @@ function queued(port, code, env = {}) {
     env: { ...base, WAFFLEBASE_VERIFY_QUEUE_PORT: String(port), ...env },
     stdio: ["ignore", "pipe", "pipe"],
   });
+  children.add(child);
+  child.on("exit", () => children.delete(child));
   const run = { child, out: "", err: "" };
   child.stdout.on("data", (d) => (run.out += d));
   child.stderr.on("data", (d) => (run.err += d));
@@ -101,7 +109,9 @@ test("a killed holder leaves nothing that blocks the next run", async () => {
   const orphan = Number(/pid=(\d+);/.exec(first.out)[1]);
   first.child.kill("SIGKILL");
   try {
-    assert.equal((await queued(port, "").done).status, 0);
+    const next = await queued(port, "").done;
+    assert.equal(next.status, 0);
+    assert.doesNotMatch(next.err, /without the queue/); // it took the lock
   } finally {
     // SIGKILL cannot be forwarded, so its child is this test's to stop.
     process.kill(orphan, "SIGKILL");
@@ -179,6 +189,30 @@ test("another program on the port does not block verification", async (t) => {
   assert.equal(result.status, 0);
   assert.match(result.out, /ran/);
   assert.match(result.err, /without the queue/);
+});
+
+test("a holder's text cannot send escape sequences to the terminal", async (t) => {
+  const server = createServer((socket) => {
+    socket.write(`${JSON.stringify({
+      name: "wafflebase-verify-queue",
+      pid: 1,
+      cwd: "/a\u001b]52;c;eA==\u0007\u009b2J",
+      command: "x\r\ny",
+      startedAt: 0,
+    })}\n`);
+    socket.on("error", () => {});
+    setTimeout(() => {
+      server.close();
+      socket.destroy();
+    }, 200);
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const result = await queued(server.address().port, "").done;
+  assert.equal(result.status, 0);
+  assert.match(result.err, /waiting for/);
+  // eslint-disable-next-line no-control-regex
+  assert.doesNotMatch(result.err, /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/);
 });
 
 test("verify:fast and verify:self go through the queue", () => {

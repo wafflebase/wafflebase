@@ -8,3 +8,16 @@
   other 3 were timing assertions, which a longer limit does not touch.
 - `process.cpuUsage()` counts the GC and JIT threads. It fixed the loaded case
   and broke an idle one; `process.threadCpuUsage()` holds in both.
+- A background command ending in `git status` reports that command's exit code.
+  The first commit had failed in the hook (stale `docs/dist` after switching
+  to a newer `main`) and looked like it passed. Check `HEAD`, and chain on it.
+- Renaming a package script: search `.github/` too. The agent harness test
+  reads the `verify:fast` chain and is in no fast lane.
+- Self-review round 1: 4 distinct blockers, all fixed — Node floor for
+  `threadCpuUsage`, a growth check nothing proved could fail, unescaped socket
+  text in the terminal, and the harness test reading the wrapped script.
+- "This file already has a limit" was true of one test in `csv-doc-size`, not
+  of the file, and the other tests timed out in the next loaded run. Check
+  which test a limit is attached to.
+- An iOS simulator booted by another session took load to 248 during a commit.
+  The queue cannot help there; only the longer limits do.
