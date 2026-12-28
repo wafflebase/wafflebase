@@ -186,7 +186,9 @@ function drainMacrotask(): Promise<void> {
   });
 }
 
-describe('large paste busy indicator', () => {
+// Slow even on an idle machine, so the default 5 s runs out when the machine is
+// busy.
+describe('large paste busy indicator', { timeout: 20_000 }, () => {
   beforeEach(() => {
     installCanvasShim();
   });

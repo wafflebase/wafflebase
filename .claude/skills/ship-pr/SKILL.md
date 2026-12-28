@@ -13,7 +13,8 @@ rounds. For a brief that should go through the cloud pipeline instead, use
 
 - `git fetch && git rebase origin/main` to surface conflicts before pushing.
 - `git push` triggers `.githooks/pre-push`, which runs `pnpm verify:self`
-  (~2.5 min). Run the push in the background with a long timeout (300s+),
+  (~2.5 min, plus any wait for another session's verify run). Run
+  `GIT_SSH_COMMAND="ssh -o ServerAliveInterval=20" git push` in the background,
   then confirm it landed (`git status -sb` shows no ahead count, or
   `git ls-remote origin <branch>` matches `HEAD`).
 - On failure, read the failing lane's reason in `.harness-reports/<lane>.json`.

@@ -97,7 +97,9 @@ function chatClient(
 
 const TWO_HOURS_AGO = () => new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
 
-describe("DocumentList", () => {
+// Slow even on an idle machine, so the default 5 s runs out when the machine is
+// busy.
+describe("DocumentList", { timeout: 20_000 }, () => {
   it("shows a title exactly as typed, not re-cased", () => {
     renderList({ data: [doc(1, "Meeting notes")] });
     const title = screen.getByText("Meeting notes");

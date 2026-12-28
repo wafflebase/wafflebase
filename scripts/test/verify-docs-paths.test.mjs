@@ -76,8 +76,9 @@ test("this repository's docs/ is clean, and the check runs where CI and the hook
   assert.match(r.stdout, /every file under docs\//);
   const pkg = JSON.parse(readFileSync(path.join(ROOT, "package.json"), "utf8"));
   assert.equal(pkg.scripts["verify:docs-paths"], "node ./scripts/verify-docs-paths.mjs");
-  // `verify:fast` (the pre-commit gate) runs it first…
-  assert.match(pkg.scripts["verify:fast"], /^pnpm verify:docs-paths && /);
+  // `verify:fast` (the pre-commit gate; `verify:fast:run` once its turn comes)
+  // runs it first…
+  assert.match(pkg.scripts["verify:fast:run"], /^pnpm verify:docs-paths && /);
   // …`verify:self` (CI) has it as a lane…
   assert.match(readFileSync(path.join(ROOT, "scripts", "verify-self.mjs"), "utf8"), /name: "verify:docs-paths",\n\s+cmd: "pnpm verify:docs-paths",/);
   // …and the hook no longer carries a copy of its own.

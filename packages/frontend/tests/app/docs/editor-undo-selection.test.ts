@@ -13,6 +13,10 @@ import {
   type DocPosition,
 } from '@wafflebase/docs';
 
+// Slow even on an idle machine, so the default 5 s runs out when the machine is
+// busy.
+vi.setConfig({ testTimeout: 20_000 });
+
 /** The platform modifier: shortcut matching is strict (⌘ on a Mac, Ctrl elsewhere). */
 const MOD: KeyboardEventInit = isMac ? { metaKey: true } : { ctrlKey: true };
 

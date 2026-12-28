@@ -19,6 +19,9 @@ import {
  * markdown-it, flakes on a coverage-instrumented CI runner, which slows our
  * code (instrumented) and markdown-it (not) by different factors; the growth
  * ratio is measured on one machine under one instrumentation, so both cancel.
+ * The clock is this thread's CPU time. Elapsed time also counts the turns a
+ * busy machine gives to other processes, and the process's CPU time the GC and
+ * JIT threads; either can land on one size only.
  */
 const N = 100_000;
 /** Allowed growth from n/4 to n: linear is ~4, quadratic ~16. */
@@ -42,13 +45,18 @@ function parse(md: string, images: boolean): Block[] {
   );
 }
 
+function cpuMs(): number {
+  const { user, system } = process.threadCpuUsage();
+  return (user + system) / 1000;
+}
+
 /** Best of two runs, so one GC pause does not decide the case. */
 function bestMs(md: string, images: boolean): number {
   let best = Infinity;
   for (let i = 0; i < 2; i++) {
-    const start = performance.now();
+    const start = cpuMs();
     parse(md, images);
-    best = Math.min(best, performance.now() - start);
+    best = Math.min(best, cpuMs() - start);
   }
   return best;
 }
