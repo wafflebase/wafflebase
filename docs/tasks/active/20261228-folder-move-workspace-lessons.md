@@ -21,3 +21,7 @@
   means auditing every write that was authorized by reading it. Trashing a
   document has the same window, but has had it since documents could change
   workspace; left alone here.
+- Round 3 had no blocking findings. Fixed from its minor ones: a `null`
+  workspace was a 500, the move had no cycle guard of its own, and the `409` and
+  move-with-rename had no test. Left: a source webhook filtered on the moved
+  folder keeps its id, as it already does when the folder is deleted.

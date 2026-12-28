@@ -390,6 +390,39 @@ describeDb('FolderService integration (Prisma-backed)', () => {
       expect((await docRow(stays.id)).workspaceId).toBe(workspaceId);
     });
 
+    it('renames the folder in the same request', async () => {
+      const a = await folder('A');
+      await move(a.id, { workspaceId: otherId, name: 'B' }).expect(200);
+      expect(await folderRow(a.id)).toMatchObject({
+        workspaceId: otherId,
+        name: 'B',
+      });
+    });
+
+    it('reads a null workspace as none named', async () => {
+      const a = await folder('A');
+      await move(a.id, { workspaceId: null, name: 'B' }).expect(200);
+      expect(await folderRow(a.id)).toMatchObject({ workspaceId, name: 'B' });
+    });
+
+    it('asks to try again when the subtree changed while it waited', async () => {
+      const a = await folder('A');
+      const sub = await folder('Sub', { parentId: a.id });
+      let racing: Promise<unknown> = Promise.resolve();
+      await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT 1 FROM "Folder" WHERE "id" = ${sub.id} FOR UPDATE`;
+        await tx.folder.update({
+          where: { id: sub.id },
+          data: { parentId: null },
+        });
+        racing = move(a.id, { workspaceId: otherId }).then((r) => r.status);
+        await new Promise((r) => setTimeout(r, 300));
+      });
+      expect(await racing).toBe(409);
+      expect((await folderRow(a.id)).workspaceId).toBe(workspaceId);
+      expect((await folderRow(sub.id)).workspaceId).toBe(workspaceId);
+    });
+
     it('files the folder under a folder of the target workspace', async () => {
       const a = await folder('A');
       const dest = await folder('Dest', { workspaceId: otherId });

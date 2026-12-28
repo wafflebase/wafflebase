@@ -239,6 +239,11 @@ export class FolderService {
           );
         }
         if (target.parentId !== null) {
+          if (lockedIds.has(target.parentId)) {
+            throw new BadRequestException(
+              'Cannot move a folder into itself or one of its descendants',
+            );
+          }
           await this.assertSameWorkspace(
             target.parentId,
             target.workspaceId,
@@ -343,12 +348,6 @@ export class FolderService {
     workspaceId: string,
     client: Prisma.TransactionClient = this.prisma,
   ): Promise<void> {
-    const folder = await client.folder.findUnique({
-      where: { id: folderId },
-      select: { workspaceId: true },
-    });
-    if (!folder || folder.workspaceId !== workspaceId) {
-      throw new BadRequestException('Folder must belong to the same workspace');
-    }
+    await assertFiledInWorkspace(client, folderId, workspaceId);
   }
 }

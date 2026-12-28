@@ -92,10 +92,8 @@ export class FolderController {
     // To another workspace the folder takes its whole subtree along, so the
     // caller needs more than this folder: see `moveToWorkspace`. Naming the
     // folder's own workspace is an ordinary move within it.
-    if (
-      body.workspaceId !== undefined &&
-      body.workspaceId !== folder.workspaceId
-    ) {
+    // `null` gets past `@IsOptional()`; it names no workspace, so it is ignored.
+    if (body.workspaceId && body.workspaceId !== folder.workspaceId) {
       if (!isManager) {
         throw new ForbiddenException(
           'Only the workspace owner or folder owner can move this folder',
