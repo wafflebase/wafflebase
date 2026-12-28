@@ -128,7 +128,7 @@ export class FolderController {
       await this.folderService.assertNoCycle(id, nextParent);
       data.parentId = nextParent;
     }
-    return this.folderService.update(id, data, userId);
+    return this.folderService.update(folder, data, userId);
   }
 
   @Delete('folders/:id')
@@ -144,6 +144,6 @@ export class FolderController {
         'Only the workspace owner or folder owner can delete this folder',
       );
     }
-    return this.folderService.delete(id, userId);
+    return this.folderService.delete(folder, userId);
   }
 }

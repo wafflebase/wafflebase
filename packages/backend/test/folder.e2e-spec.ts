@@ -138,7 +138,7 @@ describeDb('FolderService integration (Prisma-backed)', () => {
     const doc = await prisma.document.create({
       data: { title: 'D', workspaceId, authorID: userId, folderId: f.id },
     });
-    await folderService.delete(f.id);
+    await folderService.delete(f);
     const after = await prisma.document.findUnique({ where: { id: doc.id } });
     expect(after?.folderId).toBeNull();
   });
@@ -156,7 +156,7 @@ describeDb('FolderService integration (Prisma-backed)', () => {
       parentId: a.id,
       authorID: userId,
     });
-    await folderService.delete(a.id);
+    await folderService.delete(a);
     expect(await prisma.folder.findUnique({ where: { id: b.id } })).toBeNull();
   });
 
@@ -525,6 +525,44 @@ describeDb('FolderService integration (Prisma-backed)', () => {
         0,
       );
       expect(await prisma.folder.count({ where: { parentId: a.id } })).toBe(0);
+    });
+
+    // Same shape, for writes to the moved folder itself: the caller was
+    // authorized in the workspace the folder is leaving.
+    it.each<
+      [string, (f: { id: string; workspaceId: string }) => Promise<unknown>]
+    >([
+      ['delete', (f) => folderService.delete(f, userId)],
+      ['rename', (f) => folderService.update(f, { name: 'New' }, userId)],
+      [
+        'move elsewhere',
+        (f) =>
+          folderService.moveToWorkspace(f, {
+            workspaceId: workspaceId,
+            parentId: null,
+            actor: { userId, role: 'owner' },
+          }),
+      ],
+    ])('refuses a %s that raced the move', async (_name, write) => {
+      const a = await folder('A');
+      let racing: Promise<unknown> = Promise.resolve();
+      await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT 1 FROM "Folder" WHERE "id" = ${a.id} FOR UPDATE`;
+        await tx.folder.update({
+          where: { id: a.id },
+          data: { workspaceId: otherId },
+        });
+        racing = write(a).then(
+          () => 'written',
+          (e: Error) => e.message,
+        );
+        await new Promise((r) => setTimeout(r, 300));
+      });
+      expect(await racing).toBe('Folder not found');
+      expect(await folderRow(a.id)).toMatchObject({
+        name: 'A',
+        workspaceId: otherId,
+      });
     });
 
     it('moves a sample document out of its sample slot', async () => {

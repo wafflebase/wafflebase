@@ -15,3 +15,9 @@
 - Round 1 blocked on two findings, both right and both fixed: the bulk
   sample-key drop was covered by an operation count only, and a filing write
   racing the move could strand a document between workspaces.
+- Round 2 blocked on two more of the same kind, both fixed: a move that waited
+  on another move did not re-read the subtree, and rename/delete authorized in
+  one workspace could land after the folder had left it. Making a column mutable
+  means auditing every write that was authorized by reading it. Trashing a
+  document has the same window, but has had it since documents could change
+  workspace; left alone here.

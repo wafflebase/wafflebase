@@ -366,7 +366,10 @@ documents move. Several selected folders are not atomic together.
   re-reads the folder after the write, in the same transaction
   (`assertFiledInWorkspace`), and rolls back with a `400` when the folder has
   left. The move's row locks make such a write wait, so the re-read sees where
-  the folder ended up.
+  the folder ended up. Renaming, deleting and moving the folder itself match on
+  the workspace the caller was authorized in, so they answer `404` once it has
+  left; a move whose subtree changed while it waited for the locks answers
+  `409`.
 - **Move cycles** → a folder made its own ancestor would corrupt the tree.
   Mitigated by a service-side walk-up guard that rejects with `400` before the
   write; `parentId: null` is always safe. The guard also carries a `visited`-set

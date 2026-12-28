@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -24,6 +25,43 @@ import {
  * but those statements grow with it, so allow more than Prisma's 5 s default.
  */
 const MOVE_TIMEOUT_MS = 30_000;
+
+/** A folder and every folder under it, within one workspace. */
+function subtreeOf(
+  tx: Prisma.TransactionClient,
+  folderId: string,
+  workspaceId: string,
+): Promise<Array<Pick<Folder, 'id' | 'authorID'>>> {
+  return tx.$queryRaw`
+    WITH RECURSIVE subtree AS (
+      SELECT f."id", f."authorID" FROM "Folder" f
+      WHERE f."id" = ${folderId} AND f."workspaceId" = ${workspaceId}
+      UNION
+      SELECT c."id", c."authorID" FROM "Folder" c
+      JOIN subtree s ON c."parentId" = s."id"
+      WHERE c."workspaceId" = ${workspaceId}
+    )
+    SELECT "id", "authorID" FROM subtree`;
+}
+
+/**
+ * Run a write keyed on the folder *and the workspace the caller was authorized
+ * in*. Matching no row means the folder was deleted or left that workspace
+ * since, and answers as a missing folder does.
+ */
+async function inItsWorkspace<T>(write: Promise<T>): Promise<T> {
+  try {
+    return await write;
+  } catch (error) {
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === 'P2025'
+    ) {
+      throw new NotFoundException('Folder not found');
+    }
+    throw error;
+  }
+}
 
 /** `2 documents`, `1 folder`, or `null` for none. */
 function countOf(n: number, noun: string): string | null {
@@ -87,7 +125,7 @@ export class FolderService {
 
   /** A rename or re-parent; an update that changes nothing emits nothing. */
   update(
-    id: string,
+    { id, workspaceId }: Pick<Folder, 'id' | 'workspaceId'>,
     data: { name?: string; parentId?: string | null },
     actorId: number | null = null,
   ): Promise<Folder> {
@@ -95,7 +133,9 @@ export class FolderService {
       const before = this.webhookEvents.enabled
         ? await tx.folder.findUnique({ where: { id } })
         : null;
-      const folder = await tx.folder.update({ where: { id }, data });
+      const folder = await inItsWorkspace(
+        tx.folder.update({ where: { id, workspaceId }, data }),
+      );
       if (data.parentId !== undefined) {
         await assertFiledInWorkspace(tx, folder.parentId, folder.workspaceId);
       }
@@ -144,26 +184,29 @@ export class FolderService {
       async (tx) => {
         // Locked, so whatever is being filed into the subtree meanwhile
         // waits for the move, then finds the folder gone
-        // (`assertFiledInWorkspace`).
-        const folders = await tx.$queryRaw<
-          Array<Pick<Folder, 'id' | 'authorID'>>
-        >`
-          SELECT "id", "authorID" FROM "Folder"
-          WHERE "id" IN (
-            WITH RECURSIVE subtree AS (
-              SELECT f."id" FROM "Folder" f
-              WHERE f."id" = ${id} AND f."workspaceId" = ${sourceId}
-              UNION
-              SELECT c."id" FROM "Folder" c
-              JOIN subtree s ON c."parentId" = s."id"
-              WHERE c."workspaceId" = ${sourceId}
-            )
-            SELECT "id" FROM subtree
-          )
-          ORDER BY "id"
-          FOR UPDATE`;
+        // (`assertFiledInWorkspace`). Taking the locks can itself wait for
+        // another move or re-parent, so read the subtree again once they are
+        // held, and go on only if it is still the one that was locked.
+        const locked = await subtreeOf(tx, id, sourceId);
+        if (locked.length > 0) {
+          await tx.$queryRaw`
+            SELECT "id" FROM "Folder"
+            WHERE "id" IN (${Prisma.join(locked.map((f) => f.id))})
+            ORDER BY "id"
+            FOR UPDATE`;
+        }
+        const folders = await subtreeOf(tx, id, sourceId);
         if (folders.length === 0) {
           throw new NotFoundException('Folder not found');
+        }
+        const lockedIds = new Set(locked.map((f) => f.id));
+        if (
+          folders.length !== locked.length ||
+          folders.some((f) => !lockedIds.has(f.id))
+        ) {
+          throw new ConflictException(
+            'This folder changed while it was being moved. Try again.',
+          );
         }
         const folderIds = folders.map((f) => f.id);
         const inSubtree = {
@@ -254,9 +297,14 @@ export class FolderService {
     );
   }
 
-  delete(id: string, actorId: number | null = null): Promise<Folder> {
+  delete(
+    { id, workspaceId }: Pick<Folder, 'id' | 'workspaceId'>,
+    actorId: number | null = null,
+  ): Promise<Folder> {
     return writeWithEvents(this.prisma, this.webhookEvents, async (tx) => {
-      const folder = await tx.folder.delete({ where: { id } });
+      const folder = await inItsWorkspace(
+        tx.folder.delete({ where: { id, workspaceId } }),
+      );
       await this.webhookEvents.emitFolderEvent(tx, {
         type: 'folder.deleted',
         actor: actorId,
