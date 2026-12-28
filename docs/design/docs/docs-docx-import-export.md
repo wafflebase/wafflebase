@@ -605,7 +605,7 @@ not know, a picture or a table in the diagram leaves the paragraph as it was.
 | `<w:strike/>` | `strikethrough: true` |
 | `<w:sz w:val="24"/>` | `fontSize: 12` (half-points → points) |
 | `<w:rFonts w:ascii="Arial"/>` | `fontFamily: 'Arial'` |
-| `<w:spacing w:val="20"/>` | `letterSpacing: 1` (twips → points) |
+| `<w:spacing w:val="20"/>` | `letterSpacing: 1` (twips → points), both ways |
 | `<w:color w:val="FF0000"/>` | `color: '#FF0000'` |
 | `<w:highlight w:val="yellow"/>` | `backgroundColor: '#FFFF00'` |
 | `<w:shd w:fill="FFFF00"/>` | `backgroundColor: '#FFFF00'` (`pctN` mixes in `w:color`) |
@@ -622,8 +622,9 @@ not know, a picture or a table in the diagram leaves the paragraph as it was.
 | `<w:hidden/>` in `<w:trPr>` | the row is left out, unless it is in a vertical merge, holds text that is not hidden, or no other row is left |
 | `<w:gridSpan w:val="2"/>` | `colSpan: 2` |
 | `<w:vMerge w:val="restart"/>` | `rowSpan` (count consecutive vMerge cells) |
-| `<w:vMerge/>` (continue) | `colSpan: 0` (covered cell) |
+| `<w:vMerge/>` (continue) | `colSpan: 0` (covered cell); the export writes one per row, as wide as the merged cell |
 | `<w:shd w:fill="E7E6E6"/>` | `style.backgroundColor: '#E7E6E6'` |
+| `<w:vAlign w:val="center"/>` | `style.verticalAlign: 'middle'`, both ways |
 | `<w:tcBorders>` | `style.borderTop/Right/Bottom/Left` |
 | `<w:tcMar>`, `<w:tblCellMar>`, table style: left/right | `style.padding` (the larger; 108 twips when absent, as in Word) |
 | `<w:tblHeader/>` on the leading rows | `TableRow.repeatHeader` |
@@ -750,11 +751,22 @@ Document ──► Build XML strings ──► Fetch images ──►
 3. **Generate `word/headerN.xml` / `word/footerN.xml`** from the headers and
    footers of the `Document`, one each.
 4. **Fetch image blobs** from their URLs and add to `word/media/`.
-5. **Generate `word/_rels/document.xml.rels`** with image and header/footer
-   relationships.
-6. **Generate `[Content_Types].xml`** registering all parts.
-7. **Package** all parts into a ZIP using JSZip.
-8. **Generate Blob** and trigger a browser download via `<a>` click.
+5. **Generate `word/numbering.xml`** when the document has a list
+   (`export/docx-lists.ts`). The editor starts a list over by what stands
+   between two items (`computeListCounters`), Word only where the `w:num`
+   changes, so every run of numbers is a `w:num` with `w:startOverride`, and
+   runs that look the same share a `w:abstractNum`. In table cells every level
+   is `1.`, which is all the cell painter shows. The paragraph carries the
+   place of text and marker as `w:ind`, over the indent of the level.
+   An empty paragraph writes its style on the paragraph mark, which gives the
+   line its height in Word. `w:eastAsia` names the run's own font when that has
+   Hangul (`hasHangul`, by catalog or by name), else Noto Sans KR.
+6. **Generate `word/_rels/document.xml.rels`** with image, link, numbering and
+   header/footer relationships. A header or footer has a `.rels` of its own.
+   A link is written only when the importer's `externalHref` accepts it.
+7. **Generate `[Content_Types].xml`** registering all parts.
+8. **Package** all parts into a ZIP using JSZip.
+9. **Generate Blob** and trigger a browser download via `<a>` click.
 
 ### 3.3 Style Mapping (Reverse of Import)
 

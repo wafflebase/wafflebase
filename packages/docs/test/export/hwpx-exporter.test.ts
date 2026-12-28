@@ -459,7 +459,10 @@ describe('HWPX paragraphs', () => {
     const head = all(all(known.header, 'hh:numbering')[1], 'hh:paraHead')[0];
     expect([head.getAttribute('numFormat'), num(head, 'start'), head.textContent]).toEqual(['ROMAN_CAPITAL', 4, '^1)']);
     expect(known.report.hasNotices()).toBe(false);
-    expect((await open([scheme('hebrew2Minus')])).report.listMarkers).toBe(1);
+    const other = await open([scheme('hebrew2Minus'), scheme('arabicDbPeriod')]);
+    expect(other.report.listMarkers).toBe(2);
+    // The text around the number is the editor's even so.
+    expect(all(other.header, 'hh:numbering').slice(1).map((e) => all(e, 'hh:paraHead')[0].textContent)).toEqual(['^1-', '^1．']);
   });
 });
 

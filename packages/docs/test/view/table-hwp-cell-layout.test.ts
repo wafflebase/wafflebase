@@ -12,7 +12,9 @@ import { ptToPx, Theme } from '../../src/view/theme.js';
  * editor's own rules.
  */
 
+/** Hangul's default margins of a cell: 1.8 mm beside the text, 0.5 mm above and below. */
 const PAD = 1.88;
+const MARGINS = { padding: 6.8, paddingY: PAD };
 
 function para(text: string, fontSize: number, lineHeight = 1): Block {
   return {
@@ -40,9 +42,9 @@ describe("cellLayout 'hwp'", () => {
     const block = createTableBlock(2, 1);
     const td = block.tableData!;
     td.rows[0].cells[0].blocks = [para('', 1)];
-    td.rows[0].cells[0].style.padding = PAD;
+    Object.assign(td.rows[0].cells[0].style, MARGINS);
     td.rows[1].cells[0].blocks = [para('', 1)];
-    td.rows[1].cells[0].style.padding = PAD;
+    Object.assign(td.rows[1].cells[0].style, MARGINS);
     td.rowHeights = [8.87, undefined];
 
     const hwp = layout(withFlag(td, true));
@@ -56,7 +58,7 @@ describe("cellLayout 'hwp'", () => {
   it("drops the line-spacing gap below a cell's last line", () => {
     const block = createTableBlock(1, 1);
     const td = block.tableData!;
-    td.rows[0].cells[0].style.padding = PAD;
+    Object.assign(td.rows[0].cells[0].style, MARGINS);
     td.rows[0].cells[0].blocks = [para('one', 12, 1.5), para('two', 12, 1.5)];
 
     const plain = layout(withFlag(td, false)).cells[0][0];
@@ -83,7 +85,7 @@ describe("cellLayout 'hwp'", () => {
     });
     const block = createTableBlock(1, 1);
     const td = block.tableData!;
-    td.rows[0].cells[0].style.padding = PAD;
+    Object.assign(td.rows[0].cells[0].style, MARGINS);
     td.rows[0].cells[0].blocks = [hangul()];
 
     const size = ptToPx(13);
@@ -110,7 +112,7 @@ describe("cellLayout 'hwp'", () => {
     });
     const block = createTableBlock(1, 1);
     const td = block.tableData!;
-    td.rows[0].cells[0].style.padding = PAD;
+    Object.assign(td.rows[0].cells[0].style, MARGINS);
     td.rows[0].cells[0].blocks = [hangul('국민의', 16), hangul('계획', 22)];
 
     const plain = layout(withFlag(td, false)).cells[0][0];
@@ -134,12 +136,12 @@ describe("cellLayout 'hwp'", () => {
       const td = block.tableData!;
       const merged = td.rows[0].cells[0];
       merged.rowSpan = 2;
-      merged.style = { ...merged.style, padding: PAD, verticalAlign };
+      merged.style = { ...merged.style, ...MARGINS, verticalAlign };
       merged.blocks = [para('one', 12, 1.5), para('two', 12, 1.5)];
       td.rows[1].cells[0].colSpan = 0;
       for (const r of [0, 1]) {
         td.rows[r].cells[1].blocks = [para('', 1)];
-        td.rows[r].cells[1].style.padding = PAD;
+        Object.assign(td.rows[r].cells[1].style, MARGINS);
       }
       td.rowHeights = [40, 8];
       return td;
@@ -165,7 +167,7 @@ describe("cellLayout 'hwp'", () => {
     const td = block.tableData!;
     td.rows[0].cells[0].blocks = [];
     td.rows[0].cells[1].blocks = [para('', Theme.defaultFontSize, 1.5)];
-    for (const cell of td.rows[0].cells) cell.style.padding = PAD;
+    for (const cell of td.rows[0].cells) Object.assign(cell.style, MARGINS);
 
     const size = ptToPx(Theme.defaultFontSize);
     const hwp = layout(withFlag(td, true));
