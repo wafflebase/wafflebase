@@ -66,7 +66,13 @@ function tryAcquire() {
 function parseHolder(line) {
   try {
     const holder = JSON.parse(line);
-    return holder?.name === NAME ? holder : null;
+    const valid =
+      holder?.name === NAME &&
+      Number.isInteger(holder.pid) &&
+      typeof holder.cwd === "string" &&
+      typeof holder.command === "string" &&
+      Number.isFinite(holder.startedAt);
+    return valid ? holder : null;
   } catch {
     return null;
   }

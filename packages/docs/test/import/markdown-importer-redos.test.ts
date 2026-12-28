@@ -62,10 +62,8 @@ function bestMs(work: () => void): number {
   return best;
 }
 
-/** `full` is the same work as `quarter` on four times the input. */
-function expectLinear(quarterWork: () => void, fullWork: () => void): void {
-  const small = bestMs(quarterWork);
-  const full = bestMs(fullWork);
+/** `full` is the time of the same work as `small` on four times the input. */
+function expectLinear(small: number, full: number): void {
   if (full >= FLOOR_MS) {
     expect(full / Math.max(small, 1)).toBeLessThan(MAX_GROWTH);
   }
@@ -75,8 +73,8 @@ function timed(build: Build, images = false, n = N): Block[] {
   const quarter = build(n / 4);
   const full = build(n);
   expectLinear(
-    () => parse(quarter, images),
-    () => parse(full, images),
+    bestMs(() => parse(quarter, images)),
+    bestMs(() => parse(full, images)),
   );
   return parse(full, images);
 }
@@ -89,14 +87,19 @@ function warmUp(): void {
 describe('markdown importer: pathological inputs stay linear', () => {
   warmUp();
 
-  it('the growth check itself rejects quadratic work', () => {
-    let sink = 0;
-    const quadratic = (n: number) => () => {
-      for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) sink += i ^ j;
-    };
-    quadratic(3_000)();
-    expect(() => expectLinear(quadratic(3_000), quadratic(12_000))).toThrow();
-    expect(sink).not.toBe(0);
+  // Fixed times: real quadratic work is slow enough to time out under coverage.
+  it('the growth check itself rejects quadratic times', () => {
+    expect(() => expectLinear(20, 320)).toThrow();
+    expect(() => expectLinear(20, 80)).not.toThrow();
+  });
+
+  it('the clock counts work done on this thread', () => {
+    const until = performance.now() + 20;
+    const spent = bestMs(() => {
+      do parse('some *text*', false);
+      while (performance.now() < until);
+    });
+    expect(spent).toBeGreaterThan(0);
   });
 
   describe('trailing block attributes ({.title} / {align=})', () => {

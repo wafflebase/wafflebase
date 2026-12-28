@@ -29,3 +29,6 @@
   holder is fixed after the round (30-minute limit, with a test), so no panel
   round has seen it. The ReDoS floor finding was overturned on rebuttal in the
   same round and raised again in other words; left as is.
+- The test added to prove the ReDoS growth check did real quadratic work, 0.3 s
+  here and over 5 s in CI, which runs with coverage. Run a new test with
+  `--coverage` before pushing, and test a threshold with fixed numbers.

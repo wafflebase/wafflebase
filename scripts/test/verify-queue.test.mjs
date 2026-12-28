@@ -191,6 +191,24 @@ test("another program on the port does not block verification", async (t) => {
   assert.match(result.err, /without the queue/);
 });
 
+test("a malformed greeting does not block verification", async (t) => {
+  for (const fields of [{}, { pid: 1, cwd: "/a", command: "x", startedAt: { toString: null } }]) {
+    const greeting = JSON.stringify({ name: "wafflebase-verify-queue", ...fields });
+    const server = createServer((socket) => {
+      socket.on("error", () => {});
+      socket.write(`${greeting}\n`);
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    t.after(() => server.close());
+    const result = await queued(server.address().port, "console.log('ran')", {
+      WAFFLEBASE_VERIFY_QUEUE_LIMIT_MS: "2000",
+    }).done;
+    assert.equal(result.status, 0, result.err);
+    assert.match(result.out, /ran/);
+    assert.match(result.err, /belongs to another program/);
+  }
+});
+
 test("a port that hangs up without a word does not block verification", async (t) => {
   const server = createServer((socket) => socket.destroy());
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
