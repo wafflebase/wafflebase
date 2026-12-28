@@ -111,7 +111,7 @@ Password-protected files can't be imported. The upload fails with `Password-prot
 | CSV (`.csv`) | The open tab as a plain grid, with values as they look on screen, hidden rows included |
 | Word (`.docx`) | The full document, including tables, headers, and footers |
 | Doc PDF (`.pdf`) | Paginated pages that match the page layout on screen |
-| Hangul (`.hwpx`) | Beta. Paragraphs, headings, text formatting, lists, tables, images, page size and margins, headers, and footers. See [Export to Hangul](#export-to-hangul). |
+| Hangul (`.hwpx`) | Paragraphs, headings, text formatting, lists, tables, images, page size and margins, headers, and footers. See [Export to Hangul](#export-to-hangul). |
 | Doc as Markdown (`.md`) | Headings, lists, tables, links, images, bold, italic, and strikethrough |
 | Plain text (`.txt`) | Text only, one paragraph per line, with table cells separated by tabs and images shown as `[image]` |
 | PowerPoint (`.pptx`) | An editable deck with slides, sections, shapes, text, images, tables, comments, and the theme |

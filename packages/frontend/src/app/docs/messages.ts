@@ -62,8 +62,7 @@ export const docsMessages = defineMessages({
         pages: "pages",
         images: "images",
       } as Partial<Record<string, string>>,
-      /** Beta until its files have been checked in Hangul itself. */
-      hangul: "Hangul, beta (.hwpx)",
+      hangul: "Hangul (.hwpx)",
       text: "Plain text (.txt)",
       export: "Export",
       exportDocument: "Export document",
@@ -140,7 +139,7 @@ export const docsMessages = defineMessages({
         pages: "페이지",
         images: "이미지",
       },
-      hangul: "한글, 베타 (.hwpx)",
+      hangul: "한글 (.hwpx)",
       text: "일반 텍스트 (.txt)",
       export: "내보내기",
       exportDocument: "문서 내보내기",

@@ -309,7 +309,7 @@ tables, since they read the same in every language.
 
 Each description carries the format support the old InteropSection showed
 (Sheets opens XLSX, CSV, JSON and Parquet and exports XLSX or CSV; Docs opens
-DOCX and exports DOCX or PDF, with HWPX left out while it is beta; Slides opens PPTX and exports PPTX or PDF; boards import Miro).
+DOCX and exports DOCX, HWPX or PDF; Slides opens PPTX and exports PPTX or PDF; boards import Miro).
 Under the ledger, "Start any of them from a template →" links `/templates`.
 
 #### ChatSection

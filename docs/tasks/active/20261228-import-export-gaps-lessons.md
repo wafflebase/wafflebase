@@ -25,5 +25,8 @@
 - Round 3: clean, and the round 2 dispute was upheld for this branch. Left as
   known limitations: `wafflebase notes import` has neither the 4 MB nor the
   UTF-8 check of the app, and the CSV guard is a copy of the CLI's.
+- The maintainer then had the beta label removed, so HWPX is offered like any
+  other format. That no file has been opened in Hangul stays in the design doc
+  and the PR.
 - A persisted Yorkie field can be missing whatever its TypeScript type says.
   Look at how the existing readers default it before reading it strictly.
