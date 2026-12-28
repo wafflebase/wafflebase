@@ -33,3 +33,6 @@
 - Round 3: 2 blocking, both carried over. The conditional format one quotes
   code that round 2 replaced; `OIDC_TRUST_EMAIL` stays as decided. Stopped at
   the three-round bound.
+- **Read the lockfile diff after adding a package.** pnpm also refreshed
+  `deprecated` notes of seven unrelated lines, and the agent jobs' lockfile
+  reader refuses a multi-line one. Only `verify:self` runs that check.
