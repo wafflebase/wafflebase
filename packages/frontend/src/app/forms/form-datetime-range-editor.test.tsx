@@ -96,7 +96,9 @@ function setup(
 
 const day = (name: string) => screen.getByRole('button', { name });
 
-describe('FormDateTimeRangeEditor', () => {
+// Slow even on an idle machine, so the default 5 s runs out when the machine is
+// busy.
+describe('FormDateTimeRangeEditor', { timeout: 20_000 }, () => {
   it('shows the month of the range start with today marked', () => {
     setup();
     expect(screen.getByText('December 2026')).toBeInTheDocument();

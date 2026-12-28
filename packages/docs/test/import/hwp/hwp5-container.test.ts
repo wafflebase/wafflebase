@@ -207,7 +207,7 @@ describe('inflateRaw', () => {
 });
 
 describe('inflateRaw with a lossy DecompressionStream (Chrome)', () => {
-  it('recovers the tail that a failing write drops', async () => {
+  it('recovers the tail that a failing write drops', { timeout: 20_000 }, async () => {
     const zlib = await import('node:zlib');
     // Poorly compressible data so the tail spans many output bytes.
     let seed = 1;

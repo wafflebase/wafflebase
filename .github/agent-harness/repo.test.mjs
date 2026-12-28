@@ -346,9 +346,9 @@ test("the coverage note claims only mechanisms this repository actually runs", (
   assert.ok(!/frontend/.test(tscLine), `the tsc claim must not cover frontend: ${tscLine}`);
   for (const pkg of ["sheets", "slides", "docs", "notes", "board", "cli"]) {
     assert.ok(tscLine.includes(pkg), `verify:fast typechecks ${pkg} — the note must say so`);
-    assert.match(PACKAGE.scripts["verify:fast"], new RegExp(`${pkg} typecheck`), `verify:fast no longer typechecks ${pkg}`);
+    assert.match(PACKAGE.scripts["verify:fast:run"], new RegExp(`${pkg} typecheck`), `verify:fast no longer typechecks ${pkg}`);
   }
-  assert.ok(!PACKAGE.scripts["verify:fast"].includes("frontend typecheck"), "frontend gained a typecheck: update the note");
+  assert.ok(!PACKAGE.scripts["verify:fast:run"].includes("frontend typecheck"), "frontend gained a typecheck: update the note");
 
   // packages/core's suite: the note says no lane invokes it. That is true only
   // while verify:fast does not, so the note and the script move together.
@@ -387,7 +387,7 @@ test("every command a prompt names is one this repository has", () => {
 });
 
 test("verifyDescription says what verify:fast runs", () => {
-  const fast = PACKAGE.scripts["verify:fast"];
+  const fast = PACKAGE.scripts["verify:fast:run"];
   for (const [phrase, command] of [
     ["the `docs/` layout check", "pnpm verify:docs-paths"],
     ["the lint of `scripts/` and `plugins/`", "pnpm lint:scripts"],

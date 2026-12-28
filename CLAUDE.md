@@ -51,6 +51,9 @@ Integration/e2e tests need `docker compose up -d` first.
 - `.githooks/pre-commit` runs `pnpm verify:fast`.
 - `.githooks/pre-push` runs `pnpm verify:self` (~2.5 min). Run `git push`
   in the background with a long timeout.
+- One local `verify:fast` / `verify:self` runs at a time per machine; a commit
+  or push may wait for another session's. Run both in the background, and push
+  with `GIT_SSH_COMMAND="ssh -o ServerAliveInterval=20"`.
 - `.githooks/commit-msg` enforces the commit format below.
 
 ## Language

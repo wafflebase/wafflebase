@@ -179,6 +179,29 @@ Runs `pnpm verify:self` before every push.
   not land on a shared branch.
 - **Bypass:** `git push --no-verify` skips the hook for emergencies.
 
+### One Verify Run at a Time
+
+Locally, `verify:fast` and `verify:self` start through
+`scripts/verify-queue.mjs`, which lets one of them run per machine, across
+worktrees and clones. A test runner takes all cores but one, so runs that
+overlap starve each other until slow tests time out. A second run prints which
+run it waits for and starts when that one ends.
+
+- **Lock:** a listening port on `127.0.0.1`. The kernel frees it when the
+  holder dies, so a killed run never blocks the next. The order among several
+  waiting runs is not defined.
+- **Fails open:** if the port is unusable, another program has it, or a run
+  has waited 30 minutes for the same holder, the command runs without the
+  queue and says so.
+- **Workers:** the holder drops `VITEST_MAX_WORKERS`. Set that variable to cap
+  the test runs you start by hand, which do not queue.
+- **CI:** runs the command directly.
+- **Skip:** `WAFFLEBASE_VERIFY_QUEUE=off`.
+
+A wait makes a push take longer, and GitHub drops an SSH connection that stays
+idle for several minutes. Push with
+`GIT_SSH_COMMAND="ssh -o ServerAliveInterval=20" git push`.
+
 ## Claude Code Hooks
 
 Claude Code hooks extend mechanical enforcement to the agent level. Where
@@ -271,7 +294,7 @@ alias core (so its lanes need only `core:build`); the backend's jest
 `backend:test` needs no build, while `backend:build` does); and `notes` declares
 no workspace dependency at all.
 
-`pnpm verify:fast` is unchanged and remains the `pre-commit` gate. `verify:self`
+`pnpm verify:fast` remains the `pre-commit` gate. `verify:self`
 no longer shells out to it — the duplicated `pnpm core build` in that chain is
 why.
 

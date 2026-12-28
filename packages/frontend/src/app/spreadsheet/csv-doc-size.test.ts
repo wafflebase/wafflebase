@@ -71,7 +71,8 @@ const SHAPES: Array<[cols: number, rows: number]> = [
   [200, 50],
 ];
 
-describe("Yorkie document size vs the import cell budget", () => {
+// Real Document builds of up to 40,000 pushes, slow even on an idle machine.
+describe("Yorkie document size vs the import cell budget", { timeout: 20_000 }, () => {
   it("reports bytes per cell across table shapes", () => {
     const report = SHAPES.map(([cols, rows]) => {
       const { bytes, cells } = measure(cols, rows);
@@ -184,5 +185,5 @@ describe("Yorkie document size vs the import cell budget", () => {
     // under the real ceiling, not just under what the (previously wrong)
     // estimator predicted.
     expect(bytes).toBeLessThan(MAX_SIZE_PER_DOCUMENT);
-  }, 15_000); // 40,000 pushes + a real Document build; flaked at the 5s default under full-suite parallel load
+  });
 });

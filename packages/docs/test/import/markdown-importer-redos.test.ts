@@ -19,12 +19,17 @@ import {
  * markdown-it, flakes on a coverage-instrumented CI runner, which slows our
  * code (instrumented) and markdown-it (not) by different factors; the growth
  * ratio is measured on one machine under one instrumentation, so both cancel.
+ * The clock is this thread's CPU time. Elapsed time also counts the turns a
+ * busy machine gives to other processes, and the process's CPU time the GC and
+ * JIT threads; either can land on one size only.
  */
 const N = 100_000;
 /** Allowed growth from n/4 to n: linear is ~4, quadratic ~16. */
 const MAX_GROWTH = 9;
 /** Below this a full-size run is fast whatever its growth: timer noise. */
 const FLOOR_MS = 15;
+/** Linux advances a thread's CPU clock once per timer tick, 1 to 4 ms apart. */
+const TICK_MS = 4;
 
 type Build = (n: number) => string;
 
@@ -42,24 +47,38 @@ function parse(md: string, images: boolean): Block[] {
   );
 }
 
+/** Node before 22.19 has only the process-wide clock, the next best one. */
+function cpuMs(): number {
+  const { user, system } = process.threadCpuUsage?.() ?? process.cpuUsage();
+  return (user + system) / 1000;
+}
+
 /** Best of two runs, so one GC pause does not decide the case. */
-function bestMs(md: string, images: boolean): number {
+function bestMs(work: () => void): number {
   let best = Infinity;
   for (let i = 0; i < 2; i++) {
-    const start = performance.now();
-    parse(md, images);
-    best = Math.min(best, performance.now() - start);
+    const start = cpuMs();
+    work();
+    best = Math.min(best, cpuMs() - start);
   }
   return best;
 }
 
-function timed(build: Build, images = false, n = N): Block[] {
-  const small = bestMs(build(n / 4), images);
-  const full = bestMs(build(n), images);
+/** `full` is the time of the same work as `small` on four times the input. */
+function expectLinear(small: number, full: number): void {
   if (full >= FLOOR_MS) {
-    expect(full / Math.max(small, 1)).toBeLessThan(MAX_GROWTH);
+    expect(full / (small + TICK_MS)).toBeLessThan(MAX_GROWTH);
   }
-  return parse(build(n), images);
+}
+
+function timed(build: Build, images = false, n = N): Block[] {
+  const quarter = build(n / 4);
+  const full = build(n);
+  expectLinear(
+    bestMs(() => parse(quarter, images)),
+    bestMs(() => parse(full, images)),
+  );
+  return parse(full, images);
 }
 
 /** Warm the parser and the JIT so the first case is not charged for it. */
@@ -69,6 +88,14 @@ function warmUp(): void {
 
 describe('markdown importer: pathological inputs stay linear', () => {
   warmUp();
+
+  // Fixed times: real quadratic work is slow enough to time out under coverage.
+  it('the growth check itself rejects quadratic times', () => {
+    expect(() => expectLinear(20, 320)).toThrow();
+    expect(() => expectLinear(20, 80)).not.toThrow();
+    // 4 ms and 15 ms of work, each read up to one tick off.
+    expect(() => expectLinear(0, 19)).not.toThrow();
+  });
 
   describe('trailing block attributes ({.title} / {align=})', () => {
     it.each([
