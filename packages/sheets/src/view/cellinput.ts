@@ -8,13 +8,14 @@ import {
   getFormulaRangeColor,
 } from './theme';
 import { setTextRange, toTextRange } from './utils/textrange';
+import { cellFontSizePx, cellFontStack } from './cell-font';
 import { escapeHTML } from './utils/html';
 import { MinTouchFontPx, isCoarsePointer } from './utils/touch-input-font';
 import {
   DefaultCellWidth,
   DefaultCellHeight,
   CellFontSize,
-  CellLineHeight,
+  getTextLineHeight,
 } from './layout';
 
 // Hangul jamo, compatibility jamo and precomposed syllables.
@@ -28,11 +29,16 @@ export const EnterAnswerWindowMs = 100;
 
 const HangulPattern = /[\u1100-\u11ff\u3130-\u318f\uac00-\ud7a3]/;
 
+const DefaultFontStack = 'Arial, sans-serif';
+
 export class CellInput {
   private container: HTMLDivElement;
   private input: HTMLDivElement;
   private cellPositionHint: HTMLDivElement;
   private theme: Theme;
+  private zoom: number = 1;
+  /** The cell's text size in unzoomed px. */
+  private fontSize: number = CellFontSize;
   private boundHandleInput: () => void;
   private minWidth: number = DefaultCellWidth;
   private minHeight: number = DefaultCellHeight;
@@ -72,10 +78,8 @@ export class CellInput {
     this.input.setAttribute('autocapitalize', 'off');
     this.input.style.border = 'none';
     this.input.style.outline = `2px solid ${this.getThemeColor('activeCellColor')}`;
-    this.input.style.fontFamily = 'Arial, sans-serif';
-    this.input.style.fontSize = this.fontSizeAt(1);
+    this.applyFont();
     this.input.style.fontWeight = 'normal';
-    this.input.style.lineHeight = String(CellLineHeight);
     this.input.style.color = this.getThemeColor('cellTextColor');
     this.input.style.backgroundColor = this.getThemeColor('cellBGColor');
     this.input.style.whiteSpace = 'pre';
@@ -144,7 +148,8 @@ export class CellInput {
    * in screen px through `updatePlacement`.
    */
   public setZoom(zoom: number): void {
-    this.input.style.fontSize = this.fontSizeAt(zoom);
+    this.zoom = zoom;
+    this.applyFont(this.input.style.fontFamily);
     if (this.isShown()) this.adjustSize();
   }
 
@@ -152,9 +157,13 @@ export class CellInput {
    * The cell's own size, floored on a coarse pointer at the size below which
    * iOS zooms the page on focus.
    */
-  private fontSizeAt(zoom: number): string {
-    const size = CellFontSize * zoom;
-    return `${isCoarsePointer() ? Math.max(MinTouchFontPx, size) : size}px`;
+  private applyFont(family: string = DefaultFontStack): void {
+    const size = this.fontSize * this.zoom;
+    this.input.style.fontFamily = family;
+    this.input.style.fontSize = `${isCoarsePointer() ? Math.max(MinTouchFontPx, size) : size}px`;
+    this.input.style.lineHeight = String(
+      getTextLineHeight(this.fontSize) / this.fontSize,
+    );
   }
 
   /**
@@ -355,6 +364,8 @@ export class CellInput {
   public applyStyle(style?: CellStyle): void {
     this.input.style.fontWeight = style?.b ? 'bold' : 'normal';
     this.input.style.fontStyle = style?.i ? 'italic' : 'normal';
+    this.fontSize = cellFontSizePx(style);
+    this.applyFont(cellFontStack(style));
 
     const decorations: string[] = [];
     if (style?.u) decorations.push('underline');
@@ -380,6 +391,9 @@ export class CellInput {
     this.container.style.display = 'flex';
     this.container.style.alignItems =
       va === 'middle' ? 'center' : va === 'bottom' ? 'flex-end' : 'flex-start';
+
+    // The style arrives after the editor was sized for its text.
+    if (this.isShown()) this.adjustSize();
   }
 
   private handleInput(): void {

@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AuditModule } from '../audit/audit.module';
 import { PrismaService } from '../database/prisma.service';
 import { NotificationModule } from '../notification/notification.module';
 import { WorkspaceModule } from '../workspace/workspace.module';
@@ -15,7 +16,12 @@ import { WebhookService } from './webhook.service';
  * `WorkspaceModule`. See `docs/design/webhooks.md`.
  */
 @Module({
-  imports: [WebhookEventModule, WorkspaceModule, NotificationModule],
+  imports: [
+    AuditModule,
+    WebhookEventModule,
+    WorkspaceModule,
+    NotificationModule,
+  ],
   controllers: [WebhookController, MemberRemovalImpactController],
   providers: [WebhookService, WebhookDeliveryWorker, PrismaService],
   exports: [WebhookEventModule, WebhookService],

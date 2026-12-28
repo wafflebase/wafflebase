@@ -48,6 +48,7 @@ export const webhooksMessages = defineMessages({
       offFailing: "Off · failing",
       offGone: "Off · endpoint gone",
       offCreatorLeft: "Off · creator left",
+      offCreatorSuspended: "Off · creator suspended",
     },
     disabled: {
       failing: (lastStatus: number | null) =>
@@ -57,6 +58,8 @@ export const webhooksMessages = defineMessages({
       gone: "Turned off because the endpoint answered 410 Gone, which means it no longer wants deliveries.",
       creatorRemoved:
         "Turned off because the person who created it left the workspace or is no longer an owner. Re-enabling it makes you its owner.",
+      creatorSuspended:
+        "Turned off because the account that created it was suspended. Re-enabling it makes you its owner.",
       manual: "Turned off by an owner. Nothing is sent while it is off.",
       other: "This webhook is off. Nothing is sent while it is off.",
     },
@@ -229,6 +232,7 @@ export const webhooksMessages = defineMessages({
       offFailing: "꺼짐 · 실패",
       offGone: "꺼짐 · 엔드포인트 없음",
       offCreatorLeft: "꺼짐 · 만든 사람 나감",
+      offCreatorSuspended: "꺼짐 · 만든 사람 정지됨",
     },
     disabled: {
       failing: (lastStatus: number | null) =>
@@ -238,6 +242,8 @@ export const webhooksMessages = defineMessages({
       gone: "엔드포인트가 410 Gone으로 응답해 꺼졌습니다. 더 이상 전송을 원하지 않는다는 뜻입니다.",
       creatorRemoved:
         "만든 사람이 워크스페이스를 떠났거나 더 이상 소유자가 아니어서 꺼졌습니다. 다시 켜면 내가 소유자가 됩니다.",
+      creatorSuspended:
+        "만든 사람의 계정이 정지되어 꺼졌습니다. 다시 켜면 내가 소유자가 됩니다.",
       manual: "소유자가 껐습니다. 꺼져 있는 동안에는 아무것도 전송되지 않습니다.",
       other: "이 웹훅은 꺼져 있습니다. 꺼져 있는 동안에는 아무것도 전송되지 않습니다.",
     },

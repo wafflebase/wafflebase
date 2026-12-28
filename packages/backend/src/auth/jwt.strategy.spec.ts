@@ -10,6 +10,7 @@ function makeStrategy(
     authProvider?: string;
     email?: string;
     locale?: string | null;
+    disabledAt?: Date | null;
   } | null = {
     kind: 'person',
   },
@@ -60,6 +61,15 @@ describe('JwtStrategy.validate', () => {
       tokenType: 'access',
     });
     expect(user.locale).toBeNull();
+  });
+
+  it('refuses a suspended account, whose token is still in date', async () => {
+    await expect(
+      makeStrategy({ kind: 'person', disabledAt: new Date() }).validate({
+        ...base,
+        tokenType: 'access',
+      }),
+    ).rejects.toThrow(UnauthorizedException);
   });
 
   it('rejects a refresh token replayed as a Bearer session', async () => {

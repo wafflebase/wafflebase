@@ -190,6 +190,8 @@ Styles in `cells batch`, `styles`, `sheet-style`, `column-styles`, and `row-styl
 | `nf` | `plain`, `number`, `currency`, `percent`, `date`, `scientific`, `accounting`, `financial`, `time`, `datetime` | Number format |
 | `cu` | string | Currency code for `currency` and `accounting`, such as `USD` or `KRW` |
 | `dp` | number | Decimal places |
+| `ff` | string | Font family, such as `Roboto`. The default is `Arial` |
+| `fs` | number | Font size in points, from 1 to 400. The default is `10` |
 
 For example, `{"nf": "currency", "cu": "USD", "dp": 2, "al": "right"}`.
 

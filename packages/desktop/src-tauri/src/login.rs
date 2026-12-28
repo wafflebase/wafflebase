@@ -192,6 +192,13 @@ pub fn server_refusal_message(code: &str) -> String {
             account created with the other sign-in provider. Sign in once with that \
             provider, then try again."
             .to_string(),
+        "signup_restricted" => "Sign-in was refused: this server limits who can create an \
+            account. Sign in once in your browser, through an invite link if you have \
+            one, then try again."
+            .to_string(),
+        "account_suspended" => "Sign-in was refused: the account has been suspended. Ask your \
+            administrator to restore it."
+            .to_string(),
         // Sign in with Apple's own two: Cancel at Apple, and an answer from
         // Apple the server could not verify.
         "oauth_denied" => "Sign-in was cancelled.".to_string(),

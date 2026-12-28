@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { clipLinkBox, detectLinks, layoutLinkBoxes } from '../cell-links';
+import {
+  clipLinkBox,
+  detectCellLinks,
+  detectLinks,
+  layoutLinkBoxes,
+} from '../cell-links';
 
 /** Convenience: the substrings `detectLinks` picked out of `text`. */
 function spanTexts(text: string): Array<string> {
@@ -407,6 +412,45 @@ describe('detectLinks', () => {
     ])('returns no spans for %s input', (_label, text) => {
       expect(detectLinks(text)).toEqual([]);
     });
+  });
+});
+
+describe('detectCellLinks', () => {
+  const link = (url: string) => `=HYPERLINK("${url}","Read more")`;
+
+  it('links the whole label of a HYPERLINK, on every line', () => {
+    expect(
+      detectCellLinks(['Read', '', 'more'], link('https://example.com')),
+    ).toEqual([
+      [{ start: 0, end: 4, url: 'https://example.com' }],
+      [],
+      [{ start: 0, end: 4, url: 'https://example.com' }],
+    ]);
+    expect(detectCellLinks(['Mail'], link('mailto:a@example.com'))[0][0].url).toBe(
+      'mailto:a@example.com',
+    );
+  });
+
+  it.each([
+    'javascript:alert(1)', 'file:///etc/passwd', 'data:text/html,x', 'tel:1',
+    'https://bank.example@evil.example/', 'example.com', ' https://example.com',
+  ])('does not link %s', (url) => {
+    expect(detectCellLinks(['Read more'], link(url))).toEqual([[]]);
+  });
+
+  it('goes where a label that shows an address says', () => {
+    const [[span]] = detectCellLinks(
+      ['https://bank.example'],
+      '=HYPERLINK("https://evil.example","https://bank.example")',
+    );
+    expect(span.url).toBe('https://bank.example');
+  });
+
+  it('leaves other formulas alone', () => {
+    expect(
+      detectCellLinks(['x'], '=HYPERLINK("https://a.example","x")&"y"'),
+    ).toEqual([[]]);
+    expect(detectCellLinks(['x'], '=A1')).toEqual([[]]);
   });
 });
 

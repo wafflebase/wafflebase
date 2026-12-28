@@ -490,12 +490,14 @@ describe("upload-queue worker", () => {
     expect(snap.find((i) => i.fileName === "ok.xlsx")?.status).toBe("done");
   });
 
-  it("says how many charts of a workbook were skipped", async () => {
+  it("says what a workbook lost", async () => {
     const deps = {
       importSheetFile: vi.fn(async (f: File) => ({
         document: { tabOrder: ["t"] },
         fileName: f.name,
         skippedCharts: 2,
+        skippedConditionalFormats: 3,
+        skippedHyperlinks: 1,
       })),
       createDoc: vi.fn(async (_ws, p) => ({
         id: "d",
@@ -512,7 +514,11 @@ describe("upload-queue worker", () => {
 
     const item = q.getSnapshot().find((i) => i.fileName === "report.xlsx");
     expect(item?.status).toBe("done");
-    expect(JSON.stringify(item)).toContain("2 chart(s)");
+    expect(item?.warning).toBe(
+      "2 chart(s) that sheets can't show skipped, " +
+        "3 conditional formatting rule(s) that sheets don't have skipped, " +
+        "1 link(s) that cells can't keep skipped",
+    );
   });
 
   it("never runs more than MAX_CONCURRENCY importers at once", async () => {

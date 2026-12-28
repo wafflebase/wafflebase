@@ -1,13 +1,13 @@
 ---
 title: Sign-in providers
-description: Configure password accounts, GitHub, GitHub Enterprise, Google, and Apple sign-in for a self-hosted Wafflebase, and make cookies, CLI sign-in, and desktop and iOS app sign-in work over HTTPS.
+description: Configure password accounts, single sign-on with OpenID Connect, GitHub, GitHub Enterprise, Google, and Apple sign-in, limit who can sign up, suspend accounts for a self-hosted Wafflebase, and make cookies, CLI sign-in, and desktop and iOS app sign-in work over HTTPS.
 type: how-to
 audience: operator
 ---
 
 # Sign-in providers
 
-Configure who can sign in to your Wafflebase instance: password accounts, GitHub, GitHub Enterprise Server, Google, and Apple. Each is optional; turn on at least one.
+Configure who can sign in to your Wafflebase instance: password accounts, your company's OpenID Connect provider, GitHub, GitHub Enterprise Server, Google, and Apple. Each is optional; turn on at least one.
 
 With a provider, people sign in with an email address the provider has verified. The first sign-in creates the account and its first workspace. The same email reaches the same account through any provider. Password accounts are separate: see below.
 
@@ -41,7 +41,76 @@ node dist/auth/reset-local-password.js teammate@example.com
 
 People who are already signed in stay signed in until their session expires.
 
-**Limits.** A password account and a GitHub, Google, or Apple account with the same email are never merged. The desktop app, the iOS app, and `wafflebase login` cannot sign in with a password; use a browser, and an API key for the CLI.
+**Limits.** A password account and an account from OpenID Connect, GitHub, Google, or Apple with the same email are never merged, because nobody proved the address of a password account. A person who has a password account and signs in through a provider is told so, and keeps using the password. The desktop app, the iOS app, and `wafflebase login` cannot sign in with a password; use a browser, and an API key for the CLI.
+
+## Set up single sign-on with OpenID Connect
+
+Use this to sign people in with your company's identity provider, such as Okta, Keycloak, Microsoft Entra ID, or Google Workspace. A server can have one.
+
+1. Register a confidential **web application** with your provider. Set the redirect URI to `https://api.example.com/auth/oidc/callback`. With the Docker Compose or Helm package, it is `https://<your domain>/backend/auth/oidc/callback`.
+2. Add the values to the backend configuration:
+
+   ```env
+   OIDC_ISSUER=https://id.example.com
+   OIDC_CLIENT_ID=your_client_id
+   OIDC_CLIENT_SECRET=your_client_secret
+   OIDC_CALLBACK_URL=https://api.example.com/auth/oidc/callback
+   OIDC_PROVIDER_NAME=Example ID
+   ```
+
+   With Docker Compose, put them in `backend.env`. With Helm, use `backend.extraEnv` and `backend.extraEnvFrom`.
+
+3. Restart the backend.
+
+The sign-in page shows **Continue with Example ID** first. `OIDC_ISSUER` must be `https://` and exactly the issuer in the provider's `/.well-known/openid-configuration`. With a value missing or wrong, the button does not appear and the backend logs `OIDC sign-in is disabled:` with the reason.
+
+An account is tied to the person's identity at the provider, so they keep it when their email changes. Their first sign-in opens an existing account only if the provider says the email is verified.
+
+**Microsoft Entra ID.** Use your tenant's own issuer, `https://login.microsoftonline.com/<tenant-id>/v2.0`; the `common` and `organizations` endpoints do not work. Entra ID does not say whether an email is verified, so also set:
+
+```env
+OIDC_TRUST_EMAIL=true
+```
+
+::: danger
+Set `OIDC_TRUST_EMAIL` only if your administrators assign the email addresses. If people can choose their own, someone could enter a colleague's address and open their account. It also makes their addresses count as verified for `SIGNUP_ALLOWED_DOMAINS`.
+:::
+
+**Limits.** This works in the browser only. The desktop and iOS apps and `wafflebase login` cannot use it; use an API key for the CLI. Changing the client or the issuer can change every person's identity at the provider. If people then see "The account for that email address belongs to a different identity", delete the old issuer's rows from the `UserIdentity` table and have them sign in again.
+
+## Limit who can sign up
+
+By default, anyone who can sign in with one of your providers gets an account. To limit that, set one or both:
+
+```env
+SIGNUP_ALLOWED_DOMAINS=example.com,example.org
+SIGNUP_MODE=invite
+```
+
+| You set | Who can create an account |
+|---------|---------------------------|
+| `SIGNUP_ALLOWED_DOMAINS` | People with a verified email in a listed domain, and anyone with a working invite link |
+| `SIGNUP_MODE=invite` | Only people with a working invite link |
+| Both | The same as `SIGNUP_ALLOWED_DOMAINS` alone |
+
+- Domains match exactly. `example.com` does not include `sub.example.com`.
+- People who already have an account can always sign in.
+- With an invite link, open the link first and sign in from there, in a browser. A first sign-in from the desktop app, the iOS app, or `wafflebase login` cannot use an invite.
+- The backend does not start if a value is not valid.
+
+Anyone else sees "This server limits who can create an account."
+
+## Suspend an account
+
+Suspend an account when someone leaves. It takes effect at once, and nothing is deleted.
+
+1. Make sure your user ID is in [`WAFFLEBASE_ADMIN_IDS`](/developers/self-hosting/configuration#backend-templates).
+2. Open the account menu and choose **Accounts**, or go to `/admin/accounts`.
+3. Search for the person, then click **Suspend** and confirm.
+
+They are signed out everywhere and cannot sign in again. Their API keys, connected apps, and bots stop working. Documents they own and links they shared stay as they are. To undo it, click **Restore** on the same page.
+
+You cannot suspend yourself. A document they have open can take a few seconds to stop, and stops only if the [Yorkie auth webhook](/developers/self-hosting/deploy#turn-on-per-document-access-control) is registered and enforced.
 
 ## Set up GitHub sign-in
 
@@ -177,7 +246,7 @@ The app receives its sign-in on the `wafflebase://` link scheme, which any app o
 ## Known limitations
 
 - Turning `Secure` on renames the session cookies, so everyone signed in is signed out once.
-- Google sign-in is browser-only. The CLI signs in with GitHub or an API key, and the desktop and iOS apps with GitHub or Apple.
+- Google and OpenID Connect sign-in are browser-only. The CLI signs in with GitHub or an API key, and the desktop and iOS apps with GitHub or Apple.
 - An Apple account that hides its email signs in with a relay address, which creates a separate account from the person's GitHub or Google account.
 - An account created before email verification was required can be reached only through its original provider until its owner signs in with that provider once. Until then, the other provider shows "An account already exists for that email address under the other sign-in provider."
 

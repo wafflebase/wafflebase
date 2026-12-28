@@ -98,15 +98,23 @@ describe('ApiKeyController', () => {
     it('scopes a member to their own keys', async () => {
       await controller.revoke('ws-1', 'k1', requestFor(MEMBER));
 
-      expect(apiKeyService.revoke).toHaveBeenCalledWith('k1', 'ws-1', {
-        createdBy: MEMBER,
-      });
+      expect(apiKeyService.revoke).toHaveBeenCalledWith(
+        'k1',
+        'ws-1',
+        { createdBy: MEMBER },
+        MEMBER,
+      );
     });
 
     it('lets an owner revoke any key', async () => {
       await controller.revoke('ws-1', 'k1', requestFor(OWNER));
 
-      expect(apiKeyService.revoke).toHaveBeenCalledWith('k1', 'ws-1', {});
+      expect(apiKeyService.revoke).toHaveBeenCalledWith(
+        'k1',
+        'ws-1',
+        {},
+        OWNER,
+      );
     });
 
     it('refuses a non-member before reaching the service', async () => {

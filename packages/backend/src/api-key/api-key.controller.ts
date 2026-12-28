@@ -76,7 +76,7 @@ export class ApiKeyController {
     const userId = Number(req.user.id);
     const resolvedId = await this.workspaceService.resolveId(workspaceId);
     const scope = await this.keyScope(resolvedId, userId);
-    return this.apiKeyService.revoke(id, resolvedId, scope);
+    return this.apiKeyService.revoke(id, resolvedId, scope, userId);
   }
 
   /**

@@ -55,6 +55,7 @@ import { duplicateChart } from "./charts/chart-duplicate";
 import { uploadImageFile } from "./image-upload";
 import { applyShapePatch } from "./shape-object-utils";
 import { selectionToA1 } from "./rule-panel-utils";
+import "./sheet-fonts";
 import { YorkieStore } from "./yorkie-store";
 import { needsRecalc } from "./remote-change-utils";
 import { UserPresence } from "@/types/users";

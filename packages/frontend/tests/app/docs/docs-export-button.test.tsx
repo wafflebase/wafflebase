@@ -25,6 +25,9 @@ vi.mock('@/app/docs/export-utils', async () => {
 });
 
 const { DocsExportButton } = await import('@/app/docs/docs-export-button');
+// The button loads this on first use, which can outlast `waitFor` on a cold
+// module graph.
+await import('@/app/docs/hwpx-actions');
 
 const DOC = {
   blocks: [

@@ -6,6 +6,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Folder, Prisma } from '@prisma/client';
+import { folderEntry } from '../audit/audit-entries';
+import { AuditService } from '../audit/audit.service';
 import { PrismaService } from 'src/database/prisma.service';
 import { isDocumentManager } from '../document/document-access';
 import {
@@ -15,10 +17,7 @@ import {
 } from '../document/document-move';
 import { LIVE_DOCUMENT, TRASHED_DOCUMENT } from '../document/live-document';
 import { assertFiledInWorkspace } from './folder-filing';
-import {
-  WebhookEventService,
-  writeWithEvents,
-} from '../webhook/webhook-event.service';
+import { WebhookEventService } from '../webhook/webhook-event.service';
 
 /**
  * A workspace move is a fixed number of statements however large the folder,
@@ -82,6 +81,7 @@ export class FolderService {
   constructor(
     private prisma: PrismaService,
     private readonly webhookEvents: WebhookEventService,
+    private readonly audit: AuditService,
   ) {}
 
   listByWorkspace(workspaceId: string) {
@@ -273,6 +273,24 @@ export class FolderService {
         });
         await assertFiledInWorkspace(tx, after.parentId, after.workspaceId);
 
+        const contents = {
+          documents: documents.length,
+          subfolders: folders.length - 1,
+        };
+        await this.audit.recordMany(
+          [
+            folderEntry('folder.moved', before, userId, {
+              ...contents,
+              toWorkspaceId: target.workspaceId,
+            }),
+            folderEntry('folder.moved', after, userId, {
+              ...contents,
+              fromWorkspaceId: sourceId,
+            }),
+          ],
+          tx,
+        );
+
         if (this.webhookEvents.enabled) {
           await this.webhookEvents.emitFolderEvent(tx, {
             type: 'folder.deleted',
@@ -306,9 +324,21 @@ export class FolderService {
     { id, workspaceId }: Pick<Folder, 'id' | 'workspaceId'>,
     actorId: number | null = null,
   ): Promise<Folder> {
-    return writeWithEvents(this.prisma, this.webhookEvents, async (tx) => {
+    return this.prisma.$transaction(async (tx) => {
+      const folders = await subtreeOf(tx, id, workspaceId);
+      // They are not deleted: the schema puts them back at the root.
+      const documents = await tx.document.count({
+        where: { folderId: { in: folders.map((f) => f.id) }, ...LIVE_DOCUMENT },
+      });
       const folder = await inItsWorkspace(
         tx.folder.delete({ where: { id, workspaceId } }),
+      );
+      await this.audit.record(
+        folderEntry('folder.deleted', folder, actorId, {
+          documents,
+          subfolders: Math.max(0, folders.length - 1),
+        }),
+        tx,
       );
       await this.webhookEvents.emitFolderEvent(tx, {
         type: 'folder.deleted',

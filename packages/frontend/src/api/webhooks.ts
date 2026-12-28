@@ -33,6 +33,7 @@ export type WebhookDisabledReason =
   | "failing"
   | "gone"
   | "creator_removed"
+  | "creator_suspended"
   | "manual";
 export type DeliveryStatus = "pending" | "in_flight" | "delivered" | "failed";
 

@@ -49,6 +49,23 @@ afterEach(() => {
 });
 
 describe("FontSizePicker", () => {
+  test("Enter closes the presets that a click on the field opened", () => {
+    const el = render(h(FontSizePicker, { value: 14, onChange: () => {} }));
+    const input = el.querySelector<HTMLInputElement>("input")!;
+    act(() => {
+      input.dispatchEvent(
+        new MouseEvent("pointerdown", { bubbles: true, button: 0 }),
+      );
+    });
+    expect(document.querySelector('[role="menu"]')).not.toBeNull();
+    act(() => {
+      input.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+      );
+    });
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+  });
+
   test("the pill shows the focus ring while any part of it has focus", () => {
     // The input is `outline-none` and the pill's border appeared on hover
     // only, so keyboard focus on the field drew nothing at all.
@@ -203,5 +220,19 @@ describe("FontSizePicker", () => {
       );
     });
     expect(onChange).toHaveBeenCalledWith(24);
+  });
+
+  test("leaving the field keeps a half-point size as it is", () => {
+    const onChange = vi.fn();
+    const el = render(h(FontSizePicker, { value: 10.5, onChange }));
+    const input = el.querySelector(
+      'input[aria-label="Font size"]',
+    ) as HTMLInputElement;
+    act(() => {
+      input.focus();
+      input.blur();
+    });
+    expect(onChange).not.toHaveBeenCalled();
+    expect(input.value).toBe("10.5");
   });
 });

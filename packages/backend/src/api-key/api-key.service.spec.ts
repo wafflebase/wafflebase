@@ -1,4 +1,5 @@
 import { NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { fakeAudit } from '../../test/helpers/fake-audit';
 import { PrismaService } from 'src/database/prisma.service';
 import { ApiKeyService } from './api-key.service';
 import { createHash } from 'crypto';
@@ -12,6 +13,7 @@ function createMockPrisma() {
       create: jest.fn(),
       findMany: jest.fn(),
       findUnique: jest.fn(),
+      findFirst: jest.fn(),
       update: jest.fn(),
       updateMany: jest.fn(),
     },
@@ -21,10 +23,15 @@ function createMockPrisma() {
 describe('ApiKeyService', () => {
   let service: ApiKeyService;
   let prisma: ReturnType<typeof createMockPrisma>;
+  let audit: ReturnType<typeof fakeAudit>;
 
   beforeEach(() => {
     prisma = createMockPrisma();
-    service = new ApiKeyService(prisma as unknown as PrismaService);
+    audit = fakeAudit();
+    service = new ApiKeyService(
+      prisma as unknown as PrismaService,
+      audit.audit,
+    );
   });
 
   afterEach(() => {
@@ -55,6 +62,24 @@ describe('ApiKeyService', () => {
       expect(createArg.data.workspaceId).toBe('ws-1');
       expect(createArg.data.createdBy).toBe(1);
       expect(createArg.data.scopes).toEqual(['read', 'write']);
+
+      // The audit row says which key, not what it is.
+      expect(audit.actions()).toEqual(['api_key.created']);
+      const recorded = JSON.stringify(audit.entries);
+      expect(recorded).not.toContain(result.key);
+      expect(recorded).not.toContain(expectedHash);
+    });
+
+    it('audits a key made for somebody else under whoever made it', async () => {
+      prisma.apiKey.create.mockImplementation(async ({ data }) => ({
+        id: 'k',
+        ...data,
+      }));
+      await service.create(50, 'ws-1', 'Host', ['agent'], undefined, 1);
+      expect(audit.entries[0]).toMatchObject({
+        actorUserId: 1,
+        metadata: { ownerUserId: 50 },
+      });
     });
 
     it('accepts custom scopes and expiresAt', async () => {
@@ -124,39 +149,91 @@ describe('ApiKeyService', () => {
   });
 
   describe('revoke', () => {
+    const KEY = {
+      id: 'k1',
+      name: 'CI',
+      prefix: 'wfb_abcd',
+      scopes: ['read'],
+      createdBy: 7,
+      workspaceId: 'ws-1',
+      expiresAt: null,
+      revokedAt: new Date(),
+    };
+
+    it('audits the revocation by whoever revoked it, once', async () => {
+      prisma.apiKey.updateMany.mockResolvedValueOnce({ count: 1 });
+      prisma.apiKey.findFirst.mockResolvedValue(KEY);
+      await service.revoke('k1', 'ws-1', {}, 9);
+      expect(audit.entries).toEqual([
+        {
+          action: 'api_key.revoked',
+          actorUserId: 9,
+          workspaceId: 'ws-1',
+          targetType: 'api_key',
+          targetId: 'k1',
+          targetName: 'CI',
+          metadata: {
+            prefix: 'wfb_abcd',
+            scopes: ['read'],
+            expiresAt: null,
+            ownerUserId: 7,
+          },
+        },
+      ]);
+
+      // Revoking it again succeeds and changes nothing.
+      prisma.apiKey.updateMany.mockResolvedValueOnce({ count: 0 });
+      await expect(service.revoke('k1', 'ws-1', {}, 9)).resolves.toMatchObject({
+        id: 'k1',
+      });
+      expect(audit.entries).toHaveLength(1);
+    });
+
     it('sets revokedAt on the key', async () => {
       prisma.apiKey.updateMany.mockResolvedValue({ count: 1 });
-      prisma.apiKey.findUnique.mockResolvedValue({ id: 'k1' });
+      prisma.apiKey.findFirst.mockResolvedValue(KEY);
 
-      await service.revoke('k1', 'ws-1');
+      await service.revoke('k1', 'ws-1', {}, 9);
 
       const updateArg = prisma.apiKey.updateMany.mock.calls[0][0];
-      expect(updateArg.where).toEqual({ id: 'k1', workspaceId: 'ws-1' });
+      expect(updateArg.where).toEqual({
+        id: 'k1',
+        workspaceId: 'ws-1',
+        revokedAt: null,
+      });
       expect(updateArg.data.revokedAt).toBeInstanceOf(Date);
     });
 
     it('returns the revoked key without its hash, which callers report', async () => {
       prisma.apiKey.updateMany.mockResolvedValue({ count: 1 });
-      prisma.apiKey.findUnique.mockResolvedValue({ id: 'k1', name: 'CI' });
+      prisma.apiKey.findFirst.mockResolvedValue(KEY);
 
-      const result = await service.revoke('k1', 'ws-1');
+      const result = await service.revoke('k1', 'ws-1', {}, 9);
 
-      expect(result).toEqual({ id: 'k1', name: 'CI' });
+      expect(result).toEqual({
+        id: 'k1',
+        name: 'CI',
+        prefix: 'wfb_abcd',
+        scopes: ['read'],
+        createdBy: 7,
+        revokedAt: KEY.revokedAt,
+      });
       expect(
-        prisma.apiKey.findUnique.mock.calls[0][0].select.hashedKey,
+        prisma.apiKey.findFirst.mock.calls[0][0].select.hashedKey,
       ).toBeUndefined();
     });
 
     it('revokes only the caller-owned key when a creator scope is given', async () => {
       prisma.apiKey.updateMany.mockResolvedValue({ count: 1 });
-      prisma.apiKey.findUnique.mockResolvedValue({ id: 'k1' });
+      prisma.apiKey.findFirst.mockResolvedValue(KEY);
 
-      await service.revoke('k1', 'ws-1', { createdBy: 7 });
+      await service.revoke('k1', 'ws-1', { createdBy: 7 }, 7);
 
       expect(prisma.apiKey.updateMany.mock.calls[0][0].where).toEqual({
         id: 'k1',
         workspaceId: 'ws-1',
         createdBy: 7,
+        revokedAt: null,
       });
     });
 
@@ -164,7 +241,7 @@ describe('ApiKeyService', () => {
       prisma.apiKey.updateMany.mockResolvedValue({ count: 0 });
 
       await expect(
-        service.revoke('k1', 'ws-1', { createdBy: 7 }),
+        service.revoke('k1', 'ws-1', { createdBy: 7 }, 7),
       ).rejects.toBeInstanceOf(NotFoundException);
     });
   });
@@ -195,7 +272,16 @@ describe('ApiKeyService', () => {
       expect(result).toEqual(apiKey);
       expect(prisma.apiKey.findUnique).toHaveBeenCalledWith({
         where: { hashedKey },
-        include: { creator: { select: { authProvider: true, email: true } } },
+        include: {
+          creator: {
+            select: {
+              authProvider: true,
+              email: true,
+              disabledAt: true,
+              botOwner: { select: { disabledAt: true } },
+            },
+          },
+        },
       });
     });
 
@@ -219,6 +305,27 @@ describe('ApiKeyService', () => {
       await expect(service.validateKey(rawKey)).rejects.toBeInstanceOf(
         UnauthorizedException,
       );
+    });
+
+    it.each([
+      ['its creator is suspended', { disabledAt: new Date() }],
+      [
+        'it is a bot key whose owner is suspended',
+        { disabledAt: null, botOwner: { disabledAt: new Date() } },
+      ],
+    ])('refuses a key while %s', async (_label, creator) => {
+      prisma.apiKey.findUnique.mockResolvedValue({
+        id: 'k1',
+        hashedKey,
+        revokedAt: null,
+        expiresAt: null,
+        creator: { ...GITHUB_CREATOR, ...creator },
+      });
+
+      await expect(service.validateKey(rawKey)).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+      expect(prisma.apiKey.update).not.toHaveBeenCalled();
     });
 
     it('throws UnauthorizedException for expired key', async () => {

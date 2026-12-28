@@ -50,6 +50,10 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     if (!account || account.kind === 'bot') {
       throw new UnauthorizedException('Account not found');
     }
+    // Suspending an account ends its sessions the same way, at once.
+    if (account.disabledAt) {
+      throw new UnauthorizedException('Account suspended');
+    }
     // A review account lives only as long as its `REVIEW_LOGIN_ACCOUNTS`
     // entry: expiring or removing the entry ends its sessions here.
     if (!reviewAccessAllowed(account)) {

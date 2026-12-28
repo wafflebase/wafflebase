@@ -15,6 +15,7 @@ import {
   toBorderRanges,
   isSameRange,
   mergeRanges,
+  formatCrossSheetRef,
   isCrossSheetRef,
   parseCrossSheetRef,
 } from '../core/coordinates';
@@ -76,6 +77,8 @@ import {
   renderedDecimals,
 } from './format';
 import { cellFromInput } from './input';
+import { DefaultCellFontFamily, DefaultCellFontSize } from '../core/cell-font';
+import { RangeFontSizes } from './range-font-sizes';
 import {
   cloneConditionalFormatRule,
   moveConditionalFormatRules,
@@ -194,6 +197,8 @@ const DefaultResetStylePatch: Partial<CellStyle> = {
   al: 'left',
   va: 'top',
   nf: 'plain',
+  ff: DefaultCellFontFamily,
+  fs: DefaultCellFontSize,
 };
 
 /**
@@ -441,6 +446,12 @@ export class Sheet {
    * must be rebuilt on next `recalculateCrossSheetFormulas()` call.
    */
   private crossSheetFormulaSrefs: Set<Sref> | null = null;
+
+  /** Index behind `getFontSizeLookup`, and the list it was made from. */
+  private rangeFontSizes?: {
+    patches: RangeStylePatch[];
+    sizes: RangeFontSizes;
+  };
 
   /**
    * `constructor` creates a new `Sheet` instance.
@@ -1065,6 +1076,44 @@ export class Sheet {
     const range = resolveRangeStyleAt(this.rangeStyles, row, col);
     if (!s && !c && !r && !range && !cellStyle) return undefined;
     return { ...s, ...c, ...r, ...range, ...cellStyle };
+  }
+
+  /**
+   * `getFontSizeLookup` returns how to look up the font size the static styles
+   * give a cell, or undefined while none of the layers around the cells sets
+   * one, which leaves only the cells' own `s`.
+   */
+  getFontSizeLookup():
+    | ((row: number, col: number, cellStyle?: CellStyle) => number | undefined)
+    | undefined {
+    // Replaced on most changes; the two edits made in place drop the index.
+    if (this.rangeFontSizes?.patches !== this.rangeStyles) {
+      this.rangeFontSizes = {
+        patches: this.rangeStyles,
+        sizes: new RangeFontSizes(this.rangeStyles),
+      };
+    }
+    const { sizes } = this.rangeFontSizes;
+    const sets = (styles: Map<number, CellStyle>) => {
+      for (const style of styles.values()) {
+        if (style.fs !== undefined) return true;
+      }
+      return false;
+    };
+    if (
+      sizes.empty &&
+      this.sheetStyle?.fs === undefined &&
+      !sets(this.colStyles) &&
+      !sets(this.rowStyles)
+    ) {
+      return undefined;
+    }
+    return (row, col, cellStyle) =>
+      cellStyle?.fs ??
+      sizes.at(row, col) ??
+      this.rowStyles.get(row)?.fs ??
+      this.colStyles.get(col)?.fs ??
+      this.sheetStyle?.fs;
   }
 
   /**
@@ -2190,6 +2239,7 @@ export class Sheet {
         return;
       }
       tail.style = { ...normalizedTailStyle };
+      this.rangeFontSizes = undefined;
       this.compactShadowedRangeStyles();
       await this.store.setRangeStyles(this.rangeStyles);
       return;
@@ -2223,6 +2273,7 @@ export class Sheet {
 
     if (replaceFrom === current.length) {
       this.rangeStyles.push(nextPatch);
+      this.rangeFontSizes = undefined;
       await this.store.addRangeStyle(nextPatch);
       if (this.compactShadowedRangeStyles()) {
         await this.store.setRangeStyles(this.rangeStyles);
@@ -3564,7 +3615,7 @@ export class Sheet {
         const resolved = this.gridResolver(sheetName, refs);
         if (resolved) {
           for (const [localRef, cell] of resolved) {
-            grid.set(`${sheetName}!${localRef}`, cell);
+            grid.set(formatCrossSheetRef(sheetName, localRef), cell);
           }
         }
       }
@@ -3660,7 +3711,7 @@ export class Sheet {
       const { sheetName, formulas } = queue.shift()!;
 
       for (const [localRef, formula] of formulas) {
-        const qualifiedSref = `${sheetName}!${localRef}` as Sref;
+        const qualifiedSref = formatCrossSheetRef(sheetName, localRef);
         const references = extractReferences(formula);
 
         for (const ref of toSrefs(references)) {
@@ -3683,7 +3734,7 @@ export class Sheet {
             // from local refs. normalizeSref only collapses refs that match
             // the *current* sheet name, so remote-to-remote edges are kept
             // fully qualified intentionally.
-            const qualifiedRef = `${sheetName}!${ref}` as Sref;
+            const qualifiedRef = formatCrossSheetRef(sheetName, ref);
             addEdge(qualifiedRef, qualifiedSref);
           }
         }

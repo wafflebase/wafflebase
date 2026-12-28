@@ -47,7 +47,7 @@ PDFs, images, and other uploaded files open in the same viewer as on a desktop, 
 - Drag with one finger to scroll the grid, and pinch to zoom.
 - Double-tap a cell to edit it. Type in the edit panel at the bottom of the screen, then tap the check mark (**Confirm editing**) or the **X** (**Cancel editing**).
 - Touch and hold a cell or a selection to open the cell menu, with items such as **Data validation** and **Insert pivot table**.
-- Tap ⋮ (**More formatting options**) at the right end of the toolbar for number formats, borders, **Create filter**, **Insert chart**, **Insert image**, **Conditional formatting**, and **Data validation**.
+- Tap ⋮ (**More formatting options**) at the right end of the toolbar for number formats, borders, **Create filter**, **Insert chart**, **Insert image**, **Conditional formatting**, and **Data validation**. Swipe the toolbar sideways for the font and font size.
 - The formula bar and the Name box are hidden. A formula cell shows its formula in the edit panel, but the function list and syntax hint don't appear there.
 
 See [Sheets](/sheets/).

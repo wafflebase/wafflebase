@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
@@ -589,6 +589,21 @@ describe("WorkspaceSettings API keys", () => {
       expect(link.getAttribute("href")).toBe(`#${id}`);
       expect(document.getElementById(id)).toBeTruthy();
     }
+  });
+
+  it("leads an owner, and nobody else, to the audit log", async () => {
+    renderAs(OWNER.user.id);
+    const link = await screen.findByRole("link", { name: "View audit log" });
+    expect(link.getAttribute("href")).toBe("/w/acme/settings/audit-log");
+    const nav = screen.getByRole("navigation", { name: "Settings sections" });
+    expect(
+      within(nav).getByRole("link", { name: "Audit log" }).getAttribute("href"),
+    ).toBe("#audit-log");
+    cleanup();
+
+    renderAs(MEMBER.user.id);
+    await screen.findByRole("navigation", { name: "Settings sections" });
+    expect(screen.queryByRole("link", { name: /audit log/i })).toBeNull();
   });
 
   it("lets a non-owner member revoke their own key, after confirming", async () => {

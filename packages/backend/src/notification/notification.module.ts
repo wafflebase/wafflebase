@@ -5,6 +5,7 @@ import { NotificationBus } from './notification-bus';
 import { NotificationHub } from './notification-hub';
 import { NotificationService } from './notification.service';
 import { PushModule } from '../push/push.module';
+import { AccountSuspensionModule } from '../user/account-suspension.module';
 
 /**
  * Deliberately does **not** import `WorkspaceModule`. `WorkspaceService`
@@ -14,7 +15,7 @@ import { PushModule } from '../push/push.module';
  * push fan-out after a row is written closes no cycle either.
  */
 @Module({
-  imports: [PushModule],
+  imports: [PushModule, AccountSuspensionModule],
   controllers: [NotificationController],
   providers: [
     NotificationService,

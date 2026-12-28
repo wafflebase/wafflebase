@@ -448,7 +448,7 @@ export function resolvePartTarget(
   return normalizeZipPath(`${dir}/${target}`);
 }
 
-function relationshipsPathFor(partPath: string): string {
+export function relationshipsPathFor(partPath: string): string {
   const slash = partPath.lastIndexOf('/');
   return `${partPath.slice(0, slash + 1)}_rels/${partPath.slice(slash + 1)}.rels`;
 }

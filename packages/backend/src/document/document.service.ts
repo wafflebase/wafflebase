@@ -1,5 +1,7 @@
 import { Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { Document, Prisma } from '@prisma/client';
+import { documentEntry, documentMoveEntries } from '../audit/audit-entries';
+import { AuditService } from '../audit/audit.service';
 import { PrismaService } from 'src/database/prisma.service';
 import {
   dropSampleKeys,
@@ -78,6 +80,9 @@ export type DocumentWithAuthor = Prisma.DocumentGetPayload<{
 export class DocumentService {
   constructor(
     private prisma: PrismaService,
+    // Required, unlike the next one: a module that provides this service
+    // without `AuditModule` must fail to boot, not go unrecorded.
+    private readonly audit: AuditService,
     // Optional only so hand-built instances in tests keep compiling; the app
     // always provides it (`DocumentModule` imports `WebhookEventModule`).
     @Optional() private readonly webhookEvents?: WebhookEventService,
@@ -244,9 +249,10 @@ export class DocumentService {
       Object.keys(data).length > 0 ? { ...data, updatedAt: new Date() } : data;
     const moves = !!(data.workspace || data.folder);
     const write = async (tx: Prisma.TransactionClient) => {
-      const before = this.webhookEvents?.enabled
-        ? await tx.document.findUnique({ where })
-        : null;
+      const before =
+        moves || this.webhookEvents?.enabled
+          ? await tx.document.findUnique({ where })
+          : null;
       const targetWorkspaceId = data.workspace?.connect?.id;
       if (targetWorkspaceId && where.id) {
         await dropSampleKeys(tx, [where.id], targetWorkspaceId);
@@ -258,7 +264,13 @@ export class DocumentService {
       if (moves) {
         await assertFiledInWorkspace(tx, after.folderId, after.workspaceId);
       }
-      if (before && this.webhookEvents) {
+      if (before && moves) {
+        await this.audit.recordMany(
+          await documentMoveEntries(tx, [{ before, after }], actorId),
+          tx,
+        );
+      }
+      if (before && this.webhookEvents?.enabled) {
         const batch = this.webhookEvents.batch(tx);
         await emitDocumentChange(batch, before, after, actorId);
         await batch.flush();
@@ -292,11 +304,9 @@ export class DocumentService {
     // timeout still grows with the batch, since that much cannot shrink.
     await this.prisma.$transaction(
       async (tx) => {
-        const beforeRows = events
-          ? await tx.document.findMany({
-              where: { id: { in: updates.map((u) => u.id) } },
-            })
-          : [];
+        const beforeRows = await tx.document.findMany({
+          where: { id: { in: updates.map((u) => u.id) } },
+        });
         const before = new Map(beforeRows.map((d) => [d.id, d]));
         for (const [workspaceId, ids] of byTarget) {
           await dropSampleKeys(tx, ids, workspaceId);
@@ -320,6 +330,17 @@ export class DocumentService {
         for (const { folderId, workspaceId } of filed.values()) {
           await assertFiledInWorkspace(tx, folderId, workspaceId);
         }
+        await this.audit.recordMany(
+          await documentMoveEntries(
+            tx,
+            moved.flatMap((after) => {
+              const prior = before.get(after.id);
+              return prior ? [{ before: prior, after }] : [];
+            }),
+            actorId,
+          ),
+          tx,
+        );
         if (events) {
           const batch = events.batch(tx);
           await batch.preloadFolders(beforeRows.map((d) => d.folderId));
@@ -345,34 +366,33 @@ export class DocumentService {
   async trashDocuments(ids: string[], actorId: DocumentActor): Promise<number> {
     if (ids.length === 0) return 0;
     const deletedAt = new Date();
-    const events = this.webhookEvents;
-    if (!events?.enabled) {
-      const { count } = await this.prisma.document.updateMany({
-        where: { id: { in: ids }, ...LIVE_DOCUMENT },
-        data: { deletedAt },
-      });
-      return count;
-    }
+    const events = this.webhookEvents?.enabled ? this.webhookEvents : null;
     // One compare-and-set that returns what it trashed, so
-    // `document.trashed` is emitted exactly for the rows this call trashed —
-    // never for one a concurrent request got to first — and a bulk trash
-    // costs a constant number of statements however many ids it names. One
-    // event per document, bulk or not.
+    // `document.trashed` is audited and emitted exactly for the rows this
+    // call trashed — never for one a concurrent request got to first — and a
+    // bulk trash costs a constant number of statements however many ids it
+    // names. One audit row and one event per document, bulk or not.
     return this.prisma.$transaction(async (tx) => {
       const trashed = await tx.document.updateManyAndReturn({
         where: { id: { in: ids }, ...LIVE_DOCUMENT },
         data: { deletedAt },
       });
-      const batch = events.batch(tx);
-      await batch.preloadFolders(trashed.map((d) => d.folderId));
-      for (const doc of trashed) {
-        await batch.emitDocumentEvent({
-          type: 'document.trashed',
-          actor: actorId,
-          document: doc,
-        });
+      await this.audit.recordMany(
+        trashed.map((doc) => documentEntry('document.trashed', doc, actorId)),
+        tx,
+      );
+      if (events) {
+        const batch = events.batch(tx);
+        await batch.preloadFolders(trashed.map((d) => d.folderId));
+        for (const doc of trashed) {
+          await batch.emitDocumentEvent({
+            type: 'document.trashed',
+            actor: actorId,
+            document: doc,
+          });
+        }
+        await batch.flush();
       }
-      await batch.flush();
       return trashed.length;
     });
   }
@@ -387,7 +407,7 @@ export class DocumentService {
     id: string,
     actorId: DocumentActor,
   ): Promise<Document | null> {
-    return writeWithEvents(this.prisma, this.webhookEvents, async (tx) => {
+    return this.prisma.$transaction(async (tx) => {
       const { count } = await tx.document.updateMany({
         where: { id, ...TRASHED_DOCUMENT },
         data: { deletedAt: null },
@@ -397,6 +417,10 @@ export class DocumentService {
         where: { id, ...LIVE_DOCUMENT },
       });
       if (doc) {
+        await this.audit.record(
+          documentEntry('document.restored', doc, actorId),
+          tx,
+        );
         await this.webhookEvents?.emitDocumentEvent(tx, {
           type: 'document.restored',
           actor: actorId,
@@ -410,7 +434,8 @@ export class DocumentService {
   /**
    * Unconditionally delete a document row. Not a trash route: it is the
    * rollback for a copy whose content write failed, which must remove the
-   * half-made row it just created. User-facing permanent deletes go through
+   * half-made row it just created, so nothing is audited: the document never
+   * existed for anybody. User-facing permanent deletes go through
    * {@link purgeTrashedDocument}, which can only reach the trash.
    */
   async deleteDocument(
@@ -446,16 +471,20 @@ export class DocumentService {
     id: string,
     actorId: DocumentActor,
   ): Promise<boolean> {
-    return writeWithEvents(this.prisma, this.webhookEvents, async (tx) => {
+    return this.prisma.$transaction(async (tx) => {
       // `document.deleted` describes a row that is about to stop existing, so
-      // it is read first; the event is emitted only if the delete won.
-      const doc = this.webhookEvents?.enabled
-        ? await tx.document.findUnique({ where: { id, ...TRASHED_DOCUMENT } })
-        : null;
+      // it is read first, and reported only if the delete won.
+      const doc = await tx.document.findUnique({
+        where: { id, ...TRASHED_DOCUMENT },
+      });
       const { count } = await tx.document.deleteMany({
         where: { id, ...TRASHED_DOCUMENT },
       });
       if (count > 0 && doc) {
+        await this.audit.record(
+          documentEntry('document.deleted', doc, actorId),
+          tx,
+        );
         await this.webhookEvents?.emitDocumentEvent(tx, {
           type: 'document.deleted',
           actor: actorId,

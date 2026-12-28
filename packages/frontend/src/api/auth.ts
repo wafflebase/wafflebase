@@ -247,6 +247,8 @@ export type AuthProviders = {
   review: boolean;
   /** Accounts with their own password (`LOCAL_LOGIN_ENABLED`). */
   local: boolean;
+  /** The server's OpenID Connect provider (`OIDC_*`), or null. */
+  oidc: { name: string } | null;
 };
 
 /**
@@ -268,6 +270,7 @@ export async function fetchAuthProviders(): Promise<AuthProviders> {
     apple: false,
     review: false,
     local: false,
+    oidc: null,
   };
   try {
     const res = await fetch(
@@ -283,6 +286,8 @@ export async function fetchAuthProviders(): Promise<AuthProviders> {
       apple: body.apple === true,
       review: body.review === true,
       local: body.local === true,
+      oidc:
+        typeof body.oidc?.name === "string" ? { name: body.oidc.name } : null,
     };
   } catch {
     return fallback;

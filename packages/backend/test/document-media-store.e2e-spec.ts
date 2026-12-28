@@ -3,6 +3,7 @@ import {
   HeadBucketCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
+import { AuditService } from 'src/audit/audit.service';
 import type { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
@@ -77,6 +78,7 @@ const bucket = process.env.MEDIA_STORE_TEST_BUCKET;
       providers: [
         FileService,
         DocumentService,
+        AuditService,
         {
           provide: ConfigService,
           useValue: {

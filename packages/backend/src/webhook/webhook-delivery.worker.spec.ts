@@ -1,4 +1,5 @@
 import type { Webhook } from '@prisma/client';
+import { fakeAudit } from '../../test/helpers/fake-audit';
 import type { PgBus } from '../common/pg-bus';
 import { SafeOutboundError, safeFetch } from '../common/safe-outbound';
 import type { PrismaService } from '../database/prisma.service';
@@ -106,6 +107,7 @@ interface Harness {
   events: { emitDocumentEvent: jest.Mock };
   notifications: { createWebhookAlert: jest.Mock };
   bus: { listen: jest.Mock };
+  audit: ReturnType<typeof fakeAudit>;
 }
 
 function makePrisma() {
@@ -189,6 +191,7 @@ function harness(config: Partial<WebhookConfig> = {}): Harness {
   const bus = {
     listen: jest.fn(() => Promise.resolve(() => Promise.resolve())),
   };
+  const audit = fakeAudit();
   const worker = new WebhookDeliveryWorker(
     prisma as unknown as PrismaService,
     events as unknown as WebhookEventService,
@@ -197,11 +200,12 @@ function harness(config: Partial<WebhookConfig> = {}): Harness {
       ...loadWebhookConfig({ WAFFLEBASE_WEBHOOKS_ENABLED: 'true' }),
       ...config,
     },
+    audit.audit,
     bus as unknown as PgBus,
   );
   worker.now = () => NOW;
   worker.random = () => 0.5; // no jitter
-  return { worker, prisma, events, notifications, bus };
+  return { worker, prisma, events, notifications, bus, audit };
 }
 
 function claim(
@@ -379,6 +383,13 @@ describe('WebhookDeliveryWorker sending', () => {
       disabledReason: 'gone',
       disabledAt: NOW,
     });
+    expect(h.audit.entries).toEqual([
+      expect.objectContaining({
+        action: 'webhook.changed',
+        actorUserId: null,
+        metadata: expect.objectContaining({ reason: 'gone' }),
+      }),
+    ]);
     // What it still had queued fails with it, and becomes the default
     // "recover since".
     expect(h.prisma.webhookDelivery.updateMany).toHaveBeenCalledWith({

@@ -10,6 +10,10 @@ export const transfersMessages = defineMessages({
       truncated: (rows: string) => `Only the first ${rows} rows were imported.`,
       skippedCharts: (n: number) =>
         `${n} chart(s) that sheets can't show skipped`,
+      skippedConditionalFormats: (n: number) =>
+        `${n} conditional formatting rule(s) that sheets don't have skipped`,
+      skippedHyperlinks: (n: number) =>
+        `${n} link(s) that cells can't keep skipped`,
       unsupportedImages: (n: number) =>
         `${n} image(s) in an unsupported format skipped`,
       /** Titles of documents an import creates (persisted). */
@@ -74,6 +78,10 @@ export const transfersMessages = defineMessages({
       tooLarge: (mb: number) => `파일이 ${mb}MB 한도보다 큽니다`,
       truncated: (rows: string) => `처음 ${rows}개 행만 가져왔습니다.`,
       skippedCharts: (n: number) => `시트에서 표시할 수 없는 차트 ${n}개 건너뜀`,
+      skippedConditionalFormats: (n: number) =>
+        `시트에 없는 조건부 서식 규칙 ${n}개 건너뜀`,
+      skippedHyperlinks: (n: number) =>
+        `셀에 넣을 수 없는 링크 ${n}개 건너뜀`,
       unsupportedImages: (n: number) =>
         `지원하지 않는 형식의 이미지 ${n}개 건너뜀`,
       importedDocument: "가져온 문서",

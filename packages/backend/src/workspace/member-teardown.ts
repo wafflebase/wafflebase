@@ -1,4 +1,10 @@
 import { Prisma, WorkspaceMember } from '@prisma/client';
+import {
+  apiKeyEntry,
+  AUDITED_API_KEY,
+  webhookEntry,
+} from '../audit/audit-entries';
+import type { AuditService } from '../audit/audit.service';
 import { stopQueuedDeliveries } from '../webhook/webhook-disable';
 import type { WebhookEventService } from '../webhook/webhook-event.service';
 import {
@@ -20,6 +26,7 @@ import {
 export async function removeMemberInTx(
   tx: Prisma.TransactionClient,
   webhookEvents: Pick<WebhookEventService, 'emitMemberEvent'>,
+  audit: AuditService,
   input: {
     workspaceId: string;
     actor: number;
@@ -49,14 +56,28 @@ export async function removeMemberInTx(
   const deleted = await tx.workspaceMember.delete({
     where: { workspaceId_userId: { workspaceId, userId } },
   });
-  await tx.apiKey.updateMany({
+  await audit.recordMember(tx, {
+    action: actor === userId ? 'member.left' : 'member.removed',
+    workspaceId,
+    actorUserId: actor,
+    userId,
+    metadata: { role },
+  });
+  const revoked = await tx.apiKey.updateManyAndReturn({
     where: { workspaceId, createdBy: userId, revokedAt: null },
     data: { revokedAt: new Date() },
+    select: AUDITED_API_KEY,
   });
+  await audit.recordMany(
+    revoked.map((key) =>
+      apiKeyEntry('api_key.revoked', key, actor, 'member_removed'),
+    ),
+    tx,
+  );
   // Like every other disable, it fails what they still had queued.
   const hooks = await tx.webhook.findMany({
     where: { workspaceId, createdBy: userId, status: 'active' },
-    select: { id: true },
+    select: { id: true, name: true, url: true, workspaceId: true },
   });
   const hookIds = hooks.map((h) => h.id);
   if (hookIds.length > 0) {
@@ -70,6 +91,15 @@ export async function removeMemberInTx(
       },
     });
     await stopQueuedDeliveries(tx, hookIds, now);
+    await audit.recordMany(
+      hooks.map((hook) =>
+        webhookEntry('webhook.changed', hook, actor, {
+          changes: { status: { from: 'active', to: 'disabled' } },
+          reason: 'creator_removed',
+        }),
+      ),
+      tx,
+    );
   }
   await webhookEvents.emitMemberEvent(tx, {
     type: 'member.removed',
@@ -102,6 +132,7 @@ export async function removeMemberInTx(
   const { channelIds: botChannelIds } = await removeBotsInTx(
     tx,
     webhookEvents,
+    audit,
     { workspaceId, botIds: bots.map((b) => b.id), actor },
   );
   for (const id of botChannelIds) {

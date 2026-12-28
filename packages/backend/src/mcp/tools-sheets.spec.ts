@@ -79,6 +79,8 @@ describe('sheets_format_range', () => {
         document_id: 'd1',
         range: 'a1:d1',
         bold: true,
+        font_family: 'Roboto',
+        font_size: 14,
         fill_color: '#fff2cc',
         align: 'center',
         number_format: 'currency',
@@ -99,6 +101,8 @@ describe('sheets_format_range', () => {
           ],
           style: {
             b: true,
+            ff: 'Roboto',
+            fs: 14,
             bg: '#fff2cc',
             al: 'center',
             nf: 'currency',

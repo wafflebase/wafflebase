@@ -1,4 +1,6 @@
 import { Prisma } from '@prisma/client';
+import { apiKeyEntry, AUDITED_API_KEY } from '../audit/audit-entries';
+import type { AuditService } from '../audit/audit.service';
 import type { WebhookEventService } from '../webhook/webhook-event.service';
 
 /**
@@ -33,6 +35,7 @@ export const WORKSPACE_CONTENT_NOTIFICATION_TYPES = [
 export async function removeBotsInTx(
   tx: Prisma.TransactionClient,
   webhookEvents: Pick<WebhookEventService, 'emitMemberEvent'>,
+  audit: AuditService,
   input: { workspaceId: string; botIds: number[]; actor: number },
 ): Promise<{ removed: number; channelIds: string[] }> {
   const { workspaceId, botIds, actor } = input;
@@ -42,10 +45,17 @@ export async function removeBotsInTx(
     where: { workspaceId, userId: { in: botIds } },
   });
   if (removed === 0) return { removed, channelIds: [] };
-  await tx.apiKey.updateMany({
+  const revoked = await tx.apiKey.updateManyAndReturn({
     where: { workspaceId, createdBy: { in: botIds }, revokedAt: null },
     data: { revokedAt: new Date() },
+    select: AUDITED_API_KEY,
   });
+  await audit.recordMany(
+    revoked.map((key) =>
+      apiKeyEntry('api_key.revoked', key, actor, 'member_removed'),
+    ),
+    tx,
+  );
   await tx.botPairingCode.deleteMany({
     where: { botId: { in: botIds }, usedAt: null },
   });
@@ -75,6 +85,13 @@ export async function removeBotsInTx(
       actor,
       userId: botId,
       role: 'member',
+    });
+    await audit.recordMember(tx, {
+      action: 'member.removed',
+      workspaceId,
+      actorUserId: actor,
+      userId: botId,
+      metadata: { role: 'member' },
     });
   }
   return { removed, channelIds };

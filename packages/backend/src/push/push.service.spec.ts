@@ -164,6 +164,14 @@ describe('PushService', () => {
       expect(prisma.notification.findMany).toHaveBeenCalledWith(
         expect.objectContaining({ where: { id: { in: ['n-1'] } } }),
       );
+      // A suspended person's devices hear nothing.
+      expect(prisma.pushDevice.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            user: { disabledAt: null },
+          }) as unknown,
+        }),
+      );
       expect(apns.send).toHaveBeenCalledTimes(2);
       expect(apns.send).toHaveBeenCalledWith({
         token: TOKEN_A,

@@ -78,6 +78,25 @@ describe("importXlsx charts", () => {
   });
 });
 
+describe("importXlsx formatting", () => {
+  it("counts the rules and links that were left out of every sheet", async () => {
+    mocks.importXlsxWorkbook.mockResolvedValue([
+      { ...SHEET, skippedConditionalFormats: 2, skippedHyperlinks: 1 },
+      { ...SHEET, skippedConditionalFormats: 1 },
+    ]);
+    const file = new File([new Uint8Array([1])], "Book.xlsx");
+    expect(await importXlsx(file)).toMatchObject({
+      skippedConditionalFormats: 3,
+      skippedHyperlinks: 1,
+    });
+
+    mocks.importXlsxWorkbook.mockResolvedValue([SHEET]);
+    const full = await importXlsx(file);
+    expect(full).not.toHaveProperty("skippedConditionalFormats");
+    expect(full).not.toHaveProperty("skippedHyperlinks");
+  });
+});
+
 describe("importXlsx drawings", () => {
   it("passes a drawing parser and, with a workspace, an image uploader", async () => {
     await importXlsx(new File([new Uint8Array([1])], "Book.xlsx"), {

@@ -59,6 +59,7 @@ const createContext = (options?: {
   frozenRows?: number;
   order?: Array<string>;
   onPinnedRead?: () => void;
+  fontSizeAt?: (row: number) => number | undefined;
 }): Context & {
   order: Array<string>;
   store: { getAxisIndex: () => AxisIndex };
@@ -87,6 +88,7 @@ const createContext = (options?: {
     sheet: {
       getStore: () => store,
       getMerges: () => new Map(options?.merges ?? []),
+      getFontSizeLookup: () => options?.fontSizeAt,
       getDimension: () => ({ rows: 1000000, columns: DefaultColumns }),
       getFreezePane: () => ({
         frozenRows: options?.frozenRows ?? 0,
@@ -140,6 +142,20 @@ const multiLineGrid = (...srefs: Array<Sref>): Grid =>
   new Map(srefs.map((sref) => [sref, { v: 'first\nsecond' }]));
 
 describe('Worksheet.applyAutoRowHeights', () => {
+  it('grows a row for a large font, unless its height was chosen', async () => {
+    const grid: Grid = new Map([
+      ['A1', { v: 'big' }],
+      ['A2', { v: 'big' }],
+    ]);
+    const ctx = createContext({ pinned: [[2, 30]], fontSizeAt: () => 24 });
+    ctx.rowDim.setSize(2, 30);
+
+    await applyAutoRowHeights.call(ctx as never, grid, 10, 5, axisOf(ctx));
+
+    expect(ctx.rowDim.getSize(1)).toBe(autoRowHeight(1, 24 * 1.3));
+    expect(ctx.rowDim.getSize(2)).toBe(30);
+  });
+
   it('grows a row holding a multi-line value', async () => {
     const ctx = createContext();
 

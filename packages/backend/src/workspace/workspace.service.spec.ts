@@ -5,6 +5,7 @@ import {
   NotFoundException,
   GoneException,
 } from '@nestjs/common';
+import { fakeAudit } from '../../test/helpers/fake-audit';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from 'src/database/prisma.service';
 import { NotificationService } from '../notification/notification.service';
@@ -40,13 +41,15 @@ function createMockPrisma() {
     workspaceInvite: {
       create: jest.fn(),
       findUnique: jest.fn(),
+      findFirst: jest.fn().mockResolvedValue(null),
       findMany: jest.fn(),
       delete: jest.fn(),
       deleteMany: jest.fn(),
     },
     apiKey: {
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      updateManyAndReturn: jest.fn().mockResolvedValue([]),
     },
+    document: { count: jest.fn().mockResolvedValue(3) },
     webhook: {
       findMany: jest.fn().mockResolvedValue([]),
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
@@ -96,9 +99,11 @@ describe('WorkspaceService', () => {
   let notifications: { createMemberJoined: jest.Mock };
   let emitMemberEvent: jest.Mock;
   let files: { delete: jest.Mock };
+  let audit: ReturnType<typeof fakeAudit>;
 
   beforeEach(() => {
     prisma = createMockPrisma();
+    audit = fakeAudit();
     notifications = {
       createMemberJoined: jest.fn().mockResolvedValue({ created: 0 }),
     };
@@ -110,6 +115,7 @@ describe('WorkspaceService', () => {
       { enabled: true, emitMemberEvent } as unknown as WebhookEventService,
       { seedWelcome: seedWelcomeNoop() } as unknown as SampleSeedService,
       files as unknown as FileService,
+      audit.audit,
     );
   });
 
@@ -628,13 +634,14 @@ describe('WorkspaceService', () => {
 
       await service.removeMember('11111111-1111-1111-1111-111111111111', 1, 2);
 
-      expect(prisma.apiKey.updateMany).toHaveBeenCalledWith({
+      expect(prisma.apiKey.updateManyAndReturn).toHaveBeenCalledWith({
         where: {
           workspaceId: '11111111-1111-1111-1111-111111111111',
           createdBy: 2,
           revokedAt: null,
         },
         data: { revokedAt: expect.any(Date) },
+        select: expect.any(Object),
       });
       // Both halves land together, so a key cannot survive a committed removal.
       expect(prisma.$transaction).toHaveBeenCalled();
@@ -669,9 +676,10 @@ describe('WorkspaceService', () => {
       expect(prisma.workspaceMember.deleteMany).toHaveBeenCalledWith({
         where: { workspaceId: wid, userId: { in: [50] } },
       });
-      expect(prisma.apiKey.updateMany).toHaveBeenCalledWith({
+      expect(prisma.apiKey.updateManyAndReturn).toHaveBeenCalledWith({
         where: { workspaceId: wid, createdBy: { in: [50] }, revokedAt: null },
         data: { revokedAt: expect.any(Date) },
+        select: expect.any(Object),
       });
       expect(prisma.botPairingCode.deleteMany).toHaveBeenCalledWith({
         where: { botId: { in: [50] }, usedAt: null },
@@ -944,6 +952,13 @@ describe('WorkspaceService', () => {
   describe('revokeInvite', () => {
     it('deletes invite if user is owner, scoped to the workspace', async () => {
       prisma.workspaceMember.findUnique.mockResolvedValue({ role: 'owner' });
+      prisma.workspaceInvite.findFirst.mockResolvedValue({
+        id: 'inv-1',
+        token: 'secret-token',
+        role: 'owner',
+        workspaceId: '11111111-1111-1111-1111-111111111111',
+        expiresAt: null,
+      });
       prisma.workspaceInvite.deleteMany.mockResolvedValue({ count: 1 });
 
       await service.revokeInvite(
@@ -958,6 +973,14 @@ describe('WorkspaceService', () => {
           workspaceId: '11111111-1111-1111-1111-111111111111',
         },
       });
+      expect(audit.entries).toEqual([
+        expect.objectContaining({
+          action: 'invite.revoked',
+          actorUserId: 7,
+          targetId: 'inv-1',
+          metadata: { role: 'owner', expiresAt: null },
+        }),
+      ]);
     });
 
     it('throws NotFoundException for an invite of another workspace', async () => {
@@ -1264,6 +1287,7 @@ describe('WorkspaceService webhook events', () => {
       { enabled: true, emitMemberEvent } as unknown as WebhookEventService,
       { seedWelcome: seedWelcomeNoop() } as unknown as SampleSeedService,
       { delete: jest.fn() } as unknown as FileService,
+      fakeAudit().audit,
     );
   });
 
@@ -1324,14 +1348,21 @@ describe('WorkspaceService webhook events', () => {
       .mockResolvedValueOnce({ role: 'owner' }) // assertOwner
       .mockResolvedValueOnce({ role: 'member', userId: 2 }); // target lookup
     prisma.workspaceMember.delete.mockResolvedValue({});
-    prisma.webhook.findMany.mockResolvedValue([{ id: 'wh-a' }, { id: 'wh-b' }]);
+    prisma.webhook.findMany.mockResolvedValue(
+      ['wh-a', 'wh-b'].map((id) => ({
+        id,
+        name: id,
+        url: 'https://hooks.example.com/in',
+        workspaceId: WS,
+      })),
+    );
     prisma.$executeRaw.mockClear();
 
     await service.removeMember(WS, 1, 2);
 
     expect(prisma.webhook.findMany).toHaveBeenCalledWith({
       where: { workspaceId: WS, createdBy: 2, status: 'active' },
-      select: { id: true },
+      select: { id: true, name: true, url: true, workspaceId: true },
     });
     expect(prisma.webhook.updateMany).toHaveBeenCalledWith({
       where: { id: { in: ['wh-a', 'wh-b'] }, status: 'active' },
@@ -1395,6 +1426,7 @@ describe('WorkspaceService.create sample seeding', () => {
       } as unknown as WebhookEventService,
       { seedWelcome } as unknown as SampleSeedService,
       { delete: jest.fn() } as unknown as FileService,
+      fakeAudit().audit,
     );
   }
 

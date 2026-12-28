@@ -14,8 +14,10 @@ A deployment names its admins in one environment variable,
 review and gallery reports at `/admin/templates`
 ([template-gallery.md](template-gallery.md)), and reported chat messages and
 comments at `/admin/reports` ([report-and-block.md](report-and-block.md)).
-The account menu shows admins an Admin group that links both pages, with a
-count of what waits in each. When anything waits, a dot appears on the
+They suspend and restore accounts at `/admin/accounts`
+([oidc-login.md](oidc-login.md)).
+The account menu shows admins an Admin group that links these pages, with a
+count of what waits in each queue. When anything waits, a dot appears on the
 sidebar avatar.
 
 ### Goals
@@ -68,6 +70,7 @@ that nobody can open `/admin/*`. If the new variable is also set, it logs a
   between Documentation and Sign out:
   - Template review → `/admin/templates`, count = reviews + gallery reports
   - Reported content → `/admin/reports`, count = content reports
+  - Accounts → `/admin/accounts`, no count: nothing waits there
 - The counts are a plain neutral number, capped at 99+ and hidden at zero.
   The avatar dot is the one syrup accent, ringed in the sidebar colour.
 - The summary is fetched only when `isAdmin` is true, with one minute of

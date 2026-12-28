@@ -51,6 +51,8 @@ import {
   WorkspaceDataSourcesSection,
 } from "./workspace-datasources-section";
 import { WorkspaceWebhooksSection } from "./webhooks/webhooks-section";
+import { AuditLogSection } from "./audit/audit-log-section";
+import { AUDIT_LOG_SECTION_ID } from "./audit/audit-paths";
 import { WEBHOOKS_SECTION_ID } from "./webhooks/webhook-paths";
 import { RemoveMemberDialog } from "./webhooks/remove-member-dialog";
 import { BotsSection } from "./bots/bots-section";
@@ -81,8 +83,8 @@ function indexedSections(
 /**
  * The index pinned at the top of the page, in page order. Every section a
  * member sees, so the strip can always mark where they are; Invites rides
- * under Members, and the danger zone is listed only for an owner, who is
- * the only one shown it.
+ * under Members, and the audit log and danger zone are listed only for an
+ * owner, who is the only one shown them.
  */
 const SECTION_INDEX = [
   GENERAL_SECTION_ID,
@@ -95,10 +97,12 @@ const SECTION_INDEX = [
   WEBHOOKS_SECTION_ID,
 ] as const;
 
+const OWNER_SECTIONS = [AUDIT_LOG_SECTION_ID, DANGER_SECTION_ID] as const;
+
 /** Sections the page scrolls to when the URL's hash names one. */
 const ANCHORED_SECTIONS: readonly string[] = [
   ...SECTION_INDEX,
-  DANGER_SECTION_ID,
+  ...OWNER_SECTIONS,
 ];
 
 /**
@@ -392,9 +396,9 @@ export default function WorkspaceSettings() {
         sections={indexedSections(
           [
             ...SECTION_INDEX,
-            ...(isOwner ? [DANGER_SECTION_ID] : []),
+            ...(isOwner ? OWNER_SECTIONS : []),
           ].filter((id) => chatEnabled || id !== EMOJI_SECTION_ID) as Array<
-            (typeof SECTION_INDEX)[number] | typeof DANGER_SECTION_ID
+            (typeof SECTION_INDEX)[number] | (typeof OWNER_SECTIONS)[number]
           >,
         )}
       />
@@ -777,6 +781,13 @@ export default function WorkspaceSettings() {
           workspaceId={workspace.id}
           workspaceRef={workspaceId!}
         />
+
+        {isOwner && (
+          <>
+            <Separator />
+            <AuditLogSection workspaceRef={workspaceId!} />
+          </>
+        )}
 
         {/* Delete workspace. The heading stays neutral: the red-edged box
             and the destructive button already say what kind of place this is,

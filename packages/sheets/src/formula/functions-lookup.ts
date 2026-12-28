@@ -744,11 +744,10 @@ export function rowFunc(
     return ErrNode.VALUE;
   }
 
-  const refStr = isSrng(node.v) ? node.v.split(':')[0] : node.v;
-  let localRef = refStr;
-  if (isCrossSheetRef(refStr)) {
-    localRef = parseCrossSheetRef(refStr).localRef;
-  }
+  const local = isCrossSheetRef(node.v)
+    ? parseCrossSheetRef(node.v).localRef
+    : node.v;
+  const localRef = local.split(':')[0];
 
   try {
     const ref = parseRef(localRef);
@@ -778,11 +777,10 @@ export function columnFunc(
     return ErrNode.VALUE;
   }
 
-  const refStr = isSrng(node.v) ? node.v.split(':')[0] : node.v;
-  let localRef = refStr;
-  if (isCrossSheetRef(refStr)) {
-    localRef = parseCrossSheetRef(refStr).localRef;
-  }
+  const local = isCrossSheetRef(node.v)
+    ? parseCrossSheetRef(node.v).localRef
+    : node.v;
+  const localRef = local.split(':')[0];
 
   try {
     const ref = parseRef(localRef);

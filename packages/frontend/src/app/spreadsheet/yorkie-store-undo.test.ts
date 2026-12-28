@@ -1,7 +1,7 @@
 // @vitest-environment dom-free
 import { describe, it, expect, beforeEach } from "vitest";
 import yorkie from "@yorkie-js/sdk";
-import { createWorksheet } from "@wafflebase/sheets";
+import { createWorksheet, type RangeStylePatch } from "@wafflebase/sheets";
 import { YorkieStore } from "./yorkie-store";
 import type { SpreadsheetDocument } from "@/types/worksheet";
 import type { UserPresence } from "@/types/users";
@@ -61,6 +61,23 @@ describe("YorkieStore undo selection", () => {
         { r: 2, c: 3 },
       ],
     });
+  });
+
+  it("takes a font change back and forth", async () => {
+    const patch: RangeStylePatch = {
+      range: [
+        { r: 2, c: 3 },
+        { r: 2, c: 3 },
+      ],
+      style: { ff: "Lato", fs: 24 },
+    };
+    await store.addRangeStyle(patch);
+    expect(await store.getRangeStyles()).toEqual([patch]);
+
+    expect((await store.undo()).success).toBe(true);
+    expect(await store.getRangeStyles()).toEqual([]);
+    expect((await store.redo()).success).toBe(true);
+    expect(await store.getRangeStyles()).toEqual([patch]);
   });
 
   it("points at a cell whose content was cleared", async () => {

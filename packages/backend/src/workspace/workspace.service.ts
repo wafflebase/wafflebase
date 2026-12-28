@@ -7,6 +7,9 @@ import {
   GoneException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { changedFields } from '../audit/audit-changes';
+import { inviteEntry, workspaceDeletedEntry } from '../audit/audit-entries';
+import { type AuditEntry, AuditService } from '../audit/audit.service';
 import { announceMembershipRaw } from '../chat/chat-bus';
 import {
   createDefaultChannel,
@@ -48,6 +51,7 @@ export class WorkspaceService {
     private readonly webhookEvents: WebhookEventService,
     private readonly samples: SampleSeedService,
     private readonly files: FileService,
+    private readonly audit: AuditService,
   ) {}
 
   async create(userId: number, data: { name: string }) {
@@ -74,6 +78,13 @@ export class WorkspaceService {
         actor: userId,
         userId,
         role: 'owner',
+      });
+      await this.audit.recordMember(tx, {
+        action: 'member.joined',
+        workspaceId: workspace.id,
+        actorUserId: userId,
+        userId,
+        metadata: { role: 'owner', reason: 'workspace_created' },
       });
       return workspace;
     });
@@ -172,10 +183,39 @@ export class WorkspaceService {
     data: { name?: string; slug?: string; chatEnabled?: boolean },
   ) {
     await this.assertOwner(workspaceId, userId);
-    return this.prisma.workspace.update({
+    const before = await this.prisma.workspace.findUnique({
+      where: { id: workspaceId },
+    });
+    const after = await this.prisma.workspace.update({
       where: { id: workspaceId },
       data,
     });
+    if (before) {
+      const entry = (
+        action: 'workspace.renamed' | 'workspace.settings_changed',
+        metadata: Record<string, unknown>,
+      ): AuditEntry => ({
+        action,
+        actorUserId: userId,
+        workspaceId,
+        targetType: 'workspace',
+        targetId: workspaceId,
+        targetName: after.name,
+        metadata,
+      });
+      const entries: AuditEntry[] = [];
+      if (before.name !== after.name) {
+        entries.push(
+          entry('workspace.renamed', { from: before.name, to: after.name }),
+        );
+      }
+      const changes = changedFields(before, after, ['slug', 'chatEnabled']);
+      if (changes) {
+        entries.push(entry('workspace.settings_changed', { changes }));
+      }
+      await this.audit.recordMany(entries);
+    }
+    return after;
   }
 
   async remove(workspaceId: string, userId: number) {
@@ -196,9 +236,14 @@ export class WorkspaceService {
     const { deleted, blobIds } = await this.prisma.$transaction(
       async (tx) => {
         const blobIds = await lockWorkspaceBlobIds(tx, [workspaceId]);
+        const documents = await tx.document.count({ where: { workspaceId } });
         const deleted = await tx.workspace.delete({
           where: { id: workspaceId },
         });
+        await this.audit.record(
+          workspaceDeletedEntry(deleted, documents, userId),
+          tx,
+        );
         return { deleted, blobIds };
       },
       { timeout: 60_000 },
@@ -233,7 +278,7 @@ export class WorkspaceService {
       throw new ForbiddenException('Owner cannot leave their own workspace');
     }
     const { deleted, announce } = await this.prisma.$transaction((tx) =>
-      removeMemberInTx(tx, this.webhookEvents, {
+      removeMemberInTx(tx, this.webhookEvents, this.audit, {
         workspaceId,
         actor: requesterId,
         userId: targetUserId,
@@ -263,7 +308,7 @@ export class WorkspaceService {
     const expiresAt = data.expiration
       ? this.parseExpiration(data.expiration)
       : null;
-    return this.prisma.workspaceInvite.create({
+    const invite = await this.prisma.workspaceInvite.create({
       data: {
         workspaceId,
         createdBy: userId,
@@ -271,6 +316,8 @@ export class WorkspaceService {
         expiresAt,
       },
     });
+    await this.audit.record(inviteEntry('invite.created', invite, userId));
+    return invite;
   }
 
   async findInvites(workspaceId: string, userId: number) {
@@ -285,10 +332,11 @@ export class WorkspaceService {
     // Scope the delete to the workspace the caller owns: deleting by id alone
     // would let an owner of one workspace revoke another workspace's invite.
     const resolvedId = await this.resolveId(workspaceId);
-    const { count } = await this.prisma.workspaceInvite.deleteMany({
-      where: { id: inviteId, workspaceId: resolvedId },
-    });
-    if (count === 0) throw new NotFoundException('Invite not found');
+    const where = { id: inviteId, workspaceId: resolvedId };
+    const invite = await this.prisma.workspaceInvite.findFirst({ where });
+    const { count } = await this.prisma.workspaceInvite.deleteMany({ where });
+    if (!invite || count === 0) throw new NotFoundException('Invite not found');
+    await this.audit.record(inviteEntry('invite.revoked', invite, userId));
     return { id: inviteId };
   }
 
@@ -330,6 +378,17 @@ export class WorkspaceService {
           actor: userId,
           userId,
           role: invite.role,
+        });
+        await this.audit.record(
+          inviteEntry('invite.accepted', invite, userId),
+          tx,
+        );
+        await this.audit.recordMember(tx, {
+          action: 'member.joined',
+          workspaceId: invite.workspaceId,
+          actorUserId: userId,
+          userId,
+          metadata: { role: invite.role, reason: 'invite' },
         });
         return joinDefaultChannel(tx, invite.workspaceId, userId);
       });

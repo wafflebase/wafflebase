@@ -8,7 +8,9 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { randomInt, randomUUID } from 'node:crypto';
+import { apiKeyEntry, AUDITED_API_KEY } from '../audit/audit-entries';
 import { ApiKeyService } from '../api-key/api-key.service';
+import { AuditService } from '../audit/audit.service';
 import { announceMembershipRaw } from '../chat/chat-bus';
 import { joinDefaultChannel } from '../chat/default-channel';
 import { PrismaService } from '../database/prisma.service';
@@ -109,6 +111,7 @@ export class BotService {
     private readonly workspaceService: WorkspaceService,
     private readonly apiKeyService: ApiKeyService,
     private readonly webhookEvents: WebhookEventService,
+    private readonly audit: AuditService,
   ) {}
 
   /** Every active bot of the workspace, oldest first. Any member may list. */
@@ -209,6 +212,13 @@ export class BotService {
           userId: bot.id,
           role: 'member',
         });
+        await this.audit.recordMember(tx, {
+          action: 'member.joined',
+          workspaceId,
+          actorUserId: userId,
+          userId: bot.id,
+          metadata: { role: 'member', reason: 'bot_created' },
+        });
         return { bot, joinedAt, channelId };
       },
     );
@@ -238,6 +248,7 @@ export class BotService {
       const { removed, channelIds } = await removeBotsInTx(
         tx,
         this.webhookEvents,
+        this.audit,
         { workspaceId, botIds: [bot.id], actor: userId },
       );
       // A concurrent delete got there first.
@@ -265,11 +276,15 @@ export class BotService {
       userId,
       botId,
     );
-    const { count } = await this.prisma.apiKey.updateMany({
+    const [key] = await this.prisma.apiKey.updateManyAndReturn({
       where: { id: apiKeyId, workspaceId, createdBy: bot.id, revokedAt: null },
       data: { revokedAt: new Date() },
+      select: AUDITED_API_KEY,
     });
-    if (count === 0) throw new NotFoundException('Host not found');
+    if (!key) throw new NotFoundException('Host not found');
+    await this.audit.record(
+      apiKeyEntry('api_key.revoked', key, userId, 'host_disconnected'),
+    );
   }
 
   /**
@@ -325,6 +340,8 @@ export class BotService {
     const row = await this.prisma.botPairingCode.findUnique({
       where: { code },
       select: {
+        createdBy: true,
+        creator: { select: { disabledAt: true } },
         bot: {
           select: {
             id: true,
@@ -346,16 +363,24 @@ export class BotService {
             select: { role: true },
           })
         : null;
-    if (!bot || !workspaceId || !member) {
+    // Nor does a code handed out by somebody suspended since. The bot's owner
+    // needs no check here: the key is refused with them (`validateKey`).
+    if (!bot || !workspaceId || !member || row?.creator.disabledAt) {
       throw new BadRequestException(PAIRING_REFUSED);
     }
 
     const hostName =
       rawHostName.trim().slice(0, HOST_NAME_MAX).trim() || 'Unnamed host';
     // `agent`, not read/write: the host reaches the task routes only.
-    const key = await this.apiKeyService.create(bot.id, workspaceId, hostName, [
-      AGENT_SCOPE,
-    ]);
+    // Nobody is signed in here; whoever made the code let the host in.
+    const key = await this.apiKeyService.create(
+      bot.id,
+      workspaceId,
+      hostName,
+      [AGENT_SCOPE],
+      undefined,
+      row.createdBy,
+    );
     return {
       botId: bot.id,
       botName: bot.username,

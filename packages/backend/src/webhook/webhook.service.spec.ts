@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
+import { fakeAudit } from '../../test/helpers/fake-audit';
 import { PrismaService } from '../database/prisma.service';
 import { WorkspaceService } from '../workspace/workspace.service';
 import { SafeOutboundError, assertSafeUrl } from '../common/safe-outbound';
@@ -175,6 +176,7 @@ describe('WebhookService', () => {
   let worker: { sendTest: jest.Mock; deliverNow: jest.Mock };
   let config: WebhookConfig;
   let service: WebhookService;
+  let audit: ReturnType<typeof fakeAudit>;
   const state = {} as { webhook: Row };
 
   /** Replace the stored webhook row. */
@@ -198,6 +200,7 @@ describe('WebhookService', () => {
         addresses: ['93.184.216.34'],
       });
     prisma = createMockPrisma(state);
+    audit = fakeAudit();
     const roleOf = (userId: number) =>
       userId === OWNER ? 'owner' : userId === MEMBER ? 'member' : null;
     workspaceService = {
@@ -228,6 +231,7 @@ describe('WebhookService', () => {
       workspaceService as unknown as WorkspaceService,
       worker as unknown as WebhookDeliveryWorker,
       config,
+      audit.audit,
     );
   });
 
@@ -404,6 +408,44 @@ describe('WebhookService', () => {
           workspaceId: WS,
         },
       });
+    });
+  });
+
+  describe('audit', () => {
+    it('records each change by host, never the URL or the secret', async () => {
+      await service.create(WS, OWNER, createBody);
+      await service.update(WS, OWNER, 'wh-new', { name: 'Renamed' });
+      // Saying the same thing again is no change.
+      await service.update(WS, OWNER, 'wh-new', { name: 'Renamed' });
+      await service.update(WS, OWNER, 'wh-new', {
+        url: 'https://other.example.com/hook-token',
+      });
+      const { secret } = await service.rotateSecret(WS, OWNER, 'wh-new', 2);
+      await service.disable(WS, OWNER, 'wh-new');
+      await service.remove(WS, OWNER, 'wh-new');
+
+      expect(audit.actions()).toEqual([
+        'webhook.created',
+        'webhook.changed',
+        'webhook.changed',
+        'webhook.changed',
+        'webhook.changed',
+        'webhook.deleted',
+      ]);
+      expect(audit.entries[2].metadata).toEqual({
+        host: 'other.example.com',
+        changes: {
+          url: { from: new URL(createBody.url).host, to: 'other.example.com' },
+        },
+      });
+      expect(audit.entries[3].metadata).toMatchObject({ secretRotated: true });
+      for (const entry of audit.entries) {
+        expect(entry).toMatchObject({ actorUserId: OWNER, workspaceId: WS });
+      }
+      const recorded = JSON.stringify(audit.entries);
+      expect(recorded).not.toContain(secret);
+      expect(recorded).not.toContain('hook-token');
+      expect(recorded).not.toContain(createBody.url);
     });
   });
 

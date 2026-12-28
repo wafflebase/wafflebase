@@ -79,6 +79,30 @@ describe('LoginForm', () => {
     ).toBeTruthy();
   });
 
+  it('names the deployment’s own provider, as the one primary action', () => {
+    render(
+      <MemoryRouter>
+        <LoginForm githubEnabled={false} oidcName="Acme ID" returnTo="/t/abc" />
+      </MemoryRouter>,
+    );
+    const link = screen.getByRole('link', { name: 'Continue with Acme ID' });
+    expect(link.getAttribute('href')).toContain(
+      '/auth/oidc?returnTo=%2Ft%2Fabc',
+    );
+    expect(screen.queryByText('Continue with GitHub')).toBeNull();
+  });
+
+  it.each([
+    ['signup_restricted', 'invite link'],
+    ['account_suspended', 'suspended'],
+    ['oidc_failed', 'verified'],
+    ['oidc_unavailable', 'reached'],
+    ['oidc_identity_conflict', 'different identity'],
+  ])('explains the %s refusal', (code, words) => {
+    renderForm(code);
+    expect(screen.getByRole('alert').textContent).toContain(words);
+  });
+
   // `returnTo` is what carries a template link through the sign-in; it has
   // to survive whichever provider the visitor picks.
   it('forwards returnTo on every provider', () => {

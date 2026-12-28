@@ -1,5 +1,6 @@
 import {
   ForbiddenException,
+  Logger,
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -16,6 +17,13 @@ import { AppleSignInService } from './apple-signin';
 import { CliAuthStore, hashCliVerifier } from './cli-auth.store';
 import { JwtStrategy } from './jwt.strategy';
 import type { LocalLoginService } from './local-login.service';
+import { loginReturnCookieName } from './login-return-path';
+import {
+  OidcEmailError,
+  type OidcSignInService,
+  oidcStateCookieName,
+} from './oidc-signin';
+import { SignUpRestrictedError } from 'src/user/sign-up-policy';
 import { hashReviewEntry, reviewExpiryDate } from './review-login';
 import {
   cliStateCookieName,
@@ -66,6 +74,12 @@ describe('AuthController', () => {
 
   const localLogin = { verify: jest.fn(), signUp: jest.fn() };
 
+  const oidc = {
+    authorizationUrl: jest.fn(),
+    identify: jest.fn(),
+    resolveUser: jest.fn(),
+  };
+
   const controller = new AuthController(
     authService,
     userService,
@@ -73,6 +87,7 @@ describe('AuthController', () => {
     cliAuthStore,
     new AppleSignInService(),
     localLogin as unknown as LocalLoginService,
+    oidc as unknown as OidcSignInService,
   );
 
   beforeEach(() => {
@@ -623,6 +638,7 @@ describe('AuthController', () => {
           authProvider: 'google',
           email: 'ada@example.com',
         }),
+        { inviteToken: null },
       );
       expect(res.redirect).toHaveBeenCalledWith('http://localhost:5173');
       expect(res.cookie).toHaveBeenCalledTimes(2);
@@ -930,6 +946,7 @@ describe('AuthController', () => {
       // So is the reviewer form.
       delete process.env.REVIEW_LOGIN_ACCOUNTS;
       delete process.env.LOCAL_LOGIN_ENABLED;
+      delete process.env.OIDC_ISSUER;
       process.env.GITHUB_CLIENT_ID = 'id';
       process.env.GITHUB_CLIENT_SECRET = 'secret';
     });
@@ -953,6 +970,7 @@ describe('AuthController', () => {
         github: true,
         google: false,
         apple: false,
+        oidc: null,
         desktop: {
           github: true,
           google: false,
@@ -976,6 +994,7 @@ describe('AuthController', () => {
         google: true,
         // Google has no loopback mode yet, configured or not.
         apple: false,
+        oidc: null,
         desktop: {
           github: true,
           google: false,
@@ -1238,6 +1257,197 @@ describe('AuthController', () => {
       // names × two `Secure` answers — no duplicated Set-Cookie headers.
       expect(res.clearCookie).toHaveBeenCalledTimes(4);
     });
+  });
+
+  describe('OIDC', () => {
+    const saved = { ...process.env };
+
+    beforeEach(() => {
+      process.env.FRONTEND_URL = 'http://localhost:5173';
+      process.env.OIDC_ISSUER = 'https://id.example.com';
+      process.env.OIDC_CLIENT_ID = 'client';
+      process.env.OIDC_CLIENT_SECRET = 'not-a-secret';
+      process.env.OIDC_CALLBACK_URL =
+        'http://localhost:3000/auth/oidc/callback';
+      delete process.env.OIDC_PROVIDER_NAME;
+      delete process.env.COOKIE_SECURE;
+    });
+    afterEach(() => {
+      process.env = { ...saved };
+    });
+
+    function callback(query: Record<string, string>, secret?: string) {
+      return {
+        cookies: {
+          ...(secret ? { [oidcStateCookieName()]: secret } : {}),
+          [loginReturnCookieName()]: '/invite/tok-1?x=1',
+        },
+        query,
+        originalUrl: `/auth/oidc/callback?${new URLSearchParams(query)}`,
+        headers: {},
+      } as unknown as Request;
+    }
+
+    it('names the button, and answers 404 until fully configured', async () => {
+      expect(controller.authProviders().oidc).toEqual({ name: 'SSO' });
+      process.env.OIDC_PROVIDER_NAME = 'Acme ID';
+      expect(controller.authProviders().oidc).toEqual({ name: 'Acme ID' });
+
+      // Everything a login believes comes from the issuer: no cleartext.
+      process.env.OIDC_ISSUER = 'http://id.example.com';
+      expect(controller.authProviders().oidc).toBeNull();
+      await expect(
+        controller.oidcAuth(callback({}), createMockResponse()),
+      ).rejects.toThrow(NotFoundException);
+      await expect(
+        controller.oidcAuthCallback(callback({}), createMockResponse()),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it('returns to the sign-in page while the provider is down', async () => {
+      jest.spyOn(Logger.prototype, 'warn').mockImplementationOnce(() => {});
+      oidc.authorizationUrl.mockRejectedValueOnce(new Error('down'));
+      const res = createMockResponse();
+      await controller.oidcAuth(callback({}), res);
+      expect(res.cookie).not.toHaveBeenCalled();
+      expect(res.redirect).toHaveBeenCalledWith(
+        'http://localhost:5173/login?error=oidc_unavailable',
+      );
+    });
+
+    it('looks at no code whose state this browser did not start', async () => {
+      const mine = createWebOAuthState();
+      const theirs = createWebOAuthState();
+      for (const req of [
+        callback({ code: 'c', state: theirs.state }, mine.secret),
+        callback({ code: 'c', state: mine.state }),
+        callback({ code: 'c' }, mine.secret),
+      ]) {
+        const res = createMockResponse();
+        await controller.oidcAuthCallback(req, res);
+        expect(res.redirect).toHaveBeenCalledWith(
+          'http://localhost:5173/login?error=oauth_state',
+        );
+        expect(res.clearCookie).toHaveBeenCalledWith(
+          oidcStateCookieName(),
+          expect.anything(),
+        );
+      }
+      expect(oidc.identify).not.toHaveBeenCalled();
+    });
+
+    it('passes on the invite the login started from', async () => {
+      const login = createWebOAuthState();
+      oidc.identify.mockResolvedValue({ subject: 's' });
+      oidc.resolveUser.mockResolvedValue({ id: 3 });
+      (authService.createTokens as jest.Mock).mockReturnValue({
+        accessToken: 'at',
+        refreshToken: 'rt',
+      });
+      const res = createMockResponse();
+      await controller.oidcAuthCallback(
+        callback({ code: 'c', state: login.state }, login.secret),
+        res,
+      );
+      expect(oidc.resolveUser).toHaveBeenCalledWith(
+        { subject: 's' },
+        { inviteToken: 'tok-1' },
+      );
+      expect(res.cookie).toHaveBeenCalledWith(
+        'wafflebase_session',
+        'at',
+        expect.anything(),
+      );
+    });
+
+    it('reports a refusal by code, and never logs what an error carries', async () => {
+      const warn = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => {});
+      const login = createWebOAuthState();
+      const run = async () => {
+        const res = createMockResponse();
+        await controller.oidcAuthCallback(
+          callback({ code: 'c', state: login.state }, login.secret),
+          res,
+        );
+        return (res.redirect as jest.Mock).mock.calls[0][0] as string;
+      };
+      oidc.identify.mockResolvedValue({});
+      oidc.resolveUser.mockRejectedValueOnce(
+        new OidcEmailError('unverified_email'),
+      );
+      expect(await run()).toMatch(/error=unverified_email$/);
+      expect(warn).not.toHaveBeenCalled();
+
+      oidc.identify.mockRejectedValueOnce(
+        Object.assign(new Error('body: id_token=eyJhbGciOi'), {
+          code: 'OAUTH_JWT_CLAIM_COMPARISON_FAILED',
+          cause: { access_token: 'tok' },
+        }),
+      );
+      expect(await run()).toMatch(/error=oidc_failed$/);
+      expect(warn.mock.calls).toEqual([
+        ['OIDC sign-in failed: Error OAUTH_JWT_CLAIM_COMPARISON_FAILED'],
+      ]);
+      warn.mockRestore();
+    });
+  });
+
+  describe('sign-up limits and native logins', () => {
+    // A native login brings no invite, so a restricted server refuses its
+    // newcomer, and says so at the callback the tool is waiting on.
+    it('refuses a CLI newcomer with signup_restricted', async () => {
+      (userService.findOrCreateUser as jest.Mock).mockRejectedValueOnce(
+        new SignUpRestrictedError(),
+      );
+      const { stateToken, csrf } = cliAuthStore.createState(
+        'cli',
+        9876,
+        undefined,
+        CLI_CHALLENGE,
+      );
+      const res = createMockResponse();
+      await controller.githubAuthCallback(
+        {
+          user: { username: 'ada', email: 'ada@x.test' },
+          cookies: {
+            [cliStateCookieName()]: csrf,
+            [loginReturnCookieName()]: '/invite/tok-1',
+          },
+          query: { state: stateToken },
+        } as never,
+        res,
+        stateToken,
+      );
+      expect(userService.findOrCreateUser).toHaveBeenLastCalledWith(
+        expect.anything(),
+        {},
+      );
+      expect((res.redirect as jest.Mock).mock.calls[0][0]).toContain(
+        'error=signup_restricted',
+      );
+    });
+  });
+
+  it('refuses to refresh a suspended account', async () => {
+    (authService.verifyRefreshToken as jest.Mock).mockReturnValue({ sub: 7 });
+    (userService.user as jest.Mock).mockResolvedValue({
+      id: 7,
+      kind: 'person',
+      authProvider: 'github',
+      email: 'a@x.test',
+      disabledAt: new Date(),
+    });
+    const res = createMockResponse();
+    await controller
+      .refresh(
+        { cookies: { wafflebase_refresh: 'r' } } as unknown as Request,
+        res,
+      )
+      .catch(() => undefined);
+    expect(authService.createTokens).not.toHaveBeenCalled();
+    expect(res.cookie).not.toHaveBeenCalled();
   });
 
   describe('POST /auth/cli/exchange', () => {
@@ -1990,6 +2200,17 @@ describe('AuthController', () => {
       );
     });
 
+    it('tells somebody who knew the password they are suspended', async () => {
+      localLogin.verify.mockResolvedValue({ ...user, disabledAt: new Date() });
+      const res = createMockResponse();
+      await controller.localSignIn(post({}), res);
+      expect(res.cookie).not.toHaveBeenCalled();
+      expect(res.redirect).toHaveBeenCalledWith(
+        303,
+        'http://localhost:5173/login?error=account_suspended',
+      );
+    });
+
     it('gives no session to an account that may not hold one', async () => {
       localLogin.verify.mockResolvedValue({ ...user, kind: 'bot' });
       const res = createMockResponse();
@@ -2154,12 +2375,15 @@ describe('AuthController', () => {
         },
         take: 2,
       });
-      expect(userService.createUserWithWorkspace).toHaveBeenCalledWith({
-        authProvider: 'review',
-        username: 'reviewer',
-        email: 'reviewer@example.com',
-        emailVerifiedAt: null,
-      });
+      expect(userService.createUserWithWorkspace).toHaveBeenCalledWith(
+        {
+          authProvider: 'review',
+          username: 'reviewer',
+          email: 'reviewer@example.com',
+          emailVerifiedAt: null,
+        },
+        { operatorConfigured: true },
+      );
       // Never the OAuth path, which links accounts by email.
       expect(userService.findOrCreateUser).not.toHaveBeenCalled();
       expect(authService.createTokens).toHaveBeenCalledWith(reviewUser);

@@ -51,6 +51,9 @@ const TemplateLanding = lazyWithRetry(
 const TemplateReviewQueue = lazyWithRetry(
   () => import("@/app/templates/template-review-queue"),
 );
+const AccountsAdmin = lazyWithRetry(
+  () => import("@/app/admin/accounts-page")
+);
 const ReportQueue = lazyWithRetry(
   () => import("@/app/moderation/report-queue"),
 );
@@ -123,6 +126,9 @@ const WorkspaceTrash = lazyWithRetry(
 const WorkspaceChat = lazyWithRetry(() => import("@/app/chat/chat-page"));
 const WebhookDetailPage = lazyWithRetry(
   () => import("@/app/workspaces/webhooks/webhook-detail-page"),
+);
+const AuditLogPage = lazyWithRetry(
+  () => import("@/app/workspaces/audit/audit-log-page"),
 );
 const InviteAccept = lazyWithRetry(
   () => import("@/app/workspaces/invite-accept"),
@@ -234,6 +240,10 @@ function App() {
                         path="/w/:workspaceId/settings/webhooks/:webhookId"
                         element={<WebhookDetailPage />}
                       />
+                      <Route
+                        path="/w/:workspaceId/settings/audit-log"
+                        element={<AuditLogPage />}
+                      />
                       <Route path="/documents" element={<Documents />} />
                       {/* Workspace-less: "/" resolves the user's workspace. */}
                       <Route path="/datasources" element={<Navigate to="/" replace />} />
@@ -248,6 +258,10 @@ function App() {
                       {/* Gated by the backend's admin allowlist, like
                           /admin/templates. */}
                       <Route path="/admin/reports" element={<ReportQueue />} />
+                      <Route
+                        path="/admin/accounts"
+                        element={<AccountsAdmin />}
+                      />
                       <Route path="/settings" element={<Settings />} />
                       {/* Nested under the workspace so Layout resolves the
                           current workspace for the sidebar, and inside Layout so

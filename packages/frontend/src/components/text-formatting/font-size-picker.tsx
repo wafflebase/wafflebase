@@ -57,6 +57,7 @@ export function FontSizePicker({
     value !== undefined ? String(value) : "",
   );
   const lastValue = useRef(value);
+  const [open, setOpen] = useState(false);
   // Preset picks are deferred to `onCloseAutoFocus` (see FontFamilyPicker
   // for the rationale). The +/- buttons sit outside the DropdownMenu and
   // do not need this — their `commit` runs synchronously.
@@ -79,6 +80,12 @@ export function FontSizePicker({
     const n = Number(text);
     if (!Number.isFinite(n) || text.trim() === "") {
       setDraft(value !== undefined ? String(value) : "");
+      return;
+    }
+    // Unchanged, and maybe a half point from a file: rounding it would write
+    // a new size just because the field was left.
+    if (n === value) {
+      setDraft(String(value));
       return;
     }
     commit(n);
@@ -114,6 +121,8 @@ export function FontSizePicker({
       // (e.g. inside a single `act()` block in tests), so going through
       // the DOM avoids reading a stale closure.
       tryCommitText(e.currentTarget.value);
+      // The size is chosen: the presets would only cover the page now.
+      setOpen(false);
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       step(1);
@@ -125,7 +134,7 @@ export function FontSizePicker({
 
   const t = textFormattingMessages();
   return (
-    <DropdownMenu>
+    <DropdownMenu open={open} onOpenChange={setOpen}>
       {/*
        * `data-text-edit-keepalive` on the wrapper covers two cases when
        * this picker is mounted inside the slides in-place text editor:
@@ -210,7 +219,10 @@ export function FontSizePicker({
           if (picked === null) {
             // No pick — let Radix restore focus to the trigger (the
             // size <input>) so Esc / outside-click dismiss does not
-            // strand focus on <body>.
+            // strand focus on <body>. A host may already have moved it on,
+            // as sheets does after Enter.
+            const focused = document.activeElement;
+            if (focused && focused !== document.body) e.preventDefault();
             return;
           }
           e.preventDefault();

@@ -5,6 +5,12 @@ import type {
   VerticalAlign,
 } from '../model/core/types';
 import {
+  DefaultCellFontFamily,
+  DefaultCellFontSize,
+  normalizeCellFontFamily,
+  normalizeCellFontSize,
+} from '../model/core/cell-font';
+import {
   childrenByLocalName,
   directChildren,
   firstChildByLocalName,
@@ -18,7 +24,7 @@ import {
  * Phase 1 of XLSX style import — see docs/design/sheets/xlsx-style-import.md.
  * Only the properties the `CellStyle` model can already represent are resolved
  * (fills, borders, bold/italic/underline/strike, text color, alignment, number
- * format). Font family/size and hyperlinks are deferred to a later phase.
+ * format, font family and size).
  */
 export type StyleTable = {
   resolveCellStyle(s: number | undefined): CellStyle | undefined;
@@ -30,6 +36,8 @@ type Font = {
   u?: boolean;
   st?: boolean;
   color?: string;
+  name?: string;
+  size?: number;
 };
 
 type Border = {
@@ -116,8 +124,30 @@ function parseFonts(root: Document): Font[] {
     if (readFontToggle(font, 'u')) parsed.u = true;
     if (readFontToggle(font, 'strike')) parsed.st = true;
     parsed.color = readColor(firstDirectChild(font, 'color'));
+    parsed.name = normalizeCellFontFamily(
+      firstDirectChild(font, 'name')?.getAttribute('val'),
+    );
+    parsed.size = normalizeCellFontSize(
+      Number(firstDirectChild(font, 'sz')?.getAttribute('val')),
+    );
     return parsed;
   });
+}
+
+/**
+ * The font of the Normal style, which every cell of the file has unless it
+ * says otherwise. Excel and its likes keep it first in the list.
+ */
+function defaultFont(root: Document, fonts: Font[]): Font | undefined {
+  const normal = childrenByLocalName(root, 'cellStyle').find(
+    (style) => style.getAttribute('builtinId') === '0',
+  );
+  const styleXfs = firstChildByLocalName(root, 'cellStyleXfs');
+  const xf =
+    normal &&
+    styleXfs &&
+    directChildren(styleXfs, 'xf')[Number(normal.getAttribute('xfId')) || 0];
+  return fonts[Number(xf?.getAttribute('fontId')) || 0];
 }
 
 function parseFills(root: Document): Array<string | undefined> {
@@ -361,6 +391,7 @@ export function parseStyleTable(stylesXml: string | undefined): StyleTable {
   }
 
   const fonts = parseFonts(root);
+  const normalFont = defaultFont(root, fonts);
   const fills = parseFills(root);
   const borders = parseBorders(root);
   const numFmts = parseNumFmts(root);
@@ -387,6 +418,22 @@ export function parseStyleTable(stylesXml: string | undefined): StyleTable {
       // Black is the default text color — omit to avoid styling every cell.
       if (font.color && font.color !== '#000000') {
         style.tc = font.color;
+      }
+      // The file's default font is left unset, as ours is: it would otherwise
+      // be stamped on every cell, and a document can hold only so many nodes.
+      if (
+        font.name &&
+        font.name !== normalFont?.name &&
+        font.name !== DefaultCellFontFamily
+      ) {
+        style.ff = font.name;
+      }
+      if (
+        font.size &&
+        font.size !== normalFont?.size &&
+        font.size !== DefaultCellFontSize
+      ) {
+        style.fs = font.size;
       }
     }
 

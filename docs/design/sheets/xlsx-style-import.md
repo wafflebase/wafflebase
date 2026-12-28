@@ -14,15 +14,16 @@ target-version: 0.5.0
 
 `importXlsxWorkbook` now parses `xl/styles.xml` and resolves each cell's `s=`
 (style index) attribute into a `CellStyle` (Phase 1, shipped): **fills, borders,
-font weight/style (bold/italic/underline/strike), text color, horizontal/vertical
-alignment, number format, column widths, row heights, and hidden rows/columns**
+font weight/style (bold/italic/underline/strike), family and size, text color,
+horizontal/vertical alignment, number format, column widths, row heights, and hidden rows/columns**
 are imported. The per-cell patches are compacted into maximal rectangles before
 they land on the worksheet (Phase 2 compaction, shipped), keeping the Yorkie
 document small.
 
-Still **not imported** and tracked as future work: conditional formatting, and
-the model extension for per-cell **font family**, **font size**, and **cell
-hyperlinks** — the handful of things the model genuinely can't express yet.
+Conditional formatting and hyperlinks are imported where the sheet has an
+equivalent ([section 5](#5-conditional-formatting), [section 7](#7-hyperlinks)),
+and so are the font family and size of a cell. A link field on the cell itself
+(`Cell.lk`) stays future work.
 Originally none of this was imported (the importer read only cell values,
 formulas, and merges); this doc tracked closing that gap.
 
@@ -34,14 +35,14 @@ gap that motivated this work and the current import status after Phase 1/2:
 
 | Element in the file | Count / example | Imported now? |
 |---|---|---|
-| Fonts | 27 (Arial/Roboto, bold, underline, strike, 10/11pt) | ⚠️ weight/style/color ✅; **family/size ❌** (Phase 3) |
+| Fonts | 27 (Arial/Roboto, bold, underline, strike, 10/11pt) | ✅ |
 | Fills (background) | 9 (`D9EAD3` green, `C9DAF8` blue, `FFF2CC` yellow, `F4CCCC` red…) | ✅ |
 | Borders | 13 (thin, per-side) | ✅ (per-side boolean) |
 | Cell formats (`cellXfs`) | 117 (alignment, wrapText, vertical-center) | ⚠️ alignment ✅; wrapText ❌ |
 | Number formats | percent (9/10), text (49), custom currency `"$"#,##0.00` (164) | ✅ |
 | Column widths / hidden cols | `<cols>` customWidth ×9 + `hidden="1"` | ✅ |
-| Conditional formatting | 5 `conditionalFormatting` blocks (dxf-based) | ❌ (not yet built) |
-| Hyperlinks | 20 in sheet 1 alone | ❌ (model gap, Phase 3) |
+| Conditional formatting | 5 `conditionalFormatting` blocks (dxf-based) | ✅ for the rules the sheet has |
+| Hyperlinks | 20 in sheet 1 alone | ✅ web and mail, through `HYPERLINK()` |
 | Comments | 12 legacy + threaded | ❌ |
 | Drawings (images) | `drawing1`–`drawing8` | ❌ |
 | Merges | — | ✅ |
@@ -61,15 +62,15 @@ and `<v>` (the `s` attribute was ignored) and `importXlsxWorkbook()` never read
   verbatim, so the imported styles reach the store with no downstream change.
 
 Still unread: `xl/drawings/*` and `xl/comments*.xml` (images/comments — see
-Non-Goals) and the hyperlink relationships (Phase 3).
+Non-Goals).
 
 ## Goals / Non-Goals
 
 ### Goals
 
 Phase 1 (populate the existing model) and the Phase 2 range-style compaction
-have shipped; conditional-format import and the font-family/size + hyperlink
-model extension remain open.
+have shipped, and so have conditional-format import and the font family and
+size part of Phase 3. A hyperlink field on the cell remains open.
 
 - **Populate the styles the model already supports** from `xl/styles.xml` + the
   per-cell `s` index: fills, borders, bold/italic/underline/strike, text color,
@@ -130,7 +131,7 @@ styles.xml
 | numFmtId 14–22, custom date codes | `nf: 'date'` | date/time format codes |
 | numFmtId 1–4, `#,##0` | `nf: 'number'`, `dp` | |
 | numFmtId 49 (`@`) | `nf: 'plain'` | text |
-| `<font><name>` / `<sz>` | **model gap** → §4 | font family / size |
+| `<font><name>` / `<sz>` | `ff` / `fs` | unset when it is the font of the Normal style → §4 |
 
 **Number-format mapping** is the fiddliest: parse `formatCode` heuristically
 (contains `%`→percent, currency symbol→currency, date tokens `y/m/d/h/s`→date,
@@ -156,8 +157,16 @@ heights → `rowHeights` (points→px), `hidden="1"` → `hiddenColumns` /
 
 ### 4. Model extension — font family, size, hyperlinks
 
-`CellStyle` today has **no font-family and no font-size field**, and `Cell` has
-**no hyperlink field**. These are the only "true" model gaps for this file.
+`CellStyle` had no font family or size, and `Cell` has **no hyperlink field**.
+The first two have shipped (see
+[sheet-style.md](sheet-style.md#font-family-and-size)).
+
+Every cell of a file has a font, mostly the file's default one. Import takes
+the font of the Normal style (`cellStyles` with `builtinId="0"`, else font 0)
+as that default and leaves a family or size equal to it unset, each on its own.
+A Calibri 11 workbook is then shown in Arial 10, as before, instead of storing
+two more keys on every styled range. The document is held in memory by nodes,
+and they are limited. Arial and 10, our own defaults, are left unset as well.
 
 ```ts
 // CellStyle additions
@@ -168,11 +177,7 @@ fs?: number;   // font size in pt
 lk?: string;   // hyperlink target URL
 ```
 
-Adding fields to `CellStyle` touches the style merge/compaction, the renderer
-(Canvas `font` string already composes size/family — wire `ff`/`fs` in), the
-toolbar, and Yorkie schema. Because of that blast radius, font family/size ship
-as their **own phase** (Phase 3), decoupled from the fill/border/number-format
-win in Phase 1. Hyperlinks (`lk`) render as clickable text and are similarly
+Hyperlinks (`lk`) render as clickable text and are similarly
 self-contained.
 
 ### 5. Conditional formatting
@@ -181,12 +186,30 @@ Map `<conditionalFormatting sqref><cfRule>` onto `ConditionalFormatRule`:
 
 - `sqref` → `ranges: Range[]`.
 - `cfRule type` → `op`: `notContainsBlanks`→`isNotEmpty`,
-  `containsBlanks`→`isEmpty`, `containsText`→`textContains`,
-  `greaterThan`→`greaterThan`, `between`→`between`. Unsupported types
-  (`colorScale`, `dataBar`, `iconSet`, formula-based) are **skipped** (logged).
+  `containsBlanks`→`isEmpty`, `containsText`→`textContains`, and `cellIs` with
+  number literals → `greaterThan` / `between`.
+- Excel has one comparison for numbers and dates. When the numeric cells of the
+  range are all whole days, `greaterThan` / `lessThan` become `dateAfter` /
+  `dateBefore`. A range with times, or with days and numbers, has no equivalent.
+  `lessThan` on numbers has none either.
+- Everything else is **skipped** and counted in `skippedConditionalFormats`:
+  `colorScale`, `dataBar`, `iconSet`, formulas (except the exporter's own date
+  rule), other operators, wildcards in a text search, and `x14` rules. A rule
+  is never replaced by one that means something else.
+- `priority` → order, reversed: priority 1 wins in Excel, the last rule here.
+- `stopIfTrue` has no equivalent, since the sheet applies every match. A rule
+  under a stopping one, on an overlapping range, is kept only when it sets
+  nothing the stopping rule does not set; otherwise it is skipped. A skipped
+  rule that stops still counts as one.
+- One sheet keeps at most 2,000 ranges, the first priorities first, because
+  every painted cell is tested against each.
 - `dxfId` → resolve the `<dxfs>` differential style into
-  `ConditionalFormatStyle` (only `b/i/u/tc/bg` are representable — the file's
-  dxfs only set fill/font color, so they map cleanly).
+  `ConditionalFormatStyle`. Only `b/i/u/tc/bg` are representable; borders,
+  strikethrough and number formats are dropped. A rule left with nothing, or
+  with a theme or indexed color that cannot be resolved, is skipped.
+
+Edge that differs: Excel ranks text above numbers and reads a blank as 0, so a
+comparison can color a header or an empty cell there and not here.
 
 ### 6. Importer shape changes
 
@@ -194,9 +217,20 @@ Map `<conditionalFormatting sqref><cfRule>` onto `ConditionalFormatRule`:
 per cell, resolves `s` → `CellStyle` and records it. The
 `ImportedXlsxSheet.worksheet` carries `rangeStyles`/`colWidths`/`rowHeights`/
 `hiddenRows`/`hiddenColumns`, and the frontend wiring needs **no change** — it
-already copies the whole worksheet. Reading the hyperlink relationship
-(`<hyperlinks>` + sheet `.rels`) is deferred to Phase 3 alongside the `Cell.lk`
-model addition.
+already copies the whole worksheet.
+
+### 7. Hyperlinks
+
+`xlsx-hyperlinks.ts` reads `<hyperlinks>` and the sheet's relationships. There
+is no `Cell.lk`, so a link uses what a cell already has:
+
+- Text that is the address stays as it is; the grid links it
+  ([sheet-hyperlink.md](sheet-hyperlink.md)).
+- Any other constant becomes `=HYPERLINK("url","label")`. Its value stays the
+  same text, so formulas over it compute the same.
+- A formula cell, an empty cell, a link inside the workbook, and any target
+  other than http, https or mailto are skipped and counted in
+  `skippedHyperlinks`.
 
 ## Current Limitations
 
@@ -205,10 +239,10 @@ model addition.
 2. Theme/indexed colors use a static fallback palette — exotic theme overrides
    may resolve approximately.
 3. Rich-text runs, images, and comments are not imported (later phases).
-4. Conditional formats are not imported yet (planned; once built, formats
-   beyond the mapped operator set will be skipped rather than approximated).
-5. Per-cell font family/size and hyperlinks are not imported (the model lacks
-   `CellStyle.ff`/`fs` and `Cell.lk`; Phase 3).
+4. Conditional formats beyond the mapped rules are skipped rather than
+   approximated.
+5. A cell in Arial or at 10 points in a file with another default font is shown
+   like the default cells, since both are unset.
 
 ## Rollout
 
@@ -218,10 +252,10 @@ model addition.
   as `rangeStyles`. No model change. (`xlsx-styles.ts`, `xlsx-importer.ts`.)
 - **Phase 2 — compaction + conditional formatting. ◐ Partly shipped.** Range-
   style compaction via `coalesceRangeStylePatchesMaximal` ships in Phase 1
-  already; whole-column/row lifting and conditional-format import are **not yet
-  built**.
-- **Phase 3 — model extension.** Add `CellStyle.ff`/`fs` (font family/size) and
-  `Cell.lk` (hyperlink); wire renderer + toolbar + Yorkie schema. Not started.
+  already, and conditional-format import has shipped; whole-column/row lifting
+  is **not yet built**.
+- **Phase 3 — model extension. ◐ Partly shipped.** `CellStyle.ff`/`fs` (font
+  family/size) ship; `Cell.lk` (hyperlink) is not started.
 - **Phase 4 — images & comments** (optional, largest surface). Not started.
 
 ## Risks and Mitigation

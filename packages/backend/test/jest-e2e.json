@@ -8,6 +8,7 @@
   },
   "moduleNameMapper": {
     "^src/(.*)$": "<rootDir>/src/$1",
+    "^openid-client$": "<rootDir>/test/openid-client.cjs",
     "^@wafflebase/sheets$": "<rootDir>/../sheets/src/index.ts",
     "^@wafflebase/docs$": "<rootDir>/../docs/src/node.ts",
     "^@wafflebase/slides$": "<rootDir>/../slides/src/node.ts",

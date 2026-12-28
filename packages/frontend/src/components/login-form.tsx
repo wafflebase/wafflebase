@@ -1,4 +1,5 @@
 import { useId, useState } from 'react';
+import { IconKey } from '@tabler/icons-react';
 import { Link } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import { isAppShell } from '@/lib/desktop-shell';
@@ -46,6 +47,16 @@ const LOGIN_ERRORS = new Map<string, LoginErrorKey>([
   ['desktop_session', 'desktopSession'],
   // The person cancelled at the provider (Sign in with Apple's Cancel).
   ['oauth_denied', 'oauthDenied'],
+  // This server limits who may create an account (`SIGNUP_MODE`,
+  // `SIGNUP_ALLOWED_DOMAINS`), and there is none for this person yet.
+  ['signup_restricted', 'signupRestricted'],
+  // A server admin suspended the account.
+  ['account_suspended', 'accountSuspended'],
+  // The OpenID Connect provider: its answer could not be verified, it could
+  // not be reached, or the address belongs to somebody else's identity there.
+  ['oidc_failed', 'oidcFailed'],
+  ['oidc_unavailable', 'oidcUnavailable'],
+  ['oidc_identity_conflict', 'oidcIdentityConflict'],
   // Apple's answer could not be verified or redeemed; nothing was signed in.
   ['apple_failed', 'appleFailed'],
   // The reviewer email + password form. One message for every cause — a
@@ -82,6 +93,7 @@ export function LoginForm({
   localEnabled = false,
   googleEnabled = false,
   appleEnabled = false,
+  oidcName = null,
   reviewEnabled = false,
   reviewOpen = false,
   ...props
@@ -120,6 +132,11 @@ export function LoginForm({
    */
   googleEnabled?: boolean;
   /**
+   * The name of this deployment's OpenID Connect provider (`oidc` from
+   * `GET /auth/providers`, labelled by `OIDC_PROVIDER_NAME`), or `null`.
+   */
+  oidcName?: string | null;
+  /**
    * Where to send the browser after a successful login. Forwarded to
    * `GET /auth/github?returnTo=`, which stores it in its own short-lived
    * cookie and re-validates it in the OAuth callback — it is a *request*, not
@@ -144,18 +161,22 @@ export function LoginForm({
   // (`/auth/providers` reports no `desktop.google` or `mobile.google`): a
   // Google link there would sign in the system browser, not the app.
   const showGoogle = googleEnabled && !isAppShell();
-  // Most-held account first: Google, then Apple, then GitHub. All three
+  // The same goes for the company's own provider.
+  const showOidc = !!oidcName && !isAppShell();
+  // The company's provider leads where there is one. Then the most-held
+  // account first: Google, then Apple, then GitHub. All three
   // share one style, so no provider is pushed over the others; Apple's
   // guidelines ask that its button be as prominent as any other.
-  // A lone GitHub button (the self-hosted default) is the page's one
-  // action, so it keeps the primary fill.
+  // A lone GitHub or company button (the self-hosted default) is the page's
+  // one action, so it keeps the primary fill.
   // With a password form on the page, that form's button is the primary one.
-  const onlyGitHub = !showGoogle && !appleEnabled && !localEnabled;
   const providerNames = [
+    ...(showOidc ? [oidcName] : []),
     ...(showGoogle ? ['Google'] : []),
     ...(appleEnabled ? ['Apple'] : []),
     ...(githubEnabled ? ['GitHub'] : []),
   ];
+  const onlyProvider = providerNames.length === 1 && !localEnabled;
   const providers = t.providerList(providerNames);
   // Someone who opened an invite link and was sent here to sign in should
   // see that they are on their way into a workspace, not being offered a
@@ -179,7 +200,9 @@ export function LoginForm({
             ? invited
               ? t.localInvitedBody
               : t.localBody
-            : invited
+            : providerNames.length === 0
+              ? null
+              : invited
               ? t.invitedBody(providers)
               : t.body(providers)}
         </p>
@@ -201,8 +224,26 @@ export function LoginForm({
           signInFirst={!!error && SIGN_IN_ERRORS.includes(error)}
         />
       )}
+      {!!oidcName && !showOidc && providerNames.length === 0 && (
+        <p className="text-balance text-center text-[13.5px] leading-[1.5] text-[color:var(--wb-sub)] m-0">
+          {t.oidcUseBrowser(oidcName)}
+        </p>
+      )}
       {providerNames.length > 0 && (
         <div className="flex flex-col gap-3">
+          {showOidc && (
+            <WbButton
+              asChild
+              variant={onlyProvider ? 'primary' : 'ghost'}
+              size="lg"
+              className="w-full"
+            >
+              <Link to={startUrl('oidc')} rel="noopener noreferrer">
+                <IconKey className="size-4 shrink-0" aria-hidden="true" />
+                <span className="truncate">{t.continueWith(oidcName)}</span>
+              </Link>
+            </WbButton>
+          )}
           {showGoogle && (
             <WbButton asChild variant="ghost" size="lg" className="w-full">
               <Link to={startUrl('google')} rel="noopener noreferrer">
@@ -260,7 +301,7 @@ export function LoginForm({
           {githubEnabled && (
             <WbButton
               asChild
-              variant={onlyGitHub ? 'primary' : 'ghost'}
+              variant={onlyProvider ? 'primary' : 'ghost'}
               size="lg"
               className="w-full"
             >

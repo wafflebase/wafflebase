@@ -1,5 +1,6 @@
 import { toRange } from '../core/coordinates';
 import { Axis, CellStyle, Range } from '../core/types';
+import { sanitizeStyleValue } from '../core/cell-font';
 
 export type RangeStylePatch = {
   range: Range;
@@ -17,7 +18,7 @@ export function normalizeStylePatch(
   const normalized: Partial<Record<keyof CellStyle, CellStyle[keyof CellStyle]>> =
     {};
   for (const key of Object.keys(style) as Array<keyof CellStyle>) {
-    const value = style[key];
+    const value = sanitizeStyleValue(key, style[key]);
     if (value !== undefined) {
       normalized[key] = value as CellStyle[keyof CellStyle];
     }
@@ -39,7 +40,7 @@ export function mergeStylePatch(
     : {};
   let changed = false;
   for (const key of Object.keys(patch) as Array<keyof CellStyle>) {
-    const value = patch[key];
+    const value = sanitizeStyleValue(key, patch[key]);
     if (value === undefined) {
       continue;
     }

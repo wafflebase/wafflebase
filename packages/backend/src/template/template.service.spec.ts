@@ -220,10 +220,6 @@ function makeService(
         Promise.resolve({ count: 1 }),
       ),
     },
-    shareLink: {
-      delete: jest.fn(() => Promise.resolve({ id: 'link-1' })),
-      deleteMany: jest.fn(() => Promise.resolve({ count: 1 })),
-    },
     templateReport: {
       upsert: jest.fn<Promise<{ id: string }>, [UpsertReportArgs]>(() =>
         Promise.resolve({ id: 'rep-1' }),
@@ -262,6 +258,9 @@ function makeService(
   };
   const shareLinkService = {
     create: jest.fn(() => Promise.resolve({ id: 'link-2' })),
+    revokeTemplatePreview: jest.fn<Promise<void>, unknown[]>(() =>
+      Promise.resolve(),
+    ),
   };
   const workspaceService = {
     assertMember: jest.fn((workspaceId: string, userId: number) => {
@@ -1340,14 +1339,15 @@ describe('TemplateService.unpublish', () => {
   it('deletes the listing and revokes its preview link', async () => {
     // Leaving the link behind would keep the document anonymously readable
     // after the publisher believed they had withdrawn it.
-    const { service, prisma } = makeService();
+    const { service, prisma, shareLinkService } = makeService();
     await service.unpublish('tpl-1', 7);
     expect(prisma.templateListing.delete).toHaveBeenCalledWith({
       where: { id: 'tpl-1' },
     });
-    expect(prisma.shareLink.delete).toHaveBeenCalledWith({
-      where: { id: 'link-1' },
-    });
+    expect(shareLinkService.revokeTemplatePreview).toHaveBeenCalledWith(
+      'link-1',
+      { actorUserId: 7, reason: 'template_unpublished' },
+    );
   });
 
   it('keeps the listing when the link cannot be revoked', async () => {
@@ -1355,8 +1355,10 @@ describe('TemplateService.unpublish', () => {
     // first would strand a permanent anonymous read capability with nothing
     // left in the UI to revoke it. Failing first destroys nothing and the
     // caller can retry.
-    const { service, prisma } = makeService();
-    prisma.shareLink.delete.mockRejectedValueOnce(new Error('db down'));
+    const { service, prisma, shareLinkService } = makeService();
+    shareLinkService.revokeTemplatePreview.mockRejectedValueOnce(
+      new Error('db down'),
+    );
     await expect(service.unpublish('tpl-1', 7)).rejects.toThrow('db down');
     expect(prisma.templateListing.delete).not.toHaveBeenCalled();
   });
@@ -1571,14 +1573,17 @@ describe('TemplateService.review', () => {
     // read as "taken down" in every UI while the content stayed anonymously
     // readable, and a link revoked against a row that never changed leaves a
     // listing that looks live with no preview. Neither half can land alone.
-    const { service, prisma } = makeService({
+    const { service, prisma, shareLinkService } = makeService({
       listing: { ...LISTING, visibility: 'public', status: 'listed' },
     });
     await service.review('tpl-1', 99, { decision: 'takedown', note: 'dmca' });
     expect(prisma.$transaction).toHaveBeenCalled();
-    expect(prisma.shareLink.deleteMany).toHaveBeenCalledWith({
-      where: { id: 'link-1' },
-    });
+    // On the transaction's client, and naming no reviewer.
+    expect(shareLinkService.revokeTemplatePreview).toHaveBeenCalledWith(
+      'link-1',
+      { actorUserId: null, reason: 'template_takedown' },
+      prisma,
+    );
   });
 
   it('refuses a decision the listing has already moved past', async () => {
@@ -2357,13 +2362,16 @@ describe('TemplateService with a trashed source document', () => {
   // listing and its reports survive the trash, the publisher alone can
   // restore, and a restore brings the listing back as it was.
   it('can still be taken down, revoking its preview link', async () => {
-    const { service, prisma } = makeService({
+    const { service, prisma, shareLinkService } = makeService({
       listing: { ...TRASHED, visibility: 'public', status: 'listed' },
     });
     await service.review('tpl-1', 99, { decision: 'takedown', note: 'abuse' });
-    expect(prisma.shareLink.deleteMany).toHaveBeenCalledWith({
-      where: { id: 'link-1' },
-    });
+    // On the transaction's client, and naming no reviewer.
+    expect(shareLinkService.revokeTemplatePreview).toHaveBeenCalledWith(
+      'link-1',
+      { actorUserId: null, reason: 'template_takedown' },
+      prisma,
+    );
   });
 
   it('is absent from the Share dialog lookup', async () => {

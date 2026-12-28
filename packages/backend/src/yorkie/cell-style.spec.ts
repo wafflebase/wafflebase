@@ -59,6 +59,23 @@ describe('parseCellStyle', () => {
     expect(() => parseCellStyle({ dp: '2' })).toThrow(BadRequestException);
   });
 
+  it('takes a font family and a size in points, within bounds', () => {
+    expect(parseCellStyle({ ff: '맑은 고딕', fs: 10.5 })).toEqual({
+      ff: '맑은 고딕',
+      fs: 10.5,
+    });
+    for (const bad of [
+      { fs: 0 },
+      { fs: 401 },
+      { fs: NaN },
+      { fs: '12' },
+      { ff: '' },
+      { ff: 12 },
+    ]) {
+      expect(() => parseCellStyle(bad)).toThrow(BadRequestException);
+    }
+  });
+
   it('rejects a non-object', () => {
     expect(() => parseCellStyle('x')).toThrow(BadRequestException);
     expect(() => parseCellStyle(null)).toThrow(BadRequestException);

@@ -2,6 +2,11 @@ import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import type { Prisma, User } from '@prisma/client';
 import { PrismaService } from 'src/database/prisma.service';
 import { SampleSeedService } from 'src/sample/sample-seed.service';
+import {
+  isLiveInvite,
+  type SignUpAdmission,
+  SignUpRestrictedError,
+} from 'src/user/sign-up-policy';
 import { UserService } from 'src/user/user.service';
 import {
   hashPassword,
@@ -108,6 +113,7 @@ export class LocalLoginService implements OnApplicationBootstrap {
         email,
         email.slice(0, email.indexOf('@')),
         password,
+        { operatorConfigured: true },
       );
       void this.seedSampleOnceReachable(admin.id);
       this.logger.log('created the administrator from LOCAL_ADMIN_EMAIL');
@@ -178,7 +184,7 @@ export class LocalLoginService implements OnApplicationBootstrap {
     email: unknown;
     password: unknown;
   }): Promise<LocalSignUpResult> {
-    if (!(await this.isLiveInvite(input.inviteToken))) {
+    if (!(await isLiveInvite(this.prisma, input.inviteToken))) {
       return { error: 'local_invite_invalid' };
     }
     const email = normalizeEmail(input.email);
@@ -193,20 +199,19 @@ export class LocalLoginService implements OnApplicationBootstrap {
     }
     if (await this.findByEmail(email)) return { error: 'local_email_taken' };
     try {
-      return { user: await this.createUser(email, name, input.password) };
+      return {
+        user: await this.createUser(email, name, input.password, {
+          inviteToken: input.inviteToken as string,
+        }),
+      };
     } catch (error) {
       if (isEmailConflict(error)) return { error: 'local_email_taken' };
+      // The invite ended since it was checked above.
+      if (error instanceof SignUpRestrictedError) {
+        return { error: 'local_invite_invalid' };
+      }
       throw error;
     }
-  }
-
-  private async isLiveInvite(token: unknown): Promise<boolean> {
-    if (typeof token !== 'string' || !token) return false;
-    const invite = await this.prisma.workspaceInvite.findUnique({
-      where: { token },
-      select: { expiresAt: true },
-    });
-    return !!invite && (!invite.expiresAt || invite.expiresAt > new Date());
   }
 
   /** Case-insensitive: an address stored as `Ada@x` is also `ada@x`'s. */
@@ -225,17 +230,21 @@ export class LocalLoginService implements OnApplicationBootstrap {
     email: string,
     username: string,
     password: string,
+    admission: SignUpAdmission,
   ): Promise<User> {
-    return this.userService.createUserWithWorkspace({
-      authProvider: LOCAL_AUTH_PROVIDER,
-      username,
-      email,
-      // Nobody proved the address, so no OAuth sign-in may merge into the
-      // account (`UserService.findOrCreateUser`).
-      emailVerifiedAt: null,
-      localCredential: {
-        create: { passwordHash: await hashPassword(password) },
+    return this.userService.createUserWithWorkspace(
+      {
+        authProvider: LOCAL_AUTH_PROVIDER,
+        username,
+        email,
+        // Nobody proved the address, so no OAuth sign-in may merge into the
+        // account (`UserService.findOrCreateUser`).
+        emailVerifiedAt: null,
+        localCredential: {
+          create: { passwordHash: await hashPassword(password) },
+        },
       },
-    });
+      admission,
+    );
   }
 }

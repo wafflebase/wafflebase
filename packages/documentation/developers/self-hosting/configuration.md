@@ -9,7 +9,7 @@ audience: operator
 
 Every environment variable a Wafflebase deployment reads, grouped by feature.
 
-**Conventions.** Backend variables go in `packages/backend/.env` or the container environment and are read when the process starts. Frontend `VITE_*` variables are compiled into the bundle when you build it; setting them on the server that serves the files does nothing. The backend does not validate its configuration as a whole at boot. Only `JWT_SECRET` stops startup when missing; most other values fail when the feature that reads them first runs.
+**Conventions.** Backend variables go in `packages/backend/.env` or the container environment and are read when the process starts. Frontend `VITE_*` variables are compiled into the bundle when you build it; setting them on the server that serves the files does nothing. The backend does not validate its configuration as a whole at boot. Only a missing `JWT_SECRET` or an invalid `AUDIT_LOG_RETENTION_DAYS` stops startup; most other values fail when the feature that reads them first runs.
 
 ## Backend: required
 
@@ -96,6 +96,29 @@ Set all five, with an `https://` callback URL, to show **Continue with Apple**. 
 
 Each Apple sign-in keeps Apple's refresh token, encrypted with `WAFFLEBASE_SECRETS_ENCRYPTION_KEY` (or `DATASOURCE_ENCRYPTION_KEY`), so deleting the account can revoke the sign-in at Apple. With neither key set, nothing is kept, deletion cannot revoke it, and each Apple sign-in logs a warning.
 
+## Backend: OpenID Connect
+
+Set the first four to show **Continue with** your provider's name. Otherwise `/auth/oidc` answers `404`, and a partial setup logs `OIDC sign-in is disabled:` with what is wrong. See [Set up single sign-on](/developers/self-hosting/sign-in#set-up-single-sign-on-with-openid-connect).
+
+| Variable | Required | Default | What it does |
+|----------|----------|---------|--------------|
+| `OIDC_ISSUER` | No | none | Issuer URL, exactly as the provider reports it. Must be `https://`, except on `localhost` |
+| `OIDC_CLIENT_ID` | No | none | Client ID |
+| `OIDC_CLIENT_SECRET` | No | none | Client secret |
+| `OIDC_CALLBACK_URL` | No | none | `https://<backend>/auth/oidc/callback`, registered with the provider |
+| `OIDC_PROVIDER_NAME` | No | `SSO` | Name on the sign-in button |
+| `OIDC_SCOPES` | No | `openid email profile` | Scopes to ask for. `openid` is always added |
+| `OIDC_TRUST_EMAIL` | No | off | `true` accepts an email the provider sends without saying whether it is verified. Needed for Microsoft Entra ID. Unsafe if people can choose their own address |
+
+## Backend: sign-up limits
+
+Setting either one limits who can create an account. An invalid value stops the backend from starting. See [Limit who can sign up](/developers/self-hosting/sign-in#limit-who-can-sign-up).
+
+| Variable | Required | Default | What it does |
+|----------|----------|---------|--------------|
+| `SIGNUP_MODE` | No | `open` | `invite` requires a working workspace invite link for a new account |
+| `SIGNUP_ALLOWED_DOMAINS` | No | none | Comma-separated email domains, matched exactly, whose verified addresses can create an account without an invite |
+
 ## Backend: Yorkie
 
 | Variable | Required | Default | What it does |
@@ -143,6 +166,18 @@ Out-of-range integers are clamped to the nearest bound and non-integers keep the
 | `LAKEHOUSE_ALLOW_LOCAL_PATHS` | No | `false` | `true` lets lakehouse tables read the server's own filesystem |
 | `LAKEHOUSE_LOCAL_ROOT` | With local paths | none | The only directory local paths may point into |
 
+## Backend: audit log
+
+The [audit log](/collaborate/audit-log) is always on.
+
+| Variable | Required | Default | What it does |
+|----------|----------|---------|--------------|
+| `AUDIT_LOG_RETENTION_DAYS` | No | `365` | How many days an event is kept, `1`–`36500`. Older events are deleted at startup and hourly. The backend does not start with any other value |
+
+If an event cannot be saved after the change it describes went through, the backend logs an error that starts with `audit row lost`. Watch for it if you rely on the log.
+
+People listed in `WAFFLEBASE_ADMIN_IDS` can read events that belong to no workspace, such as a deleted workspace, from `GET /admin/audit-log` while signed in. There is no page for it.
+
 ## Backend: webhooks
 
 Webhooks stay off until `WAFFLEBASE_WEBHOOKS_ENABLED` is `true`. See [Webhooks](/developers/webhooks) for the owner side.
@@ -162,7 +197,7 @@ Webhooks stay off until `WAFFLEBASE_WEBHOOKS_ENABLED` is `true`. See [Webhooks](
 
 | Variable | Required | Default | What it does |
 |----------|----------|---------|--------------|
-| `WAFFLEBASE_ADMIN_IDS` | For the public gallery and the App Store | empty | Comma-separated user IDs of your admins. They approve public templates at `/admin/templates`, review reported chat messages and comments at `/admin/reports`, are notified of each, and reach both pages from the account menu. Empty means nobody: the public gallery stays closed and every report logs an error. Entries that are not positive integers are ignored. Replaces `WAFFLEBASE_TEMPLATE_REVIEWER_IDS` and `WAFFLEBASE_MODERATOR_IDS`, which are no longer read |
+| `WAFFLEBASE_ADMIN_IDS` | For the public gallery and the App Store | empty | Comma-separated user IDs of your admins. They approve public templates at `/admin/templates`, review reported chat messages and comments at `/admin/reports`, are notified of each, and [suspend accounts](/developers/self-hosting/sign-in#suspend-an-account) at `/admin/accounts`. All three pages are in the account menu. Empty means nobody: the public gallery stays closed and every report logs an error. Entries that are not positive integers are ignored. Replaces `WAFFLEBASE_TEMPLATE_REVIEWER_IDS` and `WAFFLEBASE_MODERATOR_IDS`, which are no longer read |
 
 ## Backend: chat and push notifications
 

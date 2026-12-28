@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AuditModule } from '../audit/audit.module';
 import { ApiKeyModule } from '../api-key/api-key.module';
 import { ApiKeyAuthGuard } from '../api-key/api-key-auth.guard';
 import { CombinedAuthGuard } from '../api-key/combined-auth.guard';
@@ -23,6 +24,7 @@ import { PublicFormController } from './public-form.controller';
  */
 @Module({
   imports: [
+    AuditModule,
     WorkspaceModule,
     ApiKeyModule,
     // `form_response` notifications for forms with `settings.notify`.

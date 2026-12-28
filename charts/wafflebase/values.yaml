@@ -102,8 +102,9 @@ web:
 backend:
   image: yorkieteam/wafflebase
   replicas: 1
-  # Further backend variables, such as GITHUB_CLIENT_ID. Do not repeat a name
-  # that the chart already sets. All of them are listed at
+  # Further backend variables, such as OIDC_ISSUER, SIGNUP_MODE or
+  # GITHUB_CLIENT_ID. Do not repeat a name that the chart already sets. All
+  # of them are listed at
   # https://wafflebase.io/docs/developers/self-hosting/configuration
   extraEnv: []
   # - secretRef:

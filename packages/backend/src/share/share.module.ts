@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AuditModule } from '../audit/audit.module';
 import { ChatModule } from '../chat/chat.module';
 import { PrismaService } from '../database/prisma.service';
 import { DocumentService } from '../document/document.service';
@@ -20,6 +21,7 @@ import { ShareService } from './share.service';
  */
 @Module({
   imports: [
+    AuditModule,
     ChatModule,
     FileModule,
     FolderModule,

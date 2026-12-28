@@ -29,6 +29,7 @@ const ROUTE_TITLES: Array<{
   { path: "/w/:workspaceId/templates", title: "templates" },
   { path: "/w/:workspaceId/settings", title: "settings" },
   { path: "/w/:workspaceId/settings/webhooks/:webhookId", title: "webhook" },
+  { path: "/w/:workspaceId/settings/audit-log", title: "auditLog" },
   { path: "/w/:workspaceId/trash", title: "trash" },
   { path: "/w/:workspaceId/documents", title: "documents" },
   // The home redirects at once; a fallback title for the instant before.

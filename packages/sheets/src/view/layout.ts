@@ -11,6 +11,12 @@ export const RowHeaderWidth = 50;
 // Cell font and padding
 export const CellFontSize = 13;
 export const CellLineHeight = 1.5;
+/**
+ * The gap between two lines. It is the same at every size, so that half of it,
+ * which is where the in-cell editor starts its text, stays level with the
+ * painted text (`CellPaddingY`).
+ */
+const CellLineGap = CellFontSize * (CellLineHeight - 1);
 export const CellPaddingX = 4;
 export const CellPaddingY = 5;
 
@@ -41,15 +47,22 @@ export type Size = { width: number; height: number };
  */
 export type BoundingRect = Position & Size;
 
+/** The distance from one line of text of `fontSize` px to the next. */
+export function getTextLineHeight(fontSize: number): number {
+  return fontSize + CellLineGap;
+}
+
 /**
  * Calculates the height of a multi-line text block.
  * @param lineCount The number of lines in the text block
+ * @param fontSize The text size in px
  * @returns The total height of the text block
  */
 export function getTextBlockHeight(
-  lineCount: number
+  lineCount: number,
+  fontSize: number = CellFontSize,
 ): number {
-  return (lineCount - 1) * CellFontSize * CellLineHeight + CellFontSize;
+  return (lineCount - 1) * getTextLineHeight(fontSize) + fontSize;
 }
 
 /**

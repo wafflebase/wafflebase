@@ -32,6 +32,10 @@ export type ImportedSpreadsheetFile = {
   rowCount?: number;
   /** Charts of an `.xlsx` that sheets cannot show. Absent when there are none. */
   skippedCharts?: number;
+  /** Conditional formatting rules sheets cannot express. Absent for none. */
+  skippedConditionalFormats?: number;
+  /** Hyperlinks no cell could keep. Absent for none. */
+  skippedHyperlinks?: number;
 };
 
 function fileExtension(fileName: string): string {
@@ -139,14 +143,19 @@ export async function importXlsx(
       ? workspaceDrawingImageUploader(options.workspaceId)
       : undefined,
   });
-  const skippedCharts = importedSheets.reduce(
-    (count, sheet) => count + (sheet.skippedCharts?.length ?? 0),
-    0,
+  const total = (of: (sheet: ImportedXlsxSheet) => number | undefined) =>
+    importedSheets.reduce((count, sheet) => count + (of(sheet) ?? 0), 0);
+  const skippedCharts = total((sheet) => sheet.skippedCharts?.length);
+  const skippedConditionalFormats = total(
+    (sheet) => sheet.skippedConditionalFormats,
   );
+  const skippedHyperlinks = total((sheet) => sheet.skippedHyperlinks);
   return {
     document: createSpreadsheetDocumentFromImportedSheets(importedSheets),
     fileName: file.name,
     ...(skippedCharts > 0 && { skippedCharts }),
+    ...(skippedConditionalFormats > 0 && { skippedConditionalFormats }),
+    ...(skippedHyperlinks > 0 && { skippedHyperlinks }),
   };
 }
 

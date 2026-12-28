@@ -12,6 +12,8 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import { PgBus, sharedPgBus } from '../common/pg-bus';
 import { SafeOutboundError, safeFetch } from '../common/safe-outbound';
+import { webhookEntry } from '../audit/audit-entries';
+import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../database/prisma.service';
 import { truncateClientName } from '../oauth/oauth-token.types';
 import { NotificationService } from '../notification/notification.service';
@@ -265,6 +267,7 @@ export class WebhookDeliveryWorker implements OnModuleInit, OnModuleDestroy {
     private readonly events: WebhookEventService,
     private readonly notifications: NotificationService,
     @Inject(WEBHOOK_CONFIG) private readonly config: WebhookConfig,
+    private readonly audit: AuditService,
     /** Tests inject one; otherwise the process-wide bus is shared. */
     @Optional() bus?: PgBus,
   ) {
@@ -807,6 +810,12 @@ export class WebhookDeliveryWorker implements OnModuleInit, OnModuleDestroy {
     });
     if (count === 0) return;
     await stopQueuedDeliveries(this.prisma, [webhook.id], now);
+    await this.audit.record(
+      webhookEntry('webhook.changed', webhook, null, {
+        changes: { status: { from: 'active', to: 'disabled' } },
+        reason,
+      }),
+    );
     this.logger.warn(`webhook ${webhook.id} disabled: ${reason}`);
     await this.notify(webhook, 'webhook_disabled', words, since);
   }

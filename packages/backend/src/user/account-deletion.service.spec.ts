@@ -5,6 +5,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { fakeAudit } from '../../test/helpers/fake-audit';
 import { Prisma } from '@prisma/client';
 import type { PrismaService } from '../database/prisma.service';
 import type { FileService } from '../file/file.service';
@@ -42,7 +43,11 @@ function makePrisma(memberships: unknown[] = []) {
     },
     workspace: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
     apiKey: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
-    workspaceInvite: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+    workspaceInvite: {
+      findMany: jest.fn().mockResolvedValue([]),
+      deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+    },
+    document: { count: jest.fn().mockResolvedValue(3) },
     shareLink: { findMany: jest.fn().mockResolvedValue([]) },
     templateListing: { findMany: jest.fn().mockResolvedValue([]) },
     dataSource: { findMany: jest.fn().mockResolvedValue([]) },
@@ -81,12 +86,14 @@ function solo(id: string) {
 function setup(memberships: unknown[] = []) {
   const prisma = makePrisma(memberships);
   const files = { delete: jest.fn().mockResolvedValue(undefined) };
+  const audit = fakeAudit();
   const service = new AccountDeletionService(
     prisma as unknown as PrismaService,
     { emitMemberEvent: jest.fn() } as unknown as WebhookEventService,
     files as unknown as FileService,
+    audit.audit,
   );
-  return { prisma, files, service };
+  return { audit, prisma, files, service };
 }
 
 describe('AccountDeletionService.deleteAccount', () => {
@@ -206,7 +213,7 @@ describe('AccountDeletionService.deleteAccount', () => {
   });
 
   it('deletes sole workspaces, personal rows and the user, then blobs', async () => {
-    const { prisma, files, service } = setup([solo('ws-a')]);
+    const { prisma, files, service, audit } = setup([solo('ws-a')]);
     const order: string[] = [];
     prisma.user.delete.mockImplementation(() => {
       order.push('user');
@@ -229,6 +236,19 @@ describe('AccountDeletionService.deleteAccount', () => {
       where: { createdBy: 1 },
     });
     expect(prisma.user.delete).toHaveBeenCalledWith({ where: { id: 1 } });
+    // Where a server admin finds it: nobody is left to read the workspace's.
+    expect(audit.entries).toEqual([
+      expect.objectContaining({
+        action: 'workspace.deleted',
+        workspaceId: null,
+        targetId: 'ws-a',
+      }),
+    ]);
+    expect(audit.audit.scrubPerson).toHaveBeenCalledWith(
+      prisma,
+      expect.objectContaining({ id: 1, email: USER.email }),
+      ['ws-a'],
+    );
     // A blob goes only once the rows are committed.
     expect(order).toEqual(['user', 'blob']);
     expect(files.delete).toHaveBeenCalledWith(BLOB);

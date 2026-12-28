@@ -26,16 +26,16 @@ import { formatValue } from '../model/worksheet/format';
 import { defaultAlign } from '../model/worksheet/input';
 import { Theme, ThemeKey, getCellTextColor, getThemeColor } from './theme';
 import { HeaderHighlight, headerHighlight } from './header-highlight';
-import { clipLinkBox, detectLinks, layoutLinkBoxes } from './cell-links';
+import { cellCanvasFont, cellFontSizePx } from './cell-font';
+import { clipLinkBox, detectCellLinks, layoutLinkBoxes } from './cell-links';
 import { parseRef, toColumnLabel, toSref } from '../model/core/coordinates';
 import {
+  CellFontSize,
   DefaultCellWidth,
   DefaultCellHeight,
   RowHeaderWidth,
   CellBorderWidth,
   CustomCellBorderWidth,
-  CellFontSize,
-  CellLineHeight,
   CellPaddingX,
   CellPaddingY,
   HeaderTextAlign,
@@ -46,6 +46,7 @@ import {
   FreezeHandleThickness,
   toBoundingRect,
   getTextBlockHeight,
+  getTextLineHeight,
   toLineStartX,
 } from './layout';
 import { roundRectPath } from './utils/round-rect';
@@ -1692,14 +1693,13 @@ export class GridCanvas {
       // painted; detecting against one string and measuring against another
       // silently misplaces the underline.
       //
-      // Formula cells are included. They used to be skipped in case a
-      // HYPERLINK() label were mistaken for a URL — but a label that is not a
-      // URL never matches, so the guard only cost the cases that do work
-      // (`=A1&"/"&B1`, single-argument `=HYPERLINK("https://…")`).
-      const linkSpans = lines.map((line) => detectLinks(line));
+      // Formula cells are included: a computed address is a link too, and
+      // HYPERLINK() names one its label does not show.
+      const linkSpans = detectCellLinks(lines, cell?.f);
 
       // Build font string (needed for measuring text width)
       const fontStr = this.toCellFont(style);
+      const fontSize = cellFontSizePx(style);
 
       // Compute overflow clip width for single-line, left-aligned text
       let clipWidth = rect.width;
@@ -1769,7 +1769,7 @@ export class GridCanvas {
 
       // Compute vertical alignment offset
       const vAlign = style?.va || 'top';
-      const totalTextHeight = getTextBlockHeight(lines.length);
+      const totalTextHeight = getTextBlockHeight(lines.length, fontSize);
       let baseY: number;
       if (vAlign === 'middle') {
         baseY = rect.top + (rect.height - totalTextHeight) / 2;
@@ -1784,7 +1784,7 @@ export class GridCanvas {
 
       for (let i = 0; i < lines.length; i++) {
         const line = lines[i];
-        const textY = baseY + i * (CellFontSize * CellLineHeight);
+        const textY = baseY + i * getTextLineHeight(fontSize);
         const spans = linkSpans[i];
         // Measured lazily: `main` only paid for this inside the underline and
         // strikethrough branches, and it is one measureText per line per cell
@@ -1829,7 +1829,7 @@ export class GridCanvas {
             // already spans this range, and drawing both stacks two lines on
             // the same pixels.
             if (!style?.u) {
-              const underlineY = textY + CellFontSize + 1;
+              const underlineY = textY + fontSize + 1;
               ctx.beginPath();
               ctx.strokeStyle = linkColor;
               ctx.lineWidth = 1;
@@ -1838,7 +1838,14 @@ export class GridCanvas {
               ctx.stroke();
             }
 
-            this.recordRenderedLink(sref, box, textY, rect, clipWidth);
+            this.recordRenderedLink(
+              sref,
+              box,
+              textY,
+              rect,
+              clipWidth,
+              fontSize,
+            );
             cursor = span.end;
           }
 
@@ -1856,7 +1863,7 @@ export class GridCanvas {
 
         // Underline
         if (style?.u) {
-          const underlineY = textY + CellFontSize + 1;
+          const underlineY = textY + fontSize + 1;
           ctx.beginPath();
           ctx.strokeStyle = textColor;
           ctx.lineWidth = 1;
@@ -1867,7 +1874,7 @@ export class GridCanvas {
 
         // Strikethrough
         if (style?.st) {
-          const strikeY = textY + CellFontSize / 2;
+          const strikeY = textY + fontSize / 2;
           ctx.beginPath();
           ctx.strokeStyle = textColor;
           ctx.lineWidth = 1;
@@ -1914,9 +1921,10 @@ export class GridCanvas {
     textY: number,
     rect: BoundingRect,
     clipWidth: number,
+    fontSize: number = CellFontSize,
   ): void {
     const inCell = clipLinkBox(
-      { left: box.x, top: textY, width: box.width, height: CellFontSize + 3 },
+      { left: box.x, top: textY, width: box.width, height: fontSize + 3 },
       {
         left: rect.left,
         top: rect.top,
@@ -2147,11 +2155,7 @@ export class GridCanvas {
   }
 
   private toCellFont(style?: CellStyle): string {
-    const fontParts: string[] = [];
-    if (style?.b) fontParts.push('bold');
-    if (style?.i) fontParts.push('italic');
-    fontParts.push(`${CellFontSize}px Arial`);
-    return fontParts.join(' ');
+    return cellCanvasFont(style);
   }
 
   private verticalBoundaryKey(row: number, col: number): string {

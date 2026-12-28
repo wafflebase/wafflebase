@@ -26,3 +26,52 @@ export async function fetchAdminSummary(): Promise<AdminSummary> {
   await assertOk(res, accountApiMessages().loadAdminSummaryFailed);
   return res.json();
 }
+
+/** An account as `/admin/accounts` lists it. */
+export interface AdminAccount {
+  id: number;
+  username: string;
+  email: string;
+  authProvider: string;
+  /** When it was suspended, or null while active. */
+  disabledAt: string | null;
+}
+
+/** Accounts matching `query`; the suspended ones when it is empty. */
+export async function fetchAdminAccounts(
+  query: string,
+): Promise<AdminAccount[]> {
+  const res = await fetchWithAuth(
+    `${API}/admin/accounts?q=${encodeURIComponent(query)}`,
+  );
+  await assertOk(res, accountApiMessages().loadAdminAccountsFailed);
+  return res.json();
+}
+
+/** Accounts made, refused, suspended and restored, and deleted workspaces. */
+export async function exportServerAuditLog(): Promise<{
+  blob: Blob;
+  truncated: boolean;
+}> {
+  const res = await fetchWithAuth(`${API}/admin/audit-log/export`);
+  await assertOk(res, accountApiMessages().exportServerLogFailed, {
+    statusMessages: { 429: accountApiMessages().exportServerLogBusy },
+  });
+  return {
+    blob: await res.blob(),
+    truncated: res.headers.get("X-Audit-Log-Truncated") === "true",
+  };
+}
+
+/** Suspend an account, which signs it out everywhere, or restore it. */
+export async function setAccountSuspended(
+  id: number,
+  suspended: boolean,
+): Promise<AdminAccount> {
+  const res = await fetchWithAuth(
+    `${API}/admin/accounts/${id}/${suspended ? "suspend" : "restore"}`,
+    { method: "POST" },
+  );
+  await assertOk(res, accountApiMessages().changeAdminAccountFailed);
+  return res.json();
+}

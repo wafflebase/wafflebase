@@ -46,6 +46,7 @@ export const WEBHOOK_DISABLED_REASONS = [
   'failing',
   'gone',
   'creator_removed',
+  'creator_suspended',
   'manual',
 ] as const;
 export type WebhookDisabledReason = (typeof WEBHOOK_DISABLED_REASONS)[number];

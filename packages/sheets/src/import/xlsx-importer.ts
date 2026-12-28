@@ -39,6 +39,8 @@ import {
   importWorksheetDrawing,
   type DrawingChart,
 } from './xlsx-drawings';
+import { importConditionalFormats } from './xlsx-conditional-format';
+import { importWorksheetHyperlinks } from './xlsx-hyperlinks';
 import { sheetsImportMessages } from './messages';
 
 type WorkbookSheetRef = {
@@ -55,6 +57,10 @@ type Relationship = {
 export type ImportedXlsxSheet = ImportedSheet & {
   /** Charts of the sheet that were left out, for the caller to report. */
   skippedCharts?: SkippedChart[];
+  /** Conditional formatting rules sheets cannot express. Absent for none. */
+  skippedConditionalFormats?: number;
+  /** Hyperlinks no cell could keep. Absent for none. */
+  skippedHyperlinks?: number;
 };
 
 /**
@@ -534,7 +540,8 @@ export async function importXlsxWorkbook(
   const sharedStrings = parseSharedStrings(
     await readZipText(zip, XLSX_SHARED_STRINGS_PATH),
   );
-  const styleTable = parseStyleTable(await readZipText(zip, XLSX_STYLES_PATH));
+  const loadStylesXml = () => readZipText(zip, XLSX_STYLES_PATH);
+  const styleTable = parseStyleTable(await loadStylesXml());
 
   // The theme is only needed by drawing objects; read it once, on demand.
   let themeXml: Promise<string | undefined> | undefined;
@@ -590,6 +597,21 @@ export async function importXlsxWorkbook(
       options,
     });
     if (charts.length > 0) chartsOf.set(imported, charts);
+    const { worksheet } = imported;
+    const skippedRules = await importConditionalFormats({
+      worksheetDoc,
+      worksheet,
+      loadStylesXml,
+      date1904,
+    });
+    if (skippedRules > 0) imported.skippedConditionalFormats = skippedRules;
+    const skippedLinks = await importWorksheetHyperlinks({
+      zip,
+      worksheetPath,
+      worksheetDoc,
+      worksheet,
+    });
+    if (skippedLinks > 0) imported.skippedHyperlinks = skippedLinks;
     importedSheets.push(imported);
   }
   await addCharts(zip, importedSheets, chartsOf, loadThemeXml);

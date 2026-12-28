@@ -54,9 +54,11 @@ import {
 import { BG_COLORS, TEXT_COLORS } from "@/components/formatting-colors";
 import { ColorPickerGrid } from "@/components/color-picker-grid";
 import { ColorSwatchButton } from "@/components/color-swatch-button";
+import { ChunkBoundary } from "@/components/chunk-boundary";
 import { toolbarMessages } from "@/components/toolbar.messages";
 import { ToolbarOverflow } from "@/components/toolbar-overflow";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { lazyWithRetry } from "@/lib/lazy-with-retry";
 import { ZoomControl } from "@/app/shared/zoom/zoom-control";
 import type { ZoomController } from "@/app/shared/zoom/zoom-controller";
 import {
@@ -186,6 +188,10 @@ const FORMAT_GROUPS: NumberFormatPresetId[][] = [
 
 /** The redo chord a tooltip shows: ⇧⌘Z on a Mac, Ctrl+Y elsewhere. */
 const REDO_COMBO = isMac ? SHEET_KEYS.redo[0] : SHEET_KEYS.redo[1];
+
+const SheetFontControl = lazyWithRetry(
+  () => import("@/app/spreadsheet/sheet-font-control"),
+);
 
 interface FormattingToolbarProps {
   spreadsheet: Spreadsheet | undefined;
@@ -427,6 +433,24 @@ export function FormattingToolbar({
     />
   );
 
+  // The boxes have their size before the pickers are in, so the row, and what
+  // of it folds, does not move when they arrive.
+  const fontFamilyControl = (
+    <div className="flex w-32 shrink-0 [&>button]:w-full">
+      <ChunkBoundary fallback={null}>
+        <SheetFontControl kind="family" spreadsheet={spreadsheet} style={style} />
+      </ChunkBoundary>
+    </div>
+  );
+
+  const fontSizeControl = (
+    <div className="flex min-w-[74px] shrink-0 pointer-coarse:min-w-[138px]">
+      <ChunkBoundary fallback={null}>
+        <SheetFontControl kind="size" spreadsheet={spreadsheet} style={style} />
+      </ChunkBoundary>
+    </div>
+  );
+
   const mergeButton = (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -530,6 +554,9 @@ export function FormattingToolbar({
           <ToolbarSeparator />
           {fillColorPicker}
           {mergeButton}
+          <ToolbarSeparator />
+          {fontFamilyControl}
+          {fontSizeControl}
           {zoomController && (
             <>
               <ToolbarSeparator />
@@ -648,6 +675,11 @@ export function FormattingToolbar({
               })}
             </DropdownMenuContent>
           </DropdownMenu>
+
+          <ToolbarSeparator />
+
+          {fontFamilyControl}
+          {fontSizeControl}
 
           <ToolbarSeparator />
 

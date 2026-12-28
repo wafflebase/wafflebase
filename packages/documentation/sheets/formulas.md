@@ -39,7 +39,8 @@ Double-tap the cell and type the formula in the edit panel, then tap the check m
 | Whole columns | Column letters only | `=SUM(B:B)` |
 | Whole rows | Row numbers only | `=SUM(2:2)` |
 | A cell on another tab | Tab name, `!`, reference | `=Sheet2!A1` |
-| A tab whose name has spaces or symbols | The name in single quotes | `='Q1 Sales'!B2:B10` |
+| A tab whose name has spaces or symbols, or starts with a digit | The name in single quotes | `='Q1 Sales'!B2:B10` |
+| A tab whose name has an apostrophe | The name in single quotes, with the apostrophe doubled | `='Bob''s'!A1` |
 
 Tab names in a reference ignore case, so `sheet2!A1` and `Sheet2!A1` are the same cell.
 

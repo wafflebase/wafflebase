@@ -134,12 +134,23 @@ export class ShareTokenService {
     const row = await this.prisma.shareToken.findUnique({
       where: { hashedToken: hashToken(raw) },
       include: {
-        user: { select: { id: true, username: true, email: true, kind: true } },
+        user: {
+          select: {
+            id: true,
+            username: true,
+            email: true,
+            kind: true,
+            disabledAt: true,
+          },
+        },
       },
     });
 
     if (!row || row.user.kind === 'bot') {
       throw new UnauthorizedException('Invalid share token');
+    }
+    if (row.user.disabledAt) {
+      throw new UnauthorizedException('Account suspended');
     }
     if (row.revokedAt) {
       throw new UnauthorizedException('Share token has been revoked');

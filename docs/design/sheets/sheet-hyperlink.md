@@ -35,10 +35,7 @@ rich-text runs — are not what Sheets should build first.
 - A persisted link (`Cell.link`), and with it display text that differs from
   the URL.
 - Ctrl+K, an insert-link dialog, editing or removing a link.
-- Fixing `HYPERLINK()`, which discards its `url` argument and returns only the
-  label (`packages/sheets/src/formula/functions-lookup.ts:930-937`).
-- `<a href>` extraction on HTML paste (`grids.ts:177` reads `textContent`) and
-  `<hyperlink>` on xlsx import.
+- `<a href>` extraction on HTML paste (`grids.ts:177` reads `textContent`).
 - Smart chips.
 
 ## Proposal Details
@@ -188,6 +185,14 @@ one.
 might be a `HYPERLINK()` label. But a label that is not a URL never matches
 the detector, so the guard prevents nothing and costs the cases that do work:
 `=A1&"/"&B1` and single-argument `=HYPERLINK("https://…")`.
+
+**A `HYPERLINK()` label links as a whole.** The function still evaluates to its
+label, and the painter reads the address from the formula text
+(`parseHyperlinkFormula`, `model/worksheet/hyperlink.ts`). That works only when
+both arguments are literals; a computed address is not a link. The address must
+be http, https or mailto, without userinfo. A label that shows an address
+itself links to *that* one, because the plain-click path has no card to show
+that the two differ.
 
 ### 4. Interaction
 
@@ -397,11 +402,12 @@ the work, with reserved hostnames, and the false positives named in §3.
 ### Roadmap
 
 1. **This document** — span detection, hover card, viewer click.
-2. `HYPERLINK()` stops discarding its URL. Independent of any model change,
-   and the cheapest route to display text that differs from the URL.
+2. **Done** — a literal `HYPERLINK()` is clickable, and xlsx import and export
+   carry links through it ([xlsx-export.md](xlsx-export.md),
+   [xlsx-style-import.md](xlsx-style-import.md)).
 3. `Cell.link?: string` + Ctrl+K + an insert/edit popover, reusing
    `insert-link-button.tsx` and the popover shipped in 1. Carries `<a href>`
-   extraction on HTML paste and `<hyperlink>` on xlsx import, which become
+   extraction on HTML paste, and links on formula cells in xlsx, which become
    expressible only once a link is stored.
 
 ## Risks and Mitigation
@@ -414,8 +420,8 @@ the work, with reserved hostnames, and the false positives named in §3.
   a `includes('://') || includes('www.') || includes('@')` pre-check before
   the scan, so cells without links cost one substring search.
 - **Links are still not persisted.** A span stops being a link the moment the
-  text around it changes, nothing survives xlsx or CSV, and there is no
-  display text. This is the accepted cost of not touching the model; step 3 of
+  text around it changes, and nothing survives CSV. Display text needs a
+  `HYPERLINK()` formula. This is the accepted cost of not touching the model; step 3 of
   the roadmap is where it is paid off.
 - **Hover on a dense cell.** A cell with several links yields several small
   targets. The card is what makes them reachable without precise aiming, which

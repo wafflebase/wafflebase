@@ -50,6 +50,10 @@ export const workspacesApiMessages = defineMessages({
     loadRealtimeActivityFailed: "Couldn't load realtime activity",
     loadContentAnalyticsFailed: "Couldn't load content analytics",
     loadShareLinksFailed: "Couldn't load share links",
+    // audit-log.ts
+    loadAuditLogFailed: "Couldn't load the audit log",
+    exportAuditLogFailed: "Couldn't download the audit log",
+    exportAuditLogBusy: "Too many downloads. Try again in a minute.",
     // workspaces.ts
     loadWorkspacesFailed: "Couldn't load workspaces",
     loadWorkspaceFailed: "Couldn't load the workspace",
@@ -115,6 +119,10 @@ export const workspacesApiMessages = defineMessages({
     loadRealtimeActivityFailed: "실시간 활동을 불러오지 못했습니다",
     loadContentAnalyticsFailed: "콘텐츠 분석을 불러오지 못했습니다",
     loadShareLinksFailed: "공유 링크를 불러오지 못했습니다",
+    // audit-log.ts
+    loadAuditLogFailed: "감사 로그를 불러오지 못했습니다",
+    exportAuditLogFailed: "감사 로그를 다운로드하지 못했습니다",
+    exportAuditLogBusy: "다운로드를 너무 자주 했습니다. 1분 뒤에 다시 시도하세요.",
     // workspaces.ts
     loadWorkspacesFailed: "워크스페이스 목록을 불러오지 못했습니다",
     loadWorkspaceFailed: "워크스페이스를 불러오지 못했습니다",

@@ -115,3 +115,31 @@ describe('axisTranslator', () => {
     expect(axisTranslator(rows(['a', 'b']), rows([]))(5)).toBe(5);
   });
 });
+
+describe('font sizes', () => {
+  it('leaves rows of the default size and smaller at the default height', () => {
+    expect(autoRowHeight(1, 13)).toBe(DefaultCellHeight);
+    expect(autoRowHeight(1, 6)).toBe(DefaultCellHeight);
+  });
+
+  it('fits the tallest cell of a row, by size and by lines', () => {
+    const grid: Grid = new Map([
+      ['A1', { v: 'x', s: { fs: 36 } }],
+      ['B1', { v: 'x\ny' }],
+      ['A2', { v: '', s: { fs: 24 } }],
+      ['A3', { v: 'x' }],
+    ]);
+    // 36pt is 46.8px here, in 5px of padding above and below.
+    expect(computeAutoRowHeights(grid)).toEqual(new Map([[1, 57]]));
+    expect(
+      computeAutoRowHeights(grid, undefined, (row, _col, s) =>
+        row === 3 ? 48 : s?.fs,
+      ),
+    ).toEqual(
+      new Map([
+        [1, 57],
+        [3, 73],
+      ]),
+    );
+  });
+});

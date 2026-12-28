@@ -15,16 +15,15 @@ beyond the JSZip the importer already uses.
 ### Goals
 
 - Every sheet tab in order, with typed values, formulas and their cached
-  values, all `CellStyle` fields, number formats, merges, sizes, hidden rows
-  and columns, and frozen panes.
+  values, all `CellStyle` fields, number formats, conditional formats, links,
+  merges, sizes, hidden rows and columns, and frozen panes.
 - A file Excel opens without a repair prompt or a `#NAME?`.
 - Say what the file leaves out rather than dropping it silently.
 - Stay responsive on large sheets, and never walk an empty grid.
 
 ### Non-Goals
 
-- Charts, images, shapes, comments, conditional formats, validation rules,
-  filter criteria and pivot definitions. They are counted in the report.
+- Charts, images, shapes, comments, validation rules, filter criteria and pivot definitions. They are counted in the report.
 - Data source and lakehouse tabs, which hold no cells.
 
 ## Proposal Details
@@ -63,6 +62,9 @@ value and reported.
 
 ### Styles
 
+A cell without a font is written as Arial 10, the font the grid shows, which is
+also the default font of the file. Excel cuts font names at 31 characters.
+
 Cells are resolved with the grid's own `resolveWorksheetCellStyle`. Sheet,
 column and row styles go on `<cols>` and `<row>`; empty cells are written only
 where a range style, a merge, or a row and column style crossing needs them.
@@ -72,6 +74,40 @@ dropped and reported.
 Column width is `px / 7`: the stored width includes padding. The importer added
 the 5px padding a second time, so each round trip would have widened every
 column; `columnWidthToPixels` now follows ECMA-376.
+
+### Conditional formats
+
+`xlsx-conditional-format.ts` writes one `<conditionalFormatting>` per rule and
+its style as a `<dxf>`. Later rules win in the grid and priority 1 wins in
+Excel, so the order is reversed. Both apply every rule that matches, so
+`stopIfTrue` is never set.
+
+| Rule | `cfRule` |
+| --- | --- |
+| `isEmpty` / `isNotEmpty` | `containsBlanks` / `notContainsBlanks` |
+| `textContains` | `containsText`, with `*`, `?` and `~` escaped |
+| `greaterThan` / `between` | `cellIs` |
+| `dateBefore` / `dateAfter` | `expression`: `AND(ISNUMBER(A1),INT(A1)<45323)` |
+
+The date rules are formulas because `cellIs` would also match an empty cell,
+which is 0, and the later hours of the day itself. The importer recognizes that
+one formula. A formula is relative to the first cell of the rule's ranges, and
+readers differ on which that is when no range holds both the top row and the
+left column. Such a rule is written once per range.
+
+A rule is counted as left out when Excel cannot hold it: no usable operand or
+color, a date before March 1900, a keyword over 255 characters, or no range
+inside Excel's grid.
+
+### Links
+
+`xlsx-hyperlinks.ts` writes `<hyperlink>` elements for a cell whose whole text
+is an address, and for `=HYPERLINK("…","…")` with literal arguments. The latter
+is written as its label, which is what the cell was before an import; a URL
+over 255 characters would not fit in an Excel formula either. Other
+`HYPERLINK` formulas stay formulas. Only targets `isLinkTarget` accepts are
+written. Excel allows one link per cell and 65,530 per sheet; past that an
+address stays text and is counted.
 
 ### CSV
 
@@ -87,5 +123,8 @@ are included.
 - **Round trip.** The importer reads spilled cells as plain values, ignores
   frozen panes, and folds time, scientific and accounting formats into its
   nearest one. Tests therefore also assert on the raw XML.
+- **Greater than, on text and blanks.** Excel ranks text above every number and
+  reads a blank as 0, so `cellIs` can color cells there that the grid does not.
+  The native rule was kept because it stays editable in Excel.
 - **Renamed tabs.** Names inside text, such as `INDIRECT("'a/b'!A1")`, are not
   rewritten.

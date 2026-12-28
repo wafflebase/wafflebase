@@ -3,6 +3,7 @@ import { ErrValue, ErrValues, EvalNode, ErrNode, numNode } from './formula';
 import { ref2str } from './arguments';
 import { Grid } from '../model/core/types';
 import {
+  formatCrossSheetRef,
   isCrossSheetRef,
   isSrng,
   parseCrossSheetRef,
@@ -127,11 +128,11 @@ export function getReferenceMatrixFromExpression(
 
   try {
     let localRange = node.v;
-    let prefix = '';
+    let sheet: string | undefined;
     if (isCrossSheetRef(node.v)) {
       const { sheetName, localRef } = parseCrossSheetRef(node.v);
       localRange = localRef;
-      prefix = `${sheetName}!`;
+      sheet = sheetName;
     }
 
     const [a, b] = parseRange(localRange);
@@ -142,7 +143,10 @@ export function getReferenceMatrixFromExpression(
     const refs: string[] = [];
     for (let row = minR; row <= maxR; row++) {
       for (let col = minC; col <= maxC; col++) {
-        refs.push(`${prefix}${toSref({ r: row, c: col })}`);
+        const ref = toSref({ r: row, c: col });
+        refs.push(
+          sheet === undefined ? ref : formatCrossSheetRef(sheet, ref),
+        );
       }
     }
 

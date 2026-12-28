@@ -61,7 +61,7 @@ A Parquet file over 40,000 cells is rejected before anything is imported.
 
 | File | Kept |
 |---|---|
-| `.xlsx` | Every worksheet as a tab, with values, formulas, merged cells, column widths, row heights, hidden rows and columns, and cell formatting: fill, borders, bold, italic, underline, strikethrough, text color, alignment, and number format. Bar, line, area, pie, doughnut, and scatter charts are kept as [charts you can edit](/sheets/charts). |
+| `.xlsx` | Every worksheet as a tab, with values, formulas, merged cells, column widths, row heights, hidden rows and columns, and cell formatting: fill, borders, bold, italic, underline, strikethrough, font and font size, text color, alignment, and number format. Links and most simple [conditional formatting](/sheets/conditional-formatting) rules are kept. Bar, line, area, pie, doughnut, and scatter charts are kept as [charts you can edit](/sheets/charts). |
 | `.csv`, `.tsv` | The values, in one tab named after the file. A `.csv` can use a comma, semicolon, tab, or pipe between values; the separator is detected for you. |
 | `.json`, `.jsonl`, `.ndjson` | One row per object, with the keys as a bold header row. A file can hold one object, an array of objects, or one object per line. |
 | `.parquet` | The rows, in one tab, with the column names as a bold header row |
@@ -72,7 +72,9 @@ A Parquet file over 40,000 cells is rejected before anything is imported.
 
 When a `.pptx` needs fallbacks, the upload shows a warning that counts them, for example `Imported with 2 image(s) skipped.` Charts that can't be read appear as placeholders. An embedded object, such as an Excel sheet, shows as a picture, and its file goes back into the deck when you export it. Ink and 3-D models become pictures, and objects hidden in PowerPoint's Selection Pane are left out. TIFF, EMF, and WMF pictures are converted. Comments and sections are kept; reactions to comments and tasks are not.
 
-Excel font family, font size, hyperlinks, and conditional formatting are not imported.
+Conditional formatting is kept for the rules Wafflebase has: empty, not empty, text contains, greater than, between, and date before or after a fixed day. Of a rule's format, bold, italic, underline, text color, and fill color are kept. Other rules are skipped, such as color scales, data bars, icon sets, formulas, and comparisons with another cell. So is a rule whose colors come from the workbook's theme, or one that Excel's **Stop If True** would hold back in a way Wafflebase can't match.
+
+A link to a web or email address is kept. If the cell shows other text or a number, the cell becomes a [`HYPERLINK`](/sheets/functions) formula with the same label. Links to a place in the workbook, to a file, or on a cell with a formula are skipped. The upload shows how many rules and links were left out.
 
 An Excel chart is skipped when Wafflebase can't draw its type, such as radar or waterfall, or when its data isn't one block of cells in one worksheet. The upload then shows how many were left out, for example `2 chart(s) that sheets can't show skipped`.
 
@@ -107,7 +109,7 @@ Password-protected files can't be imported. The upload fails with `Password-prot
 
 | Export | Kept |
 |---|---|
-| Excel (`.xlsx`) | Every sheet tab, with values, formulas and their results, cell formatting, number formats, merged cells, column widths, row heights, hidden rows and columns, and frozen panes |
+| Excel (`.xlsx`) | Every sheet tab, with values, formulas and their results, cell formatting, conditional formatting, links, number formats, merged cells, column widths, row heights, hidden rows and columns, and frozen panes |
 | CSV (`.csv`) | The open tab as a plain grid, with values as they look on screen, hidden rows included |
 | Word (`.docx`) | The full document, including tables, headers, and footers |
 | Doc PDF (`.pdf`) | Paginated pages that match the page layout on screen |
@@ -119,7 +121,9 @@ Password-protected files can't be imported. The upload fails with `Password-prot
 | Slides PDF (`.pdf`) | One slide per page |
 | Board PNG or PDF | The whole board, or only the selected items |
 
-Excel export leaves out charts, images, shapes, comments, conditional formatting, validation rules, filters, and tabs connected to a database or lakehouse. Rows a filter hides stay hidden. A pivot table, and a formula Excel doesn't have, are saved as the values they show. A message after the export lists what was left out.
+Excel export leaves out charts, images, shapes, comments, validation rules, filters, and tabs connected to a database or lakehouse. Rows a filter hides stay hidden. A pivot table, and a formula Excel doesn't have, are saved as the values they show. A message after the export lists what was left out.
+
+A cell that holds only a web or email address, or a `HYPERLINK` formula with a fixed address and label, becomes an ordinary Excel link. An address inside longer text stays text, because an Excel link covers a whole cell. In Excel, a "greater than" rule also highlights cells with text.
 
 A text value in a CSV that starts with `=`, `+`, `-`, or `@` gets a `'` in front, so a spreadsheet app opening the file can't run it as a formula.
 

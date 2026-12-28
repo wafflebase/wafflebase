@@ -85,7 +85,7 @@ because that step is where the design either holds up or fails.
 | 4 | **Search and RAG index.** Keep an internal search engine or vector store current | `content_updated`, `trashed`, `restored`, `deleted` | Re-indexes or drops the document | The trash events, so trashed content leaves the index; this is why they are in Phase 1 |
 | 5 | **Joiner and leaver automation.** Add a new member to the company directory and share an onboarding doc; record leavers | `member.joined`, `member.removed` | Calls another system | **Inline member fields**, because `/api/v1` has no members endpoint to fetch from |
 | 6 | **Sheet as a lightweight database.** A *Requests* sheet where a status column moving to "Approved" sends an email | `document.content_updated` | Fetches the range, compares it with its last snapshot | Only the signal; the diff is the receiver's job (Non-Goal) |
-| 7 | **Audit trail to a SIEM.** Every lifecycle change with who did it | everything | Appends to a log store | Actor on every event, stable `webhook-id`; eventually `share_link.*`, `api_key.*`, `invite.*` |
+| 7 | **Audit trail to a SIEM.** Every lifecycle change with who did it | everything | Appends to a log store | Actor on every event, stable `webhook-id`; eventually `share_link.*`, `api_key.*`, `invite.*`, which the [audit log](audit-log.md) already records |
 | 8 | **Public channel mirror / incident relay.** Post `#incidents` messages to an on-call tool | `chat.message.created` | Fetches the message | Chat's `/api/v1` mirror (Phase 3) |
 
 What the cases change in the proposal:
@@ -121,7 +121,9 @@ What the cases change in the proposal:
 - **Audit wants the deferred events sooner** (case 7). `share_link.created`
   with role `editor` is the event an auditor cares about most, so the audit
   pack (`share_link.*`, `api_key.*`, `invite.*`) is first in line after
-  Phase 2. The 30-day delivery log is not an audit log and the docs say so.
+  Phase 2. The 30-day delivery log is not an audit log and the docs say so;
+  the workspace has one of its own ([audit-log.md](audit-log.md)), which
+  webhooks do not send yet.
 - **Diffs stay out** (case 6). The recipe stores the last fetched range and
   compares; the docs say plainly that we will not tell anyone which cell
   changed.
@@ -332,7 +334,7 @@ model Webhook {
   prevSecretExpiresAt DateTime?
   status              String    /// active | disabled
   disabledAt          DateTime?
-  disabledReason      String?   /// failing | gone | creator_removed | manual
+  disabledReason      String?   /// failing | gone | creator_removed | creator_suspended | manual
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
 }
@@ -514,6 +516,8 @@ destructive — so the Claude plugin guard covers them automatically.
    design: n8n → Mattermost team feed (1), back up to S3/git (2), an agent
    trigger with the loop guard (3), and sheet-range diffing (6).
 3. **Audit pack.** `share_link.*`, `api_key.*`, `invite.*` (use case 7).
+   [audit-log.md](audit-log.md) records them already, in the services that
+   would emit them.
 4. **Recovery and reach.** Workspace event feed with a cursor; public
    `chat.*` together with chat's `/api/v1` mirror; bot-principal push for
    chat mentions (the engine reused, scoped to the bot's channels);

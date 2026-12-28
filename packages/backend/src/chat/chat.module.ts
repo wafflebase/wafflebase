@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
 import { ImageModule } from '../image/image.module';
+import { AccountSuspensionModule } from '../user/account-suspension.module';
 import { NotificationModule } from '../notification/notification.module';
 import { ChatAgentTaskTrigger } from './chat-agent-tasks';
 import { ChatBus } from './chat-bus';
@@ -37,7 +38,7 @@ import { ChatUnfurlService } from './unfurl/chat-unfurl.service';
  * hosts with a NOTIFY, so it never imports the agent module back.
  */
 @Module({
-  imports: [NotificationModule, ImageModule],
+  imports: [NotificationModule, ImageModule, AccountSuspensionModule],
   controllers: [
     ChatController,
     ChatStreamController,

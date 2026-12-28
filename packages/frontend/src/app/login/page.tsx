@@ -31,6 +31,8 @@ export default function LoginPage() {
   const [localEnabled, setLocalEnabled] = useState(false);
   // Sign in with Apple, optional the same way.
   const [appleEnabled, setAppleEnabled] = useState(false);
+  // The deployment's own OpenID Connect provider, by name.
+  const [oidcName, setOidcName] = useState<string | null>(null);
   // The reviewer email + password form, on only where accounts are set.
   const [reviewEnabled, setReviewEnabled] = useState(false);
 
@@ -46,6 +48,7 @@ export default function LoginPage() {
       setLocalEnabled(providers.local);
       setGoogleEnabled(providers.google);
       setAppleEnabled(providers.apple);
+      setOidcName(providers.oidc?.name ?? null);
       setReviewEnabled(providers.review);
     });
     return () => {
@@ -92,6 +95,7 @@ export default function LoginPage() {
               localEnabled={localEnabled}
               googleEnabled={googleEnabled}
               appleEnabled={appleEnabled}
+              oidcName={oidcName}
               reviewEnabled={reviewEnabled}
               reviewOpen={searchParams.get("review") === "1"}
             />

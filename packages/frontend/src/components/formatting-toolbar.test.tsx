@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { CellStyle, Spreadsheet } from "@wafflebase/sheets";
@@ -9,6 +9,9 @@ import { foldGeometry } from "../../tests/helpers/fold-geometry";
 
 const viewport = vi.hoisted(() => ({ mobile: false }));
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => viewport.mobile }));
+
+// Its first load outlasts what a query waits for.
+beforeAll(() => import("@/app/spreadsheet/sheet-font-control"));
 
 /**
  * A stand-in for the `Spreadsheet` the toolbar reads its state from. Only the
@@ -23,6 +26,7 @@ function fakeSpreadsheet(initial?: CellStyle) {
     listeners.forEach((listener) => listener());
   });
   const toggleStyle = vi.fn();
+  const returnFocusToGrid = vi.fn();
   const spreadsheet = {
     getActiveStyle: async () => style,
     getActiveEffectiveAlign: async () => "left" as const,
@@ -37,8 +41,9 @@ function fakeSpreadsheet(initial?: CellStyle) {
     },
     applyStyle,
     toggleStyle,
+    returnFocusToGrid,
   } as unknown as Spreadsheet;
-  return { spreadsheet, applyStyle, toggleStyle };
+  return { spreadsheet, applyStyle, toggleStyle, returnFocusToGrid };
 }
 
 function renderToolbar(initial?: CellStyle) {
@@ -118,6 +123,46 @@ describe("FormattingToolbar text style", () => {
     const { toggleStyle } = renderToolbar();
     await userEvent.click(screen.getByRole("button", { name: "Underline" }));
     expect(toggleStyle).toHaveBeenCalledWith("u");
+  });
+});
+
+describe("FormattingToolbar font", () => {
+  afterEach(() => {
+    viewport.mobile = false;
+    localStorage.clear();
+  });
+
+  it.each([false, true])("shows the default font and applies a pick (phone: %s)", async (phone) => {
+    viewport.mobile = phone;
+    const { applyStyle, returnFocusToGrid } = renderToolbar();
+    const family = await screen.findByRole("button", { name: "Font" });
+    expect(family.textContent).toBe("Arial");
+    expect(screen.getByRole<HTMLInputElement>("spinbutton", { name: "Font size" }).value).toBe("10");
+
+    await userEvent.click(family);
+    await userEvent.click(
+      within(await screen.findByRole("menu")).getByRole("menuitemcheckbox", { name: "Georgia" }),
+    );
+    await waitFor(() => expect(applyStyle).toHaveBeenCalledWith({ ff: "Georgia" }));
+    await waitFor(() => expect(returnFocusToGrid).toHaveBeenCalled());
+    expect(family.textContent).toBe("Georgia");
+
+    await userEvent.click(screen.getByRole("button", { name: "Increase font size" }));
+    expect(applyStyle).toHaveBeenLastCalledWith({ fs: 11 });
+  });
+
+  it("applies a typed size once and returns to the grid", async () => {
+    const { applyStyle, returnFocusToGrid } = renderToolbar({ fs: 10.5 });
+    const input = await screen.findByRole<HTMLInputElement>("spinbutton", { name: "Font size" });
+    await waitFor(() => expect(input.value).toBe("10.5"));
+    // What the real one does: it takes focus, which leaves the field.
+    returnFocusToGrid.mockImplementation(() => input.blur());
+    input.focus();
+    await userEvent.keyboard("{Control>}a{/Control}");
+    await userEvent.clear(input);
+    await userEvent.type(input, "24{Enter}");
+    await waitFor(() => expect(returnFocusToGrid).toHaveBeenCalled());
+    expect(applyStyle.mock.calls).toEqual([[{ fs: 24 }]]);
   });
 });
 
@@ -323,6 +368,16 @@ describe("FormattingToolbar folded", () => {
     const menu = await screen.findByTestId("toolbar-overflow-menu");
     return { ...fake, menu, container: view.container };
   }
+
+  it("holds the font pickers when they do not fit", async () => {
+    const { menu, applyStyle } = await openMore();
+    expect(await within(menu).findByRole("button", { name: "Font" })).toBeTruthy();
+    await userEvent.click(
+      await within(menu).findByRole("button", { name: "Increase font size" }),
+    );
+    expect(applyStyle).toHaveBeenCalledWith({ fs: 11 });
+    expect(screen.getByTestId("toolbar-overflow-menu")).toBeTruthy();
+  });
 
   it("opens one color palette from the folded copy and closes it on a pick", async () => {
     const { menu, applyStyle } = await openMore();

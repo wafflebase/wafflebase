@@ -15,6 +15,7 @@ import { useMobileSheetGestures } from "@/hooks/use-mobile-sheet-gestures";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { ZoomToast } from "@/app/shared/zoom";
 import { bindSheetZoom, useSheetZoom } from "./sheet-zoom";
+import "./sheet-fonts";
 import { spreadsheetMessages } from "./messages";
 
 /**

@@ -4,6 +4,7 @@ import {
   GoneException,
   NotFoundException,
 } from '@nestjs/common';
+import { fakeAudit } from '../../test/helpers/fake-audit';
 import { PrismaService } from 'src/database/prisma.service';
 import { LIVE_DOCUMENT } from '../document/live-document';
 import { ShareLinkService } from './share-link.service';
@@ -33,16 +34,25 @@ function createMockPrisma() {
       delete: jest.fn(),
       deleteMany: jest.fn(),
     },
+    $transaction: jest.fn(),
   };
 }
 
 describe('ShareLinkService', () => {
   let service: ShareLinkService;
   let prisma: ReturnType<typeof createMockPrisma>;
+  let audit: ReturnType<typeof fakeAudit>;
 
   beforeEach(() => {
     prisma = createMockPrisma();
-    service = new ShareLinkService(prisma as unknown as PrismaService);
+    audit = fakeAudit();
+    prisma.$transaction.mockImplementation((fn: (tx: unknown) => unknown) =>
+      fn(prisma),
+    );
+    service = new ShareLinkService(
+      prisma as unknown as PrismaService,
+      audit.audit,
+    );
     // Document authored by AUTHOR_ID, living in workspace WS_ID.
     prisma.document.findUnique.mockResolvedValue({
       id: DOC_ID,
@@ -205,6 +215,10 @@ describe('ShareLinkService', () => {
         id: 'link-1',
         documentId: DOC_ID,
         createdBy: MEMBER_ID,
+        token: 'tok',
+        role: 'editor',
+        expiresAt: null,
+        document: { id: DOC_ID, title: 'Plan', workspaceId: WS_ID },
       });
       prisma.shareLink.delete.mockResolvedValue({ id: 'link-1' });
     });
@@ -230,6 +244,25 @@ describe('ShareLinkService', () => {
       });
       // The access lookup is skipped entirely for the creator.
       expect(prisma.workspaceMember.findUnique).not.toHaveBeenCalled();
+    });
+
+    it('audits the revocation, without the token', async () => {
+      asMember('owner');
+      await service.delete('link-1', OWNER_ID);
+      expect(audit.entries).toEqual([
+        expect.objectContaining({
+          action: 'share_link.revoked',
+          actorUserId: OWNER_ID,
+          workspaceId: WS_ID,
+          targetId: 'link-1',
+          targetName: 'Plan',
+          metadata: expect.objectContaining({
+            role: 'editor',
+            documentId: DOC_ID,
+          }),
+        }),
+      ]);
+      expect(JSON.stringify(audit.entries)).not.toContain('tok');
     });
 
     it("forbids a member from revoking another member's link", async () => {
@@ -307,6 +340,14 @@ describe('ShareLinkService', () => {
     it('lets the owner revoke, scoped to the workspace, and counts', async () => {
       asMember('owner');
       prisma.shareLink.deleteMany.mockResolvedValue({ count: 2 });
+      prisma.shareLink.findMany.mockResolvedValue(
+        ['l-1', 'l-2'].map((id) => ({
+          id,
+          role: 'viewer',
+          expiresAt: null,
+          document: { id: DOC_ID, title: 'Plan', workspaceId: WS_ID },
+        })),
+      );
       await expect(
         service.revokeInWorkspace(WS_ID, IDS, OWNER_ID),
       ).resolves.toEqual({ revoked: 2 });
@@ -314,6 +355,8 @@ describe('ShareLinkService', () => {
         where: { workspaceId_userId: { workspaceId: WS_ID, userId: OWNER_ID } },
         select: { role: true },
       });
+      expect(audit.entries.map((e) => e.targetId)).toEqual(['l-1', 'l-2']);
+      expect(audit.inTx).toEqual([true, true]);
       // One statement; ids from another workspace simply do not match.
       expect(prisma.shareLink.deleteMany).toHaveBeenCalledTimes(1);
       expect(prisma.shareLink.deleteMany).toHaveBeenCalledWith({

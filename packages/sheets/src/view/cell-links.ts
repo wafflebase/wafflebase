@@ -1,4 +1,5 @@
 import { isSafeUrl } from '@wafflebase/core/url';
+import { parseHyperlinkFormula } from '../model/worksheet/hyperlink';
 
 /**
  * A run of characters inside a cell's rendered text that should paint and
@@ -524,6 +525,35 @@ export function clipLinkBox(
   const bottom = Math.min(box.top + box.height, clip.top + clip.height);
   if (right <= left || bottom <= top) return null;
   return { left, top, width: right - left, height: bottom - top };
+}
+
+/** The address `text` is, or undefined when it is anything more than one. */
+export function wholeTextLink(text: string): string | undefined {
+  const spans = detectLinks(text);
+  return spans.length === 1 &&
+    spans[0].start === 0 &&
+    spans[0].end === text.length
+    ? spans[0].url
+    : undefined;
+}
+
+/**
+ * The links of a cell, per line of its text.
+ *
+ * All of a HYPERLINK() label is the link, unless the label shows an address
+ * itself. That one wins: a click must not go anywhere but where the text says.
+ */
+export function detectCellLinks(
+  lines: string[],
+  formula: string | undefined,
+): Array<Array<LinkSpan>> {
+  const spans = lines.map((line) => detectLinks(line));
+  if (!formula || spans.some((line) => line.length > 0)) return spans;
+  const link = parseHyperlinkFormula(formula);
+  if (!link) return spans;
+  return lines.map((line) =>
+    line ? [{ start: 0, end: line.length, url: link.url }] : [],
+  );
 }
 
 /**

@@ -25,10 +25,15 @@ import { User } from '@prisma/client';
 import { AuthService } from './auth.service';
 import { CliExchangeDto } from './auth.dto';
 import {
+  AccountSuspendedError,
   BotSignInRefusedError,
   EmailProviderConflictError,
   UserService,
 } from '../user/user.service';
+import {
+  type SignUpAdmission,
+  SignUpRestrictedError,
+} from '../user/sign-up-policy';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import {
   AuthenticatedRequest,
@@ -66,20 +71,32 @@ import {
   appleAuthConfigured,
   githubAuthConfigured,
   googleAuthConfigured,
+  oidcAuthConfigured,
+  oidcProviderName,
 } from './oauth-providers';
+import {
+  describeOidcError,
+  OidcEmailError,
+  OidcIdentityConflictError,
+  OidcSignInService,
+  oidcStateCookieName,
+} from './oidc-signin';
 import { localLoginEnabled, LocalLoginService } from './local-login.service';
 import { LocalThrottleFilter } from './local-throttle.filter';
 import { consumeWebOAuthState } from './web-oauth-login';
 import {
   cliStateCookieName,
   cliStateCookieOptions,
+  createWebOAuthState,
   isWebOAuthState,
+  oauthStateCookieOptions,
   refreshCookieName,
   sessionCookieName,
   webOAuthStateMatches,
 } from './oauth-state';
 import { clearSessionCookies, sessionCookieBaseOptions } from './auth-cookies';
 import {
+  inviteTokenOf,
   loginRedirectUrl,
   loginReturnCookieName,
   loginReturnCookieOptions,
@@ -190,11 +207,39 @@ function isValidDesktopRedemption(code: unknown, verifier: unknown): boolean {
  *
  * Nor may a review account whose `REVIEW_LOGIN_ACCOUNTS` entry has expired
  * or been removed: that is what stops its refresh token outliving it.
+ *
+ * Nor may a suspended account.
  */
 function canHoldSession(
-  user: Pick<User, 'kind' | 'authProvider' | 'email'>,
+  user: Pick<User, 'kind' | 'authProvider' | 'email' | 'disabledAt'>,
 ): boolean {
-  return user.kind !== 'bot' && reviewAccessAllowed(user);
+  return user.kind !== 'bot' && !user.disabledAt && reviewAccessAllowed(user);
+}
+
+/**
+ * The code a refused sign-in is reported under (`/login?error=`, or a native
+ * login's callback), or `undefined` for a failure that is not a refusal.
+ */
+function signInRefusal(error: unknown): string | undefined {
+  if (error instanceof EmailProviderConflictError) return 'email_conflict';
+  if (error instanceof BotSignInRefusedError) return 'bot_account';
+  if (error instanceof AccountSuspendedError) return 'account_suspended';
+  if (error instanceof SignUpRestrictedError) return 'signup_restricted';
+  if (error instanceof OidcIdentityConflictError) {
+    return 'oidc_identity_conflict';
+  }
+  if (error instanceof OidcEmailError) return error.code;
+  return undefined;
+}
+
+/**
+ * What a browser login brings to a restricted sign-up: the invite it started
+ * from, if any. A native login has no return path of its own, so it brings
+ * nothing: a new user of a restricted server signs up in the browser first.
+ */
+function webAdmission(req: Request): SignUpAdmission {
+  const cookie: unknown = req.cookies?.[loginReturnCookieName()];
+  return { inviteToken: inviteTokenOf(safeReturnPath(cookie)) };
 }
 
 /** Where a native login (`cli`, `desktop`, `mobile`) is told how it ended. */
@@ -292,6 +337,7 @@ export class AuthController {
     private readonly cliAuthStore: CliAuthStore,
     private readonly appleSignIn: AppleSignInService,
     private readonly localLogin: LocalLoginService,
+    private readonly oidc: OidcSignInService,
   ) {}
 
   /**
@@ -406,7 +452,11 @@ export class AuthController {
       // the strategy refused (no verified email) lands back on the sign-in
       // page saying so, like any other refusal — the strategy reports it as
       // a value precisely so it does not escape the guard as backend JSON.
-      const result = await this.resolveOAuthUser('github', githubUser);
+      const result = await this.resolveOAuthUser(
+        'github',
+        githubUser,
+        webAdmission(req),
+      );
       if ('error' in result) {
         return res.redirect(this.loginErrorUrl(result.error));
       }
@@ -442,7 +492,7 @@ export class AuthController {
         // app's scheme) rather than thrown. `wafflebase login` is blocked on
         // that callback, and a backend 401 it never sees would leave it
         // waiting out the whole five-minute timeout with nothing to act on.
-        const result = await this.resolveOAuthUser('github', githubUser);
+        const result = await this.resolveOAuthUser('github', githubUser, {});
         if ('error' in result) {
           return res.redirect(target.refusal(result.error));
         }
@@ -553,7 +603,11 @@ export class AuthController {
       return refuse('apple_failed');
     }
 
-    const result = await this.resolveAppleUser(identity, body.user);
+    const result = await this.resolveAppleUser(
+      identity,
+      body.user,
+      native ? {} : webAdmission(req),
+    );
     if ('error' in result) {
       return refuse(result.error);
     }
@@ -588,20 +642,26 @@ export class AuthController {
   private async resolveAppleUser(
     identity: AppleIdentity,
     rawUser: unknown,
+    admission: SignUpAdmission,
   ): Promise<{ user: User } | { error: string }> {
     const linked = await this.userService.user({ appleSub: identity.sub });
     if (linked) {
       if (linked.kind === 'bot') return { error: 'bot_account' };
+      if (linked.disabledAt) return { error: 'account_suspended' };
       return { user: linked };
     }
     if (!identity.email) return { error: 'no_email' };
     if (!identity.emailVerified) return { error: 'unverified_email' };
 
-    const result = await this.resolveOAuthUser('apple', {
-      authProvider: 'apple',
-      username: appleDisplayName(rawUser, identity.email),
-      email: identity.email,
-    });
+    const result = await this.resolveOAuthUser(
+      'apple',
+      {
+        authProvider: 'apple',
+        username: appleDisplayName(rawUser, identity.email),
+        email: identity.email,
+      },
+      admission,
+    );
     if ('error' in result || result.user.appleSub) return result;
 
     // Losing the link costs nothing but the next sign-in matching by email
@@ -669,36 +729,38 @@ export class AuthController {
    * Turn a provider profile into the user it signs in as — or into the code
    * a refusal is reported under.
    *
-   * Two things can refuse here, and neither is an exception the caller should
+   * Several things can refuse here, and neither is an exception the caller should
    * let escape: the strategy may have declined the profile outright (no
    * verified email), and the address may belong to an account created through
    * the other provider that this deployment has never seen proven
-   * (`EmailProviderConflictError`). Both are things the person can act on, so
-   * both come back as a code the caller routes — to the sign-in page for a
+   * (`EmailProviderConflictError`), or be suspended, or be a new one the
+   * server's sign-up limits do not admit (`admission` says what the person
+   * brought: an invite). All are things to tell the person, so
+   * they come back as a code the caller routes — to the sign-in page for a
    * browser login, to the loopback listener for a CLI one.
    */
   private async resolveOAuthUser(
     authProvider: 'github' | 'google' | 'apple',
     profile: OAuthProfile,
+    admission: SignUpAdmission,
   ): Promise<{ user: User } | { error: string }> {
     const refusal = oauthRefusal(profile);
     if (refusal) return { error: refusal };
 
     let user: User | null;
     try {
-      user = await this.userService.findOrCreateUser({
-        authProvider,
-        username: profile.username!,
-        email: profile.email!,
-        photo: profile.photo,
-      });
+      user = await this.userService.findOrCreateUser(
+        {
+          authProvider,
+          username: profile.username!,
+          email: profile.email!,
+          photo: profile.photo,
+        },
+        admission,
+      );
     } catch (error) {
-      if (error instanceof EmailProviderConflictError) {
-        return { error: 'email_conflict' };
-      }
-      if (error instanceof BotSignInRefusedError) {
-        return { error: 'bot_account' };
-      }
+      const refused = signInRefusal(error);
+      if (refused) return { error: refused };
       throw error;
     }
 
@@ -762,6 +824,11 @@ export class AuthController {
    * `review` says whether the reviewer email + password form is offered
    * (`REVIEW_LOGIN_ACCOUNTS`, see `reviewLogin`), and `local` whether
    * accounts with their own password are (`LOCAL_LOGIN_ENABLED`).
+   *
+   * `oidc` is the button for the configured OpenID Connect provider, by name,
+   * or `null`. It is a browser login only: the released desktop and iOS apps
+   * take over GitHub's and Apple's links and would let this one sign in the
+   * system browser instead of the app.
    */
   @Get('providers')
   authProviders() {
@@ -771,6 +838,7 @@ export class AuthController {
       github,
       google: googleAuthConfigured(),
       apple,
+      oidc: oidcAuthConfigured() ? { name: oidcProviderName() } : null,
       desktop: {
         github: github && cliLoginAvailable(),
         google: false,
@@ -801,6 +869,10 @@ export class AuthController {
   async localSignIn(@Req() req: Request, @Res() res: Response) {
     const { body, returnPath } = this.readLocalForm(req);
     const user = await this.localLogin.verify(body.email, body.password);
+    // Said only to somebody who knew the password.
+    if (user?.disabledAt) {
+      return res.redirect(303, this.loginErrorUrl('account_suspended'));
+    }
     if (!user || !canHoldSession(user)) {
       return res.redirect(
         303,
@@ -907,12 +979,15 @@ export class AuthController {
         }
         user = existing[0];
       } else {
-        user = await this.userService.createUserWithWorkspace({
-          authProvider: REVIEW_AUTH_PROVIDER,
-          username: email.slice(0, email.indexOf('@')),
-          email,
-          emailVerifiedAt: null,
-        });
+        user = await this.userService.createUserWithWorkspace(
+          {
+            authProvider: REVIEW_AUTH_PROVIDER,
+            username: email.slice(0, email.indexOf('@')),
+            email,
+            emailVerifiedAt: null,
+          },
+          { operatorConfigured: true },
+        );
       }
     } catch (e) {
       this.logger.error(
@@ -966,12 +1041,96 @@ export class AuthController {
     // address Google has not verified. The account it merges into has to
     // have been proven too, which is what `email_conflict` reports (see
     // `UserService.findOrCreateUser`).
-    const result = await this.resolveOAuthUser('google', googleUser);
+    const result = await this.resolveOAuthUser(
+      'google',
+      googleUser,
+      webAdmission(req),
+    );
     if ('error' in result) {
       return res.redirect(this.loginErrorUrl(result.error));
     }
 
     return this.finishWebLogin(req, res, result.user);
+  }
+
+  /**
+   * Start a sign-in at the configured OpenID Connect provider. Its metadata
+   * is fetched on the first start, so an unreachable provider sends the
+   * person back to the sign-in page and touches no other login.
+   */
+  @Get('oidc')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  async oidcAuth(@Req() req: Request, @Res() res: Response) {
+    this.assertOidcConfigured();
+    const login = createWebOAuthState();
+    let url: string;
+    try {
+      url = await this.oidc.authorizationUrl(login);
+    } catch (error) {
+      this.logger.warn(
+        `OIDC sign-in could not start: ${describeOidcError(error)}. Check ` +
+          'that OIDC_ISSUER is reachable and matches the issuer it reports',
+      );
+      return res.redirect(this.loginErrorUrl('oidc_unavailable'));
+    }
+    res.cookie(oidcStateCookieName(), login.secret, oauthStateCookieOptions());
+    const returnTo = safeReturnPath(req.query?.returnTo);
+    if (returnTo) {
+      res.cookie(loginReturnCookieName(), returnTo, loginReturnCookieOptions());
+    }
+    return res.redirect(url);
+  }
+
+  /**
+   * The provider's return. As in the other callbacks, `state` must hash to
+   * the secret in this browser's cookie before the code is looked at, and
+   * the cookie is cleared first, whatever happens. The ID token's nonce and
+   * the PKCE verifier come from the same secret (`oidc-signin.ts`).
+   */
+  @Get('oidc/callback')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  async oidcAuthCallback(@Req() req: Request, @Res() res: Response) {
+    this.assertOidcConfigured();
+    const secret: unknown = req.cookies?.[oidcStateCookieName()];
+    res.clearCookie(oidcStateCookieName(), {
+      ...oauthStateCookieOptions(),
+      maxAge: undefined,
+    });
+    const state = req.query?.state;
+    if (
+      typeof state !== 'string' ||
+      typeof secret !== 'string' ||
+      !webOAuthStateMatches(state, secret)
+    ) {
+      return res.redirect(this.loginErrorUrl('oauth_state'));
+    }
+    if (req.query.error === 'access_denied') {
+      return res.redirect(this.loginErrorUrl('oauth_denied'));
+    }
+
+    let user: User;
+    try {
+      const at = req.originalUrl.indexOf('?');
+      const identity = await this.oidc.identify(
+        at < 0 ? '' : req.originalUrl.slice(at),
+        state,
+        secret,
+      );
+      user = await this.oidc.resolveUser(identity, webAdmission(req));
+    } catch (error) {
+      const refused = signInRefusal(error);
+      if (!refused) {
+        this.logger.warn(`OIDC sign-in failed: ${describeOidcError(error)}`);
+      }
+      return res.redirect(this.loginErrorUrl(refused ?? 'oidc_failed'));
+    }
+    return this.finishWebLogin(req, res, user);
+  }
+
+  private assertOidcConfigured(): void {
+    if (!oidcAuthConfigured()) {
+      throw new NotFoundException('OIDC sign-in is not enabled');
+    }
   }
 
   /**

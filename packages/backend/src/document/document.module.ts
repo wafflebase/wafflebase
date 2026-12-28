@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AuditModule } from '../audit/audit.module';
 import { DocumentController } from './document.controller';
 import { DocumentFileController } from './document-file.controller';
 import { YorkieEventController } from './yorkie-event.controller';
@@ -17,10 +18,12 @@ import { ImageModule } from '../image/image.module';
 import { TemplateSyncModule } from '../template/template-sync.module';
 import { WebhookEventModule } from '../webhook/webhook-event.module';
 import { NotificationModule } from '../notification/notification.module';
+import { UserModule } from '../user/user.module';
 import { DemoCopyController } from '../demo-copy/demo-copy.controller';
 
 @Module({
   imports: [
+    AuditModule,
     AuthModule,
     WorkspaceModule,
     FileModule,
@@ -37,6 +40,8 @@ import { DemoCopyController } from '../demo-copy/demo-copy.controller';
     // Comment events Yorkie delivers as `DocumentChangeEvent`
     // (docs/design/notifications.md). Imports only `PushModule`, so no cycle.
     NotificationModule,
+    // The Yorkie auth webhook refuses a suspended account.
+    UserModule,
   ],
   controllers: [
     DocumentController,

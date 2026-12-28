@@ -18,6 +18,8 @@ import {
 } from '../model/workbook/worksheet-record';
 import { DefaultCellHeight, DefaultCellWidth } from '../view/layout';
 import { RowStyleResolver } from './row-styles';
+import { conditionalFormatsXml } from './xlsx-conditional-format';
+import { SheetHyperlinks } from './xlsx-hyperlinks';
 import { XlsxMaxColumn, XlsxMaxRow, toXlsxFormula } from './xlsx-formula';
 import { XlsxStyleSheet } from './xlsx-style-sheet';
 import { escapeCellText, escapeXml, XmlHeader } from './xlsx-text';
@@ -40,8 +42,10 @@ export type XlsxExportReport = {
   shapes: number;
   /** Comment threads. */
   comments: number;
-  /** Conditional formatting rules. */
+  /** Conditional formatting rules Excel cannot hold. */
   conditionalFormats: number;
+  /** Links past the 65,530 Excel allows in a sheet. Their text stays. */
+  hyperlinks: number;
   /** Validation rules: checkboxes, dropdowns and comparison rules. */
   dataValidations: number;
   /** Filters. The rows they hide stay hidden. */
@@ -194,6 +198,7 @@ class SheetWriter {
   private hidden: ReadonlyMap<Sref, Sref> = new Map();
   /** Cells of the spilled arrays written so far. */
   private readonly spilled = new Set<Sref>();
+  private readonly links = new SheetHyperlinks();
   private readonly hiddenRows: Set<number>;
   private readonly styles: RowStyleResolver;
   private lastContentColumn = 0;
@@ -266,8 +271,20 @@ class SheetWriter {
     }
   }
 
+  /** The relationships part of the sheet. Read it after `toXml`. */
+  relationshipsXml(): string | undefined {
+    return this.links.relationshipsXml();
+  }
+
   async toXml(selected: boolean): Promise<string> {
     const data = await this.sheetData();
+    const { report, styles } = this.ctx;
+    const rules = conditionalFormatsXml(
+      this.ws.conditionalFormats ?? [],
+      styles,
+    );
+    report.conditionalFormats += rules.leftOut;
+    report.hyperlinks += this.links.leftOut;
     const merges = this.merges
       .map(
         ([from, to]) => `<mergeCell ref="${toSref(from)}:${toSref(to)}"/>`,
@@ -282,6 +299,8 @@ class SheetWriter {
       (merges
         ? `<mergeCells count="${this.merges.length}">${merges}</mergeCells>`
         : '') +
+      rules.xml +
+      this.links.toXml() +
       '</worksheet>'
     );
   }
@@ -467,6 +486,7 @@ class SheetWriter {
     // Neither does the grid show or compute what a merge covers, be it one the
     // file leaves out.
     if (this.hidden.has(sref)) cell = undefined;
+    if (cell) cell = this.links.take(sref, cell);
     // The grid draws one box for a merge, with the anchor's format. Excel
     // draws each cell of it, so each needs that format for the outer borders.
     const style =
@@ -601,6 +621,7 @@ function emptyReport(): XlsxExportReport {
     shapes: 0,
     comments: 0,
     conditionalFormats: 0,
+    hyperlinks: 0,
     dataValidations: 0,
     filters: 0,
     pivotTables: 0,
@@ -622,7 +643,6 @@ function countLeftOut(ws: Worksheet, report: XlsxExportReport): void {
   report.images += size(ws.images);
   report.shapes += size(ws.shapes);
   report.comments += size(ws.comments);
-  report.conditionalFormats += ws.conditionalFormats?.length ?? 0;
   report.dataValidations += ws.dataValidations?.length ?? 0;
   report.filters += ws.filter ? 1 : 0;
   report.pivotTables += ws.pivotTable ? 1 : 0;
@@ -681,6 +701,10 @@ export async function exportXlsxWorkbook(
     countLeftOut(ws, report);
     const writer = new SheetWriter(names[i], ws, ctx);
     zip.file(`xl/${sheetPath(i)}`, await writer.toXml(i === 0));
+    const relationships = writer.relationshipsXml();
+    if (relationships) {
+      zip.file(`xl/worksheets/_rels/sheet${i + 1}.xml.rels`, relationships);
+    }
   }
 
   const parts = [

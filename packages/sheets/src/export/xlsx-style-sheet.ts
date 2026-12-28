@@ -1,6 +1,12 @@
 import type { CellStyle } from '../model/core/types';
 import { resolveCurrencyForLocale, resolveSystemLocale } from '../model/core/locale';
 import { clampDecimals, currencyDecimals } from '../model/worksheet/format';
+import {
+  DefaultCellFontFamily,
+  DefaultCellFontSize,
+  normalizeCellFontFamily,
+  normalizeCellFontSize,
+} from '../model/core/cell-font';
 import { escapeXml, XmlHeader } from './xlsx-text';
 
 /**
@@ -96,7 +102,7 @@ export function numberFormatCode(
 }
 
 /** A stored color as `FFRRGGBB`, or undefined for one Excel cannot hold. */
-function argb(color: string | undefined): string | undefined {
+export function argb(color: string | undefined): string | undefined {
   const hex = /^#?([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(
     color?.trim() ?? '',
   )?.[1];
@@ -119,6 +125,12 @@ function intern(table: Map<string, number>, xml: string): number {
   return id;
 }
 
+/** Excel calls a file with a longer font name damaged. */
+const MaxFontNameLength = 31;
+function cutFontName(name: string): string {
+  return name.slice(0, MaxFontNameLength).replace(/[\ud800-\udbff]$/, '');
+}
+
 const FirstCustomFormat = 164;
 /** The grid aligns to the top unless told otherwise; Excel to the bottom. */
 const DefaultAlignment = '<alignment vertical="top"/>';
@@ -131,6 +143,7 @@ export class XlsxStyleSheet {
   private readonly formats = new Map<string, number>();
   private readonly xfs = new Map<string, number>();
   private readonly ids = new Map<string, number>();
+  private readonly dxfs = new Map<string, number>();
 
   constructor(private readonly locale?: string) {
     intern(this.fills, '<fill><patternFill patternType="none"/></fill>');
@@ -141,10 +154,11 @@ export class XlsxStyleSheet {
 
   /** The `s` attribute of a cell. 0 is the default format. */
   idOf(style: CellStyle, kind: XlsxValueKind, wrap = false): number {
-    const { b, i, u, st, bt, br, bb, bl, tc, bg, al, va, nf, cu, dp } = style;
+    const { b, i, u, st, bt, br, bb, bl, tc, bg, al, va, nf, cu, dp, ff, fs } =
+      style;
     const key = JSON.stringify([
       [b, i, u, st, bt, br, bb, bl, wrap].map(Boolean),
-      [tc, bg, al, va, nf, cu, dp, kind],
+      [tc, bg, al, va, nf, cu, dp, ff, fs, kind],
     ]);
     let id = this.ids.get(key);
     if (id === undefined) {
@@ -154,8 +168,17 @@ export class XlsxStyleSheet {
     return id;
   }
 
+  /** The `dxfId` of a conditional format, given its `<dxf>` element. */
+  dxfIdOf(xml: string): number {
+    return intern(this.dxfs, xml);
+  }
+
   private xf(style: CellStyle, kind: XlsxValueKind, wrap: boolean): string {
     const ink = argb(style.tc);
+    const size = normalizeCellFontSize(style.fs) ?? DefaultCellFontSize;
+    const family = cutFontName(
+      normalizeCellFontFamily(style.ff) ?? DefaultCellFontFamily,
+    );
     const font = intern(
       this.fonts,
       '<font>' +
@@ -163,9 +186,11 @@ export class XlsxStyleSheet {
         (style.i ? '<i/>' : '') +
         (style.st ? '<strike/>' : '') +
         (style.u ? '<u/>' : '') +
-        '<sz val="10"/>' +
+        `<sz val="${size}"/>` +
         (ink ? `<color rgb="${ink}"/>` : '') +
-        '<name val="Arial"/><family val="2"/></font>',
+        `<name val="${escapeXml(family)}"/>` +
+        (family === DefaultCellFontFamily ? '<family val="2"/>' : '') +
+        '</font>',
     );
 
     const paint = argb(style.bg);
@@ -226,6 +251,7 @@ export class XlsxStyleSheet {
       `<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" applyAlignment="1">${DefaultAlignment}</xf></cellStyleXfs>` +
       list('cellXfs', this.xfs) +
       '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>' +
+      (this.dxfs.size > 0 ? list('dxfs', this.dxfs) : '') +
       '</styleSheet>'
     );
   }

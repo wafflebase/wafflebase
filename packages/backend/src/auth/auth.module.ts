@@ -37,8 +37,12 @@ import {
   googleAuthPartiallyConfigured,
   missingGitHubAuthVars,
   missingGoogleAuthVars,
+  oidcAuthConfigured,
+  oidcAuthMisconfigured,
+  oidcAuthProblems,
 } from './oauth-providers';
 import { localLoginEnabled, LocalLoginService } from './local-login.service';
+import { OidcSignInService } from './oidc-signin';
 
 /**
  * Google is registered only where it is configured.
@@ -116,6 +120,7 @@ const githubStrategyProvider = {
     githubStrategyProvider,
     googleStrategyProvider,
     LocalLoginService,
+    OidcSignInService,
   ],
   exports: [AuthService],
 })
@@ -139,6 +144,7 @@ export class AuthModule implements NestModule {
       !githubAuthConfigured() &&
       !googleAuthConfigured() &&
       !appleAuthConfigured() &&
+      !oidcAuthConfigured() &&
       !localLoginEnabled()
     ) {
       new Logger(AuthModule.name).warn(
@@ -152,6 +158,13 @@ export class AuthModule implements NestModule {
         `Google sign-in is disabled: ${missingGoogleAuthVars().join(', ')} ` +
           'not set. Set all of GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and ' +
           'GOOGLE_CALLBACK_URL to enable it.',
+      );
+    }
+    if (oidcAuthMisconfigured()) {
+      new Logger(AuthModule.name).warn(
+        `OIDC sign-in is disabled: ${oidcAuthProblems().join(', ')}. Set ` +
+          'OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET and ' +
+          'OIDC_CALLBACK_URL to enable it.',
       );
     }
     if (appleAuthMisconfigured()) {

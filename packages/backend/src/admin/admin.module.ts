@@ -3,16 +3,18 @@ import { ConfigService } from '@nestjs/config';
 import { ModerationModule } from '../moderation/moderation.module';
 import { TemplateModule } from '../template/template.module';
 import { ADMIN_IDS_ENV, adminIdsFrom, RETIRED_ADMIN_ENVS } from './admin-ids';
+import { AccountSuspensionModule } from '../user/account-suspension.module';
+import { AdminAccountsController } from './admin-accounts.controller';
 import { AdminController } from './admin.controller';
 
 /**
  * The admin allowlist's own surface: the summary the account menu reads,
- * and a boot-time warning for deployments still on the retired variables.
+ * suspending accounts, and a boot-time warning for deployments still on the retired variables.
  * The queues themselves stay with the modules that own them.
  */
 @Module({
-  imports: [TemplateModule, ModerationModule],
-  controllers: [AdminController],
+  imports: [TemplateModule, ModerationModule, AccountSuspensionModule],
+  controllers: [AdminController, AdminAccountsController],
 })
 export class AdminModule implements OnModuleInit {
   private readonly logger = new Logger(AdminModule.name);
