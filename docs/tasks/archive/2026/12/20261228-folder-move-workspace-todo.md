@@ -15,6 +15,6 @@ Design: [workspace-folders.md](../../design/workspace-folders.md#moving-a-folder
 - [x] Browser check, self review (3 rounds)
 - [x] Phone-width Before → After, by keyboard alone
 - [x] `pnpm verify:self` (pre-push)
-- [ ] PR
+- [x] PR (#1395)
 
 Out of scope: `/api/v1` and the CLI (an API key is bound to one workspace).

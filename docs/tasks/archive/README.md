@@ -6,12 +6,13 @@ Completed task records, grouped by year/month.
 - Move completed tasks from root/active into archive: `pnpm tasks:archive`
 - Back to tasks index: [../README.md](../README.md)
 
-Total archived tasks: 825
+Total archived tasks: 826
 
-## 2026/12 (114 tasks)
+## 2026/12 (115 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
+| folder move workspace (2026-12-28) | [20261228-folder-move-workspace-todo.md](./2026/12/20261228-folder-move-workspace-todo.md) | [20261228-folder-move-workspace-lessons.md](./2026/12/20261228-folder-move-workspace-lessons.md) |
 | release v0.7.4 (2026-12-28) | [20261228-release-v0.7.4-todo.md](./2026/12/20261228-release-v0.7.4-todo.md) | [20261228-release-v0.7.4-lessons.md](./2026/12/20261228-release-v0.7.4-lessons.md) |
 | verify queue (2026-12-28) | [20261228-verify-queue-todo.md](./2026/12/20261228-verify-queue-todo.md) | [20261228-verify-queue-lessons.md](./2026/12/20261228-verify-queue-lessons.md) |
 | docx layout fixes (2026-12-27) | [20261227-docx-layout-fixes-todo.md](./2026/12/20261227-docx-layout-fixes-todo.md) | [20261227-docx-layout-fixes-lessons.md](./2026/12/20261227-docx-layout-fixes-lessons.md) |
