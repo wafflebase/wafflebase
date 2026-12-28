@@ -78,7 +78,7 @@ function createSyntaxErrorListener<TSymbol>(
   };
 }
 
-const EMPTY_SENTINEL = 'zEmptyArg__';
+export const EMPTY_SENTINEL = 'zEmptyArg__';
 
 /**
  * `preprocessEmptyArgs` replaces empty argument positions (e.g. `,,` or `(,`
@@ -192,6 +192,15 @@ function countUnclosedLeftParens(formula: string): number {
   }
 
   return openParens;
+}
+
+/**
+ * `parseFormula` returns the parse tree of a formula, or undefined when it has
+ * a syntax error. An empty argument appears as a call of `EMPTY_SENTINEL`.
+ */
+export function parseFormula(formula: string): ParseTree | undefined {
+  const parsed = parseExpression(formula);
+  return parsed && !hasSyntaxErrors(parsed) ? parsed.tree : undefined;
 }
 
 /**

@@ -63,10 +63,11 @@ export function tryParseXml(xml: string): Document | undefined {
 }
 
 // Excel stores column widths in "character" units and row heights in points;
-// convert both to the pixel sizes the worksheet model uses (~7px per char at
-// the default font, plus 5px padding; 96/72 DPI ratio for points).
+// convert both to the pixel sizes the worksheet model uses (7px per char at
+// the default font; 96/72 DPI ratio for points). A stored width already counts
+// the 5px of padding, unlike the one Excel shows (ECMA-376 Part 1, 18.3.1.13).
 export function columnWidthToPixels(width: number): number {
-  return Math.round(width * 7 + 5);
+  return Math.trunc(((256 * width + Math.trunc(128 / 7)) / 256) * 7);
 }
 export function pointsToPixels(points: number): number {
   return Math.round((points * 96) / 72);

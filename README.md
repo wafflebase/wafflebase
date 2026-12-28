@@ -32,7 +32,8 @@ and database tools for handling large datasets.
   controls.
 - **Charts & pivot tables** — Bar, line, area, pie, and scatter charts
   anchored to the grid, plus pivot tables.
-- **File import** — `.xlsx` (including styles), CSV, JSON, and Parquet.
+- **Import & export** — imports `.xlsx` (including styles), CSV, JSON, and
+  Parquet; exports `.xlsx` and CSV.
 - **Undo/Redo & Copy/Paste** — Google Sheets-compatible clipboard handling.
 - **Data Source integration** — Query an external PostgreSQL database from a
   datasource tab, or read Iceberg / Delta tables out of object storage (S3,
@@ -47,7 +48,8 @@ and database tools for handling large datasets.
   and margins.
 - **Block editing** — Paragraph-level operations with alignment and line
   height controls, plus tables, images, headers/footers, and spell check.
-- **Import & export** — DOCX import and export, and PDF export.
+- **Import & export** — DOCX and Hangul (HWPX) import and export, HWP import,
+  and PDF export.
 
 ### Slides
 
@@ -65,7 +67,7 @@ and database tools for handling large datasets.
 ### Notes
 
 - **Markdown editor** — CodeMirror 6 source editor with a live preview,
-  backed by a single Yorkie `Text` CRDT.
+  backed by a single Yorkie `Text` CRDT; imports and exports `.md`.
 
 ### Board
 

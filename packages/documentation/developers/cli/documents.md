@@ -60,20 +60,21 @@ wafflebase docs content <doc-id> --format md --pages 1-3,5 --out summary.md
 
 On a sheet, `docs content` fails with `TYPE_MISMATCH`. Read a sheet with [`sheets cells get`](/developers/cli/sheets#read-and-write-cells).
 
-## Export a doc to PDF or Word
+## Export a doc to PDF, Word, or Hangul
 
 ```bash
 wafflebase docs export <doc-id> proposal.pdf
 wafflebase docs export <doc-id> proposal.pdf --pages 1-3
 wafflebase docs export <doc-id> proposal.docx
+wafflebase docs export <doc-id> proposal.hwpx
 wafflebase docs export <doc-id> - --format pdf > proposal.pdf
 ```
 
-The format comes from the file extension, `.pdf` or `.docx`. To write to standard output, pass `-` and `--format pdf` or `--format docx`.
+The format comes from the file extension, `.pdf`, `.docx`, or `.hwpx`. To write to standard output, pass `-` and `--format pdf`, `--format docx`, or `--format hwpx`.
 
 | Flag | Description | Default |
 |---|---|---|
-| `--pages <range>` | Pages to export. PDF only; a `.docx` export ignores it with a warning. | all pages |
+| `--pages <range>` | Pages to export. PDF only; a `.docx` or `.hwpx` export ignores it with a warning. | all pages |
 | `--include-header-footer` | Include headers and footers. Always on; the flag can't turn them off. | on |
 | `--force` | Overwrite an existing file | off |
 

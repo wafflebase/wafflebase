@@ -92,7 +92,7 @@ wafflebase
 │   ├── move <doc-id> [folder-id]          Omit the folder for the root
 │   ├── delete <doc-id>
 │   ├── content <doc-id>                   --format json|md|text + --pages
-│   ├── export <doc-id> <file>             --format pdf|docx + --pages (PDF)
+│   ├── export <doc-id> <file>             --format pdf|docx|hwpx + --pages (PDF)
 │   ├── import <file>                      --replace <id> --yes for in-place
 │   └── set-content <doc-id>               --data <json> | stdin (destructive)
 │
@@ -171,7 +171,7 @@ progress notices only — the result body and the JSON error envelope are
 always emitted), `--verbose`,
 `--dry-run`. The `--format` flag also doubles as the per-content shape
 on `docs content` (`json|md|text`) and the export type override on
-`docs export` (`pdf|docx`).
+`docs export` (`pdf|docx|hwpx`).
 
 ## Examples
 
@@ -242,7 +242,7 @@ wafflebase schema cell.get          # → sheets.cells.get
 - **Text results** (json/md/text): stdout by default; `--out <file>` to
   redirect; `-` writes to stdout explicitly. `--force` is required to
   overwrite an existing `--out` target.
-- **Binary results** (pdf/docx): positional `<file>`; `-` writes to stdout.
+- **Binary results** (pdf/docx/hwpx): positional `<file>`; `-` writes to stdout.
   `--force` is required to overwrite an existing target.
 - **Errors**: a single JSON line on stderr —
   `{"error":{"code":"…","message":"…","command":"docs.content"}}`. `command`

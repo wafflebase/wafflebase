@@ -1,4 +1,4 @@
-import { Client, Document } from "@yorkie-js/sdk";
+import { Client, Document, Text } from "@yorkie-js/sdk";
 import { fetchYorkieToken } from "@/api/auth";
 import { initialSpreadsheetDocument } from "@wafflebase/sheets";
 import type { SpreadsheetDocument } from "@wafflebase/sheets";
@@ -14,6 +14,7 @@ import { SYNTHETIC_SLIDE_ID } from "@wafflebase/board";
 import { initialDocsRoot, type YorkieDocsRoot } from "@/types/docs-document";
 import type { YorkieSlidesRoot } from "@/types/slides-document";
 import { initialBoardRoot, type YorkieBoardRoot } from "@/types/board-document";
+import type { YorkieNotesRoot } from "@/types/notes-document";
 import { YorkieDocStore } from "@/app/docs/yorkie-doc-store";
 import { writeImportedComments } from "@/app/slides/comments/slides-comment-store";
 import { ensureSlidesRoot } from "@/app/slides/yorkie-slides-store";
@@ -28,13 +29,14 @@ export type ImportedContent =
   | { type: "sheet"; document: SpreadsheetDocument }
   | { type: "doc"; document: DocsDocument }
   | { type: "slides"; document: SlidesDocument; comments?: SlideCommentThread[] }
-  | { type: "board"; elements: ElementInit[] };
+  | { type: "board"; elements: ElementInit[] }
+  | { type: "note"; markdown: string };
 
 /**
  * The docKey Yorkie attaches to for each editable document type. Mirrors the
  * inline template literals the editor `DocumentProvider`s use
  * (`document-detail.tsx`, `docs-detail.tsx`, `slides-detail.tsx`,
- * `board-detail.tsx`).
+ * `board-detail.tsx`, `notes-detail.tsx`).
  */
 function buildDocKey(type: ImportedContent["type"], docId: string): string {
   switch (type) {
@@ -46,6 +48,8 @@ function buildDocKey(type: ImportedContent["type"], docId: string): string {
       return `sheet-${docId}`;
     case "board":
       return `board-${docId}`;
+    case "note":
+      return `note-${docId}`;
   }
 }
 
@@ -181,12 +185,15 @@ export function applyBoardElements(
 /**
  * What the apply had to give up on, for callers that report it.
  *
- * Only the board branch can currently drop anything; every other type is
- * a whole-root overwrite that either lands or throws. The queue-driven
- * callers ignore this — the Miro dialog folds it into its summary.
+ * The board branch can drop connectors, which the Miro dialog folds into its
+ * summary. The note branch can find text it must not overwrite, which the
+ * upload queue warns about. Every other type is a whole-root overwrite that
+ * either lands or throws.
  */
 export interface ImportApplyResult {
   droppedConnectors: number;
+  /** The note already had other text, so the file was not written to it. */
+  keptExisting?: boolean;
 }
 
 export async function applyImportedContent(
@@ -247,6 +254,23 @@ export async function applyImportedContent(
         // The store subscribes to the doc in its constructor — release it
         // before detaching.
         store.dispose();
+      }
+      await client.detach(doc);
+    } else if (content.type === "note") {
+      const doc = new Document<YorkieNotesRoot>(docKey);
+      // Not `initialNotesRoot()`: its `Text` comes from `@yorkie-js/react`,
+      // and a CRDT value has to be built by the SDK copy that owns the
+      // document (see `types/notes-document.ts`).
+      await client.attach(doc, { initialRoot: { content: new Text() } });
+      // Only an empty note is filled. Text in it came from an earlier attempt,
+      // which may have been edited since: the note is in the list by then.
+      const existing = doc.getRoot().content.toString();
+      if (existing === "") {
+        doc.update((r) => {
+          r.content.edit(0, 0, content.markdown);
+        });
+      } else if (existing !== content.markdown) {
+        result = { ...result, keptExisting: true };
       }
       await client.detach(doc);
     } else {

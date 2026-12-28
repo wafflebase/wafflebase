@@ -145,4 +145,15 @@ describe("upload queue lazy default deps", () => {
       document: { slides: [] },
     });
   });
+
+  it("writes a markdown file through the lazily loaded writer", async () => {
+    const [item] = q.enqueue([new File(["# Hi"], "Plan.md")], "ws1");
+    startWithDefaultImporters();
+    await settle(item.id);
+
+    expect(mods.applyImportedContent).toHaveBeenCalledWith("doc-note", {
+      type: "note",
+      markdown: "# Hi",
+    });
+  });
 });

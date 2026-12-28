@@ -54,7 +54,7 @@ metadata rows — designed in a later phase (P3).
   the `packages/docs` canvas rich-text engine.
 - **Phase-1 feature parity extras** — image upload, PDF/HTML/MD export,
   revision history, and vim mode are deferred to P2 (see Later Phases; image
-  upload and vim mode have since shipped there).
+  upload, vim mode and Markdown export have since shipped there).
 - **The actual CodePair data migration** — designed and executed in P3 (see
   Later Phases).
 - **Folder / tree organization** — notes join the existing flat
@@ -477,8 +477,8 @@ finger at all.
 
 Port, in priority order, from CodePair: image upload (shipped, below), vim mode
 (shipped — the `NoteKeymap` compartment in `view/editor.ts`), export
-(PDF/HTML/Markdown via `markdown-it`), and a revision history panel. Each is
-additive and route-local.
+(Markdown shipped, below; PDF/HTML via `markdown-it`), and a revision history
+panel. Each is additive and route-local.
 
 #### Image upload — shipped
 
@@ -585,6 +585,23 @@ endpoint, adding a `note` arm that reads/writes the `Text` via
 tree readers/writers). The v1 `POST /documents` create path also learned to
 accept `type: 'note'` (it previously downgraded unknown types to `sheet`).
 See [cli.md](../cli.md).
+
+**Web app (shipped).** The same thin pipeline, client-side:
+
+- **Import.** An uploaded `.md` / `.markdown` becomes a note
+  (`documents/upload-kind.ts` → the queue's `note` branch →
+  `applyImportedContent`). `note-import.ts` requires UTF-8, drops a BOM, and
+  turns CRLF/CR into LF: CodeMirror counts a CRLF as one character, so a CR
+  left in the shared `Text` would shift every later edit. A file that
+  is not UTF-8 or is over 4 MB stays a stored `file`, with a note saying so,
+  as long as it is within the general upload limit. A retry fills only an
+  empty note: text already in it may have been edited since.
+  The cap follows Yorkie's: two bytes per UTF-16 unit under a 10 MiB document
+  limit, so a file at the cap still leaves room to edit.
+- **Export.** `notes-export-button.tsx` downloads `editor.getText()` as `.md`,
+  UTF-8 without a BOM. The text is read on the click, so the header does not
+  subscribe to it. Withheld during a revision preview. The share-link page has
+  no Export menu.
 
 #### Undo/redo — Yorkie-native (`doc.history`) — shipped (issue #604)
 

@@ -12,6 +12,13 @@ export const notesMessages = defineMessages({
     imageUploadFailed: "Image upload failed",
     imageUploadFailedWithDetail: (detail: string) =>
       `Image upload failed: ${detail}`,
+    export: {
+      fallbackTitle: "note",
+      exported: (title: string) => `Exported "${title}"`,
+      failed: (title: string) => `Couldn't export "${title}". Try again.`,
+      export: "Export",
+      exportNote: "Export note",
+    },
     toolbar: {
       label: "Note toolbar",
       withShortcut: (label: string, shortcut: string) =>
@@ -80,6 +87,14 @@ export const notesMessages = defineMessages({
     imageUploadFailed: "이미지를 업로드하지 못했습니다",
     imageUploadFailedWithDetail: (detail: string) =>
       `이미지를 업로드하지 못했습니다: ${detail}`,
+    export: {
+      fallbackTitle: "노트",
+      exported: (title: string) => `‘${title}’을(를) 내보냈습니다`,
+      failed: (title: string) =>
+        `‘${title}’을(를) 내보내지 못했습니다. 다시 시도하세요.`,
+      export: "내보내기",
+      exportNote: "노트 내보내기",
+    },
     toolbar: {
       label: "노트 도구 모음",
       withShortcut: (label: string, shortcut: string) =>

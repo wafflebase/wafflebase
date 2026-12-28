@@ -15,30 +15,29 @@ Importing always creates a new document; it never changes an open one. To import
 
 | Editor | Import | Export in the app |
 |---|---|---|
-| [Sheets](/sheets/) | Excel (`.xlsx`), CSV (`.csv`), TSV (`.tsv`), JSON (`.json`, `.jsonl`, `.ndjson`), Parquet (`.parquet`) | None. Use the [CLI](/developers/cli/sheets) for CSV or JSON. |
-| [Docs](/docs-editor/) | Word (`.docx`), Hangul (`.hwp`, `.hwpx`) | Word (`.docx`), PDF (`.pdf`), Markdown (`.md`), plain text (`.txt`) |
+| [Sheets](/sheets/) | Excel (`.xlsx`), CSV (`.csv`), TSV (`.tsv`), JSON (`.json`, `.jsonl`, `.ndjson`), Parquet (`.parquet`) | Excel (`.xlsx`), CSV (`.csv`) |
+| [Docs](/docs-editor/) | Word (`.docx`), Hangul (`.hwp`, `.hwpx`) | Word (`.docx`), Hangul (`.hwpx`), PDF (`.pdf`), Markdown (`.md`), plain text (`.txt`) |
 | [Slides](/slides/) | PowerPoint (`.pptx`) | PowerPoint (`.pptx`), PDF (`.pdf`) |
-| [Notes](/notes/) | None. Use the [CLI](/developers/cli/documents#notes) for Markdown. | None. Use the [CLI](/developers/cli/documents#notes) for Markdown. |
+| [Notes](/notes/) | Markdown (`.md`, `.markdown`) | Markdown (`.md`) |
 | [Board](/board/) | A Miro board, with **New > Import from Miro…** | PNG, PDF (whole board or selection) |
 | [Forms](/forms/) | None | None. Responses are rows in the form's [response sheet](/forms/review-responses). |
 | [PDF](/files/pdfs) | `.pdf`, stored as-is | Download the original |
 | [Image](/files/images) | `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, stored as-is | Download the original |
 | Other files | Any other extension, stored as-is | Download the original |
 
-A Markdown (`.md`) upload is stored as a file. It does not become a note.
-
 ## Where to export
 
 | Document | How to export |
 |---|---|
-| Doc | Click the download icon (**Export**) in the header, then choose a format. |
+| Sheet | Click the download icon (**Export**) in the header, then choose a format. Excel exports every tab; CSV exports the tab you have open. |
+| Doc or note | Click the download icon (**Export**) in the header, then choose a format. |
 | Presentation | Click the download icon (**Export**) in the header, then choose a format. It is unavailable while the deck has no slides. |
 | Board | Click the download icon (**Download**) in the top-right corner of the canvas. |
 | PDF, image, or other file | Click the download icon in the header (**Download PDF**, **Download image**, or **Download file**). |
 
-On a phone, a doc or presentation lists its formats under **Export** in the ⋮ menu (**More**) in the header. The board's **Download** button stays on the canvas.
+On a phone, a sheet, doc, note, or presentation lists its formats under **Export** in the ⋮ menu (**More**) in the header. The board's **Download** button stays on the canvas.
 
-Docs and presentations export from the editor in your workspace, not from a share link. Anyone who can open a board, including a viewer, can download it.
+Sheets, docs, notes, and presentations export from the editor in your workspace, not from a share link. Anyone who can open a board, including a viewer, can download it.
 
 ## Limits
 
@@ -50,8 +49,11 @@ Docs and presentations export from the editor in your workspace, not from a shar
 | CSV or TSV import | 40,000 cells, plus an overall size limit |
 | Parquet import | 40,000 cells |
 | Excel or JSON import | No cell limit |
+| Markdown import | 4 MB, UTF-8 text |
 
 A CSV or TSV file over its limit is cut short rather than rejected. The sheet keeps the rows that fit, and the upload shows `Only the first N rows were imported.` If even the first row is too large, the upload fails with a message such as `This file has too many columns to import`.
+
+A Markdown file that is larger, or in another encoding, is kept as a stored file instead of a note.
 
 A Parquet file over 40,000 cells is rejected before anything is imported.
 
@@ -63,6 +65,7 @@ A Parquet file over 40,000 cells is rejected before anything is imported.
 | `.csv`, `.tsv` | The values, in one tab named after the file. A `.csv` can use a comma, semicolon, tab, or pipe between values; the separator is detected for you. |
 | `.json`, `.jsonl`, `.ndjson` | One row per object, with the keys as a bold header row. A file can hold one object, an array of objects, or one object per line. |
 | `.parquet` | The rows, in one tab, with the column names as a bold header row |
+| `.md`, `.markdown` | The text exactly as written, in a note named after the file. Windows line endings are converted. |
 | `.docx` | Paragraphs, headings, lists, tables, images, links, inline formatting, formatting from styles, headers and footers, and page size and margins |
 | `.hwp`, `.hwpx` | Paragraphs, headings, text formatting (font, size, bold, italic, underline, strikethrough, color, highlight, superscript, subscript, letter spacing), alignment, indents, line and paragraph spacing, tables (merged cells, column widths, borders, cell fills), inline images, headers and footers, page breaks, and page size and margins. See [Hangul documents](#hangul-documents). |
 | `.pptx` | Slides, text boxes, shapes, images, tables, charts, SmartArt, groups, theme colors, transitions, and animations |
@@ -104,15 +107,27 @@ Password-protected files can't be imported. The upload fails with `Password-prot
 
 | Export | Kept |
 |---|---|
+| Excel (`.xlsx`) | Every sheet tab, with values, formulas and their results, cell formatting, number formats, merged cells, column widths, row heights, hidden rows and columns, and frozen panes |
+| CSV (`.csv`) | The open tab as a plain grid, with values as they look on screen, hidden rows included |
 | Word (`.docx`) | The full document, including tables, headers, and footers |
 | Doc PDF (`.pdf`) | Paginated pages that match the page layout on screen |
-| Markdown (`.md`) | Headings, lists, tables, links, images, bold, italic, and strikethrough |
+| Hangul (`.hwpx`) | Paragraphs, headings, text formatting, lists, tables, images, page size and margins, headers, and footers. See [Export to Hangul](#export-to-hangul). |
+| Doc as Markdown (`.md`) | Headings, lists, tables, links, images, bold, italic, and strikethrough |
 | Plain text (`.txt`) | Text only, one paragraph per line, with table cells separated by tabs and images shown as `[image]` |
 | PowerPoint (`.pptx`) | An editable deck with slides, sections, shapes, text, images, tables, comments, and the theme |
+| Note as Markdown (`.md`) | The note's text exactly as written |
 | Slides PDF (`.pdf`) | One slide per page |
 | Board PNG or PDF | The whole board, or only the selected items |
 
-Markdown export drops alignment, indents, line spacing, color, font and size, underline, superscript and subscript, merged and nested table cells, and headers and footers. A link that is not an ordinary web address is dropped, and its text stays. An image that is neither a web address nor embedded image data becomes the text `[image]`.
+Excel export leaves out charts, images, shapes, comments, conditional formatting, validation rules, filters, and tabs connected to a database or lakehouse. Rows a filter hides stay hidden. A pivot table, and a formula Excel doesn't have, are saved as the values they show. A message after the export lists what was left out.
+
+A text value in a CSV that starts with `=`, `+`, `-`, or `@` gets a `'` in front, so a spreadsheet app opening the file can't run it as a formula.
+
+Exporting a doc to Markdown drops alignment, indents, line spacing, color, font and size, underline, superscript and subscript, merged and nested table cells, and headers and footers. A link that is not an ordinary web address is dropped, and its text stays. An image that is neither a web address nor embedded image data becomes the text `[image]`.
+
+### Export to Hangul
+
+A `.hwpx` export follows the published OWPML format. If something in the doc can't be written, a message after the export says what. To keep the original of an imported Hangul document, keep the file you uploaded: parts that import simplified stay simplified in the export.
 
 ## Fidelity notes
 
@@ -124,5 +139,5 @@ Markdown export drops alignment, indents, line spacing, color, font and size, un
 
 - [Upload files](/files/upload) to import a file.
 - [Board export and import](/board/export-and-import) to download a board or bring one in from Miro.
-- [Documents and notes on the CLI](/developers/cli/documents#notes) to import and export notes as Markdown.
-- [Sheets on the CLI](/developers/cli/sheets) to export a tab as CSV or JSON.
+- [Documents and notes on the CLI](/developers/cli/documents#notes) to import and export notes from a script.
+- [Sheets on the CLI](/developers/cli/sheets) to export cells as CSV or JSON from a script.

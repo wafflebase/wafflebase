@@ -30,7 +30,7 @@ examples, and safety notes.
 | [docs-manage.md](docs-manage.md) | write / destructive | Create, list, get, rename, delete documents (both types) |
 | [docs-read-content.md](docs-read-content.md) | read-only | Read word-processor docs as JSON, Markdown, or plain text |
 | [docs-export-pdf.md](docs-export-pdf.md) | read-only | Export a doc to PDF (with `--pages` subset) |
-| [docs-export-docx.md](docs-export-docx.md) | read-only | Export a doc to .docx (full document only) |
+| [docs-export-docx.md](docs-export-docx.md) | read-only | Export a doc to .docx or .hwpx (full document only) |
 | [docs-import-docx.md](docs-import-docx.md) | write / destructive | Import a .docx, .hwp or .hwpx as a new or replacement doc |
 
 ## Slides Skills

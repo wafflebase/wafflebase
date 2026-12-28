@@ -73,7 +73,7 @@ better answer than a whole replace.
 
 ```bash
 wafflebase docs export <id> out.pdf [--pages 1-3]
-wafflebase docs export <id> out.docx
+wafflebase docs export <id> out.docx   # or out.hwpx (Hangul)
 wafflebase notes export <id> note.md
 ```
 

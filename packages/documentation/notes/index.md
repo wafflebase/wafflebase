@@ -63,4 +63,5 @@ Split view needs a window at least 768 pixels wide. From 640 to 767 pixels, the 
 
 - [Write and format](/notes/write-and-format) to learn the toolbar.
 - [Share a document](/collaborate/share) to give teammates edit or view access.
-- [CLI: documents and notes](/developers/cli/documents#notes) to import or export a note as a `.md` file.
+- [Import and export](/files/import-export): upload a `.md` file to make a note, or download one from the **Export** (download icon) menu in the header.
+- [CLI: documents and notes](/developers/cli/documents#notes) to do the same from a script.

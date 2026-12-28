@@ -33,8 +33,9 @@ validator (Microsoft 365 schema).
   they imported transparent with black text. The same gap exists for
   PowerPoint's `p:style`.
 - Export via the slides serializers (prefix rewrite, `nvPr` dropped,
-  px→EMU 9525) validated with 0 schema errors, so a future XLSX exporter can
-  reuse them. There is no XLSX exporter yet; export is out of scope here.
+  px→EMU 9525) validated with 0 schema errors, so the XLSX exporter can
+  reuse them. It does not write shapes yet; it reports them as left out
+  ([xlsx-export.md](xlsx-export.md)).
 
 ## Design
 

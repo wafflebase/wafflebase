@@ -18,13 +18,13 @@ export const homeSectionsMessages = defineMessages({
           verb: "Model",
           editor: "Sheets",
           description:
-            "440+ Google Sheets-compatible functions, charts and pivot tables, and a SQL tab that reads straight from PostgreSQL. Opens XLSX, CSV, JSON and Parquet.",
+            "440+ Google Sheets-compatible functions, charts and pivot tables, and a SQL tab that reads straight from PostgreSQL. Opens XLSX, CSV, JSON and Parquet, and exports XLSX or CSV.",
         },
         write: {
           verb: "Write",
           editor: "Docs",
           description:
-            "Paginated documents with tables, headers and footers, inline comments and @mentions. Opens DOCX and Hangul (HWP, HWPX), and exports DOCX or PDF.",
+            "Paginated documents with tables, headers and footers, inline comments and @mentions. Opens DOCX and Hangul (HWP, HWPX), and exports DOCX, HWPX or PDF.",
         },
         present: {
           verb: "Present",
@@ -235,13 +235,13 @@ export const homeSectionsMessages = defineMessages({
           verb: "계산",
           editor: "스프레드시트",
           description:
-            "Google Sheets와 호환되는 440개 이상의 함수, 차트와 피벗 테이블, PostgreSQL에서 바로 읽어 오는 SQL 탭. XLSX, CSV, JSON, Parquet을 엽니다.",
+            "Google Sheets와 호환되는 440개 이상의 함수, 차트와 피벗 테이블, PostgreSQL에서 바로 읽어 오는 SQL 탭. XLSX, CSV, JSON, Parquet을 열고, XLSX나 CSV로 내보냅니다.",
         },
         write: {
           verb: "작성",
           editor: "문서",
           description:
-            "표, 머리글과 바닥글, 인라인 댓글과 @멘션을 지원하는 페이지 단위 문서. DOCX와 한글(HWP, HWPX) 파일을 열고, DOCX나 PDF로 내보냅니다.",
+            "표, 머리글과 바닥글, 인라인 댓글과 @멘션을 지원하는 페이지 단위 문서. DOCX와 한글(HWP, HWPX) 파일을 열고, DOCX, HWPX, PDF로 내보냅니다.",
         },
         present: {
           verb: "발표",

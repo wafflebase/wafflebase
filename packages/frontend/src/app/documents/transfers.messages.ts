@@ -15,6 +15,7 @@ export const transfersMessages = defineMessages({
       /** Titles of documents an import creates (persisted). */
       importedDocument: "Imported Document",
       importedPresentation: "Imported Presentation",
+      importedNote: "Imported Note",
       untitledPdf: "Untitled PDF",
       untitledImage: "Untitled Image",
       untitledFile: "Untitled File",
@@ -22,6 +23,8 @@ export const transfersMessages = defineMessages({
       hwpInvalid: "This file isn't a readable Hangul (.hwp/.hwpx) document. It may be damaged.",
       hwpLimit: "This Hangul document is too large or complex to import. Split it into smaller files in Hangul, then upload them.",
       hwpUnsupported: "This Hangul file version isn't supported. Save it as .hwpx in Hangul, then upload again.",
+      noteKeptAsFile: "Saved as a file. Only UTF-8 Markdown up to 4 MB opens as a note.",
+      noteKeptExisting: "This note already has other text, so the file wasn't added. To import it, upload the file again.",
     },
     download: {
       failed: "Couldn't download this file. Check your connection and retry.",
@@ -75,6 +78,7 @@ export const transfersMessages = defineMessages({
         `지원하지 않는 형식의 이미지 ${n}개 건너뜀`,
       importedDocument: "가져온 문서",
       importedPresentation: "가져온 프레젠테이션",
+      importedNote: "가져온 노트",
       untitledPdf: "제목 없는 PDF",
       untitledImage: "제목 없는 이미지",
       untitledFile: "제목 없는 파일",
@@ -82,6 +86,8 @@ export const transfersMessages = defineMessages({
       hwpInvalid: "읽을 수 있는 한글(.hwp/.hwpx) 문서가 아닙니다. 파일이 손상되었을 수 있습니다.",
       hwpLimit: "한글 문서가 너무 크거나 복잡해서 가져올 수 없습니다. 한글에서 여러 파일로 나눈 뒤 올려 주세요.",
       hwpUnsupported: "지원하지 않는 한글 파일 버전입니다. 한글에서 .hwpx로 저장한 뒤 다시 올려 주세요.",
+      noteKeptAsFile: "파일로 저장했습니다. 4MB 이하의 UTF-8 Markdown만 노트로 열 수 있습니다.",
+      noteKeptExisting: "노트에 이미 다른 내용이 있어 파일을 넣지 않았습니다. 가져오려면 파일을 다시 올려 주세요.",
     },
     download: {
       failed:

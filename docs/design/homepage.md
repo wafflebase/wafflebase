@@ -308,8 +308,8 @@ tables, since they read the same in every language.
 | Sketch | Notes and boards | Miro | `/docs/board/` |
 
 Each description carries the format support the old InteropSection showed
-(Sheets opens XLSX, CSV, JSON and Parquet; Docs opens DOCX and exports DOCX
-or PDF; Slides opens PPTX and exports PPTX or PDF; boards import Miro).
+(Sheets opens XLSX, CSV, JSON and Parquet and exports XLSX or CSV; Docs opens
+DOCX and exports DOCX, HWPX or PDF; Slides opens PPTX and exports PPTX or PDF; boards import Miro).
 Under the ledger, "Start any of them from a template →" links `/templates`.
 
 #### ChatSection
@@ -566,7 +566,7 @@ product labels, so a 393px phone never scrolls sideways.
   each page lists those pages as its sources.
 - Each page names where the other product is stronger: the "Pick {name}
   if" panel is written as honestly as ours, including Wafflebase's own gaps
-  (pre-1.0, no offline editing, no XLSX export), and Wafflebase's own "no"
+  (pre-1.0, no offline editing, no charts in XLSX export), and Wafflebase's own "no"
   and "partial" verdicts stay in the table.
 - Competitor names come only from `pages.ts`; no string in the messages is
   a bare brand name, and no third-party logos ship.

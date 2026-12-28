@@ -1,4 +1,5 @@
 import JSZip from 'jszip';
+import { stripXlsxFunctionPrefixes } from '../formula/xlsx-function-names';
 import { parseRef, toSref } from '../model/core/coordinates';
 import {
   mergeBudgetAdmits,
@@ -257,7 +258,8 @@ function parseCell(cell: Element, sharedStrings: string[]): Cell | undefined {
   const parsed: Cell = {};
 
   if (formulaText) {
-    parsed.f = formulaText.startsWith('=') ? formulaText : `=${formulaText}`;
+    const formula = stripXlsxFunctionPrefixes(formulaText);
+    parsed.f = formula.startsWith('=') ? formula : `=${formula}`;
   }
   if (value) {
     parsed.v = value;

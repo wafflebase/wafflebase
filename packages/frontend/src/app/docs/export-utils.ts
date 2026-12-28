@@ -109,7 +109,16 @@ export function updateExportToast(
  */
 export function safeFilename(
   title: string,
-  ext: "docx" | "pdf" | "pptx" | "md" | "txt" | "png",
+  ext:
+    | "docx"
+    | "hwpx"
+    | "pdf"
+    | "pptx"
+    | "xlsx"
+    | "csv"
+    | "md"
+    | "txt"
+    | "png",
 ): string {
   // Strip filesystem-unsafe characters; if nothing usable is left,
   // fall back to "document" so we don't return a hidden file like ".pdf".

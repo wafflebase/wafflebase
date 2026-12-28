@@ -91,8 +91,8 @@ model extension remain open.
   pipeline; deferred to a later phase (see Rollout Phase 4).
 - **Comments import** — deferred; the `comments` model exists but the anchor /
   author mapping is a separate effort.
-- **Round-trip export** of styles back to `.xlsx` — export is a separate
-  roadmap item.
+- **Export** of styles back to `.xlsx` — see
+  [xlsx-export.md](xlsx-export.md).
 - Theme-color resolution beyond a basic indexed/theme→RGB fallback.
 
 ## Proposal Details
@@ -149,7 +149,8 @@ table's used range, so this compaction is what keeps the Yorkie doc small.
 Lifting whole-column/row uniform styles into `colStyles` / `rowStyles` is a
 further optimization not yet applied.
 
-Column widths → `colWidths` (convert Excel character-width units to px), row
+Column widths → `colWidths` (Excel character-width units × 7px; the stored
+width already includes the 5px padding), row
 heights → `rowHeights` (points→px), `hidden="1"` → `hiddenColumns` /
 `hiddenRows`.
 

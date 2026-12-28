@@ -28,6 +28,11 @@ vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
 vi.mock("@/components/app-sidebar", () => ({ AppSidebar: () => null }));
 vi.mock("@/components/share-dialog", () => ({ ShareDialog: () => null }));
 vi.mock("@/components/user-presence", () => ({ UserPresence: () => null }));
+vi.mock("@/app/spreadsheet/sheet-export-button", () => ({
+  SheetExportButton: ({ activeTabId }: { activeTabId: string | null }) => (
+    <div data-testid="export-button" data-tab={activeTabId ?? ""} />
+  ),
+}));
 vi.mock("@/api/lakehouse", () => ({
   fetchWorkspaceLakehouseSources: vi.fn(async () => []),
 }));
@@ -85,6 +90,34 @@ describeEditorChatPanel("sheet", {
   element: () => <DocumentDetail />,
   other: { label: "comments", testId: "comments-panel" },
   preview: true,
+});
+
+describe("sheet export", () => {
+  it("is in the export slot, and withheld during a revision preview", async () => {
+    renderEditor({
+      route: "/s/:id",
+      url: "/s/sheet-1",
+      element: <DocumentDetail />,
+    });
+    const button = await screen.findByTestId("export-button");
+    expect(screen.getByTestId("slot-export")).toContainElement(button);
+    await waitFor(() =>
+      expect(screen.getByTestId("export-button")).toHaveAttribute(
+        "data-tab",
+        "tab-1",
+      ),
+    );
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Show version history" }),
+    );
+    await userEvent.click(await screen.findByText("Preview revision"));
+    await screen.findByTestId("revision-preview");
+    expect(screen.queryByTestId("export-button")).toBeNull();
+
+    await userEvent.click(screen.getByText("Close preview"));
+    await screen.findByTestId("export-button");
+  });
 });
 
 const at = (anchor: Parameters<typeof encodeAnchor>[0]) =>

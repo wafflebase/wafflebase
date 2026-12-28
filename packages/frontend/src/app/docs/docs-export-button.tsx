@@ -24,10 +24,15 @@ import {
 import type { Document as DocsDocument } from "@wafflebase/docs";
 import type { EditorAPI } from "./docs-view";
 import { exportDocxAndDownload } from "./docx-actions";
+import type { exportHwpxAndDownload as ExportHwpxAndDownload } from "./hwpx-actions";
 import { exportPdfAndDownload } from "./pdf-actions";
 import { exportMarkdownAndDownload, exportTextAndDownload } from "./text-actions";
 import { updateExportToast } from "./export-utils";
 import { docsMessages } from "./messages";
+
+/** Hangul's writer is a chunk of its own that few sessions need. */
+const exportHwpx: typeof ExportHwpxAndDownload = async (...args) =>
+  (await import("./hwpx-actions")).exportHwpxAndDownload(...args);
 
 interface DocsExportButtonProps {
   editor: EditorAPI | null;
@@ -36,7 +41,7 @@ interface DocsExportButtonProps {
 
 /**
  * Header "Export" menu for the docs editor — icon-only to save space,
- * mirroring the slides header. Offers DOCX, PDF, Markdown and plain text,
+ * mirroring the slides header. Offers DOCX, HWPX, PDF, Markdown and plain text,
  * reading the live document straight off the editor's store.
  *
  * The two text formats reuse the serializers the CLI already prints from
@@ -50,13 +55,14 @@ export function DocsExportButton({ editor, title }: DocsExportButtonProps) {
   const inMenu = placement === "menu";
   const labelId = useId();
 
+  // Resolves to what the file is missing, when there is something to say.
   type ExportAction = (
     doc: DocsDocument,
     title: string,
     onProgress?: (d: number, t: number, p: string) => void,
-  ) => Promise<void>;
+  ) => Promise<string | void>;
 
-  type ExportKind = "docx" | "pdf" | "markdown" | "text";
+  type ExportKind = "docx" | "hwpx" | "pdf" | "markdown" | "text";
 
   const runExport = async (kind: ExportKind, fn: ExportAction) => {
     if (!editor || exporting) return;
@@ -65,11 +71,12 @@ export function DocsExportButton({ editor, title }: DocsExportButtonProps) {
     const t = title || msg.fallbackTitle;
     let toastId: string | number | undefined;
     try {
-      await fn(editor.getStore().getDocument(), t, (done, total, phase) => {
+      const notice = await fn(editor.getStore().getDocument(), t, (done, total, phase) => {
         toastId = updateExportToast(toastId, t, done, total, phase);
       });
       const message = msg.exported(t);
-      if (toastId !== undefined) toast.success(message, { id: toastId });
+      if (notice) toast.warning(message, { id: toastId, description: notice });
+      else if (toastId !== undefined) toast.success(message, { id: toastId });
       else toast.success(message);
     } catch (err) {
       console.error(`${kind.toUpperCase()} export failed`, err);
@@ -97,6 +104,15 @@ export function DocsExportButton({ editor, title }: DocsExportButtonProps) {
       >
         <IconFileDownload size={16} />
         Word (.docx)
+      </DropdownMenuItem>
+      <DropdownMenuItem
+        className="cursor-pointer"
+        inset={inMenu}
+        disabled={unavailable}
+        onSelect={() => runExport("hwpx", exportHwpx)}
+      >
+        <IconFileDownload size={16} />
+        {m.hangul}
       </DropdownMenuItem>
       <DropdownMenuItem
         className="cursor-pointer"

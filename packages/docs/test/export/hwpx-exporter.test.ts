@@ -1,0 +1,645 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import JSZip from 'jszip';
+import { setLocale } from '@wafflebase/core/i18n';
+import { HwpxExporter } from '../../src/export/hwpx/index.js';
+import { HwpImporter } from '../../src/import/hwp/index.js';
+import { regionKeyAt } from '../../src/model/page-regions.js';
+import { blockTextIndents } from '../../src/model/list-geometry.js';
+import type { Block, BlockStyle, Document, ImageData, Inline, InlineStyle, TableCell } from '../../src/model/types.js';
+
+// jsdom's Blob shim lacks arrayBuffer(); polyfill via FileReader.
+if (typeof Blob.prototype.arrayBuffer !== 'function') {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (Blob.prototype as any).arrayBuffer = function arrayBuffer(this: Blob): Promise<ArrayBuffer> {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as ArrayBuffer);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsArrayBuffer(this);
+    });
+  };
+}
+
+let ids = 0;
+const STYLE: BlockStyle = { alignment: 'left', lineHeight: 1.5, marginTop: 0, marginBottom: 8, textIndent: 0, marginLeft: 0 };
+const run = (text: string, style: InlineStyle = {}): Inline => ({ text, style });
+const block = (extra: Partial<Block>, style: Partial<BlockStyle> = {}): Block =>
+  ({ id: `b${ids++}`, type: 'paragraph', inlines: [run('')], ...extra, style: { ...STYLE, ...style } });
+const para = (text: string, style: InlineStyle = {}, blockStyle: Partial<BlockStyle> = {}): Block =>
+  block({ inlines: [run(text, style)] }, blockStyle);
+const item = (text: string, listKind: 'ordered' | 'unordered', listLevel = 0, extra: Partial<Block> = {}): Block =>
+  block({ type: 'list-item', listKind, listLevel, inlines: [run(text)], ...extra });
+const cell = (text: string, extra: Partial<TableCell> = {}): TableCell => ({ blocks: [para(text)], style: {}, ...extra });
+const picture = (image: Partial<ImageData> = {}): Block =>
+  block({ inlines: [run('\ufffc', { image: { src: 'a.png', width: 100, height: 50, ...image } })] });
+
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+const fetchPng = async (_src: string) => new Blob([PNG]);
+
+async function open(doc: Document | Block[], fetcher: (url: string) => Promise<Blob> = fetchPng) {
+  const { blob, report } = await HwpxExporter.export(Array.isArray(doc) ? { blocks: doc } : doc, fetcher);
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  const zip = await JSZip.loadAsync(bytes);
+  const xml = async (path: string) => {
+    const parsed = new DOMParser().parseFromString(await zip.file(path)!.async('string'), 'application/xml');
+    expect(parsed.getElementsByTagName('parsererror')).toHaveLength(0);
+    return parsed;
+  };
+  return { bytes, zip, report, xml, header: await xml('Contents/header.xml'), section: await xml('Contents/section0.xml') };
+}
+const all = (root: globalThis.Document | Element, name: string) => [...root.getElementsByTagName(name)];
+const children = (element: Element) => [...element.children].map((child) => child.tagName);
+const num = (element: Element, name: string) => Number(element.getAttribute(name));
+
+async function reimport(doc: Document | Block[], fetcher = fetchPng) {
+  const { blob } = await HwpxExporter.export(Array.isArray(doc) ? { blocks: doc } : doc, fetcher);
+  return HwpImporter.import(await blob.arrayBuffer(), { imageUploader: async () => 'uploaded' });
+}
+const text = (b: Block) => b.inlines.map((inline) => inline.text).join('');
+
+/** Everything a reader follows by number must be there, once, and counted. */
+function assertReferences(header: globalThis.Document, section: globalThis.Document) {
+  const idsOf = (name: string) => all(header, name).map((e) => e.getAttribute('id'));
+  const known: Record<string, Set<string | null>> = {};
+  for (const [name, base] of [
+    ['hh:charPr', 0], ['hh:paraPr', 0], ['hh:tabPr', 0], ['hh:style', 0], ['hh:borderFill', 1], ['hh:numbering', 1], ['hh:bullet', 1],
+  ] as const) {
+    const list = idsOf(name);
+    expect(list, name).toEqual(list.map((_, i) => String(i + base)));
+    known[name] = new Set(list);
+  }
+  const NONE = '4294967295';
+  const check = (attribute: string, target: string) => {
+    for (const root of [header, section]) {
+      for (const e of [...root.querySelectorAll('*')]) {
+        const value = e.getAttribute(attribute);
+        if (value !== null && value !== NONE) expect(known[target], `${e.tagName}@${attribute}=${value}`).toContain(value);
+      }
+    }
+  };
+  check('charPrIDRef', 'hh:charPr');
+  check('paraPrIDRef', 'hh:paraPr');
+  check('styleIDRef', 'hh:style');
+  check('nextStyleIDRef', 'hh:style');
+  check('borderFillIDRef', 'hh:borderFill');
+  check('tabPrIDRef', 'hh:tabPr');
+  check('outlineShapeIDRef', 'hh:numbering');
+  for (const heading of all(header, 'hh:heading')) {
+    const type = heading.getAttribute('type');
+    if (type === 'NUMBER') expect(known['hh:numbering']).toContain(heading.getAttribute('idRef'));
+    if (type === 'BULLET') expect(known['hh:bullet']).toContain(heading.getAttribute('idRef'));
+  }
+  for (const list of [...header.querySelectorAll('[itemCnt]')]) expect(num(list, 'itemCnt'), list.tagName).toBe(list.children.length);
+  const faces = all(header, 'hh:fontface');
+  expect(faces.map((face) => face.getAttribute('lang'))).toEqual(['HANGUL', 'LATIN', 'HANJA', 'JAPANESE', 'OTHER', 'SYMBOL', 'USER']);
+  for (const face of faces) {
+    const fonts = all(face, 'hh:font');
+    expect(num(face, 'fontCnt')).toBe(fonts.length);
+    expect(fonts.map((font) => font.getAttribute('id'))).toEqual(fonts.map((_, i) => String(i)));
+  }
+  for (const ref of all(header, 'hh:fontRef')) {
+    for (const { value } of [...ref.attributes]) expect(Number(value)).toBeLessThan(num(faces[0], 'fontCnt'));
+  }
+  for (const name of ['hp:p', 'hp:tbl', 'hp:pic']) {
+    const list = all(section, name).map((e) => e.getAttribute('id'));
+    expect(new Set(list).size, name).toBe(list.length);
+  }
+}
+
+const everything = (): Document => ({
+  blocks: [
+    block({ type: 'title', inlines: [run('Title')] }),
+    block({ type: 'subtitle', inlines: [run('Subtitle')] }),
+    block({ type: 'heading', headingLevel: 2, inlines: [run('Heading')] }),
+    para('Styled 가나다', { bold: true, italic: true, underline: true, strikethrough: true, backgroundColor: '#ffff00' }),
+    item('one', 'ordered'), item('two', 'ordered'), item('dot', 'unordered'), item('nine', 'ordered', 8),
+    para('tabs\tand\nbreaks', {}, { tabStops: [{ pos: 100, align: 'right', leader: 'dot' }] }),
+    block({ inlines: [run('see '), run('site', { href: 'https://example.com/?a=1&b=2' })] }),
+    block({ type: 'horizontal-rule' }),
+    block({
+      type: 'table',
+      tableData: {
+        columnWidths: [0.25, 0.75],
+        rows: [
+          { cells: [cell('merged', { colSpan: 2 }), cell('', { colSpan: 0 })], repeatHeader: true },
+          { cells: [cell('left'), { blocks: [block({ type: 'table', tableData: { columnWidths: [1], rows: [{ cells: [cell('inner')] }] } }), para('after')], style: {} }] },
+        ],
+      },
+    }),
+    picture(),
+    block({ type: 'page-break' }),
+    para('last'),
+  ],
+  header: { blocks: [para('head')], marginFromEdge: 48 },
+  footer: { blocks: [block({ inlines: [run('page '), run('#', { pageNumber: true })] })], marginFromEdge: 48 },
+});
+
+describe('HWPX package', () => {
+  it('starts with a stored mimetype and lists its parts in order', async () => {
+    const { bytes, zip, xml } = await open(everything());
+    const view = new DataView(bytes.buffer);
+    expect(view.getUint32(0, true)).toBe(0x04034b50);
+    expect(view.getUint16(8, true)).toBe(0); // stored
+    expect(new TextDecoder().decode(bytes.slice(30, 38 + 19))).toBe('mimetypeapplication/hwp+zip');
+    expect(Object.keys(zip.files)).toEqual([
+      'mimetype', 'version.xml', 'META-INF/container.xml', 'META-INF/manifest.xml', 'Contents/content.hpf',
+      'Contents/header.xml', 'Contents/section0.xml', 'BinData/image1.png', 'settings.xml',
+    ]);
+    expect((await xml('version.xml')).documentElement.getAttribute('tagetApplication')).toBe('WORDPROCESSOR');
+    const root = all(await xml('META-INF/container.xml'), 'ocf:rootfile')[0];
+    expect(zip.file(root.getAttribute('full-path')!)).not.toBeNull();
+    const hpf = await xml('Contents/content.hpf');
+    const items = all(hpf, 'opf:item');
+    for (const part of items) expect(zip.file(part.getAttribute('href')!), part.getAttribute('href')!).not.toBeNull();
+    const manifest = items.map((part) => part.getAttribute('id'));
+    expect(all(hpf, 'opf:itemref').map((ref) => ref.getAttribute('idref'))).toEqual(['header', 'section0']);
+    expect(manifest).toEqual(expect.arrayContaining(['header', 'section0', 'settings', 'image1']));
+    await xml('settings.xml');
+    await xml('META-INF/manifest.xml');
+  });
+
+  it('keeps every reference and count consistent', async () => {
+    const { header, section, report } = await open(everything());
+    assertReferences(header, section);
+    expect(report.notices()).toEqual([]);
+  });
+
+  it('orders the parts of the header, a character shape and a paragraph shape as OWPML does', async () => {
+    const { header } = await open(everything());
+    expect(children(header.documentElement)).toEqual([
+      'hh:beginNum', 'hh:refList', 'hh:compatibleDocument', 'hh:docOption', 'hh:trackchageConfig',
+    ]);
+    expect(children(all(header, 'hh:refList')[0])).toEqual([
+      'hh:fontfaces', 'hh:borderFills', 'hh:charProperties', 'hh:tabProperties', 'hh:numberings', 'hh:bullets', 'hh:paraProperties', 'hh:styles',
+    ]);
+    const styled = all(header, 'hh:charPr').find((e) => ['hh:italic', 'hh:bold'].every((name) => all(e, name).length))!;
+    expect(children(styled)).toEqual([
+      'hh:fontRef', 'hh:ratio', 'hh:spacing', 'hh:relSz', 'hh:offset', 'hh:italic', 'hh:bold', 'hh:underline', 'hh:strikeout', 'hh:outline', 'hh:shadow',
+    ]);
+    expect(children(all(header, 'hh:paraPr')[0])).toEqual([
+      'hh:align', 'hh:heading', 'hh:breakSetting', 'hh:autoSpacing', 'hp:switch', 'hh:border',
+    ]);
+    for (const numbering of all(header, 'hh:numbering')) expect(numbering.children).toHaveLength(10);
+  });
+
+  it('shares equal shapes', async () => {
+    const one = await open([para('a')]);
+    const many = await open(Array.from({ length: 20 }, () => para('a')));
+    for (const name of ['hh:charPr', 'hh:paraPr', 'hh:borderFill', 'hh:tabPr']) {
+      expect(all(many.header, name)).toHaveLength(all(one.header, name).length);
+    }
+  });
+
+  it('writes a document without blocks as one empty paragraph', async () => {
+    const { header, section } = await open([]);
+    assertReferences(header, section);
+    expect(all(section, 'hp:p')).toHaveLength(1);
+    expect(all(section, 'hp:secPr')).toHaveLength(1);
+  });
+
+  it('escapes markup and drops what XML cannot hold', async () => {
+    const { section } = await open([para('<a> & "b"\u0000\u0008\ud800x\ufffe😀')]);
+    expect(all(section, 'hp:t').map((t) => t.textContent)).toContain('<a> & "b"x😀');
+  });
+});
+
+describe('HWPX round trip', () => {
+  /** What a reader sees, without the ids and the markers a style leaves. */
+  const look = (blocks: Block[]): unknown => blocks.map(({ type, style, inlines, headingLevel, listKind, listLevel, tableData }) => ({
+    type, style, inlines, headingLevel, listKind, listLevel,
+    table: tableData && { ...tableData, rows: tableData.rows.map((row) => row.cells.map((c) => ({ ...c, blocks: look(c.blocks) }))) },
+  }));
+
+  it('settles after one trip: exporting what was imported changes nothing', async () => {
+    const once = (await reimport(everything())).document;
+    const twice = (await reimport(once)).document;
+    expect(look(twice.blocks)).toEqual(look(once.blocks));
+    expect(twice.pageSetup).toEqual(once.pageSetup);
+  });
+
+  it('keeps list items where they were', async () => {
+    const blocks = [item('a', 'ordered'), item('b', 'unordered', 2)];
+    const { document } = await reimport(blocks);
+    expect(document.blocks.map((b) => blockTextIndents(b))).toEqual(blocks.map((b) => blockTextIndents(b)));
+  });
+});
+
+describe('HWPX page', () => {
+  const section = async (doc: Partial<Document>) => (await open({ blocks: [para('x')], ...doc })).section;
+
+  it('writes the section properties first, in order', async () => {
+    const [secPr] = all(await section({}), 'hp:secPr');
+    const first = secPr.parentElement!;
+    expect(first.tagName).toBe('hp:run');
+    expect(children(first)).toEqual(['hp:secPr', 'hp:ctrl']);
+    expect(first.parentElement!.firstElementChild).toBe(first);
+    expect(children(secPr)).toEqual([
+      'hp:grid', 'hp:startNum', 'hp:visibility', 'hp:lineNumberShape', 'hp:pagePr', 'hp:footNotePr', 'hp:endNotePr',
+      'hp:pageBorderFill', 'hp:pageBorderFill', 'hp:pageBorderFill',
+    ]);
+  });
+
+  it('gives sizes in HWPUNIT and keeps a landscape sheet upright', async () => {
+    const pageSetup = (orientation: 'portrait' | 'landscape') => ({
+      paperSize: { name: 'A4', width: 794, height: 1123 }, orientation, margins: { top: 96, bottom: 72, left: 48, right: 24 },
+    });
+    const [portrait] = all(await section({ pageSetup: pageSetup('portrait') }), 'hp:pagePr');
+    expect([portrait.getAttribute('landscape'), num(portrait, 'width'), num(portrait, 'height')]).toEqual(['WIDELY', 59550, 84225]);
+    const [margin] = all(portrait, 'hp:margin');
+    expect(['top', 'header', 'bottom', 'footer', 'left', 'right'].map((side) => num(margin, side))).toEqual([7200, 0, 5400, 0, 3600, 1800]);
+    const [landscape] = all(await section({ pageSetup: pageSetup('landscape') }), 'hp:pagePr');
+    expect([landscape.getAttribute('landscape'), num(landscape, 'width'), num(landscape, 'height')]).toEqual(['NARROWLY', 59550, 84225]);
+  });
+
+  it('splits the margin into the edge and the band of the header', async () => {
+    const [margin] = all(await section({ header: { blocks: [para('h')], marginFromEdge: 40 } }), 'hp:margin');
+    expect([num(margin, 'top'), num(margin, 'header')]).toEqual([3000, 4200]);
+  });
+
+  it('takes the band from the headers it writes', async () => {
+    const doc = {
+      header: { blocks: [para('h')], marginFromEdge: 48 },
+      firstHeader: { blocks: [para('')], marginFromEdge: 20 },
+      evenHeader: { blocks: [para('')], marginFromEdge: 10 },
+    };
+    const { document } = await reimport({ blocks: [para('x')], ...doc });
+    expect(document.header!.marginFromEdge).toBe(48);
+  });
+
+  it('assigns headers to odd and even pages, and hides an empty first one', async () => {
+    const region = (value: string) => ({ blocks: [para(value)], marginFromEdge: 48 });
+    const { section: xml, report } = await open({
+      blocks: [para('x')], header: region('odd'), evenHeader: region('even'), firstHeader: region(''), footer: region('f'), firstFooter: region('first'),
+    });
+    expect(all(xml, 'hp:header').map((h) => [h.getAttribute('applyPageType'), h.textContent])).toEqual([['ODD', 'odd'], ['EVEN', 'even']]);
+    expect(all(xml, 'hp:footer').map((h) => h.getAttribute('applyPageType'))).toEqual(['BOTH']);
+    const [visibility] = all(xml, 'hp:visibility');
+    expect([num(visibility, 'hideFirstHeader'), num(visibility, 'hideFirstFooter')]).toEqual([1, 0]);
+    expect(report.notices()).toEqual([{ kind: 'firstPageRegions', count: 1 }]);
+  });
+
+  it('leaves even pages bare for an empty even header, as the editor does', async () => {
+    const region = (value: string) => ({ blocks: [para(value)], marginFromEdge: 48 });
+    const doc = { blocks: [para('x')], header: region('odd'), evenHeader: region('') };
+    expect(regionKeyAt(doc, 'header', 1)).toBe('evenHeader');
+    const { section: xml } = await open(doc);
+    expect(all(xml, 'hp:header').map((h) => h.getAttribute('applyPageType'))).toEqual(['ODD']);
+  });
+
+  it('round-trips page setup, headers, footers and page numbers', async () => {
+    const pageSetup = { paperSize: { name: 'A4', width: 794, height: 1123 }, orientation: 'landscape' as const, margins: { top: 96, bottom: 72, left: 48, right: 24 } };
+    const { document } = await reimport({ ...everything(), pageSetup });
+    expect(document.pageSetup!.orientation).toBe('landscape');
+    expect(document.pageSetup!.paperSize).toMatchObject({ width: 794, height: 1123 });
+    expect(document.pageSetup!.margins).toEqual(pageSetup.margins);
+    expect(document.header!.marginFromEdge).toBe(48);
+    expect(text(document.header!.blocks[0])).toBe('head');
+    expect(document.footer!.blocks[0].inlines.some((inline) => inline.style.pageNumber)).toBe(true);
+  });
+
+  it('puts a page break on the paragraph after it, and keeps blank pages', async () => {
+    const br = () => block({ type: 'page-break' });
+    const breaks = async (blocks: Block[]) =>
+      all((await open(blocks)).section, 'hp:p').map((p) => [p.textContent, p.getAttribute('pageBreak')]);
+    expect(await breaks([para('a'), br(), para('b')])).toEqual([['a', '0'], ['b', '1']]);
+    expect(await breaks([para('a'), br(), br(), para('b')])).toEqual([['a', '0'], ['', '1'], ['b', '1']]);
+    expect(await breaks([br()])).toEqual([['', '0'], ['', '1']]);
+    const { document } = await reimport([para('a'), br(), para('b')]);
+    expect(document.blocks.map((b) => b.type)).toEqual(['paragraph', 'page-break', 'paragraph']);
+  });
+});
+
+describe('HWPX text', () => {
+  const shapeOf = async (style: InlineStyle) => {
+    const { header, section } = await open([para('x', style)]);
+    const ref = all(section, 'hp:run').at(-1)!.getAttribute('charPrIDRef');
+    return all(header, 'hh:charPr').find((e) => e.getAttribute('id') === ref)!;
+  };
+
+  it('writes heights in 1/100 pt, colours as #RRGGBB and spacing as a percentage', async () => {
+    const shape = await shapeOf({ fontSize: 10.5, color: '#ff0000', backgroundColor: '#00ff00', letterSpacing: -1.05, charScale: 0.9 });
+    expect(num(shape, 'height')).toBe(1050);
+    expect([shape.getAttribute('textColor'), shape.getAttribute('shadeColor')]).toEqual(['#FF0000', '#00FF00']);
+    expect(num(all(shape, 'hh:ratio')[0], 'latin')).toBe(90);
+    expect(num(all(shape, 'hh:spacing')[0], 'hangul')).toBe(-11);
+  });
+
+  it('names dotted and dashed lines as Hangul draws them', async () => {
+    const underline = async (underlineStyle: InlineStyle['underlineStyle']) =>
+      all(await shapeOf({ underline: true, underlineStyle }), 'hh:underline')[0].getAttribute('shape');
+    expect(await underline('dotted')).toBe('DASH');
+    expect(await underline('dashed')).toBe('DOT');
+    expect(await underline('double')).toBe('DOUBLE_SLIM');
+  });
+
+  it('round-trips run formatting', async () => {
+    const style: InlineStyle = {
+      fontFamily: 'Roboto', fontSize: 14, bold: true, italic: true, underline: true, strikethrough: true, color: '#123456', backgroundColor: '#ffff00',
+    };
+    const { document } = await reimport([block({
+      inlines: [run('a', style), run('b', { superscript: true }), run('c', { subscript: true }), run('d', { fontSize: 10, letterSpacing: 1 })],
+    })]);
+    const [a, b, c, d] = document.blocks[0].inlines;
+    expect({ ...a.style, color: String(a.style.color).toLowerCase(), backgroundColor: String(a.style.backgroundColor).toLowerCase() }).toMatchObject(style);
+    expect(a.style.wordSpacing).toBeUndefined();
+    expect(b.style.superscript).toBe(true);
+    expect(c.style.subscript).toBe(true);
+    expect(d.style.letterSpacing).toBeCloseTo(1);
+  });
+
+  it('keeps the kind of space of a run with letter spacing', async () => {
+    const source = [para('a b', { fontFamily: 'Arial', fontSize: 10, letterSpacing: 1 })];
+    const once = (await reimport(source)).document;
+    const twice = (await reimport(once)).document;
+    expect(once.blocks[0].inlines[0].style.wordSpacing).toBe(-0.75);
+    expect(twice.blocks[0].inlines[0].style.wordSpacing).toBe(-0.75);
+    // Half-em spaces of the importer stay half an em.
+    const half = [para('a b', { fontFamily: 'Arial', fontSize: 10, letterSpacing: 1, wordSpacing: 2 })];
+    expect((await reimport(half)).document.blocks[0].inlines[0].style.wordSpacing).toBe(2);
+  });
+
+  it('round-trips tabs, line breaks and links', async () => {
+    const { document } = await reimport([
+      block({ inlines: [run('a\tb\nc\u00a0d')] }),
+      block({ inlines: [run('go '), run('here', { href: 'https://example.com/x?a=1;b=2&c' }), run(' now')] }),
+    ]);
+    expect(text(document.blocks[0])).toBe('a\tb\nc\u00a0d');
+    expect(document.blocks[1].inlines.map(({ text: t, style }) => [t, style.href])).toEqual([
+      ['go ', undefined], ['here', 'https://example.com/x?a=1;b=2&c'], [' now', undefined],
+    ]);
+  });
+
+  it('drops a link that is no address, and says so', async () => {
+    const { section, report } = await open([para('x', { href: 'javascript:alert(1)' })]);
+    expect(all(section, 'hp:fieldBegin')).toHaveLength(0);
+    expect(section.documentElement.textContent).toBe('x');
+    expect(report.linksDropped).toBe(1);
+  });
+
+  it('pairs every field', async () => {
+    const link = (t: string) => run(t, { href: 'https://example.com' });
+    const { section } = await open([block({ inlines: [link('a'), { ...link('b'), style: { ...link('b').style, bold: true } }] }), block({ inlines: [link('c')] })]);
+    const begins = all(section, 'hp:fieldBegin').map((e) => e.getAttribute('id'));
+    expect(begins).toHaveLength(2);
+    expect(all(section, 'hp:fieldEnd').map((e) => e.getAttribute('beginIDRef'))).toEqual(begins);
+    for (const parameters of all(section, 'hp:parameters')) expect(num(parameters, 'cnt')).toBe(parameters.children.length);
+  });
+
+  it('writes capitals as they look, and reports them', async () => {
+    const { section, report } = await open([para('abc', { caps: 'all' })]);
+    expect(section.documentElement.textContent).toBe('ABC');
+    expect(report.textEffects).toBe(1);
+  });
+});
+
+describe('HWPX paragraphs', () => {
+  const shapeOf = async (b: Block) => {
+    const { header, section } = await open([b]);
+    const ref = all(section, 'hp:p')[0].getAttribute('paraPrIDRef');
+    return all(header, 'hh:paraPr').find((e) => e.getAttribute('id') === ref)!;
+  };
+
+  it('doubles lengths, not percentages, for readers without the physical unit', async () => {
+    const shape = await shapeOf(para('x', {}, { marginLeft: 40, textIndent: 20, marginTop: 10, authoredMarginTop: true }));
+    const [inCase, otherwise] = ['hp:case', 'hp:default'].map((name) => all(shape, name)[0]);
+    const values = (root: Element) => ['intent', 'left', 'right', 'prev'].map((name) => num(all(root, `hc:${name}`)[0], 'value'));
+    expect(values(inCase)).toEqual([1500, 3000, 0, 750]);
+    expect(values(otherwise)).toEqual([3000, 6000, 0, 1500]);
+    const spacing = (root: Element) => all(root, 'hh:lineSpacing')[0].getAttribute('value');
+    expect(spacing(inCase)).toBe(spacing(otherwise));
+  });
+
+  it('writes exact and least pitches in points', async () => {
+    const spacing = async (style: Partial<BlockStyle>) => {
+      const e = all(await shapeOf(para('x', {}, style)), 'hh:lineSpacing')[0];
+      return [e.getAttribute('type'), num(e, 'value')];
+    };
+    expect(await spacing({ lineHeightPt: 18 })).toEqual(['FIXED', 1800]);
+    expect(await spacing({ minLineHeightPt: 12 })).toEqual(['AT_LEAST', 1200]);
+  });
+
+  it('round-trips alignment, indents and spacing', async () => {
+    const style = { alignment: 'center' as const, marginLeft: 40, textIndent: -20, marginTop: 12, marginBottom: 16, lineHeight: 2, authoredLineHeight: true, authoredMarginTop: true, authoredMarginBottom: true };
+    const { document } = await reimport([para('x', {}, style)]);
+    const out = document.blocks[0].style;
+    expect(out).toMatchObject({ alignment: 'center', marginLeft: 40, textIndent: -20, marginTop: 12, marginBottom: 16 });
+    expect(out.lineHeight).toBeCloseTo(2, 1);
+  });
+
+  it('round-trips headings, with the styles Hangul knows', async () => {
+    const blocks = ([1, 2, 3, 4, 5, 6] as const).map((headingLevel) => block({ type: 'heading', headingLevel, inlines: [run(`h${headingLevel}`)] }));
+    const { header } = await open(blocks);
+    expect(all(header, 'hh:style').map((s) => s.getAttribute('engName'))).toEqual([
+      'Normal', 'Outline 1', 'Outline 2', 'Outline 3', 'Outline 4', 'Outline 5', 'Outline 6', 'Title', 'Subtitle',
+    ]);
+    // Headings are not numbered here, so the outline must not print numbers.
+    expect(all(all(header, 'hh:numbering')[0], 'hh:paraHead').map((head) => head.textContent)).toEqual(Array(10).fill(''));
+    const { document } = await reimport(blocks);
+    expect(document.blocks.map((b) => [b.type, b.headingLevel, text(b)])).toEqual(blocks.map((b) => ['heading', b.headingLevel, text(b)]));
+  });
+
+  it('round-trips lists and their levels', async () => {
+    const blocks = [item('a', 'ordered'), item('b', 'ordered', 1), item('c', 'unordered'), item('d', 'unordered', 2)];
+    const { document } = await reimport(blocks);
+    expect(document.blocks.map((b) => [b.type, b.listKind, b.listLevel, text(b)])).toEqual(blocks.map((b) => ['list-item', b.listKind, b.listLevel, text(b)]));
+  });
+
+  it('starts a list over with a numbering of its own', async () => {
+    const { header, section } = await open([item('1', 'ordered'), item('2', 'ordered'), para('between'), item('1', 'ordered')]);
+    const shapes = new Map(all(header, 'hh:paraPr').map((e) => [e.getAttribute('id'), all(e, 'hh:heading')[0].getAttribute('idRef')]));
+    const [first, second, , restarted] = all(section, 'hp:p').map((p) => shapes.get(p.getAttribute('paraPrIDRef')));
+    expect(first).toBe(second);
+    expect(restarted).not.toBe(first);
+  });
+
+  it('writes a numbering scheme with its start, and reports one Hangul lacks', async () => {
+    const scheme = (numbering: string, startAt?: number) => item('x', 'ordered', 0, { marker: { numbering, startAt } });
+    const known = await open([scheme('romanUcParenR', 4)]);
+    const head = all(all(known.header, 'hh:numbering')[1], 'hh:paraHead')[0];
+    expect([head.getAttribute('numFormat'), num(head, 'start'), head.textContent]).toEqual(['ROMAN_CAPITAL', 4, '^1)']);
+    expect(known.report.hasNotices()).toBe(false);
+    expect((await open([scheme('hebrew2Minus')])).report.listMarkers).toBe(1);
+  });
+});
+
+describe('HWPX tables', () => {
+  const table = (extra: Partial<NonNullable<Block['tableData']>> = {}): Block => block({
+    type: 'table',
+    tableData: {
+      columnWidths: [0.25, 0.25, 0.5],
+      rowHeights: [40, 60],
+      rows: [
+        { cells: [cell('a', { colSpan: 2, style: { backgroundColor: '#ff0000', verticalAlign: 'middle', padding: 8 } }), cell('', { colSpan: 0 }), cell('b', { rowSpan: 2 })] },
+        { cells: [cell('c', { style: { borderTop: { width: 2, color: '#0000ff', style: 'dashed' }, borderLeft: { width: 0, color: '#000000', style: 'none' } } }), cell('d'), cell('', { colSpan: 0 })] },
+      ],
+      ...extra,
+    },
+  });
+
+  it('writes owning cells only, with sizes that add up', async () => {
+    const { header, section } = await open([table()]);
+    assertReferences(header, section);
+    const [tbl] = all(section, 'hp:tbl');
+    expect(children(tbl)).toEqual(['hp:sz', 'hp:pos', 'hp:outMargin', 'hp:inMargin', 'hp:tr', 'hp:tr']);
+    const cells = all(tbl, 'hp:tc');
+    expect(cells).toHaveLength(4);
+    expect(children(cells[0])).toEqual(['hp:subList', 'hp:cellAddr', 'hp:cellSpan', 'hp:cellSz', 'hp:cellMargin']);
+    const width = 624 * 75;
+    expect(num(all(tbl, 'hp:sz')[0], 'width')).toBe(width);
+    const covered = cells.reduce((sum, tc) => {
+      const [span, size] = [all(tc, 'hp:cellSpan')[0], all(tc, 'hp:cellSz')[0]];
+      expect(num(size, 'height')).toBe({ 1: num(all(tc, 'hp:cellAddr')[0], 'rowAddr') === 0 ? 3000 : 4500, 2: 7500 }[num(span, 'rowSpan')]);
+      return sum + num(size, 'width') * num(size, 'height');
+    }, 0);
+    expect(covered).toBe(width * 7500);
+    expect(num(all(cells[0], 'hp:cellMargin')[0], 'left')).toBe(600);
+  });
+
+  it('snaps borders to the widths Hangul has, and draws an unnamed one', async () => {
+    const { header, section } = await open([table()]);
+    const fillOf = (i: number) => {
+      const id = all(section, 'hp:tc')[i].getAttribute('borderFillIDRef');
+      return all(header, 'hh:borderFill').find((e) => e.getAttribute('id') === id)!;
+    };
+    const edge = (i: number, side: string) => {
+      const e = all(fillOf(i), `hh:${side}Border`)[0];
+      return [e.getAttribute('type'), e.getAttribute('width'), e.getAttribute('color')];
+    };
+    expect(edge(2, 'top')).toEqual(['DOT', '0.5 mm', '#0000FF']);
+    expect(edge(2, 'left')[0]).toBe('NONE');
+    expect(edge(2, 'right')).toEqual(['SOLID', '0.25 mm', '#000000']);
+    expect(all(fillOf(0), 'hc:winBrush')[0].getAttribute('faceColor')).toBe('#FF0000');
+  });
+
+  it('round-trips merges, widths, heights, fills and nesting without extra paragraphs', async () => {
+    const nested = table();
+    nested.tableData!.rows[1].cells[1].blocks = [table(), para('tail')];
+    const { document } = await reimport([para('before'), nested, para('after')]);
+    expect(document.blocks.map((b) => b.type)).toEqual(['paragraph', 'table', 'paragraph']);
+    const data = document.blocks[1].tableData!;
+    data.columnWidths.forEach((w, i) => expect(w).toBeCloseTo([0.25, 0.25, 0.5][i], 3));
+    expect(data.rowHeights!.map((h) => Math.round(h!))).toEqual([40, 60]);
+    expect(data.rows[0].cells[0]).toMatchObject({ colSpan: 2 });
+    expect(data.rows[0].cells[2]).toMatchObject({ rowSpan: 2 });
+    expect(String(data.rows[0].cells[0].style.backgroundColor).toLowerCase()).toBe('#ff0000');
+    expect(data.rows[0].cells[0].style.verticalAlign).toBe('middle');
+    expect(data.rows[1].cells[0].style.borderTop).toMatchObject({ style: 'dashed' });
+    expect(data.rows[1].cells[1].blocks.map((b) => b.type)).toEqual(['table', 'paragraph']);
+  });
+
+  it('indents a table in the line by its paragraph', async () => {
+    const indented = table({ keepTogether: true });
+    indented.style.marginLeft = 40;
+    const { header, section } = await open([indented]);
+    const id = all(section, 'hp:tbl')[0].closest('p')?.getAttribute('paraPrIDRef')
+      ?? all(section, 'hp:tbl')[0].parentElement!.parentElement!.getAttribute('paraPrIDRef');
+    const shape = all(header, 'hh:paraPr').find((e) => e.getAttribute('id') === id)!;
+    expect(all(shape, 'hc:left').map((e) => num(e, 'value'))).toContain(3000);
+  });
+
+  it('writes header rows and row splitting, and reports mixed rules', async () => {
+    const rows = (flags: object[]) => flags.map((flag) => ({ cells: [cell('x')], ...flag }));
+    const attrs = async (flags: object[], extra = {}) => {
+      const { section, report } = await open([table({ columnWidths: [1], rowHeights: undefined, rows: rows(flags), ...extra })]);
+      const [tbl] = all(section, 'hp:tbl');
+      return [tbl.getAttribute('pageBreak'), tbl.getAttribute('repeatHeader'), all(section, 'hp:tc').map((c) => num(c, 'header')), report.tableRowRules];
+    };
+    expect(await attrs([{ repeatHeader: true }, {}])).toEqual(['CELL', '1', [1, 0], 0]);
+    expect(await attrs([{ cantSplit: true }, { cantSplit: true }])).toEqual(['TABLE', '0', [0, 0], 0]);
+    expect(await attrs([{ cantSplit: true }, {}])).toEqual(['CELL', '0', [0, 0], 1]);
+    expect(await attrs([{}], { keepTogether: true })).toEqual(['NONE', '0', [0], 0]);
+  });
+});
+
+describe('HWPX images', () => {
+  it('orders the parts of a picture and states its size and crop', async () => {
+    const { section } = await open([picture({ originalWidth: 400, originalHeight: 200, cropLeft: 0.25, alt: 'a <b>' })]);
+    const [pic] = all(section, 'hp:pic');
+    expect(children(pic)).toEqual([
+      'hp:offset', 'hp:orgSz', 'hp:curSz', 'hp:flip', 'hp:rotationInfo', 'hp:renderingInfo', 'hp:imgRect', 'hp:imgClip', 'hp:inMargin',
+      'hp:imgDim', 'hc:img', 'hp:sz', 'hp:pos', 'hp:outMargin', 'hp:shapeComment',
+    ]);
+    expect([num(all(pic, 'hp:sz')[0], 'width'), num(all(pic, 'hp:sz')[0], 'height')]).toEqual([7500, 3750]);
+    const [clip] = all(pic, 'hp:imgClip');
+    expect(['left', 'right', 'top', 'bottom'].map((side) => num(clip, side))).toEqual([7500, 30000, 0, 15000]);
+    expect(all(pic, 'hp:shapeComment')[0].textContent).toBe('a <b>');
+  });
+
+  it('fetches each source once, also in cells and headers, and reports progress', async () => {
+    const fetcher = vi.fn((src: string) => fetchPng(src));
+    const progress: [number, number][] = [];
+    const { blob } = await HwpxExporter.export({
+      blocks: [picture(), picture(), block({ type: 'table', tableData: { columnWidths: [1], rows: [{ cells: [{ blocks: [picture({ src: 'b' })], style: {} }] }] } })],
+      header: { blocks: [picture({ src: 'c' })], marginFromEdge: 48 },
+    }, fetcher, (done, total) => progress.push([done, total]));
+    expect(fetcher.mock.calls.map(([src]) => src)).toEqual(['a.png', 'b', 'c']);
+    expect(progress).toEqual([[0, 3], [1, 3], [2, 3], [3, 3]]);
+    const { document } = await HwpImporter.import(await blob.arrayBuffer(), { imageUploader: async () => 'uploaded' });
+    expect(document.blocks[0].inlines[0].style.image).toMatchObject({ src: 'uploaded', width: 100, height: 50 });
+  });
+
+  it('fails on an image that cannot be fetched unless the caller takes it', async () => {
+    const fail = async () => { throw new Error('gone'); };
+    await expect(HwpxExporter.export({ blocks: [picture()] }, fail)).rejects.toThrow('gone');
+    await expect(HwpxExporter.export({ blocks: [picture()] })).rejects.toThrow(/imageFetcher/);
+    const onError = vi.fn<(src: string, error: unknown) => void>();
+    const { report } = await HwpxExporter.export({ blocks: [picture()] }, fail, undefined, onError);
+    expect(onError).toHaveBeenCalledOnce();
+    expect(report.notices()).toEqual([{ kind: 'imagesSkipped', count: 1 }]);
+  });
+
+  it('leaves out formats Hangul cannot open, and floats a floating picture', async () => {
+    const webp = await open([picture()], async () => new Blob(['RIFF....WEBP']));
+    expect(all(webp.section, 'hp:pic')).toHaveLength(0);
+    expect(webp.report.unsupportedImages).toBe(1);
+    const { section, report } = await open([picture({ rotation: 90, float: { x: 10, y: 20, behind: true } })]);
+    const [pos] = all(section, 'hp:pos');
+    expect(all(section, 'hp:pic')[0].getAttribute('textWrap')).toBe('BEHIND_TEXT');
+    expect([num(pos, 'treatAsChar'), num(pos, 'horzOffset'), num(pos, 'vertOffset')]).toEqual([0, 750, 1500]);
+    expect(report.imageRotations).toBe(1);
+  });
+});
+
+describe('HwpxExportReport', () => {
+  afterEach(() => setLocale('en'));
+
+  it('says what was left out, in the language of the UI', async () => {
+    const { report } = await open([para('x', { href: 'file:///etc' })]);
+    expect(report.summary('en')).toBe('Exported with 1 link(s) reduced to text.');
+    setLocale('ko');
+    expect(report.summary()).toContain('링크 1개');
+    expect((await open([para('x')])).report.hasNotices()).toBe(false);
+  });
+});
+
+describe('HWPX losses and defaults', () => {
+  it('does not fetch pictures of a first-page header it leaves out', async () => {
+    const fetcher = vi.fn(fetchPng);
+    const { report, zip } = await open({
+      blocks: [para('body')],
+      firstHeader: { blocks: [picture()], marginFromEdge: 20 },
+    } as Document, fetcher);
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(Object.keys(zip.files).some((name) => name.startsWith('BinData/image'))).toBe(false);
+    expect(report.firstPageRegions).toBe(1);
+  });
+
+  it('counts margin changes in the body and lists notices in display order', async () => {
+    const { report } = await open([
+      para('a', { href: 'javascript:x' }),
+      para('b', {}, { pageTop: 10 } as Partial<BlockStyle>),
+    ]);
+    expect(report.notices().map(({ kind }) => kind)).toEqual(['pageMarginChanges', 'linksDropped']);
+    expect(report.summary('en')).toBe('Exported with 1 change(s) of page margins ignored, 1 link(s) reduced to text.');
+  });
+
+  it('draws a rule as a bottom border and keeps an East Asian face', async () => {
+    const { header } = await open([
+      block({ type: 'horizontal-rule', inlines: [] }),
+      para('가', { fontFamily: 'Arial', eaFontFamily: 'Batang' }),
+    ]);
+    expect(all(header, 'hh:bottomBorder').map((e) => e.getAttribute('type'))).toContain('SOLID');
+    expect(all(header, 'hh:font').map((e) => e.getAttribute('face'))).toEqual(expect.arrayContaining(['Arial', 'Batang']));
+  });
+});
