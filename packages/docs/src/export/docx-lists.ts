@@ -2,6 +2,7 @@
 import { listMarkerText } from '../model/list-geometry.js';
 import { MAX_LIST_LEVEL, normalizeListLevel } from '../model/list-level.js';
 import { isListNumbering, normalizeListStart, splitListNumbering } from '../model/list-numbering.js';
+import { normalizeFontSize } from '../model/numeric-attrs.js';
 import { LIST_INDENT_PX, UNORDERED_MARKERS, type Block, type BlockMarker } from '../model/types.js';
 import { pxToTwips } from '../import/units.js';
 import { buildRunPropertiesXml, escapeXmlAttr } from './docx-style-map.js';
@@ -38,7 +39,8 @@ const builtInLook = (level: number): Look => ({ format: BUILT_IN[level % BUILT_I
 const bulletLook = (level: number): Look => ({ format: 'bullet', text: UNORDERED_MARKERS[level % UNORDERED_MARKERS.length] });
 
 /** What the marker has of its own; the rest Word takes from the paragraph mark. */
-function markerProperties({ fontFamily, fontSize, color }: BlockMarker = {}): string {
+function markerProperties({ fontFamily, fontSize: storedSize, color }: BlockMarker = {}): string {
+  const fontSize = normalizeFontSize(storedSize);
   if (!fontFamily && !fontSize && !color) return '';
   const xml = buildRunPropertiesXml({ fontFamily, fontSize, color });
   return fontFamily ? xml : xml.replace(/<w:rFonts[^>]*>/, '');

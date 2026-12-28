@@ -495,7 +495,7 @@ ${bodyXml}
           // One cell as wide as the merged one: Word joins only what lines up.
           const owner = mergedFrom[rowIdx][c];
           let end = c + 1;
-          while (owner && end < nCols - gridAfter && mergedFrom[rowIdx][end] === owner) end++;
+          while (owner && end < nCols - gridAfter && !hAbsorbed[end] && mergedFrom[rowIdx][end] === owner) end++;
           const span = end - c > 1 ? `<w:gridSpan w:val="${end - c}"/>` : '';
           cells.push(`<w:tc><w:tcPr>${widthXml(c, end)}${span}<w:vMerge/></w:tcPr>${emptyPara}</w:tc>`);
           c = end - 1;

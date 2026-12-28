@@ -445,6 +445,15 @@
         ],
         "createdAt": "2026-12-28T10:54:50.307Z",
         "reason": "Claude triage: font name of an imported HWP document in a layout test, not UI typography"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "arial",
+        "files": [
+          "packages/docs/test/export/hwpx-exporter.test.ts"
+        ],
+        "createdAt": "2026-12-28T11:25:54.453Z",
+        "reason": "Claude triage: font name is HWPX export test input, not UI typography"
       }
     ]
   },

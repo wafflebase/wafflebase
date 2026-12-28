@@ -28,3 +28,6 @@
   hold were dropped from attributes only. Fixed with the HWPX exporter's
   `stripIllegalXml`, along with the order of `w:rPr` and missing tests. Not
   taken: `paddingY: 0` is stored as `"0"`, so it does survive.
+- Round 3, the last: test-adequacy blocked on the check that tells old exports
+  from Word's own files. Test added; it fails without the check. No fourth
+  round, so this commit has tests but no panel verdict.

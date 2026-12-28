@@ -14,7 +14,8 @@ repository) through our exporters and importers showed what is lost.
 - [x] HWP import: side margins of a cell (`padding`) apart from `paddingY`
 - [x] Run the corpus again, without shims, in Node and in Chromium
 - [x] Design docs
-- [ ] Self-review, PR
+- [x] Self-review (three rounds)
+- [ ] PR
 
 ## Result
 
@@ -39,3 +40,6 @@ repository) through our exporters and importers showed what is lost.
   beside a marker of the level.
 - An empty bullet or built-in number loses bold and italic: on the mark they
   would make Word draw the marker so, which the editor does not.
+- Number schemes beyond decimal, letters and roman (Thai, Hindi, Hebrew,
+  full-width...) are right in the file, but our importer reads them back as text.
+- DOCX and HWPX exports each walk the lists to find where one starts over.

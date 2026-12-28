@@ -140,8 +140,10 @@ describe('lists in a DOCX export', () => {
 
   it('numbers headers too, and names the part only when there is a list', async () => {
     const header = { blocks: [item('h', 'ordered')], marginFromEdge: 48 };
-    const numbered = await roundTrip({ blocks: [para('x')], header });
-    expect(numbered.doc.header!.blocks[0].listKind).toBe('ordered');
+    const footer = { blocks: [item('f', 'ordered'), item('g', 'ordered')], marginFromEdge: 48 };
+    const numbered = await roundTrip({ blocks: [item('x', 'ordered'), item('y', 'ordered')], header, footer });
+    // One numbering part for all three, each counting on its own.
+    expect([numbered.doc.header!, numbered.doc, numbered.doc.footer!].map((c) => labels(c.blocks))).toEqual([['1.'], ['1.', '2.'], ['1.', '2.']]);
     expect(await numbered.part('[Content_Types].xml')).toContain('PartName="/word/numbering.xml"');
     // From the main part, for the headers too: ECMA-376 Part 1, 11.3.11.
     expect(await numbered.part('word/_rels/document.xml.rels')).toContain('/relationships/numbering" Target="numbering.xml"');
@@ -229,6 +231,17 @@ describe('cells and spacing in a DOCX export', () => {
     // The order of CT_RPr.
     const [rPr] = /<w:r><w:rPr>.*?<\/w:rPr>/.exec(await part('word/document.xml'))!;
     expect([...rPr.matchAll(/<w:(\w+) /g)].map(([, name]) => name)).toEqual(['rFonts', 'color', 'spacing', 'w', 'sz', 'szCs', 'u']);
+  });
+
+  it('takes the next merge of a file by Word for its own, also after a cell that is too narrow', async () => {
+    const tc = (pr: string, text = '') => `<w:tc><w:tcPr>${pr}</w:tcPr><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:tc>`;
+    const zip = new JSZip();
+    zip.file('word/document.xml', '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:tbl>'
+      + '<w:tblGrid><w:gridCol w:w="1000"/><w:gridCol w:w="1000"/><w:gridCol w:w="1000"/></w:tblGrid>'
+      + `<w:tr>${tc('<w:gridSpan w:val="2"/><w:vMerge w:val="restart"/>', 'A')}${tc('<w:vMerge w:val="restart"/>', 'B')}</w:tr>`
+      + `<w:tr>${tc('<w:vMerge/>')}${tc('<w:vMerge/>')}</w:tr></w:tbl></w:body></w:document>`);
+    const { blocks } = await DocxImporter.import(await zip.generateAsync({ type: 'arraybuffer' }));
+    expect(shape(blocks[0])).toEqual([['A2x2', '-', 'B1x2'], ['-', '-', '-']]);
   });
 
   /** What exports up to v0.7.4 made of `xml`: a continuation cell for every column. */

@@ -168,7 +168,8 @@ export function mapTable(table: HwpTable, ctx: TableMapContext, depth: number): 
     // Per axis the larger of the two sides. HWP's defaults are 1.8 mm beside
     // the text but 0.5 mm above and below, and its row heights are exactly
     // line height + top + bottom margin.
-    const px = (a: number, b: number) => normalizeCellPadding(round2(hwpUnitToPx(Math.max(a, b))));
+    const px = (a: number, b: number) =>
+      normalizeCellPadding(round2(hwpUnitToPx(Math.max(a, b)))) ?? DEFAULT_CELL_STYLE.padding;
     const style: CellStyle = {
       ...DEFAULT_CELL_STYLE,
       ...mapBorderFill(fill),

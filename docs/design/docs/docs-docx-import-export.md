@@ -605,7 +605,7 @@ not know, a picture or a table in the diagram leaves the paragraph as it was.
 | `<w:strike/>` | `strikethrough: true` |
 | `<w:sz w:val="24"/>` | `fontSize: 12` (half-points → points) |
 | `<w:rFonts w:ascii="Arial"/>` | `fontFamily: 'Arial'` |
-| `<w:spacing w:val="20"/>` | `letterSpacing: 1` (twips → points) |
+| `<w:spacing w:val="20"/>` | `letterSpacing: 1` (twips → points), both ways |
 | `<w:color w:val="FF0000"/>` | `color: '#FF0000'` |
 | `<w:highlight w:val="yellow"/>` | `backgroundColor: '#FFFF00'` |
 | `<w:shd w:fill="FFFF00"/>` | `backgroundColor: '#FFFF00'` (`pctN` mixes in `w:color`) |
@@ -624,7 +624,7 @@ not know, a picture or a table in the diagram leaves the paragraph as it was.
 | `<w:vMerge w:val="restart"/>` | `rowSpan` (count consecutive vMerge cells) |
 | `<w:vMerge/>` (continue) | `colSpan: 0` (covered cell); the export writes one per row, as wide as the merged cell |
 | `<w:shd w:fill="E7E6E6"/>` | `style.backgroundColor: '#E7E6E6'` |
-| `<w:vAlign w:val="center"/>` | `style.verticalAlign: 'middle'` |
+| `<w:vAlign w:val="center"/>` | `style.verticalAlign: 'middle'`, both ways |
 | `<w:tcBorders>` | `style.borderTop/Right/Bottom/Left` |
 | `<w:tcMar>`, `<w:tblCellMar>`, table style: left/right | `style.padding` (the larger; 108 twips when absent, as in Word) |
 | `<w:tblHeader/>` on the leading rows | `TableRow.repeatHeader` |
