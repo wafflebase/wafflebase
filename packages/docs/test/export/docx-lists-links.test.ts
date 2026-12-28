@@ -108,6 +108,17 @@ describe('lists in a DOCX export', () => {
     expect(levels.map(([, format, text]) => [format, text])).toEqual(Object.values(schemes));
   });
 
+  it('writes a marker size that is a share of the text', async () => {
+    const block = (sizeShare: number) => {
+      const it = item('a', 'unordered', 0, { sizeShare });
+      it.inlines[0].style = { fontSize: 20 };
+      return it;
+    };
+    const { part } = await roundTrip({ blocks: [block(2)] });
+    expect(await part('word/numbering.xml')).toContain('<w:sz w:val="80"/>');
+    expect(await (await roundTrip({ blocks: [block(1)] })).part('word/numbering.xml')).not.toContain('<w:sz w:val="80"/>');
+  });
+
   it('leaves the font of a marker without one to the text', async () => {
     const { part } = await roundTrip({ blocks: [item('a', 'ordered', 0, { color: '#FF0000' })] });
     const xml = await part('word/numbering.xml');
@@ -231,6 +242,17 @@ describe('cells and spacing in a DOCX export', () => {
     // The order of CT_RPr.
     const [rPr] = /<w:r><w:rPr>.*?<\/w:rPr>/.exec(await part('word/document.xml'))!;
     expect([...rPr.matchAll(/<w:(\w+) /g)].map(([, name]) => name)).toEqual(['rFonts', 'color', 'spacing', 'w', 'sz', 'szCs', 'u']);
+  });
+
+  it('keeps a continuation that reaches past the merge above it', async () => {
+    const tc = (pr: string, text = '') => `<w:tc><w:tcPr>${pr}</w:tcPr><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:tc>`;
+    const zip = new JSZip();
+    zip.file('word/document.xml', '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:tbl>'
+      + '<w:tblGrid><w:gridCol w:w="1000"/><w:gridCol w:w="1000"/><w:gridCol w:w="1000"/></w:tblGrid>'
+      + `<w:tr>${tc('<w:gridSpan w:val="2"/><w:vMerge w:val="restart"/>', 'A')}${tc('', 'B')}</w:tr>`
+      + `<w:tr>${tc('<w:vMerge/>')}${tc('<w:gridSpan w:val="2"/><w:vMerge/>', 'KEEP')}</w:tr></w:tbl></w:body></w:document>`);
+    const { blocks } = await DocxImporter.import(await zip.generateAsync({ type: 'arraybuffer' }));
+    expect(shape(blocks[0])).toEqual([['A2x2', '-', 'B1x1'], ['-', '-', 'KEEP1x1']]);
   });
 
   it('takes the next merge of a file by Word for its own, also after a cell that is too narrow', async () => {

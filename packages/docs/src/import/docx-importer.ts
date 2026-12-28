@@ -893,7 +893,7 @@ export class DocxImporter {
         }
 
         // Exports up to v0.7.4 continued a merged cell column by column.
-        if (vMerge === 'continue' && taken > 0 && fillsGrid) {
+        if (vMerge === 'continue' && fillsGrid && colSpan <= taken) {
           taken -= colSpan;
           continue;
         }

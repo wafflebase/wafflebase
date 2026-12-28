@@ -15,7 +15,7 @@ repository) through our exporters and importers showed what is lost.
 - [x] Run the corpus again, without shims, in Node and in Chromium
 - [x] Design docs
 - [x] Self-review (three rounds)
-- [ ] PR
+- [x] PR: https://github.com/wafflebase/wafflebase/pull/1396
 
 ## Result
 
@@ -43,3 +43,5 @@ repository) through our exporters and importers showed what is lost.
 - Number schemes beyond decimal, letters and roman (Thai, Hindi, Hebrew,
   full-width...) are right in the file, but our importer reads them back as text.
 - DOCX and HWPX exports each walk the lists to find where one starts over.
+- After `z.` the editor counts `aa.`, `ab.`, Word `aa.`, `bb.`: the list stays a
+  live one in Word instead of keeping the editor's label.

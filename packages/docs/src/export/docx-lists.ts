@@ -1,5 +1,5 @@
 /** Which Word numbering each list item belongs to, and `word/numbering.xml`. */
-import { listMarkerText } from '../model/list-geometry.js';
+import { listMarkerText, markerFontSize } from '../model/list-geometry.js';
 import { MAX_LIST_LEVEL, normalizeListLevel } from '../model/list-level.js';
 import { isListNumbering, normalizeListStart, splitListNumbering } from '../model/list-numbering.js';
 import { normalizeFontSize } from '../model/numeric-attrs.js';
@@ -39,8 +39,10 @@ const builtInLook = (level: number): Look => ({ format: BUILT_IN[level % BUILT_I
 const bulletLook = (level: number): Look => ({ format: 'bullet', text: UNORDERED_MARKERS[level % UNORDERED_MARKERS.length] });
 
 /** What the marker has of its own; the rest Word takes from the paragraph mark. */
-function markerProperties({ fontFamily, fontSize: storedSize, color }: BlockMarker = {}): string {
-  const fontSize = normalizeFontSize(storedSize);
+function markerProperties(block: Block): string {
+  const { fontFamily, fontSize: own, sizeShare, color }: BlockMarker = block.marker ?? {};
+  // Word has no share of the text's size.
+  const fontSize = normalizeFontSize(own ?? (sizeShare === undefined ? undefined : markerFontSize(block)));
   if (!fontFamily && !fontSize && !color) return '';
   const xml = buildRunPropertiesXml({ fontFamily, fontSize, color });
   return fontFamily ? xml : xml.replace(/<w:rFonts[^>]*>/, '');
@@ -107,7 +109,7 @@ export class DocxLists {
 
   /** Without `own`, the marker's formatting goes to every level. */
   private abstract(look: (level: number) => Look, block: Block, level?: number, own?: Look): number {
-    const rPr = markerProperties(block.marker);
+    const rPr = markerProperties(block);
     const levels = Array.from({ length: MAX_LIST_LEVEL + 1 }, (_, at) =>
       levelXml(at, at === level && own ? own : look(at), level === undefined || at === level ? rPr : '')).join('');
     // Lists of one abstract count together, and a built-in list starts all levels

@@ -31,3 +31,7 @@
 - Round 3, the last: test-adequacy blocked on the check that tells old exports
   from Word's own files. Test added; it fails without the check. No fourth
   round, so this commit has tests but no panel verdict.
+- PR review: a too wide continuation cell was taken for part of the merge above
+  it, and `sizeShare` of a marker was lost. Fixed. The proposed guard also asked
+  for no open merge in the column, which breaks old exports with merges side by
+  side; two tests say so.
