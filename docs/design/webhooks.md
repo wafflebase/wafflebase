@@ -186,7 +186,7 @@ An event's trustworthiness is decided by where it comes from.
 | `document.created` | `DocumentService` create, copy, template use, v1 + file upload | authoritative, with actor | 1 |
 | `document.renamed`, `document.moved` | `PATCH documents/:id`, v1 `PATCH` | authoritative; a cross-workspace move fires in both | 1 |
 | `document.trashed`, `document.restored`, `document.deleted` | trash / restore / purge | authoritative; `deleted` captures its payload before purge | 1 |
-| `folder.created`, `folder.updated`, `folder.deleted` | `FolderService` | authoritative; cascaded sub-folders and `SetNull` documents emit nothing — documented | 1 |
+| `folder.created`, `folder.updated`, `folder.deleted` | `FolderService` | authoritative; cascaded sub-folders and `SetNull` documents emit nothing — documented. A folder moved to another workspace is `folder.deleted` in the one it left and `folder.created` in the one it entered, with `document.moved` per document | 1 |
 | `member.joined`, `member.removed` | every path that creates a `WorkspaceMember` — `acceptInvite`, `WorkspaceService.create`, `UserService.createUserWithWorkspace` (sign-up), `claimGithubWorkspaces` — and `removeMember` | authoritative; `data.member.kind` carries `bot` once [chat.md](chat.md) bots exist, rather than suppressing them as `workspace_member_joined` does | 1 |
 | `webhook.test` | management API | — | 1 |
 | `document.content_updated` | Yorkie `DocumentRootChanged` | the change is real; **no actor**, may be lost | 2 |

@@ -139,7 +139,7 @@ export class ApiV1FoldersController {
       await this.folderService.assertNoCycle(folderId, nextParent);
       data.parentId = nextParent;
     }
-    return this.folderService.update(folderId, data, Number(req.user.id));
+    return this.folderService.update(folder, data, Number(req.user.id));
   }
 
   @Delete(':folderId')
@@ -156,6 +156,6 @@ export class ApiV1FoldersController {
     }
     // Non-destructive by schema: descendant folders cascade, but their
     // documents are `SetNull` and return to the workspace root.
-    return this.folderService.delete(folderId, Number(req.user.id));
+    return this.folderService.delete(folder, Number(req.user.id));
   }
 }

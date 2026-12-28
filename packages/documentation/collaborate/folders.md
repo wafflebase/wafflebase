@@ -52,9 +52,15 @@ The dialog is also how you move a document to another workspace you belong to.
 ## Move a folder
 
 1. Click **⋯** at the end of the folder's row and select **Move to...**.
-2. Choose the destination **Folder** and click **Move**.
+2. Choose the destination **Workspace** and **Folder**, and click **Move**.
 
-Everything inside moves with it. A folder can't move to another workspace; if you choose one, only the documents in your selection move.
+Everything inside moves with it.
+
+When you move a folder to another workspace:
+
+- Only members of that workspace can open the documents afterward. Share links keep working.
+- You need to have created everything inside the folder, or own the workspace it's in. Otherwise nothing moves.
+- Documents from the folder that are in **Trash** stay in the original workspace's **Trash**.
 
 ## Rename a folder or document
 

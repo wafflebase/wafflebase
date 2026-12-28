@@ -173,7 +173,7 @@ describe('ApiV1FoldersController', () => {
         controller.update(WS, 'f-1', req(MEMBER), { name: 'Renamed' }),
       ).resolves.toMatchObject({ id: 'f-1' });
       expect(folderService.update).toHaveBeenCalledWith(
-        'f-1',
+        expect.objectContaining({ id: 'f-1', workspaceId: 'ws-1' }),
         {
           name: 'Renamed',
         },
@@ -192,7 +192,7 @@ describe('ApiV1FoldersController', () => {
       workspaceService.assertMember.mockResolvedValue({ role: 'owner' });
       await controller.update(WS, 'f-1', req(OWNER), { parentId: 'f-2' });
       expect(folderService.update).toHaveBeenCalledWith(
-        'f-1',
+        expect.objectContaining({ id: 'f-1', workspaceId: 'ws-1' }),
         {
           parentId: 'f-2',
         },
@@ -203,7 +203,7 @@ describe('ApiV1FoldersController', () => {
     it('lets the folder author move their own folder', async () => {
       await controller.update(WS, 'f-1', req(AUTHOR), { parentId: 'f-2' });
       expect(folderService.update).toHaveBeenCalledWith(
-        'f-1',
+        expect.objectContaining({ id: 'f-1', workspaceId: 'ws-1' }),
         {
           parentId: 'f-2',
         },
@@ -216,7 +216,7 @@ describe('ApiV1FoldersController', () => {
       expect(folderService.assertSameWorkspace).not.toHaveBeenCalled();
       expect(folderService.assertNoCycle).toHaveBeenCalledWith('f-1', null);
       expect(folderService.update).toHaveBeenCalledWith(
-        'f-1',
+        expect.objectContaining({ id: 'f-1', workspaceId: 'ws-1' }),
         {
           parentId: null,
         },
@@ -253,7 +253,7 @@ describe('ApiV1FoldersController', () => {
         parentId: 'f-2',
       });
       expect(folderService.update).toHaveBeenCalledWith(
-        'f-1',
+        expect.objectContaining({ id: 'f-1', workspaceId: 'ws-1' }),
         {
           name: 'Renamed',
           parentId: 'f-2',

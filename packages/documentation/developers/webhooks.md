@@ -57,7 +57,7 @@ Run `wafflebase webhooks --help` for every command: `get`, `update`, `delete`, `
 | `document.restored` | A document is restored from the trash |
 | `document.deleted` | A trashed document is deleted for good. The payload still has its title and type |
 | `document.content_updated` | A document's content changed. Sent about a minute after editing pauses, and at least every 5 minutes while editing continues |
-| `folder.created`, `folder.updated`, `folder.deleted` | A folder is created, renamed or moved, or deleted. Sub-folders and documents affected by a folder delete send nothing of their own |
+| `folder.created`, `folder.updated`, `folder.deleted` | A folder is created, renamed or moved, or deleted. Sub-folders and documents affected by a folder delete send nothing of their own. A folder moved to another workspace sends `folder.deleted` to the one it left and `folder.created` to the one it entered, plus `document.moved` for each document inside |
 | `member.joined`, `member.removed` | Someone joins or leaves the workspace. Carries `member: { id, username, email, role, kind }` |
 | `webhook.test` | You click **Send test**, create the webhook, or change its URL |
 

@@ -771,7 +771,7 @@ purely organizational — they do not affect document access.
 |--------|-------|------|-------------|
 | `POST` | `/workspaces/:wid/folders` | JWT (member) | Create a folder (`{ name, parentId? }`) |
 | `GET` | `/workspaces/:wid/folders` | JWT (member) | List all folders in the workspace (flat; `parentId` builds the tree) |
-| `PATCH` | `/folders/:id` | JWT | Rename (`{ name }`, any member) or move (`{ parentId }`, manager only; cycle-checked) |
+| `PATCH` | `/folders/:id` | JWT | Rename (`{ name }`, any member) or move (`{ parentId }`, manager only; cycle-checked). `{ workspaceId, parentId? }` moves the folder and everything in it to another workspace; the caller must manage all of it |
 | `DELETE` | `/folders/:id` | JWT (manager) | Delete folder; descendant folders are removed and their documents return to the workspace root (never deleted) |
 
 Documents gain folder support: `GET /workspaces/:wid/documents?folderId=` filters
