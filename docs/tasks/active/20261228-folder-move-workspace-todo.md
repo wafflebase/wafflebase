@@ -13,7 +13,8 @@ Design: [workspace-folders.md](../../design/workspace-folders.md#moving-a-folder
 - [x] Bug: moving a sample document into a workspace with its own sample was a 500
 - [x] User docs, design docs
 - [x] Browser check, self review (3 rounds)
-- [ ] `pnpm verify:self` (pre-push), phone-width Before → After
+- [x] Phone-width Before → After, by keyboard alone
+- [x] `pnpm verify:self` (pre-push)
 - [ ] PR
 
 Out of scope: `/api/v1` and the CLI (an API key is bound to one workspace).
