@@ -56,18 +56,20 @@ export async function renameFolder(id: string, name: string): Promise<Folder> {
 
 /**
  * Moves folder to another parent folder (or to the workspace root when
- * `parentId` is null).
+ * `parentId` is null), with everything in it. `workspaceId` names the
+ * workspace `parentId` is in; omitted, the folder stays in its own.
  */
 export async function moveFolder(
   id: string,
-  parentId: string | null
+  parentId: string | null,
+  workspaceId?: string
 ): Promise<Folder> {
   const response = await fetchWithAuth(
     `${import.meta.env.VITE_BACKEND_API_URL}/folders/${seg(id)}`,
     {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ parentId }),
+      body: JSON.stringify({ parentId, workspaceId }),
     }
   );
 

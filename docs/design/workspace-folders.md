@@ -1,6 +1,6 @@
 ---
 title: workspace-folders
-target-version: 0.6.2
+target-version: 0.7.5
 ---
 
 <!-- Make sure to append document link in design README.md after creating the document. -->
@@ -123,7 +123,7 @@ A new module mirroring `document/`, all routes under `JwtAuthGuard`, gating via
 | ------ | ----- | ---- | ------------ | ----- |
 | `POST` | `workspaces/:wid/folders` | member | `{ name, parentId? }` | Any member, like creating a document. `parentId` validated to belong to the same workspace. |
 | `GET` | `workspaces/:wid/folders` | member | — | Flat list `{ id, name, parentId, authorID, createdAt }`; client builds the tree/breadcrumb. |
-| `PATCH` | `folders/:id` | see notes | `{ name?, parentId? }` | `name` (rename): any member. `parentId` (move): manager-gated + cycle check. |
+| `PATCH` | `folders/:id` | see notes | `{ name?, parentId?, workspaceId? }` | `name` (rename): any member. `parentId` (move): manager-gated + cycle check. `workspaceId`: see [Moving a folder to another workspace](#moving-a-folder-to-another-workspace). |
 | `DELETE` | `folders/:id` | manager | — | DB cascade/SetNull handles descendants and documents. |
 
 **Cycle prevention on move.** Setting `parentId` must not make a folder its own
@@ -314,8 +314,62 @@ Bulk delete reuses a confirmation dialog ("Delete N documents?") → `deleteDocu
   whole-selection `canManage`; move dialog posts `{ ids, workspaceId, folderId }`;
   a folder-card drop calls `moveDocuments` with the selection ids.
 
+## Moving a folder to another workspace
+
+`PATCH folders/:id` with a `workspaceId` other than the folder's own moves the
+folder, every folder under it and their documents, keeping the tree
+(`FolderService.moveToWorkspace`). An omitted `parentId` means the target's
+root. Naming the folder's own workspace is an ordinary move within it.
+
+**Who may.** A member of the target who manages the folder *and everything that
+would go*: every sub-folder and every live document in the subtree, by the same
+`isDocumentManager` rule. One item they do not manage refuses the whole move
+with a `403` that counts what blocked it. A workspace owner always passes.
+
+The rule is stricter than for a move within a workspace, which checks only the
+folder, because this move takes documents away from people. Two alternatives
+were rejected:
+
+- *Check the folder only.* A member could file or find somebody else's document
+  in a folder they made and carry it out of the workspace, which they cannot do
+  to that document directly.
+- *Move what the caller manages, leave the rest.* It splits the folder in two.
+
+**What goes along.** One transaction, with the subtree's folders locked:
+
+| Row | Effect |
+| --- | --- |
+| Folders in the subtree | `workspaceId` changes; `parentId` only on the moved folder |
+| Live documents | `workspaceId` changes; `folderId` and `updatedAt` do not (the folder moved, nobody edited them) |
+| Trashed documents | Stay in the source trash with `folderId = null`, as when the folder is deleted. They do not count toward the permission check |
+| `TemplateListing.workspaceId` | Follows the document |
+| `Document.sampleKey` | Cleared: it is unique per workspace and belongs to the workspace that was seeded. Moving a document on its own clears it too |
+
+Share links are untouched, as for a document move. Webhooks see
+`folder.deleted` in the source and `folder.created` in the target for the moved
+folder only, and `document.moved` on both sides for each document
+([webhooks.md](webhooks.md)).
+
+**Dialog.** "Move to…" sends the chosen workspace for folders as well as
+documents, and says who will have access when it differs from the current one.
+Folders go first, one request each, so a refusal stops before the selected
+documents move. Several selected folders are not atomic together.
+
+`/api/v1` keeps `parentId` only: an API key is bound to one workspace.
+
 ## Risks and Mitigation
 
+- **Filing into a folder while it changes workspace** → a document or sub-folder
+  whose workspace check ran just before the move would otherwise land in the
+  folder just after it, keep its old `workspaceId`, and show in neither
+  workspace. Mitigated in the services: every write that files something
+  re-reads the folder after the write, in the same transaction
+  (`assertFiledInWorkspace`), and rolls back with a `400` when the folder has
+  left. The move's row locks make such a write wait, so the re-read sees where
+  the folder ended up. Renaming, deleting and moving the folder itself match on
+  the workspace the caller was authorized in, so they answer `404` once it has
+  left; a move whose subtree changed while it waited for the locks answers
+  `409`.
 - **Move cycles** → a folder made its own ancestor would corrupt the tree.
   Mitigated by a service-side walk-up guard that rejects with `400` before the
   write; `parentId: null` is always safe. The guard also carries a `visited`-set
