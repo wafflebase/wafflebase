@@ -270,6 +270,18 @@ import {
   createSpreadsheetDocument,
   initialSpreadsheetDocument,
 } from './model/workbook/worksheet-document';
+export {
+  DefaultCellFontFamily,
+  DefaultCellFontSize,
+  MinCellFontSize,
+  MaxCellFontSize,
+  normalizeCellFontFamily,
+  normalizeCellFontSize,
+} from './model/core/cell-font';
+export {
+  setCellFontResolver,
+  type CellFontResolver,
+} from './view/cell-font';
 export * from './model/workbook/chart-options';
 export * from './model/workbook/chart-variants';
 export { toPlainValue } from './model/workbook/plain-value';

@@ -70,6 +70,7 @@ vi.mock('@wafflebase/sheets', () => ({
     loadQueryResults = mocks.loadQueryResults;
   },
   initialize: mocks.initialize,
+  setCellFontResolver: vi.fn(),
 }));
 
 vi.mock('@/api/auth', () => ({

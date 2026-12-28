@@ -65,8 +65,9 @@ export function isOurResource(resource: string): boolean {
  * Issues, verifies, rotates and revokes OAuth tokens.
  *
  * `verifyAccessToken` returns the identity for a live `wfo_` token (hash
- * match, not expired, grant not revoked, workspace membership intact, and —
- * for a review account — its reviewer entry still live) and
+ * match, not expired, grant not revoked, account not suspended, workspace
+ * membership intact, and — for a review account — its reviewer entry still
+ * live) and
  * `null` otherwise. It also bumps the grant's `lastUsedAt`.
  */
 @Injectable()
@@ -91,7 +92,9 @@ export class OAuthTokenService {
       include: {
         grant: {
           include: {
-            user: { select: { authProvider: true, email: true } },
+            user: {
+              select: { authProvider: true, email: true, disabledAt: true },
+            },
             client: { select: { name: true } },
           },
         },
@@ -104,12 +107,14 @@ export class OAuthTokenService {
       row.revokedAt ||
       row.expiresAt <= now ||
       row.grant.revokedAt ||
+      row.grant.user.disabledAt ||
       !reviewAccessAllowed(row.grant.user)
     ) {
       return null;
     }
     const { grant } = row;
-    if (!(await this.isMember(grant.workspaceId, grant.userId))) return null;
+    if (!(await this.isActiveMember(grant.workspaceId, grant.userId)))
+      return null;
 
     if (
       !grant.lastUsedAt ||
@@ -179,8 +184,11 @@ export class OAuthTokenService {
         'resource does not match the authorization request',
       );
     }
-    if (!(await this.isMember(row.workspaceId, row.userId))) {
-      throw invalidGrant('the user is no longer a member of the workspace');
+    // Before the code is claimed, as below: the refusal spends nothing.
+    if (!(await this.isActiveMember(row.workspaceId, row.userId))) {
+      throw invalidGrant(
+        'the user is no longer an active member of the workspace',
+      );
     }
 
     const familyId = randomUUID();
@@ -254,8 +262,10 @@ export class OAuthTokenService {
     if (row.expiresAt <= new Date()) {
       throw invalidGrant('refresh token has expired');
     }
-    if (!(await this.isMember(row.grant.workspaceId, row.grant.userId))) {
-      throw invalidGrant('the user is no longer a member of the workspace');
+    if (!(await this.isActiveMember(row.grant.workspaceId, row.grant.userId))) {
+      throw invalidGrant(
+        'the user is no longer an active member of the workspace',
+      );
     }
 
     let scopes = normalizeScopes(
@@ -355,12 +365,13 @@ export class OAuthTokenService {
     });
   }
 
-  private async isMember(workspaceId: string, userId: number) {
+  /** A member whose account is not suspended. */
+  private async isActiveMember(workspaceId: string, userId: number) {
     const member = await this.prisma.workspaceMember.findUnique({
       where: { workspaceId_userId: { workspaceId, userId } },
-      select: { id: true },
+      select: { user: { select: { disabledAt: true } } },
     });
-    return !!member;
+    return !!member && !member.user.disabledAt;
   }
 
   private async issuePair(

@@ -1,5 +1,12 @@
 import { BadRequestException } from '@nestjs/common';
-import { NumberFormats, type CellStyle } from '@wafflebase/sheets';
+import {
+  MaxCellFontSize,
+  MinCellFontSize,
+  normalizeCellFontFamily,
+  normalizeCellFontSize,
+  NumberFormats,
+  type CellStyle,
+} from '@wafflebase/sheets';
 
 // The known CellStyle fields, grouped by how they validate. Mirrors
 // `CellStyle` in `@wafflebase/sheets` (packages/sheets/src/model/core/types.ts).
@@ -47,6 +54,22 @@ export function parseCellStyle(input: unknown): CellStyle {
         throw new BadRequestException('style.dp must be a finite number');
       }
       out[key] = value;
+    } else if (key === 'fs') {
+      if (
+        typeof value !== 'number' ||
+        !(value >= MinCellFontSize && value <= MaxCellFontSize)
+      ) {
+        throw new BadRequestException(
+          `style.fs must be a number from ${MinCellFontSize} to ${MaxCellFontSize}`,
+        );
+      }
+      out[key] = normalizeCellFontSize(value);
+    } else if (key === 'ff') {
+      const family = normalizeCellFontFamily(value);
+      if (family === undefined) {
+        throw new BadRequestException('style.ff must be a font family name');
+      }
+      out[key] = family;
     } else {
       throw new BadRequestException(`Unknown style field '${key}'`);
     }

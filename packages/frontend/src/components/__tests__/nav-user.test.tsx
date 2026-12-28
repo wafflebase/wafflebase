@@ -192,7 +192,7 @@ describe("NavUser", () => {
       expect(fetchAdminSummary).not.toHaveBeenCalled();
     });
 
-    it("links both admin pages, with what waits in each", async () => {
+    it("links the admin pages, with what waits in each", async () => {
       fetchAdminSummary.mockResolvedValueOnce({
         templateReviews: 2,
         templateReports: 1,
@@ -208,6 +208,9 @@ describe("NavUser", () => {
       expect(review.textContent).toContain("3");
       const reports = screen.getByRole("menuitem", { name: /Reported content/ });
       expect(reports.getAttribute("href")).toBe("/admin/reports");
+      expect(
+        screen.getByRole("menuitem", { name: "Accounts" }).getAttribute("href"),
+      ).toBe("/admin/accounts");
       expect(reports.textContent).toContain("4");
 
       fireEvent.click(reports);

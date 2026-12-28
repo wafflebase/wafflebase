@@ -28,6 +28,7 @@ export const sheetExportMessages = defineMessages({
       comments: (n: number) => plural(n, "comment"),
       conditionalFormats: (n: number) =>
         plural(n, "conditional formatting rule"),
+      hyperlinks: (n: number) => plural(n, "link"),
       dataValidations: (n: number) => plural(n, "data validation rule"),
       filters: (n: number) => plural(n, "filter"),
       pivotTables: (n: number) => plural(n, "pivot table"),
@@ -63,6 +64,7 @@ export const sheetExportMessages = defineMessages({
       shapes: (n: number) => `도형 ${count(n)}개`,
       comments: (n: number) => `댓글 ${count(n)}개`,
       conditionalFormats: (n: number) => `조건부 서식 규칙 ${count(n)}개`,
+      hyperlinks: (n: number) => `링크 ${count(n)}개`,
       dataValidations: (n: number) => `데이터 확인 규칙 ${count(n)}개`,
       filters: (n: number) => `필터 ${count(n)}개`,
       pivotTables: (n: number) => `피벗 테이블 ${count(n)}개`,

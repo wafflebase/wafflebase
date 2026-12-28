@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { resolveRangeStyleAt } from '../../src/model/worksheet/range-styles';
 import { getWorksheetCell } from '../../src';
 import { importXlsxWorkbook } from '../../src/import/xlsx-importer';
-import { mapNumberFormat } from '../../src/import/xlsx-styles';
+import { mapNumberFormat, parseStyleTable } from '../../src/import/xlsx-styles';
 import { excelSerialToDateString } from '../../src/import/xlsx-serial-date';
 
 const STYLES_XML = `<?xml version="1.0" encoding="UTF-8"?>
@@ -91,6 +91,29 @@ describe('xlsx style import', () => {
     expect(b1?.bt).toBeUndefined();
     expect(b1?.u).toBe(true);
     expect(b1?.st).toBe(true);
+    // The workbook's own font is unset; a family it does not have is kept.
+    expect(a1).not.toHaveProperty('ff');
+    expect(a1).not.toHaveProperty('fs');
+    expect(b1?.ff).toBe('Roboto');
+    expect(b1).not.toHaveProperty('fs');
+  });
+
+  it('leaves the default font of the file unset and keeps the others', () => {
+    const font = (name: string, size: number) =>
+      `<font><sz val="${size}"/><name val="${name}"/></font>`;
+    const table = parseStyleTable(`<styleSheet>
+      <fonts>${font('Arial', 10)}${font('Calibri', 11)}${font('Calibri', 24)}${font('맑은 고딕', 11)}${font('Arial', 9999)}</fonts>
+      <cellStyleXfs><xf fontId="1"/></cellStyleXfs>
+      <cellXfs><xf fontId="1"/><xf fontId="2"/><xf fontId="3"/><xf fontId="0"/><xf fontId="4"/></cellXfs>
+      <cellStyles><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
+    </styleSheet>`);
+    expect([0, 1, 2, 3, 4].map((s) => table.resolveCellStyle(s))).toEqual([
+      undefined,
+      { fs: 24 },
+      { ff: '맑은 고딕' },
+      undefined,
+      { fs: 400 },
+    ]);
   });
 
   it('maps number formats to nf/cu/dp', async () => {

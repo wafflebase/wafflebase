@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import {
   applyChartPatch,
+  MaxCellFontSize,
+  MinCellFontSize,
   NumberFormats,
   type CellStyle,
   type ChartPatch,
@@ -290,8 +292,8 @@ export const SHEETS_TOOLS: ToolDef[] = [
     class: 'write',
     description:
       'Format an A1 range of a spreadsheet tab: bold, italic, underline, ' +
-      'strikethrough, text and fill colors, alignment, number format ' +
-      '(currency, percent, date, ...) and borders. Only the properties you ' +
+      'strikethrough, font and size, text and fill colors, alignment, ' +
+      'number format (currency, percent, date, ...) and borders. Only the properties you ' +
       'pass change; they replace the same properties already set on those ' +
       'cells. Cell values are untouched.',
     inputSchema: z.object({
@@ -302,6 +304,18 @@ export const SHEETS_TOOLS: ToolDef[] = [
       italic: z.boolean().optional(),
       underline: z.boolean().optional(),
       strikethrough: z.boolean().optional(),
+      font_family: z
+        .string()
+        .min(1)
+        .max(100)
+        .optional()
+        .describe('One font family, e.g. "Roboto". The default is Arial'),
+      font_size: z
+        .number()
+        .min(MinCellFontSize)
+        .max(MaxCellFontSize)
+        .optional()
+        .describe('Font size in points. The default is 10'),
       text_color: color.optional().describe('Text color, e.g. "#1a73e8"'),
       fill_color: color.optional().describe('Background color'),
       align: z.enum(['left', 'center', 'right']).optional(),
@@ -337,6 +351,8 @@ export const SHEETS_TOOLS: ToolDef[] = [
       if (args.italic !== undefined) style.i = args.italic;
       if (args.underline !== undefined) style.u = args.underline;
       if (args.strikethrough !== undefined) style.st = args.strikethrough;
+      if (args.font_family) style.ff = args.font_family;
+      if (args.font_size !== undefined) style.fs = args.font_size;
       if (args.text_color) style.tc = args.text_color;
       if (args.fill_color) style.bg = args.fill_color;
       if (args.align) style.al = args.align;

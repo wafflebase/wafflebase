@@ -102,6 +102,34 @@ APPLE_SIGNIN_CALLBACK_URL=               # text (`\n` escapes are accepted),
                                         # Apple as App Review requires. With
                                         # neither key set nothing is kept and
                                         # deletion cannot revoke.
+OIDC_ISSUER=                            # Optional. Set the four to offer
+OIDC_CLIENT_ID=                         # sign-in through your own OpenID
+OIDC_CLIENT_SECRET=                     # Connect provider. The issuer is
+OIDC_CALLBACK_URL=                      # https (http on loopback only) and
+                                        # exactly what the provider reports;
+                                        # the callback is e.g.
+                                        #   http://localhost:3000/auth/oidc/callback
+                                        # It is contacted on the first login,
+                                        # not at boot. Unset, /auth/oidc
+                                        # answers 404; a partial setup logs
+                                        # one warning.
+OIDC_PROVIDER_NAME=                     # Optional. Button label, "Continue
+                                        # with <name>" (default SSO)
+OIDC_SCOPES=                            # Optional. Default `openid email
+                                        # profile`; `openid` is always sent
+OIDC_TRUST_EMAIL=                       # Optional. `true` accepts an address
+                                        # the provider sends without
+                                        # `email_verified` (Entra ID). Only
+                                        # for a directory whose admins assign
+                                        # the addresses
+SIGNUP_MODE=                            # Optional. `open` (default), or
+                                        # `invite`: a new account needs a live
+                                        # workspace invite. Anything else
+                                        # stops the boot
+SIGNUP_ALLOWED_DOMAINS=                 # Optional. Comma-separated, exact:
+                                        # new accounts need a verified address
+                                        # here, or an invite. Existing users
+                                        # sign in whatever these two say
 REVIEW_LOGIN_ACCOUNTS=                  # Optional. Temporary email + password
                                         # test users for an app-directory
                                         # review (Muse), `;`-separated:
@@ -222,6 +250,11 @@ WAFFLEBASE_WEBHOOKS_ENABLED=            # Optional. The literal `true` turns on
                                         # event rows, no outbound requests,
                                         # and every webhook route but the list
                                         # answers 404.
+AUDIT_LOG_RETENTION_DAYS=               # Optional, default 365. Days an audit
+                                        # log row is kept before the hourly
+                                        # purge deletes it. A whole number from
+                                        # 1 to 36500; anything else stops the
+                                        # boot.
 FORMS_MATERIALIZER_ENABLED=             # Optional. `false` stops this replica's
                                         # forms materializer, which writes
                                         # accepted form responses into their
@@ -680,7 +713,9 @@ pnpm --filter @wafflebase/backend exec prisma migrate deploy
 | `GET` | `/auth/google/callback` | - | OAuth callback; same browser `state` check as GitHub's, then session cookies |
 | `GET` | `/auth/apple` | - | Initiate Sign in with Apple (`response_mode=form_post`; mints the `state`, a `nonce` derived from the same secret, and the `SameSite=None` Apple state cookie). `?mode=desktop` and `?mode=mobile` take the same parameters, consent page and gates as GitHub's; `?mode=cli` answers `400`. `404` unless `APPLE_SIGNIN_*` is configured with an https callback |
 | `POST` | `/auth/apple/callback` | - | Apple's `form_post` return: requires a `state` matching the Apple state cookie, redeems `code` with an ES256 client secret, verifies the ID token (Apple's keys, `iss`, `aud`, `exp`, `nonce`), resolves the user by Apple `sub` then verified email, then session cookies (browser) or a PKCE-bound code to the loopback port or `wafflebase://auth/callback` (native) |
-| `GET` | `/auth/providers` | - | `{ github, google, apple, desktop: { github, google, apple, windowsOrigin }, mobile: { github, apple }, review, local }` — which sign-in buttons the login page should offer, which the desktop and iOS apps can run (`mobile.*` is `false` unless `WAFFLEBASE_MOBILE_SIGNIN=true`), whether the Windows app's handoff origin is still accepted, and whether an unexpired `REVIEW_LOGIN_ACCOUNTS` entry exists |
+| `GET` | `/auth/oidc` | - | Initiate OpenID Connect sign-in (browser only; code flow with PKCE, `state`, `nonce`). `404` unless `OIDC_*` is configured; an unreachable provider redirects to `/login?error=oidc_unavailable` |
+| `GET` | `/auth/oidc/callback` | - | Requires a `state` matching the OIDC state cookie, redeems the code, validates the ID token, resolves the user by (issuer, subject) then verified email, then session cookies. Refusals redirect to `/login?error=<code>` |
+| `GET` | `/auth/providers` | - | `{ github, google, apple, oidc: { name } \| null, desktop: { github, google, apple, windowsOrigin }, mobile: { github, apple }, review, local }` — which sign-in buttons the login page should offer, which the desktop and iOS apps can run (`mobile.*` is `false` unless `WAFFLEBASE_MOBILE_SIGNIN=true`), whether the Windows app's handoff origin is still accepted, and whether an unexpired `REVIEW_LOGIN_ACCOUNTS` entry exists |
 | `POST` | `/auth/local/login` | Frontend `Origin` | Form or JSON `email`, `password`, optional `returnTo` → session cookies + `303` to the frontend; any failure `303`s to `/login?error=local_login_failed`. `404` unless `LOCAL_LOGIN_ENABLED=true`, `403` from any other origin, 10/min per IP |
 | `POST` | `/auth/local/signup` | Frontend `Origin` + live invite | Form or JSON `inviteToken`, `name`, `email`, `password` → creates a local account, session cookies + `303` to `/invite/<token>`. Same gates and limit as `/auth/local/login` |
 | `POST` | `/auth/review/login` | Frontend `Origin` | Form or JSON `email`, `password`, optional `returnTo` → session cookies + `303` to the frontend; any failure `303`s to `/login?error=review_login_failed&review=1` (keeping `returnTo`). `404` with no live `REVIEW_LOGIN_ACCOUNTS` entry, `403` from any origin but `FRONTEND_URL`'s, 5/min per IP |
@@ -1345,12 +1380,29 @@ Users report chat messages and document comments, and block other users
 | `GET /admin/reports?status=open` | `WAFFLEBASE_ADMIN_IDS` |
 | `POST /admin/reports/:id` `{ outcome, note?, removeContent? }` | `WAFFLEBASE_ADMIN_IDS` |
 | `GET /admin/summary` | `WAFFLEBASE_ADMIN_IDS`; counts of waiting template reviews, template reports and content reports, for the account menu |
+| `GET /admin/accounts?q=` | `WAFFLEBASE_ADMIN_IDS`; up to 50 people whose name or email contains `q`, or the suspended accounts without it |
+| `POST /admin/accounts/:id/suspend`, `POST /admin/accounts/:id/restore` | `WAFFLEBASE_ADMIN_IDS`; `400` for yourself or a bot. Suspending refuses every credential of the account at once ([design](../../docs/design/oidc-login.md)) |
 | `GET /users/me/blocks`, `PUT`/`DELETE /users/me/blocks/:userId` | The caller |
 
 A report notifies the workspace owners who can read the content and every
 admin, and logs a `warn` line. A deployment with no admin logs an
 `error` per report instead. A workspace owner can delete any message in a
 channel they can read; that closes the open reports about it.
+
+### Audit log (`/workspaces/:workspaceId/audit-log`)
+
+Who changed access and documents (design:
+[`docs/design/audit-log.md`](../../docs/design/audit-log.md)). JWT only.
+Services record through `AuditService.record(entry, tx?)`, inside the change's
+transaction where there is one. Outside one, a failed write never fails the
+change; it logs `audit row lost: …` at `error`.
+
+| Route | Who |
+| --- | --- |
+| `GET /workspaces/:wid/audit-log?action=&actorId=&from=&to=&cursor=&limit=` | Owner. `{ events, nextCursor }`, newest first; `action` is a name or a group (`share_link`), `to` is exclusive |
+| `GET /workspaces/:wid/audit-log/actors` | Owner. Everyone the log names, for the filter |
+| `GET /workspaces/:wid/audit-log/export` | Owner. The same filters as CSV, the newest 50,000 rows; `X-Audit-Log-Truncated: true` when there were more |
+| `GET /admin/audit-log`, `/admin/audit-log/export` | `WAFFLEBASE_ADMIN_IDS`; events of no workspace (accounts, deleted workspaces) |
 
 ### Webhooks (`/workspaces/:workspaceId/webhooks`)
 
@@ -1944,6 +1996,7 @@ src/
 ├── notification/              # In-app notifications: REST + SSE, in-process hub (notifications.md)
 ├── push/                      # iOS device registration + APNs sender (HTTP/2, ES256 token auth)
 ├── share/                     # iOS share extension: wfs_ share tokens + /share routes (ios-share-extension.md)
+├── audit/                     # Audit log: recording, reading, CSV, retention (audit-log.md)
 ├── webhook/                   # Workspace webhooks: outbox, delivery worker, management (webhooks.md)
 ├── chat/                      # Workspace chat: channels, DMs, messages, LISTEN/NOTIFY bus + SSE hub (chat.md)
 ├── user-doc-styles/           # Per-user default docs named styles

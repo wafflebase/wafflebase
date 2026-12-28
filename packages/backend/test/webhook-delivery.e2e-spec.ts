@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage, type Server } from 'http';
+import { AuditService } from 'src/audit/audit.service';
 import type { AddressInfo } from 'net';
 import { PrismaService } from 'src/database/prisma.service';
 import type { PgBus } from 'src/common/pg-bus';
@@ -63,6 +64,7 @@ describeDb('WebhookDeliveryWorker integration', () => {
       events,
       notifications,
       config,
+      new AuditService(prisma),
       bus,
     );
   }
@@ -320,9 +322,7 @@ describeDb('WebhookDeliveryWorker integration', () => {
         where: { webhookId },
         _count: true,
       });
-    expect(await status(idle.id)).toEqual([
-      { status: 'delivered', _count: 1 },
-    ]);
+    expect(await status(idle.id)).toEqual([{ status: 'delivered', _count: 1 }]);
     expect(
       await prismaA.webhookDelivery.count({
         where: { webhookId: busy.id, status: 'pending' },
@@ -375,6 +375,7 @@ describeDb('WebhookDeliveryWorker integration', () => {
       workspaces,
       makeWorker(prismaA),
       config,
+      new AuditService(prismaA),
     );
 
     const off = await service.disable(workspaceId, userId, hook.id);
@@ -442,6 +443,7 @@ describeDb('WebhookDeliveryWorker integration', () => {
     });
     const service = new DocumentService(
       prismaA,
+      new AuditService(prismaA),
       new WebhookEventService(config, prismaA),
     );
 

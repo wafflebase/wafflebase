@@ -1,4 +1,5 @@
 import { DocumentService } from './document.service';
+import { fakeAudit } from '../../test/helpers/fake-audit';
 import { PrismaService } from 'src/database/prisma.service';
 import type { WebhookEventService } from '../webhook/webhook-event.service';
 
@@ -8,9 +9,10 @@ describe('DocumentService.updateDocument', () => {
 
   beforeEach(() => {
     update = jest.fn().mockResolvedValue({ id: 'd1' });
-    service = new DocumentService({
-      document: { update },
-    } as unknown as PrismaService);
+    service = new DocumentService(
+      { document: { update } } as unknown as PrismaService,
+      fakeAudit().audit,
+    );
   });
 
   it('advances updatedAt on a real metadata update (rename)', async () => {
@@ -40,8 +42,10 @@ describe('DocumentService trash', () => {
       findUnique: jest.Mock;
       findMany: jest.Mock;
       updateMany: jest.Mock;
+      updateManyAndReturn: jest.Mock;
       deleteMany: jest.Mock;
     };
+    $transaction: jest.Mock;
   };
   let service: DocumentService;
 
@@ -51,10 +55,15 @@ describe('DocumentService trash', () => {
         findUnique: jest.fn().mockResolvedValue({ id: 'd1' }),
         findMany: jest.fn().mockResolvedValue([]),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        updateManyAndReturn: jest.fn().mockResolvedValue([]),
         deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
+      $transaction: jest.fn((fn: (tx: unknown) => unknown) => fn(prisma)),
     };
-    service = new DocumentService(prisma as unknown as PrismaService);
+    service = new DocumentService(
+      prisma as unknown as PrismaService,
+      fakeAudit().audit,
+    );
   });
 
   it('reads live documents only by default', async () => {
@@ -135,7 +144,7 @@ describe('DocumentService trash', () => {
 
   it('trashes only live rows and leaves updatedAt alone', async () => {
     await service.trashDocuments(['a', 'b'], 1);
-    const [[arg]] = prisma.document.updateMany.mock.calls as Array<
+    const [[arg]] = prisma.document.updateManyAndReturn.mock.calls as Array<
       [{ where: unknown; data: Record<string, unknown> }]
     >;
     expect(arg.where).toEqual({ id: { in: ['a', 'b'] }, deletedAt: null });
@@ -145,7 +154,7 @@ describe('DocumentService trash', () => {
 
   it('does not query when trashing nothing', async () => {
     await expect(service.trashDocuments([], 1)).resolves.toBe(0);
-    expect(prisma.document.updateMany).not.toHaveBeenCalled();
+    expect(prisma.document.updateManyAndReturn).not.toHaveBeenCalled();
   });
 
   it('restores a trashed row and returns it live', async () => {
@@ -183,10 +192,11 @@ describe('DocumentService webhook events', () => {
   });
   let prisma: {
     document: Record<string, jest.Mock>;
-    folder: { findUnique: jest.Mock };
+    folder: { findUnique: jest.Mock; findMany: jest.Mock };
     templateListing: { updateMany: jest.Mock };
     $transaction: jest.Mock;
   };
+  let audit: ReturnType<typeof fakeAudit>;
   let batch: {
     emitDocumentEvent: jest.Mock;
     folderRef: jest.Mock;
@@ -201,6 +211,7 @@ describe('DocumentService webhook events', () => {
   let service: DocumentService;
 
   beforeEach(() => {
+    audit = fakeAudit();
     prisma = {
       document: {
         create: jest.fn().mockResolvedValue(row()),
@@ -213,6 +224,11 @@ describe('DocumentService webhook events', () => {
       },
       folder: {
         findUnique: jest.fn().mockResolvedValue({ workspaceId: 'w1' }),
+        findMany: jest.fn((args: { where: { id: { in: string[] } } }) =>
+          Promise.resolve(
+            args.where.id.in.map((id) => ({ id, name: `name-${id}` })),
+          ),
+        ),
       },
       templateListing: {
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -234,6 +250,7 @@ describe('DocumentService webhook events', () => {
     };
     service = new DocumentService(
       prisma as unknown as PrismaService,
+      audit.audit,
       events as unknown as WebhookEventService,
     );
   });
@@ -564,14 +581,96 @@ describe('DocumentService webhook events', () => {
     expect(events.emitDocumentEvent).not.toHaveBeenCalled();
   });
 
-  it('runs straight on the client, emitting nothing, while disabled', async () => {
+  it('creates straight on the client, emitting nothing, while disabled', async () => {
     events.enabled = false;
     await service.createDocument({} as never, {
       actorId: 7,
       source: { kind: 'blank' },
     });
-    await service.trashDocuments(['a'], 7);
     expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  // The audit log does not depend on webhooks being on, and its rows are
+  // written on the client of the transaction that makes the change.
+  describe.each([true, false])('audit (webhooks on: %s)', (enabled) => {
+    beforeEach(() => {
+      events.enabled = enabled;
+    });
+
+    it('names each document of a bulk trash', async () => {
+      prisma.document.updateManyAndReturn.mockResolvedValue([
+        row({ id: 'a', title: 'A' }),
+        row({ id: 'b', title: 'B' }),
+      ]);
+      await service.trashDocuments(['a', 'b', 'gone'], 7);
+      expect(
+        audit.entries.map((e) => [e.action, e.targetId, e.targetName]),
+      ).toEqual([
+        ['document.trashed', 'a', 'A'],
+        ['document.trashed', 'b', 'B'],
+      ]);
+      expect(audit.inTx).toEqual([true, true]);
+    });
+
+    it('records a restore and a permanent delete, only when they happen', async () => {
+      await service.restoreDocument('d1', 7);
+      await service.purgeTrashedDocument('d1', 7);
+      expect(audit.actions()).toEqual([
+        'document.restored',
+        'document.deleted',
+      ]);
+      expect(audit.inTx).toEqual([true, true]);
+
+      prisma.document.updateMany.mockResolvedValue({ count: 0 });
+      prisma.document.deleteMany.mockResolvedValue({ count: 0 });
+      await service.restoreDocument('d1', 7);
+      await service.purgeTrashedDocument('d1', 7);
+      expect(audit.entries).toHaveLength(2);
+    });
+
+    it('records a move with its folders, and nothing for a rename', async () => {
+      prisma.document.findUnique.mockResolvedValue(row({ folderId: 'f1' }));
+      prisma.document.update.mockResolvedValue(row({ folderId: 'f2' }));
+      await service.updateDocument(
+        { where: { id: 'd1' }, data: { folder: { connect: { id: 'f2' } } } },
+        7,
+      );
+      expect(audit.entries).toHaveLength(1);
+      expect(audit.entries[0]).toMatchObject({
+        action: 'document.moved',
+        workspaceId: 'w1',
+        metadata: {
+          fromFolder: { id: 'f1', name: 'name-f1' },
+          toFolder: { id: 'f2', name: 'name-f2' },
+        },
+      });
+
+      await service.updateDocument(
+        { where: { id: 'd1' }, data: { title: 'New' } },
+        7,
+      );
+      expect(audit.entries).toHaveLength(1);
+    });
+
+    it('records a move across workspaces in both, each its own side only', async () => {
+      prisma.document.findMany.mockResolvedValue([
+        row({ id: 'a', folderId: 'legal' }),
+      ]);
+      prisma.document.update.mockResolvedValue(
+        row({ id: 'a', workspaceId: 'w2', folderId: 'layoffs' }),
+      );
+      prisma.folder.findUnique.mockResolvedValue({ workspaceId: 'w2' });
+      await service.moveDocuments(
+        [{ id: 'a', data: { workspace: { connect: { id: 'w2' } } } }],
+        7,
+      );
+      const [source, dest] = audit.entries;
+      expect([source.workspaceId, dest.workspaceId]).toEqual(['w1', 'w2']);
+      expect(source.metadata).toMatchObject({ toWorkspaceId: 'w2' });
+      expect(dest.metadata).toMatchObject({ fromWorkspaceId: 'w1' });
+      expect(JSON.stringify(source)).not.toContain('layoffs');
+      expect(JSON.stringify(dest)).not.toContain('legal');
+    });
   });
 });
 
@@ -588,7 +687,10 @@ describe('DocumentService.setThumbnail', () => {
       $transaction: jest.fn((fn: (t: typeof tx) => unknown) => fn(tx)),
     };
     return {
-      service: new DocumentService(prisma as unknown as PrismaService),
+      service: new DocumentService(
+        prisma as unknown as PrismaService,
+        fakeAudit().audit,
+      ),
       update,
       queryRaw,
     };
@@ -645,7 +747,10 @@ describe('DocumentService.setShareCard', () => {
       $transaction: jest.fn((fn: (t: typeof tx) => unknown) => fn(tx)),
     };
     return {
-      service: new DocumentService(prisma as unknown as PrismaService),
+      service: new DocumentService(
+        prisma as unknown as PrismaService,
+        fakeAudit().audit,
+      ),
       update,
       queryRaw,
     };

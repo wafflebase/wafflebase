@@ -47,6 +47,7 @@ function describeReport(report: XlsxExportReport): string | undefined {
     [report.shapes, items.shapes],
     [report.comments, items.comments],
     [report.conditionalFormats, items.conditionalFormats],
+    [report.hyperlinks, items.hyperlinks],
     [report.dataValidations, items.dataValidations],
     [report.filters, items.filters],
     [report.tabs.length, items.tabs],

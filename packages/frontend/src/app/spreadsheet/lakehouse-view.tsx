@@ -24,6 +24,7 @@ import {
 } from '@/types/lakehouse';
 import { TimeTravelSlider } from './time-travel-slider';
 import { spreadsheetMessages } from './messages';
+import './sheet-fonts';
 
 type LakehouseViewProps = {
   tabId: string;

@@ -126,7 +126,10 @@ describe('LocalLoginService', () => {
     };
 
     beforeEach(() => {
-      prisma.workspaceInvite.findUnique.mockResolvedValue({ expiresAt: null });
+      prisma.workspaceInvite.findUnique.mockResolvedValue({
+        expiresAt: null,
+        creator: { disabledAt: null },
+      });
     });
 
     it('creates an unverified local user holding only a hash', async () => {

@@ -15,6 +15,7 @@ import {
   mountOffscreenHost,
   type FrameRect,
 } from "@/lib/thumbnail-capture";
+import { sheetFontsLoaded } from "./sheet-fonts";
 
 /**
  * The worksheet a sheet thumbnail paints, and the last row and column it has
@@ -51,6 +52,12 @@ export function prepareSheetThumbnail(
   if (lastRow === 0 || lastCol === 0) return null;
   return { worksheet: plain, lastRow, lastCol };
 }
+
+const withTimeout = (promise: Promise<unknown>, timeoutMs = 3000) =>
+  Promise.race([
+    promise,
+    new Promise((resolve) => setTimeout(resolve, timeoutMs)),
+  ]);
 
 /**
  * Resolve `true` at the engine's next completed render, or `false` after
@@ -236,11 +243,23 @@ export async function renderSheetThumbnail(
     // `selectStart` repaints without scrolling to the cell.
     sheet.selectStart({ r: lastRow + 1000, c: lastCol + 1000 });
     const engine = sheet;
-    const rendered = waitForRender((onRendered) => engine.onSelectionChange(onRendered));
-    engine.render();
+    const paint = () => {
+      const rendered = waitForRender((onRendered) => engine.onSelectionChange(onRendered));
+      engine.render();
+      return rendered;
+    };
+    let rendered = await paint();
+    // Painting is what asks for a font, first its stylesheet and then the
+    // face: a picture taken before both would keep the fallback for good.
+    // The first round may only have brought the code that knows the fonts.
+    for (let i = 0; i < 2 && rendered && (await sheetFontsLoaded()); i++) {
+      rendered = await paint();
+      await withTimeout(document.fonts.ready);
+      rendered &&= await paint();
+    }
     // No completed paint (a hidden tab gets no frames): publish without a
     // picture rather than with a blank one.
-    if (!(await rendered)) return null;
+    if (!rendered) return null;
     // The grid paints every pixel it owns; the fill only shows where the
     // frame runs past it, and there it is the light grid's own cell colour
     // (`LightTheme.cellBGColor`, which the engine does not export).

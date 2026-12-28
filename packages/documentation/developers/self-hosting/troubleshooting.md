@@ -84,6 +84,16 @@ Fix the errors operators most often see when running Wafflebase themselves. Find
 1. Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `GOOGLE_CALLBACK_URL`.
 2. Restart the backend and reload the sign-in page.
 
+## Single sign-on returns to the login page with an error
+
+**What it means:** The message on the page says which step failed. The backend logs `OIDC sign-in could not start:` or `OIDC sign-in failed:` with an error code.
+
+**Try this:**
+
+1. "The sign-in service can't be reached": check that the backend can open `<OIDC_ISSUER>/.well-known/openid-configuration`, and that `issuer` in it equals `OIDC_ISSUER`. No restart is needed once the provider is back.
+2. "Your sign-in could not be verified": check the client secret, that the provider has your exact `OIDC_CALLBACK_URL`, and that the server's clock is right.
+3. "That account has no verified email address": have the address verified at the provider. For Microsoft Entra ID, see [`OIDC_TRUST_EMAIL`](/developers/self-hosting/sign-in#set-up-single-sign-on-with-openid-connect).
+
 ## Google sign-in fails with `redirect_uri_mismatch`
 
 **What it means:** `GOOGLE_CALLBACK_URL` does not exactly match an authorized redirect URI on the Google OAuth client.

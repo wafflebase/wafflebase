@@ -425,6 +425,12 @@ export class AgentTaskService implements OnModuleInit, OnModuleDestroy {
           AND EXISTS (
             SELECT 1 FROM "Workspace" w
             WHERE w.id = "AgentTask"."workspaceId" AND w."chatEnabled")
+          -- A poll authenticated once, minutes ago: its key's owner may have
+          -- been suspended since.
+          AND NOT EXISTS (
+            SELECT 1 FROM "User" b
+            JOIN "User" o ON o.id = b."botOwnerId"
+            WHERE b.id = "AgentTask"."botId" AND o."disabledAt" IS NOT NULL)
         ORDER BY "createdAt", id
         LIMIT 1
         FOR UPDATE SKIP LOCKED)

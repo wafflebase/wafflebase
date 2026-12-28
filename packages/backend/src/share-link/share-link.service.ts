@@ -5,7 +5,14 @@ import {
   GoneException,
   BadRequestException,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from 'src/database/prisma.service';
+import {
+  AUDITED_DOCUMENT,
+  type AuditedDocument,
+  shareLinkEntry,
+} from '../audit/audit-entries';
+import { AuditService } from '../audit/audit.service';
 import { isDocumentManager } from '../document/document-access';
 import { assertNotReviewAccount } from '../auth/review-login';
 import { isLiveDocument, LIVE_DOCUMENT } from '../document/live-document';
@@ -25,11 +32,15 @@ type ShareLinkRole = (typeof SHARE_LINK_ROLES)[number];
  */
 interface ShareCapability {
   isManager: boolean;
+  document: AuditedDocument;
 }
 
 @Injectable()
 export class ShareLinkService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
 
   /**
    * Resolve the caller's share-link authority for a document, throwing if the
@@ -69,6 +80,7 @@ export class ShareLinkService {
 
     return {
       isManager: isDocumentManager(membership?.role, doc.authorID, userId),
+      document: doc,
     };
   }
 
@@ -86,7 +98,10 @@ export class ShareLinkService {
 
     // Access is enforced here; a plain member reaching this point may create
     // viewer links, but only a manager may mint an editor (write) link.
-    const { isManager } = await this.resolveCapability(documentId, createdBy);
+    const { isManager, document } = await this.resolveCapability(
+      documentId,
+      createdBy,
+    );
     if (role === 'editor' && !isManager) {
       throw new ForbiddenException(
         'Only the workspace owner or document owner can create editor links',
@@ -102,7 +117,7 @@ export class ShareLinkService {
     });
     assertNotReviewAccount(creator ?? undefined, 'share links');
 
-    return this.prisma.shareLink.create({
+    const link = await this.prisma.shareLink.create({
       data: {
         role,
         documentId,
@@ -110,6 +125,10 @@ export class ShareLinkService {
         expiresAt,
       },
     });
+    await this.audit.record(
+      shareLinkEntry('share_link.created', link, document, createdBy),
+    );
+    return link;
   }
 
   async findByToken(token: string) {
@@ -166,30 +185,65 @@ export class ShareLinkService {
   async delete(id: string, userId: number) {
     const link = await this.prisma.shareLink.findUnique({
       where: { id },
+      include: { document: { select: AUDITED_DOCUMENT } },
     });
     if (!link) {
       throw new NotFoundException('Share link not found');
     }
 
     // A link's creator may always revoke it, even after leaving the workspace.
-    if (link.createdBy === userId) {
-      return this.prisma.shareLink.delete({ where: { id } });
-    }
-
-    const { isManager } = await this.resolveCapability(link.documentId, userId);
-    if (!isManager) {
-      throw new ForbiddenException(
-        'You can only revoke share links you created',
+    if (link.createdBy !== userId) {
+      const { isManager } = await this.resolveCapability(
+        link.documentId,
+        userId,
       );
+      if (!isManager) {
+        throw new ForbiddenException(
+          'You can only revoke share links you created',
+        );
+      }
     }
 
-    return this.prisma.shareLink.delete({
+    const deleted = await this.prisma.shareLink.delete({
       where: { id },
     });
+    await this.audit.record(
+      shareLinkEntry('share_link.revoked', link, link.document, userId),
+    );
+    return deleted;
   }
 
   /**
-   * Delete, in one statement, the links among `ids` whose document lives in
+   * Revoke the preview link of a template listing, for the gallery, which has
+   * done its own authorization. A link already gone is the outcome wanted,
+   * not an error. Joins the caller's transaction when given one.
+   */
+  async revokeTemplatePreview(
+    id: string,
+    by: { actorUserId: number | null; reason: string },
+    tx?: Prisma.TransactionClient,
+  ): Promise<void> {
+    const db = tx ?? this.prisma;
+    const link = await db.shareLink.findUnique({
+      where: { id },
+      include: { document: { select: AUDITED_DOCUMENT } },
+    });
+    const { count } = await db.shareLink.deleteMany({ where: { id } });
+    if (!link || count === 0) return;
+    await this.audit.record(
+      shareLinkEntry(
+        'share_link.revoked',
+        link,
+        link.document,
+        by.actorUserId,
+        by.reason,
+      ),
+      tx,
+    );
+  }
+
+  /**
+   * Delete, all or none, the links among `ids` whose document lives in
    * `workspaceId`; ids already gone or from another workspace are skipped.
    * Only the workspace owner may; anyone else gets the 404 an unknown
    * workspace gets (the Sharing tab's own gate). Trashed documents' links
@@ -216,9 +270,25 @@ export class ShareLinkService {
       throw new NotFoundException('Workspace not found');
     }
 
-    const { count } = await this.prisma.shareLink.deleteMany({
-      where: { id: { in: ids }, document: { workspaceId, ...LIVE_DOCUMENT } },
+    const where = {
+      id: { in: ids },
+      document: { workspaceId, ...LIVE_DOCUMENT },
+    } satisfies Prisma.ShareLinkWhereInput;
+    // Read before the delete, which cannot return what it removed: the audit
+    // log names each link.
+    return this.prisma.$transaction(async (tx) => {
+      const links = await tx.shareLink.findMany({
+        where,
+        include: { document: { select: AUDITED_DOCUMENT } },
+      });
+      const { count } = await tx.shareLink.deleteMany({ where });
+      await this.audit.recordMany(
+        links.map((link) =>
+          shareLinkEntry('share_link.revoked', link, link.document, userId),
+        ),
+        tx,
+      );
+      return { revoked: count };
     });
-    return { revoked: count };
   }
 }

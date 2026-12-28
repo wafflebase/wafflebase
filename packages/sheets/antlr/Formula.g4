@@ -31,8 +31,11 @@ REFERENCE: QUOTED_SHEET_NAME '!' REFRANGE
          | REFRANGE
          | REF
          ;
-fragment SHEET_NAME: [A-Za-z][A-Za-z0-9]* ;
-fragment QUOTED_SHEET_NAME: '\'' (~['])+ '\'' ;
+// A sheet name is only ever read together with the `!` and the reference after
+// it, so the letters allowed here do not change how any other text is read.
+// Keep in step with `PlainSheetName` in src/model/core/coordinates.ts.
+fragment SHEET_NAME: [\p{L}_][\p{L}\p{M}\p{Nd}_.]* ;
+fragment QUOTED_SHEET_NAME: '\'' (~['] | '\'\'')+ '\'' ;
 fragment COL: '$'? [A-Za-z] [A-Za-z]? [A-Za-z]? ;
 fragment ROW: '$'? [1-9][0-9]* ;
 REF: COL ROW ;

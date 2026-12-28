@@ -78,7 +78,7 @@ Find searches the current tab, ignores case, and matches values as they appear i
 
 ## Open links in a cell
 
-Every web address or email address you type in a cell becomes a link, even when the cell holds other text or several links.
+Every web address or email address you type in a cell becomes a link, even when the cell holds other text or several links. To show other text instead of the address, use a formula such as `=HYPERLINK("https://example.com", "Read more")`. The address must start with `http://`, `https://`, or `mailto:`, and both parts must be text in quotes.
 
 - **Open a link:** hold `⌘` / `Ctrl` and click it. In a sheet you can only view, a plain click opens it.
 - **Open every link in the selected cell:** press `Alt+Enter` (Mac: `Option+Enter`) while not editing.
@@ -107,11 +107,15 @@ Tap ⋮ (**More formatting options**) at the right end of the toolbar. The **For
 
 1. Select the cells.
 2. Use the toolbar:
+   - **Font**: pick a font. A new sheet uses Arial.
+   - **Font size**: type a size in points, pick one, or use **−** and **+**. The default is 10.
    - **Bold** (`⌘+B` / `Ctrl+B`), **Italic** (`⌘+I` / `Ctrl+I`), **Underline** (`⌘+U` / `Ctrl+U`), and **Strikethrough** (`⌘+Shift+X` / `Ctrl+Shift+X`)
    - **Text color**: pick a swatch, or **Reset** for the default color
    - **Fill color**: pick a swatch, or **None** to remove the fill
 
-On a phone, **Underline** and **Strikethrough** are in the ⋮ menu.
+A row grows to fit a larger font, unless you set the height of the row yourself. Double-click the line under its number to fit it again.
+
+On a phone, **Underline** and **Strikethrough** are in the ⋮ menu. Swipe the toolbar sideways for **Font** and **Font size**.
 
 ## Add borders
 
@@ -143,7 +147,6 @@ Paint format turns off after one use. To stop before applying, click **Cancel pa
 
 ## Known limitations
 
-- You can't change the font family or font size of cells.
 - **Merge cells** is unavailable on a pivot table tab.
 - Find has no replace option.
 

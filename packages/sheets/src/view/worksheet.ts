@@ -98,6 +98,7 @@ import {
   toRef,
   toRefWithFreeze,
 } from './layout';
+import { cellCanvasFont } from './cell-font';
 import { axisTranslator, computeAutoRowHeights } from './auto-row-height';
 import {
   ZoomAnchor,
@@ -2012,7 +2013,10 @@ export class Worksheet {
     const ref = findReferenceTokenAtCursor(text, textRange.end);
     if (!ref) return;
 
-    const refText = ref.text;
+    // Only the part after the sheet name takes `$` markers.
+    const localStart = ref.text.lastIndexOf('!') + 1;
+    const sheetPrefix = ref.text.slice(0, localStart);
+    const refText = ref.text.slice(localStart);
 
     // Parse current $ state
     const hasColDollar = refText.startsWith('$');
@@ -2050,6 +2054,7 @@ export class Worksheet {
       // $A1 -> A1
       newRef = colPart + rowPart;
     }
+    newRef = sheetPrefix + newRef;
 
     const newText = text.slice(0, ref.start) + newRef + text.slice(ref.end);
     const newCursorPos = ref.start + newRef.length;
@@ -3436,6 +3441,18 @@ export class Worksheet {
       this.updateCellInputPosition();
       this.render();
     });
+    // A canvas draws a fallback until the face it asked for is in.
+    const fonts = document.fonts;
+    if (fonts?.addEventListener) {
+      const repaint = () => {
+        this.render();
+        void this.syncCellInputStyleForActiveCell();
+      };
+      fonts.addEventListener('loadingdone', repaint);
+      this.listeners.push(() =>
+        fonts.removeEventListener('loadingdone', repaint),
+      );
+    }
     this.addEventListener(scrollContainer, 'mousedown', (e) => {
       void this.handleMouseDown(e);
     });
@@ -5722,8 +5739,15 @@ export class Worksheet {
         { r: end.r, c: index },
       ];
       const grid = await this.sheet!.fetchGrid(range);
-      for (const [, cell] of grid) {
+      for (const [sref, cell] of grid) {
         if (cell.v) {
+          ctx.font = cellCanvasFont(
+            this.sheet!.resolveEffectiveStyle(
+              parseRef(sref).r,
+              index,
+              cell.s,
+            ),
+          );
           const lines = cell.v.split('\n');
           for (const line of lines) {
             const w = ctx.measureText(line).width + padding;
@@ -7978,7 +8002,11 @@ export class Worksheet {
       return false;
     }
 
-    const heights = computeAutoRowHeights(measured, skip);
+    const heights = computeAutoRowHeights(
+      measured,
+      skip,
+      sheet.getFontSizeLookup(),
+    );
 
     // Nothing to size and nothing to shrink back: skip reading the stored
     // heights, which is the whole cost of this pass on an ordinary sheet.

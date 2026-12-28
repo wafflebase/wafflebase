@@ -644,6 +644,12 @@ const CALLBACK_REFUSALS: Record<string, string> = {
     'that email already has a Wafflebase account created with the other ' +
     'sign-in provider. Sign in once with that provider in the browser, then ' +
     'run `wafflebase login` again.',
+  signup_restricted:
+    'this server limits who can create an account. Sign in once in the ' +
+    'browser, through an invite link if you have one, then run ' +
+    '`wafflebase login` again.',
+  account_suspended:
+    'the account has been suspended. Ask your administrator to restore it.',
 };
 
 /**

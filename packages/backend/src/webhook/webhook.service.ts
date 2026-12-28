@@ -8,6 +8,9 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import type { Prisma, WebhookDelivery } from '@prisma/client';
+import { changedFields } from '../audit/audit-changes';
+import { webhookEntry } from '../audit/audit-entries';
+import { AuditService } from '../audit/audit.service';
 import { PrismaService } from '../database/prisma.service';
 import { WorkspaceService } from '../workspace/workspace.service';
 import { SafeOutboundError, assertSafeUrl } from '../common/safe-outbound';
@@ -38,6 +41,7 @@ import {
   type WebhookDetail,
   type WebhookListResponse,
   type WebhookWithCreator,
+  hostOf,
   toDeliveryDetail,
   toDeliverySummary,
   toDetail,
@@ -72,6 +76,7 @@ export class WebhookService {
     private readonly workspaceService: WorkspaceService,
     private readonly worker: WebhookDeliveryWorker,
     @Inject(WEBHOOK_CONFIG) private readonly config: WebhookConfig,
+    private readonly audit: AuditService,
   ) {}
 
   /**
@@ -135,7 +140,7 @@ export class WebhookService {
           message: `A workspace can have at most ${MAX_WEBHOOKS_PER_WORKSPACE} webhooks`,
         });
       }
-      return tx.webhook.create({
+      const webhook = await tx.webhook.create({
         data: {
           workspaceId,
           createdBy: userId,
@@ -148,6 +153,13 @@ export class WebhookService {
         },
         include: WITH_CREATOR,
       });
+      await this.audit.record(
+        webhookEntry('webhook.created', webhook, userId, {
+          events: webhook.events,
+        }),
+        tx,
+      );
+      return webhook;
     });
 
     const test = await this.runTest(created.id, userId);
@@ -181,7 +193,27 @@ export class WebhookService {
     if (body.folderIds !== undefined) data.folderIds = body.folderIds;
 
     if (Object.keys(data).length > 0) {
-      await this.prisma.webhook.update({ where: { id: webhook.id }, data });
+      const after = await this.prisma.webhook.update({
+        where: { id: webhook.id },
+        data,
+      });
+      const changes = {
+        ...changedFields(webhook, after, [
+          'name',
+          'events',
+          'documentTypes',
+          'folderIds',
+        ]),
+        // Hosts, as everywhere a URL is shown to more than its owner.
+        ...(urlChanged
+          ? { url: { from: hostOf(webhook.url), to: hostOf(after.url) } }
+          : {}),
+      };
+      if (Object.keys(changes).length > 0) {
+        await this.audit.record(
+          webhookEntry('webhook.changed', after, userId, { changes }),
+        );
+      }
     }
     // A new URL is a new receiver: ping it the way a create does, so the
     // owner sees at once whether the move worked.
@@ -197,6 +229,7 @@ export class WebhookService {
     const { webhook } = await this.ownedWebhook(workspace, userId, webhookId);
     // Deliveries cascade. Nothing else references a webhook.
     await this.prisma.webhook.delete({ where: { id: webhook.id } });
+    await this.audit.record(webhookEntry('webhook.deleted', webhook, userId));
   }
 
   async test(
@@ -272,6 +305,9 @@ export class WebhookService {
           'The previous secret is still being signed with; rotate again once it expires',
       });
     }
+    await this.audit.record(
+      webhookEntry('webhook.changed', webhook, userId, { secretRotated: true }),
+    );
     return { secret, previousExpiresAt: previousExpiresAt.toISOString() };
   }
 
@@ -330,6 +366,14 @@ export class WebhookService {
           },
         });
       }
+      if (webhook.status !== 'active') {
+        await this.audit.record(
+          webhookEntry('webhook.changed', webhook, userId, {
+            changes: { status: { from: webhook.status, to: 'active' } },
+          }),
+          tx,
+        );
+      }
       // Delivered on commit; wakes the worker for anything re-queued.
       await tx.$executeRaw`SELECT pg_notify(${WEBHOOK_NOTIFY_CHANNEL}, ${workspaceId})`;
     });
@@ -359,6 +403,13 @@ export class WebhookService {
         // "recover since" is what sends them, so turning a webhook off and on
         // again never silently flushes what piled up while it was off.
         await stopQueuedDeliveries(tx, [webhook.id], now);
+        await this.audit.record(
+          webhookEntry('webhook.changed', webhook, userId, {
+            changes: { status: { from: webhook.status, to: 'disabled' } },
+            reason: 'manual',
+          }),
+          tx,
+        );
       });
     }
     return toDetail(await this.reload(webhook.id));
@@ -501,7 +552,11 @@ export class WebhookService {
         where: { workspaceId, createdBy: targetUserId, status: 'active' },
       }),
     ]);
-    return { privateChannelsDeleted, webhooksDisabled, botsRemoved: bots.length };
+    return {
+      privateChannelsDeleted,
+      webhooksDisabled,
+      botsRemoved: bots.length,
+    };
   }
 
   // -------------------------------------------------------------------------

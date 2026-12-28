@@ -176,6 +176,8 @@ A cell write creates every row and column up to the cell. Besides the rows it wr
 | `va` | `top`, `middle`, `bottom` | Vertical alignment |
 | `nf` | `plain`, `number`, `currency`, `percent`, `date`, `scientific`, `accounting`, `financial`, `time`, `datetime` | Number format |
 | `dp` | number | Decimal places |
+| `ff` | string | Font family, such as `Roboto`. The default is `Arial` |
+| `fs` | number | Font size in points, from 1 to 400. The default is `10` |
 
 ## Rows and columns
 

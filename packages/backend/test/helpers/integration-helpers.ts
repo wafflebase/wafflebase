@@ -113,6 +113,7 @@ export async function clearDatabase(prisma: PrismaService) {
   await prisma.workspaceMember.deleteMany();
   await prisma.workspace.deleteMany();
   await prisma.user.deleteMany();
+  await prisma.auditLog.deleteMany();
 }
 
 // Two workspaces created in the same millisecond would collide on the unique

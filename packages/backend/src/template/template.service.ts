@@ -937,11 +937,16 @@ export class TemplateService {
       }
       if (dto.decision === 'takedown') {
         if (listing.shareLinkId) {
-          // `deleteMany`, not `delete`: a manager revoking the preview link
-          // from the Share dialog in the meantime must not turn a takedown
-          // into a `P2025`. The link being gone already is the outcome we
-          // wanted.
-          await tx.shareLink.deleteMany({ where: { id: listing.shareLinkId } });
+          // A manager revoking the preview link from the Share dialog in the
+          // meantime must not fail a takedown, and does not: a link already
+          // gone is the outcome we wanted. The audit row names no actor,
+          // since the reviewer is a server admin, not one of the workspace's
+          // people.
+          await this.shareLinkService.revokeTemplatePreview(
+            listing.shareLinkId,
+            { actorUserId: null, reason: 'template_takedown' },
+            tx,
+          );
         }
         // A takedown answers every open report about this listing, here rather
         // than in the client that happened to trigger it: a reviewer who
@@ -1151,8 +1156,9 @@ export class TemplateService {
     }
 
     if (listing.shareLinkId) {
-      await this.prisma.shareLink.delete({
-        where: { id: listing.shareLinkId },
+      await this.shareLinkService.revokeTemplatePreview(listing.shareLinkId, {
+        actorUserId: userId,
+        reason: 'template_unpublished',
       });
     }
     await this.prisma.templateListing.delete({ where: { id } });

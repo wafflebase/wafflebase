@@ -59,7 +59,7 @@ function normalizeText(value: unknown): string {
   return String(value);
 }
 
-function normalizeNumericValue(value: string | undefined): number | undefined {
+export function normalizeNumericValue(value: string | undefined): number | undefined {
   if (!value) {
     return undefined;
   }
@@ -73,7 +73,7 @@ function normalizeNumericValue(value: string | undefined): number | undefined {
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
-function normalizeDateValue(value: string | undefined): number | undefined {
+export function normalizeDateValue(value: string | undefined): number | undefined {
   if (!value) {
     return undefined;
   }

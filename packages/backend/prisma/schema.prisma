@@ -94,6 +94,10 @@ model User {
   onboardingChecklistDismissedAt DateTime?
   /// The first time this user started a document from a template.
   onboardingTemplateUsedAt       DateTime?
+  /// Set while a server admin has suspended the account: every credential it
+  /// holds is refused, and nothing is deleted (docs/design/oidc-login.md).
+  disabledAt     DateTime?
+  identities     UserIdentity[]
 
   @@index([botWorkspaceId])
 }
@@ -348,6 +352,23 @@ model WorkspaceClaim {
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@index([githubId])
+}
+
+/// Who an account is at the OpenID Connect provider. The pair (issuer,
+/// subject) is the identity; the email is not, since a directory may change or
+/// reassign one. Deleted with the account.
+model UserIdentity {
+  id        String   @id @default(uuid())
+  issuer    String
+  subject   String
+  createdAt DateTime @default(now())
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([issuer, subject])
+  /// One subject per provider: an address reassigned to somebody else must not
+  /// open the account of the person who had it.
+  @@unique([userId, issuer])
 }
 
 /// The password of an account that signs in without an OAuth provider
@@ -1357,4 +1378,40 @@ model FormSlotBooking {
 
   @@unique([formId, questionId, submissionSeq])
   @@index([formId, questionId, slot])
+}
+
+/// Who did what to access and to documents (docs/design/audit-log.md).
+/// Plain ids and name snapshots, no relations: a record must outlive the
+/// workspace, document or person it describes. Written only by
+/// `AuditService`. Never holds a secret (token, key value, signing secret).
+model AuditLog {
+  id          String   @id @default(uuid())
+  createdAt   DateTime @default(now())
+  /// Null for a server-wide event, which server admins read.
+  workspaceId String?
+  /// One of `AUDIT_ACTIONS`; not an enum, so adding one needs no migration.
+  action      String
+  /// Null when no person acted (a job, a server admin's takedown).
+  actorUserId Int?
+  actorName   String?
+  actorEmail  String?
+  /// session | api_key | oauth; null when unknown or nobody acted.
+  via         String?
+  /// The API key's or OAuth client's id, and its name at the time.
+  viaId       String?
+  viaName     String?
+  targetType  String
+  /// Null when the event is about nothing stored (a refused sign-up).
+  targetId    String?
+  targetName  String?
+  metadata    Json?
+
+  @@index([workspaceId, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([workspaceId, action, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([workspaceId, actorUserId, createdAt(sort: Desc), id(sort: Desc)])
+  /// The retention purge.
+  @@index([createdAt])
+  /// Account deletion scrubs a person's rows as actor and as target.
+  @@index([actorUserId])
+  @@index([targetType, targetId])
 }

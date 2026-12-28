@@ -20,9 +20,11 @@ import {
   from,
   interval,
   switchMap,
+  takeUntil,
 } from 'rxjs';
 import { AuthenticatedRequest } from '../auth/auth.types';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { AccountSuspensionService } from '../user/account-suspension.service';
 import {
   CommentNotificationDto,
   ListNotificationsQueryDto,
@@ -49,6 +51,7 @@ export class NotificationController {
   constructor(
     private readonly service: NotificationService,
     private readonly hub: NotificationHub,
+    private readonly suspension: AccountSuspensionService,
   ) {}
 
   /**
@@ -123,6 +126,6 @@ export class NotificationController {
       hub: this.hub.subscribe(userId),
       poll: interval(POLL_INTERVAL_MS).pipe(switchMap(summary)),
       heartbeat: interval(HEARTBEAT_INTERVAL_MS),
-    });
+    }).pipe(takeUntil(this.suspension.endOf(userId)));
   }
 }

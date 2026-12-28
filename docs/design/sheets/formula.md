@@ -85,8 +85,12 @@ expression call → `^` (right-associative) → `* /` → `+ -` → `&` →
 (e.g., `ZZZ729443`). Optional `$` prefixes enable absolute references
 (`$A$1`, `A$1`, `$A1`).
 
-**Cross-sheet references** use the `SheetName!Ref` syntax. Sheet names
-containing spaces or special characters are quoted: `'My Sheet'!A1`.
+**Cross-sheet references** use the `SheetName!Ref` syntax. A name needs no
+quotes when it starts with a letter of any script or `_`, and goes on with
+letters, digits, `_` or `.` (`둘째!A1`, `v1.2!A1`). Any other name is quoted,
+with an apostrophe inside it doubled: `'My Sheet'!A1`, `'2024'!A1`,
+`'Bob''s'!A1`. The name is only a lexer fragment of `REFERENCE`, so these
+letters do not change how function names, parameters or bare text are read.
 
 #### Whole-column / whole-row / open-ended ranges
 
@@ -270,6 +274,7 @@ Sheet2.
 | `Sheet2!A1`     | Single cell from Sheet2                  |
 | `Sheet2!A1:B3`  | Range from Sheet2                        |
 | `'My Sheet'!A1` | Quoted sheet name (spaces/special chars) |
+| `'Bob''s'!A1`   | Apostrophe inside a quoted name          |
 | `=A1+Sheet2!B1` | Mix of local and cross-sheet refs        |
 
 References are parsed by the ANTLR grammar's `REFERENCE` rule, which supports
@@ -283,7 +288,14 @@ Source: `packages/sheets/src/model/core/coordinates.ts`
 | ------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | `isCrossSheetRef(ref)`    | Returns `true` if the reference contains `!`                                                                |
 | `parseCrossSheetRef(ref)` | Splits `"Sheet2!A1"` → `{ sheetName: "Sheet2", localRef: "A1" }`                                            |
+| `formatCrossSheetRef(name, ref)` | The inverse: joins a tab name and a local reference, quoting the name when it needs quotes |
+| `quoteSheetName(name)`    | Quotes a name unconditionally (XLSX export) |
+| `toCanonicalReference(ref)` | Upper case, with quotes only where needed, so `'Two'!a1` and `Two!A1` both become `TWO!A1` |
 | `toSrefs(references)`     | Generator that decomposes ranges (including cross-sheet ranges like `SHEET2!A1:B2`) into individual `Sref`s; absolute markers are stripped, so `$A$1` yields `A1` |
+
+Grids and dependency maps are keyed by the canonical form. Anything that builds
+such a key from a tab name uses `formatCrossSheetRef`, never `` `${name}!${ref}` ``:
+otherwise the evaluator looks a cell up under a key nobody stored.
 
 #### GridResolver
 
@@ -292,7 +304,7 @@ other sheets without knowing about the multi-sheet container:
 
 ```typescript
 type GridResolver = (
-  sheetName: string, // Uppercased sheet name
+  sheetName: string, // Uppercased sheet name, without quotes
   refs: Set<Sref>,   // Set of local cell refs needed
 ) => Grid | undefined; // Map of localRef → Cell, or undefined if sheet not found
 ```
@@ -300,7 +312,7 @@ type GridResolver = (
 - Set via `Sheet.setGridResolver(resolver)`.
 - Called by `fetchGridByReferences` when it encounters cross-sheet refs.
 - Groups cross-sheet refs by sheet name, calls the resolver once per sheet,
-  and merges results into the grid with `SHEETNAME!localRef` keys.
+  and merges results into the grid under canonical keys.
 
 #### FormulaResolver
 

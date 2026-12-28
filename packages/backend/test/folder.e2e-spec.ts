@@ -1,4 +1,5 @@
 import { INestApplication } from '@nestjs/common';
+import { AuditService } from 'src/audit/audit.service';
 import { Test, TestingModule } from '@nestjs/testing';
 import { JwtService } from '@nestjs/jwt';
 import * as request from 'supertest';
@@ -635,6 +636,7 @@ describeDb('FolderService integration (Prisma-backed)', () => {
           loadWebhookConfig({ WAFFLEBASE_WEBHOOKS_ENABLED: 'true' }),
           prisma,
         ),
+        new AuditService(prisma),
       );
       await service.moveToWorkspace(a, {
         workspaceId: otherId,

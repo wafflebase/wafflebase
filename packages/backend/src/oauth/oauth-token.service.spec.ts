@@ -97,11 +97,11 @@ function fakePrisma() {
     workspaceMember: {
       findUnique: ({ where }: Row) => {
         const { workspaceId, userId } = where.workspaceId_userId;
-        return Promise.resolve(
-          db.members.find(
-            (m) => m.workspaceId === workspaceId && m.userId === userId,
-          ) ?? null,
+        const member = db.members.find(
+          (m) => m.workspaceId === workspaceId && m.userId === userId,
         );
+        const user = db.users.find((u) => u.id === userId);
+        return Promise.resolve(member ? { ...member, user } : null);
       },
     },
   };
@@ -163,6 +163,31 @@ describe('OAuthTokenService', () => {
       code_verifier: VERIFIER,
       ...extra,
     });
+
+  it('refuses a suspended account everything, and works again on restore', async () => {
+    const issued = await exchange(addCode());
+    const unused = addCode('second-code');
+    db.users[0].disabledAt = new Date();
+
+    await expect(
+      service.verifyAccessToken(issued.access_token),
+    ).resolves.toBeNull();
+    await expectGrantError(exchange(unused));
+    const refresh = () =>
+      service.refresh(client, {
+        grant_type: 'refresh_token',
+        refresh_token: issued.refresh_token,
+      });
+    await expectGrantError(refresh());
+
+    // The refusals spent neither the code nor the refresh token.
+    db.users[0].disabledAt = null;
+    await expect(
+      service.verifyAccessToken(issued.access_token),
+    ).resolves.toBeTruthy();
+    await expect(exchange(unused)).resolves.toBeTruthy();
+    await expect(refresh()).resolves.toBeTruthy();
+  });
 
   async function expectGrantError(
     p: Promise<unknown>,

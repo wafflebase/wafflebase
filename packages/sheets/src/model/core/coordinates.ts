@@ -209,7 +209,8 @@ export function cloneRef(ref: Ref): Ref {
  * `isSrng` returns whether the given Reference is Srng.
  */
 export function isSrng(reference: Reference): boolean {
-  return reference.includes(':');
+  // A quoted sheet name may itself contain `:`.
+  return reference.includes(':', reference.lastIndexOf('!') + 1);
 }
 
 /**
@@ -219,22 +220,59 @@ export function isCrossSheetRef(reference: string): boolean {
   return reference.includes('!');
 }
 
+/** The sheet names a formula may spell without quotes. */
+const PlainSheetName = /^[\p{L}_][\p{L}\p{M}\p{Nd}_.]*$/u;
+
 /**
- * `parseCrossSheetRef` splits a cross-sheet reference like "Sheet2!A1" or "'My Sheet'!A1"
- * into { sheetName, localRef }.
+ * `quoteSheetName` returns the name in single quotes, the way a formula spells
+ * it. An apostrophe inside the name is doubled.
+ */
+export function quoteSheetName(name: string): string {
+  return `'${name.replace(/'/g, "''")}'`;
+}
+
+/**
+ * `formatCrossSheetRef` joins a sheet name and a local reference, quoting the
+ * name only when it needs quotes. The inverse of `parseCrossSheetRef`.
+ */
+export function formatCrossSheetRef(
+  sheetName: string,
+  localRef: string,
+): Reference {
+  const name = PlainSheetName.test(sheetName)
+    ? sheetName
+    : quoteSheetName(sheetName);
+  return `${name}!${localRef}`;
+}
+
+/**
+ * `toCanonicalReference` returns the one spelling of a reference that grids and
+ * dependency maps are keyed by: upper case, with quotes only around a name that
+ * needs them. `'Two'!a1` and `Two!A1` name the same cell, so they must meet.
+ */
+export function toCanonicalReference(reference: Reference): Reference {
+  const upper = reference.toUpperCase();
+  if (!isCrossSheetRef(upper)) return upper;
+  const { sheetName, localRef } = parseCrossSheetRef(upper);
+  return formatCrossSheetRef(sheetName, localRef);
+}
+
+/**
+ * `parseCrossSheetRef` splits a cross-sheet reference like "Sheet2!A1" or
+ * "'Bob''s'!A1" into { sheetName, localRef }, with the name as the tab has it.
  */
 export function parseCrossSheetRef(ref: string): {
   sheetName: string;
   localRef: string;
 } {
-  const idx = ref.indexOf('!');
+  // The last one: a quoted sheet name may itself contain `!`.
+  const idx = ref.lastIndexOf('!');
   if (idx === -1) {
     throw new Error(`Not a cross-sheet reference: ${ref}`);
   }
   let sheetName = ref.substring(0, idx);
-  // Strip surrounding quotes if present
   if (sheetName.startsWith("'") && sheetName.endsWith("'")) {
-    sheetName = sheetName.slice(1, -1);
+    sheetName = sheetName.slice(1, -1).replace(/''/g, "'");
   }
   const localRef = ref.substring(idx + 1);
   return { sheetName, localRef };
@@ -260,7 +298,8 @@ export function stripAbsoluteMarkers(reference: Reference): Reference {
 /**
  * `toSrefs` converts the references to Refs. If the reference is a range,
  *  it decomposes the range into individual references. Absolute markers are
- *  dropped, so every yielded Sref is canonical (see `stripAbsoluteMarkers`).
+ *  dropped, so every yielded Sref is canonical (see `stripAbsoluteMarkers`
+ *  and `toCanonicalReference`).
  */
 export function* toSrefs(references: Iterable<Reference>): Generator<Sref> {
   for (const reference of references) {
@@ -271,10 +310,10 @@ export function* toSrefs(references: Iterable<Reference>): Generator<Sref> {
         // Cross-sheet range: decompose and re-prefix each cell
         const range = parseRange(localRef);
         for (const ref of toRefs(range)) {
-          yield `${sheetName}!${toSref(ref)}`;
+          yield formatCrossSheetRef(sheetName, toSref(ref));
         }
       } else {
-        yield stripAbsoluteMarkers(reference);
+        yield formatCrossSheetRef(sheetName, stripAbsoluteMarkers(localRef));
       }
       continue;
     }

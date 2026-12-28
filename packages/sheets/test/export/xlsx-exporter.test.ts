@@ -99,6 +99,38 @@ async function exported(doc: SpreadsheetDocument) {
 const formulaOf = (el: Element | null | undefined) =>
   el?.querySelector('f')?.textContent;
 
+describe('exportXlsxWorkbook fonts', () => {
+  it('writes family and size, and Arial 10 where none is set', async () => {
+    const longName = 'A'.repeat(40);
+    const out = await exported(
+      book({
+        S: sheet({
+          A1: 'plain',
+          A2: { v: 'x', s: { ff: '맑은 고딕', fs: 10.5, b: true } },
+          A3: { v: 'x', s: { ff: `${longName}&` } },
+          A4: { v: 'x', s: { fs: 24 } },
+        }),
+      }),
+    );
+    expect(out.part('A1', 'font')).toBe(
+      '<sz val="10"/><name val="Arial"/><family val="2"/>',
+    );
+    expect(out.part('A2', 'font')).toBe(
+      '<b/><sz val="10.5"/><name val="맑은 고딕"/>',
+    );
+    expect(out.part('A3', 'font')).toContain(`"${longName.slice(0, 31)}"`);
+
+    const [back] = await importXlsxWorkbook(out.bytes);
+    const styleOf = (ref: string) =>
+      resolveWorksheetCellStyle(back.worksheet, parseRef(ref)) ?? {};
+    expect(styleOf('A1')).not.toHaveProperty('fs');
+    expect(styleOf('A1')).not.toHaveProperty('ff');
+    expect(styleOf('A2')).toMatchObject({ ff: '맑은 고딕', fs: 10.5, b: true });
+    expect(styleOf('A4')).toMatchObject({ fs: 24 });
+    expect(styleOf('A4')).not.toHaveProperty('ff');
+  });
+});
+
 describe('exportXlsxWorkbook values', () => {
   it('writes each value with the type the sheet infers', async () => {
     const out = await exported(
@@ -236,6 +268,15 @@ describe('exportXlsxWorkbook formulas', () => {
 
   const names = new Map([['S', 'S'], ['OTHER', 'Other'], ["Q1: '26", 'x']]);
   const text = (f: string) => toXlsxFormula(f, names)?.text;
+
+  it('writes a sheet name however the formula spelled it', () => {
+    const tabs = new Map([["BOB'S", "Bob's"], ['둘째', '둘째'], ['A:B', 'A_B']]);
+    const f = (formula: string) => toXlsxFormula(formula, tabs);
+    expect(f("='bob''s'!$A$1")?.text).toBe("'Bob''s'!$A$1");
+    expect(f('=둘째!A1')?.text).toBe("'둘째'!A1");
+    // The `:` belongs to the name, so this is one cell and not an array.
+    expect(f("='a:b'!A1*2")).toEqual({ text: "'A_B'!A1*2", array: false });
+  });
 
   it('prefixes functions newer than Excel 2007', () => {
     expect(text('=xlookup(1,A:A,B:B)')).toBe('_xlfn.XLOOKUP(1,A:A,B:B)');

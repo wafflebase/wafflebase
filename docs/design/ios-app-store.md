@@ -84,7 +84,8 @@ answer. Everything that needs the Apple account is configuration, listed in
 - **Account deletion.** `GET /users/me/deletion` (preview) and
   `DELETE /users/me { confirmation }`, reached from `/settings` in every
   client; the account menu's Account settings opens `/settings` from any
-  page (§6).
+  page (§6). The audit log keeps its rows without the person's name and
+  email ([audit-log.md](audit-log.md)).
 
 ## Proposal Details
 

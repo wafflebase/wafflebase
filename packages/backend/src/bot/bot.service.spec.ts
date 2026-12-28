@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
+import { fakeAudit } from '../../test/helpers/fake-audit';
 import {
   BotService,
   generatePairingCode,
@@ -29,6 +30,17 @@ const botRow = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
+/** A host's key as the revoking statement returns it. */
+const HOST_KEY = {
+  id: 'key-7',
+  name: 'MacBook',
+  prefix: 'wfb_abcd',
+  scopes: ['agent'],
+  createdBy: BOT,
+  workspaceId: WS,
+  expiresAt: null,
+};
+
 function harness() {
   const prisma = {
     user: {
@@ -42,7 +54,7 @@ function harness() {
       findUnique: jest.fn().mockResolvedValue({ role: 'member' }),
       deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
-    apiKey: { updateMany: jest.fn().mockResolvedValue({ count: 2 }) },
+    apiKey: { updateManyAndReturn: jest.fn().mockResolvedValue([HOST_KEY]) },
     agentTask: {
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
     },
@@ -97,13 +109,22 @@ function harness() {
     emitMemberEvent: jest.fn().mockResolvedValue(undefined),
   };
 
+  const audit = fakeAudit();
   const service = new BotService(
     prisma as never,
     workspaceService as never,
     apiKeyService as never,
     webhookEvents as never,
+    audit.audit,
   );
-  return { service, prisma, workspaceService, apiKeyService, webhookEvents };
+  return {
+    audit,
+    service,
+    prisma,
+    workspaceService,
+    apiKeyService,
+    webhookEvents,
+  };
 }
 
 describe('generatePairingCode', () => {
@@ -292,9 +313,10 @@ describe('BotService', () => {
 
       await service.remove(WS, caller, BOT);
 
-      expect(prisma.apiKey.updateMany).toHaveBeenCalledWith({
+      expect(prisma.apiKey.updateManyAndReturn).toHaveBeenCalledWith({
         where: { workspaceId: WS, createdBy: { in: [BOT] }, revokedAt: null },
         data: { revokedAt: expect.any(Date) },
+        select: expect.any(Object),
       });
       expect(prisma.workspaceMember.deleteMany).toHaveBeenCalledWith({
         where: { workspaceId: WS, userId: { in: [BOT] } },
@@ -328,7 +350,7 @@ describe('BotService', () => {
       await expect(service.remove(WS, BOB, BOT)).rejects.toBeInstanceOf(
         ForbiddenException,
       );
-      expect(prisma.apiKey.updateMany).not.toHaveBeenCalled();
+      expect(prisma.apiKey.updateManyAndReturn).not.toHaveBeenCalled();
       expect(prisma.workspaceMember.deleteMany).not.toHaveBeenCalled();
     });
 
@@ -348,7 +370,7 @@ describe('BotService', () => {
         },
         select: expect.any(Object),
       });
-      expect(prisma.apiKey.updateMany).not.toHaveBeenCalled();
+      expect(prisma.apiKey.updateManyAndReturn).not.toHaveBeenCalled();
     });
   });
 
@@ -358,11 +380,11 @@ describe('BotService', () => {
       ['a workspace owner', OWNER],
     ])('lets %s revoke one host key of the bot', async (_who, caller) => {
       const { service, prisma } = harness();
-      prisma.apiKey.updateMany.mockResolvedValue({ count: 1 });
+      prisma.apiKey.updateManyAndReturn.mockResolvedValue([HOST_KEY]);
 
       await service.disconnectHost('team', caller, BOT, 'key-7');
 
-      expect(prisma.apiKey.updateMany).toHaveBeenCalledWith({
+      expect(prisma.apiKey.updateManyAndReturn).toHaveBeenCalledWith({
         where: {
           id: 'key-7',
           workspaceId: WS,
@@ -370,14 +392,28 @@ describe('BotService', () => {
           revokedAt: null,
         },
         data: { revokedAt: expect.any(Date) },
+        select: expect.any(Object),
       });
       // The bot itself stays: its membership and other hosts are untouched.
       expect(prisma.workspaceMember.deleteMany).not.toHaveBeenCalled();
     });
 
+    it('audits the disconnected host key', async () => {
+      const { service, audit } = harness();
+      await service.disconnectHost(WS, ALICE, BOT, 'key-7');
+      expect(audit.entries).toEqual([
+        expect.objectContaining({
+          action: 'api_key.revoked',
+          actorUserId: ALICE,
+          targetId: 'key-7',
+          metadata: expect.objectContaining({ reason: 'host_disconnected' }),
+        }),
+      ]);
+    });
+
     it('answers 404 for a key that is not a live host of this bot', async () => {
       const { service, prisma } = harness();
-      prisma.apiKey.updateMany.mockResolvedValue({ count: 0 });
+      prisma.apiKey.updateManyAndReturn.mockResolvedValue([]);
 
       await expect(
         service.disconnectHost(WS, ALICE, BOT, 'someone-elses-key'),
@@ -389,7 +425,7 @@ describe('BotService', () => {
       await expect(
         service.disconnectHost(WS, BOB, BOT, 'key-7'),
       ).rejects.toBeInstanceOf(ForbiddenException);
-      expect(prisma.apiKey.updateMany).not.toHaveBeenCalled();
+      expect(prisma.apiKey.updateManyAndReturn).not.toHaveBeenCalled();
     });
   });
 
@@ -444,7 +480,11 @@ describe('BotService', () => {
       prisma: ReturnType<typeof harness>['prisma'],
       bot: Record<string, unknown> = botRow(),
     ) {
-      prisma.botPairingCode.findUnique.mockResolvedValue({ bot });
+      prisma.botPairingCode.findUnique.mockResolvedValue({
+        createdBy: ALICE,
+        bot,
+        creator: { disabledAt: null },
+      });
     }
 
     it('spends the code and mints a key that authenticates as the bot', async () => {
@@ -466,6 +506,9 @@ describe('BotService', () => {
         WS,
         'MacBook Pro',
         ['agent'],
+        undefined,
+        // Whoever made the code, not the bot, let the host in.
+        ALICE,
       );
       expect(result).toEqual({
         botId: BOT,
@@ -525,6 +568,21 @@ describe('BotService', () => {
         BadRequestException,
       );
       expect(prisma.botPairingCode.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('refuses a code made by somebody suspended since', async () => {
+      const { service, prisma, apiKeyService } = harness();
+      withCode(prisma);
+      const row = (await prisma.botPairingCode.findUnique()) as object;
+      prisma.botPairingCode.findUnique.mockResolvedValue({
+        ...row,
+        creator: { disabledAt: new Date() },
+      });
+
+      await expect(service.pair('4F2K-9QXD', 'host')).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      expect(apiKeyService.create).not.toHaveBeenCalled();
     });
 
     it('refuses a code whose bot has since been deleted', async () => {

@@ -117,8 +117,8 @@ services:
     image: *backend-image
     command: ["node", "dist/selfhost/start.js"]
     user: "1000:1000"
-    # Optional settings of your own, such as GOOGLE_CLIENT_ID. The values
-    # below win over it.
+    # Optional settings of your own, such as OIDC_ISSUER, SIGNUP_MODE or
+    # GOOGLE_CLIENT_ID. The values below win over it.
     env_file:
       - path: backend.env
         required: false

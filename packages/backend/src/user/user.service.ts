@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { User, Prisma } from '@prisma/client';
 import { randomBytes } from 'node:crypto';
+import { AuditService } from 'src/audit/audit.service';
 import { announceMembershipRaw } from 'src/chat/chat-bus';
 import {
   createDefaultChannel,
@@ -10,6 +11,12 @@ import { PrismaService } from 'src/database/prisma.service';
 import { nextWorkspacePosition } from 'src/workspace/workspace-position';
 import { SampleSeedService } from 'src/sample/sample-seed.service';
 import { WebhookEventService } from 'src/webhook/webhook-event.service';
+import {
+  assertSignUpAllowed,
+  emailDomain,
+  type SignUpAdmission,
+  SignUpRestrictedError,
+} from './sign-up-policy';
 
 /**
  * A sign-in through one provider that would land in an account created by
@@ -46,6 +53,17 @@ export class BotSignInRefusedError extends Error {
   }
 }
 
+/**
+ * A sign-in to an account a server admin has suspended (`User.disabledAt`).
+ * Turned into a refusal by the callbacks (`?error=account_suspended`).
+ */
+export class AccountSuspendedError extends Error {
+  constructor() {
+    super('This account has been suspended.');
+    this.name = 'AccountSuspendedError';
+  }
+}
+
 /** How many times a taken slug is retried before the error is the caller's. */
 const SLUG_ATTEMPTS = 5;
 
@@ -79,8 +97,8 @@ async function freeSlug(
   return `${base}-${randomBytes(3).toString('hex')}`;
 }
 
-/** A unique-constraint violation on the workspace slug, and nothing else. */
-function isSlugConflict(error: unknown): boolean {
+/** A unique-constraint violation on a column named like `column`. */
+function isConflictOn(error: unknown, column: string): boolean {
   const { code, meta } = (error ?? {}) as {
     code?: unknown;
     meta?: { target?: unknown };
@@ -89,7 +107,7 @@ function isSlugConflict(error: unknown): boolean {
   const target = meta?.target;
   const fields = Array.isArray(target) ? target : [target];
   return fields.some(
-    (field) => typeof field === 'string' && field.includes('slug'),
+    (field) => typeof field === 'string' && field.includes(column),
   );
 }
 
@@ -101,6 +119,7 @@ export class UserService {
     private prisma: PrismaService,
     private readonly webhookEvents: WebhookEventService,
     private readonly samples: SampleSeedService,
+    private readonly audit: AuditService,
   ) {}
 
   async user(
@@ -128,12 +147,6 @@ export class UserService {
     });
   }
 
-  async createUser(data: Prisma.UserCreateInput): Promise<User> {
-    return this.prisma.user.create({
-      data,
-    });
-  }
-
   /**
    * Sign in the user this verified email address belongs to, creating them
    * (and their first workspace) on first sight.
@@ -156,15 +169,45 @@ export class UserService {
    * verified-email check now stands in their way on that provider too).
    * Same-provider sign-in is unaffected, so nobody is locked out of their own
    * account.
+   *
+   * Creating the account is subject to the server's sign-up limits
+   * (`createUserWithWorkspace`); finding an existing one never is.
    */
-  async findOrCreateUser(data: Prisma.UserCreateInput): Promise<User | null> {
+  async findOrCreateUser(
+    data: Prisma.UserCreateInput,
+    admission: SignUpAdmission = {},
+  ): Promise<User> {
+    const existing = await this.signInByEmail(data);
+    if (existing) return existing;
+    try {
+      return await this.createUserWithWorkspace(data, admission);
+    } catch (error) {
+      if (!isConflictOn(error, 'email')) throw error;
+      // Another sign-in for the address created it first. What it made is
+      // now an existing account, under the same rules as any other.
+      const winner = await this.signInByEmail(data);
+      if (!winner) throw error;
+      return winner;
+    }
+  }
+
+  /** Throws for an account no sign-in may open: a bot's, or a suspended one. */
+  assertMaySignIn(user: Pick<User, 'kind' | 'disabledAt'>): void {
+    if (user.kind === 'bot') throw new BotSignInRefusedError();
+    if (user.disabledAt) throw new AccountSuspendedError();
+  }
+
+  /** The existing-account half of {@link findOrCreateUser}. */
+  private async signInByEmail(
+    data: Prisma.UserCreateInput,
+  ): Promise<User | null> {
     const user = await this.prisma.user.findUnique({
       where: {
         email: data.email,
       },
     });
     if (user) {
-      if (user.kind === 'bot') throw new BotSignInRefusedError();
+      this.assertMaySignIn(user);
       if (user.emailVerifiedAt) return user;
       if (user.authProvider !== data.authProvider) {
         throw new EmailProviderConflictError(user.authProvider);
@@ -177,7 +220,7 @@ export class UserService {
       });
     }
 
-    return this.createUserWithWorkspace(data);
+    return null;
   }
 
   /**
@@ -207,8 +250,39 @@ export class UserService {
    * the address. Passing `null` explicitly creates a row outside the
    * mergeable population — the reviewer sign-in does, so no provider can
    * ever merge into a review account (`auth/review-login.ts`).
+   *
+   * This is the only place a person's account is created, so it is where the
+   * sign-up limits are checked (`sign-up-policy.ts`): throws
+   * `SignUpRestrictedError` when they refuse.
    */
-  async createUserWithWorkspace(data: Prisma.UserCreateInput): Promise<User> {
+  async createUserWithWorkspace(
+    data: Prisma.UserCreateInput,
+    admission: SignUpAdmission = {},
+  ): Promise<User> {
+    try {
+      await assertSignUpAllowed(
+        this.prisma,
+        { email: data.email, emailVerified: data.emailVerifiedAt !== null },
+        admission,
+      );
+    } catch (error) {
+      if (error instanceof SignUpRestrictedError) {
+        await this.audit.record({
+          action: 'signup.refused',
+          actorUserId: null,
+          workspaceId: null,
+          targetType: 'user',
+          targetId: null,
+          // The domain only: this person has no account, so nothing would
+          // ever delete their address from the log.
+          metadata: {
+            authProvider: data.authProvider,
+            domain: emailDomain(data.email),
+          },
+        });
+      }
+      throw error;
+    }
     const { user, workspaceId } = await this.insertUserWithWorkspace(data);
     try {
       await this.samples.seedWelcome(workspaceId);
@@ -240,6 +314,21 @@ export class UserService {
                   : data.emailVerifiedAt,
             },
           });
+          await this.audit.record(
+            {
+              action: 'account.created',
+              actorUserId: newUser.id,
+              workspaceId: null,
+              targetType: 'user',
+              targetId: newUser.id,
+              targetName: newUser.username,
+              metadata: {
+                email: newUser.email,
+                authProvider: newUser.authProvider,
+              },
+            },
+            tx,
+          );
           const slug = await freeSlug(tx, base, attempt);
           const workspace = await tx.workspace.create({
             data: { name: `${newUser.username}'s Workspace`, slug },
@@ -263,13 +352,21 @@ export class UserService {
             userId: newUser.id,
             role: 'owner',
           });
+          await this.audit.recordMember(tx, {
+            action: 'member.joined',
+            workspaceId: workspace.id,
+            actorUserId: newUser.id,
+            userId: newUser.id,
+            metadata: { role: 'owner', reason: 'workspace_created' },
+          });
           return { user: newUser, workspaceId: workspace.id };
         });
       } catch (error) {
         // A slug taken between the lookup and the insert: retry with a fresh
         // suffix. Anything else — including a duplicate email, which means a
         // concurrent sign-in already created this user — is the caller's.
-        if (!isSlugConflict(error) || attempt >= SLUG_ATTEMPTS) throw error;
+        if (!isConflictOn(error, 'slug') || attempt >= SLUG_ATTEMPTS)
+          throw error;
       }
     }
   }
@@ -323,14 +420,12 @@ export class UserService {
 
         // Read first so only a membership this claim *created* is a join; a
         // claimer who was already a member is promoted, not joined.
-        const existing = this.webhookEvents.enabled
-          ? await tx.workspaceMember.findUnique({
-              where: {
-                workspaceId_userId: { workspaceId: claim.workspaceId, userId },
-              },
-              select: { userId: true },
-            })
-          : null;
+        const existing = await tx.workspaceMember.findUnique({
+          where: {
+            workspaceId_userId: { workspaceId: claim.workspaceId, userId },
+          },
+          select: { role: true },
+        });
         await tx.workspaceMember.upsert({
           where: {
             workspaceId_userId: { workspaceId: claim.workspaceId, userId },
@@ -350,6 +445,21 @@ export class UserService {
             actor: userId,
             userId,
             role: 'owner',
+          });
+        }
+        if (existing?.role !== 'owner') {
+          await this.audit.recordMember(tx, {
+            action: existing ? 'member.role_changed' : 'member.joined',
+            workspaceId: claim.workspaceId,
+            actorUserId: userId,
+            userId,
+            metadata: existing
+              ? {
+                  from: existing.role,
+                  to: 'owner',
+                  reason: 'workspace_claimed',
+                }
+              : { role: 'owner', reason: 'workspace_claimed' },
           });
         }
         await tx.document.updateMany({

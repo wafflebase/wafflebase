@@ -153,4 +153,5 @@ Data source connections belong to the workspace, so any member can query them wi
 - [Folders](/collaborate/folders) to organize a workspace's documents.
 - [Concepts](/start/concepts) for how workspaces, share links, and templates relate.
 - [Chat with your team](/collaborate/chat) to talk with the workspace's members.
+- [Check who changed access](/collaborate/audit-log) in the audit log.
 - [API quickstart](/developers/api/quickstart) to create and use an API key.

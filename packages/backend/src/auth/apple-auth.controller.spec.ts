@@ -4,6 +4,7 @@ import type { User } from '@prisma/client';
 import type { Request, Response } from 'express';
 import { EmailProviderConflictError, UserService } from 'src/user/user.service';
 import type { LocalLoginService } from './local-login.service';
+import type { OidcSignInService } from './oidc-signin';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import {
@@ -58,6 +59,7 @@ function person(overrides: Partial<User> = {}): User {
     onboardingPromptedAt: null,
     onboardingChecklistDismissedAt: null,
     onboardingTemplateUsedAt: null,
+    disabledAt: null,
     ...overrides,
   };
 }
@@ -114,6 +116,7 @@ describe('AuthController — Sign in with Apple', () => {
       store,
       apple,
       {} as LocalLoginService,
+      {} as OidcSignInService,
     );
     identify.mockResolvedValue({
       sub: 'apple-sub',
@@ -216,12 +219,15 @@ describe('AuthController — Sign in with Apple', () => {
         appleNonceFor(login.secret),
       );
       expect(userService.user).toHaveBeenCalledWith({ appleSub: 'apple-sub' });
-      expect(userService.findOrCreateUser).toHaveBeenCalledWith({
-        authProvider: 'apple',
-        username: 'Ada L',
-        email: 'ada@privaterelay.appleid.com',
-        photo: undefined,
-      });
+      expect(userService.findOrCreateUser).toHaveBeenCalledWith(
+        {
+          authProvider: 'apple',
+          username: 'Ada L',
+          email: 'ada@privaterelay.appleid.com',
+          photo: undefined,
+        },
+        { inviteToken: null },
+      );
       expect(userService.updateUser).toHaveBeenCalledWith({
         where: { id: 7 },
         data: { appleSub: 'apple-sub' },

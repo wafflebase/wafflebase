@@ -9,9 +9,10 @@ import {
 } from '@nestjs/common';
 import { SkipThrottle } from '@nestjs/throttler';
 import { randomUUID } from 'crypto';
-import { Observable, interval } from 'rxjs';
+import { Observable, interval, takeUntil } from 'rxjs';
 import { AuthenticatedRequest } from '../auth/auth.types';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { AccountSuspensionService } from '../user/account-suspension.service';
 import { ChatHub } from './chat-hub';
 import { chatStream } from './chat-stream';
 import { withPresence } from './chat-presence-stream';
@@ -26,6 +27,7 @@ export class ChatStreamController {
   constructor(
     private readonly hub: ChatHub,
     private readonly presence: ChatPresenceService,
+    private readonly suspension: AccountSuspensionService,
   ) {}
 
   /**
@@ -54,6 +56,6 @@ export class ChatStreamController {
         heartbeat: interval(HEARTBEAT_INTERVAL_MS),
         connectionId,
       }),
-    );
+    ).pipe(takeUntil(this.suspension.endOf(userId)));
   }
 }

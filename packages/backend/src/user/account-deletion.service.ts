@@ -7,6 +7,13 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import {
+  AUDITED_DOCUMENT,
+  inviteEntry,
+  shareLinkEntry,
+  workspaceDeletedEntry,
+} from 'src/audit/audit-entries';
+import { AuditService } from 'src/audit/audit.service';
 import { announceMembershipRaw } from 'src/chat/chat-bus';
 import { PrismaService } from 'src/database/prisma.service';
 import { lockWorkspaceBlobIds } from 'src/file/document-blobs';
@@ -68,6 +75,8 @@ const DELETE_TIMEOUT_MS = 60_000;
  *   invites they created, notifications addressed to them, pairing codes,
  *   tasks they invoked, template reports, doc styles. Most by cascade; the
  *   rest here.
+ * - **The audit log** keeps its rows and loses the person's name and email
+ *   (`AuditService.scrubPerson`).
  * - **Sessions**: tokens are stateless JWTs, so `JwtStrategy` refuses any
  *   token whose user no longer exists, and `/auth/refresh` already did. The
  *   controller expires the cookies on the way out.
@@ -85,6 +94,7 @@ export class AccountDeletionService {
     private readonly prisma: PrismaService,
     private readonly webhookEvents: WebhookEventService,
     private readonly files: FileService,
+    private readonly audit: AuditService,
   ) {}
 
   /** What `deleteAccount` would do right now, for the confirm dialog. */
@@ -119,7 +129,7 @@ export class AccountDeletionService {
     }
 
     const { announce, fileIds } = await this.prisma.$transaction(
-      (tx) => this.deleteInTx(tx, userId),
+      (tx) => this.deleteInTx(tx, user),
       { timeout: DELETE_TIMEOUT_MS },
     );
 
@@ -139,8 +149,9 @@ export class AccountDeletionService {
 
   private async deleteInTx(
     tx: Tx,
-    userId: number,
+    user: { id: number; email: string },
   ): Promise<{ announce: string[]; fileIds: string[] }> {
+    const userId = user.id;
     // Lock the user's workspaces before reading who is in them. An invite
     // accepted concurrently inserts a member row, whose foreign-key check
     // takes a KEY SHARE lock on the workspace row, so it waits for this
@@ -178,6 +189,7 @@ export class AccountDeletionService {
       const { announce: channels } = await removeMemberInTx(
         tx,
         this.webhookEvents,
+        this.audit,
         {
           workspaceId: workspace.id,
           actor: userId,
@@ -188,14 +200,31 @@ export class AccountDeletionService {
       announce.push(...channels);
     }
 
-    const fileIds = await this.deleteWorkspaces(
-      tx,
-      plan.deleteWorkspaces.map((w) => w.id),
-    );
+    const deleted = plan.deleteWorkspaces.map((w) => w.id);
+    for (const workspace of plan.deleteWorkspaces) {
+      const documents = await tx.document.count({
+        where: { workspaceId: workspace.id },
+      });
+      await this.audit.record(
+        workspaceDeletedEntry(workspace, documents, userId),
+        tx,
+      );
+    }
+    const fileIds = await this.deleteWorkspaces(tx, deleted);
 
     await tx.apiKey.deleteMany({ where: { createdBy: userId } });
+    const invites = await tx.workspaceInvite.findMany({
+      where: { createdBy: userId },
+    });
     await tx.workspaceInvite.deleteMany({ where: { createdBy: userId } });
+    await this.audit.recordMany(
+      invites.map((invite) => inviteEntry('invite.revoked', invite, userId)),
+      tx,
+    );
     await this.handOver(tx, userId);
+
+    // Last, so it covers the rows this deletion just wrote about them.
+    await this.audit.scrubPerson(tx, user, deleted);
 
     await tx.user.delete({ where: { id: userId } });
     return { announce, fileIds };
@@ -259,7 +288,7 @@ export class AccountDeletionService {
 
     const shareLinks = await tx.shareLink.findMany({
       where: { createdBy: userId },
-      select: { id: true, document: { select: { workspaceId: true } } },
+      include: { document: { select: AUDITED_DOCUMENT } },
     });
     await handOverRows(
       shareLinks.map((l) => ({
@@ -268,7 +297,14 @@ export class AccountDeletionService {
       })),
       (id, to) =>
         tx.shareLink.update({ where: { id }, data: { createdBy: to } }),
-      (id) => tx.shareLink.delete({ where: { id } }),
+      async (id) => {
+        await tx.shareLink.delete({ where: { id } });
+        const link = shareLinks.find((l) => l.id === id)!;
+        await this.audit.record(
+          shareLinkEntry('share_link.revoked', link, link.document, userId),
+          tx,
+        );
+      },
     );
     await handOverRows(
       await tx.templateListing.findMany({

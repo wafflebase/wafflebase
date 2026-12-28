@@ -28,7 +28,13 @@ import {
   toXlsxFunctionName,
   toXlsxParameterName,
 } from '../formula/xlsx-function-names';
-import { parseColumnLabel } from '../model/core/coordinates';
+import {
+  isCrossSheetRef,
+  isSrng,
+  parseColumnLabel,
+  parseCrossSheetRef,
+  quoteSheetName,
+} from '../model/core/coordinates';
 
 export const XlsxMaxRow = 1048576;
 export const XlsxMaxColumn = 16384;
@@ -180,7 +186,7 @@ class FormulaCheck {
     if (nesting > MaxNesting || level > MaxTreeLevels) {
       throw new NotExpressible();
     }
-    if (node instanceof ReferenceContext) return node.text.includes(':');
+    if (node instanceof ReferenceContext) return isSrng(node.text);
     if (node instanceof ArrayLiteralContext) {
       this.arrayLiteral(node);
       return true;
@@ -300,26 +306,21 @@ class FormulaCheck {
 
 type SheetNames = ReadonlyMap<string, string>;
 
-export function quoteSheetName(name: string): string {
-  return `'${name.replace(/'/g, "''")}'`;
-}
-
 /**
  * Excel has whole columns and whole rows but no half-open range, so `B2:B` is
  * closed at the last row. A sheet that is not in the file has no reference.
  */
 function rewriteReference(text: string, sheetNames: SheetNames): string {
-  const bang = text.lastIndexOf('!');
   let prefix = '';
-  if (bang >= 0) {
-    const name = sheetNames.get(
-      text.slice(0, bang).replace(/^'|'$/g, '').toUpperCase(),
-    );
+  let local = text;
+  if (isCrossSheetRef(text)) {
+    const { sheetName, localRef } = parseCrossSheetRef(text);
+    const name = sheetNames.get(sheetName.toUpperCase());
     if (name === undefined) throw new NotExpressible();
     prefix = `${quoteSheetName(name)}!`;
+    local = localRef;
   }
-  const ends = text
-    .slice(bang + 1)
+  const ends = local
     .toUpperCase()
     .split(':')
     .map((end) => {

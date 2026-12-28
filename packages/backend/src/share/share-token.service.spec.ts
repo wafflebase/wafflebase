@@ -203,6 +203,18 @@ describe('ShareTokenService', () => {
       ['a revoked token', tokenRow({ revokedAt: new Date() })],
       ['an expired token', tokenRow({ expiresAt: new Date(Date.now() - 1) })],
       [
+        'a token of a suspended account',
+        tokenRow({
+          user: {
+            id: 7,
+            username: 'alice',
+            email: 'a',
+            kind: 'person',
+            disabledAt: new Date(),
+          },
+        }),
+      ],
+      [
         'a token naming a bot',
         tokenRow({ user: { id: 9, username: 'bot', email: 'b', kind: 'bot' } }),
       ],

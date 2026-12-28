@@ -151,7 +151,8 @@ includes cross-sheet edges before running `topologicalSort`.
    (e.g., `SHEET1!A1` → `A1` when running on Sheet1) so local and
    cross-sheet keys match in the graph.
 5. Feed the global map into `topologicalSort`, which detects cycles spanning
-   any number of sheets.
+   any number of sheets. `calculate` skips the other sheets' cells in the
+   result; those sheets calculate them.
 
 ```text
 Sheet1!A1 = =Sheet2!B1

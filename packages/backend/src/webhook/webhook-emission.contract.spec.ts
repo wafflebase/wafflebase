@@ -1,4 +1,5 @@
 import type { PrismaService } from '../database/prisma.service';
+import { fakeAudit } from '../../test/helpers/fake-audit';
 import { DocumentController } from '../document/document.controller';
 import { DocumentService } from '../document/document.service';
 import { ApiV1DocumentsController } from '../api/v1/documents.controller';
@@ -86,13 +87,16 @@ const apiKeyReq = () =>
 function surfaces() {
   const prisma = makePrisma();
   const events = makeEvents();
+  const audit = fakeAudit();
   const documentService = new DocumentService(
     prisma as unknown as PrismaService,
+    audit.audit,
     events as unknown as WebhookEventService,
   );
   const folderService = new FolderService(
     prisma as unknown as PrismaService,
     events as unknown as WebhookEventService,
+    audit.audit,
   );
   const unused = {} as never;
   const web = new DocumentController(
@@ -121,7 +125,7 @@ function surfaces() {
     folderService,
     workspaceService as never,
   );
-  return { prisma, events, web, v1, webFolders, v1Folders };
+  return { prisma, events, audit, web, v1, webFolders, v1Folders };
 }
 
 /** `[type, actor]` of every document event emitted. */

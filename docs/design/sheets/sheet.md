@@ -837,7 +837,8 @@ Default sizes: **23px** row height, **100px** column width.
 
 #### Row height is fit-to-data unless pinned
 
-A row with **no** `rowHeights` entry is as tall as its content. `Worksheet`
+A row with **no** `rowHeights` entry is as tall as its content, by number of
+lines and by font size. `Worksheet`
 recomputes those heights in `applyAutoRowHeights()` during `renderSheet()`
 and writes them into the local `DimensionIndex`'s fitted layer only — nothing
 is persisted.

@@ -5,7 +5,7 @@ import {
   expandUnboundedRanges,
   extractReferences,
 } from '../../formula/formula';
-import { parseRef, toSref } from '../core/coordinates';
+import { isCrossSheetRef, parseRef, toSref } from '../core/coordinates';
 import { inferInput, applyInferredFormat } from './input';
 import { Sheet } from './sheet';
 import { CellStyle, Sref } from '../core/types';
@@ -45,6 +45,9 @@ export async function calculate(
 ) {
   const [sorted, cycled] = topologicalSort(dependantsMap, refs);
   for (const sref of sorted) {
+    // Cells of other sheets are in the map to find cycles; those sheets
+    // calculate them. `parseRef` would read the name as part of the column.
+    if (isCrossSheetRef(sref)) continue;
     const ref = parseRef(sref);
     if (!(await sheet.hasFormula(ref))) {
       continue;

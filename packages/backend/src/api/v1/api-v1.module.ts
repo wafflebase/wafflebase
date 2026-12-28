@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AuditModule } from '../../audit/audit.module';
 import { ApiV1DocumentsController } from './documents.controller';
 import { ApiV1TabsController } from './tabs.controller';
 import { ApiV1CellsController } from './cells.controller';
@@ -61,6 +62,7 @@ import { OptionalCombinedAuthGuard } from '../../api-key/optional-combined-auth.
 
 @Module({
   imports: [
+    AuditModule,
     WorkspaceModule,
     ApiKeyModule,
     ImageModule,

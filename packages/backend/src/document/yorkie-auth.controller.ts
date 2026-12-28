@@ -5,6 +5,7 @@ import type { Response } from 'express';
 import { AuthService, YorkieTokenPayload } from '../auth/auth.service';
 import { DocumentService } from './document.service';
 import { ShareLinkService } from '../share-link/share-link.service';
+import { UserService } from '../user/user.service';
 import { WorkspaceService } from '../workspace/workspace.service';
 import { isYorkieAuthEnforced } from '../yorkie/yorkie-auth-enforcement';
 import { parseYorkieDocKey } from '../yorkie/yorkie-doc-key';
@@ -79,6 +80,15 @@ const UNAUTHENTICATED: AuthDecision = {
   status: 401,
   allowed: false,
   reason: 'invalid or expired token',
+};
+/**
+ * A token that verified but whose account is suspended or deleted. 401, not
+ * 403: the client asks for a new token, is refused one, and so signs out.
+ */
+const INACTIVE_ACCOUNT: AuthDecision = {
+  status: 401,
+  allowed: false,
+  reason: 'account is not active',
 };
 
 /**
@@ -182,6 +192,7 @@ export class YorkieAuthController {
     private readonly documentService: DocumentService,
     private readonly workspaceService: WorkspaceService,
     private readonly shareLinkService: ShareLinkService,
+    private readonly userService: UserService,
     configService: ConfigService,
   ) {
     this.enforce = isYorkieAuthEnforced(
@@ -297,6 +308,13 @@ export class YorkieAuthController {
     // the minter knows one. See `src/yorkie/yorkie-service-token.ts`.
     if (identity.typ === YORKIE_SERVICE_TOKEN_TYPE) {
       return this.decideService(identity, method, body?.attributes ?? []);
+    }
+
+    // The token outlives a suspension by its ten minutes, so the account is
+    // read here: one primary-key lookup per webhook call.
+    if (identity.typ === 'yorkie') {
+      const user = await this.userService.user({ id: identity.sub });
+      if (!user || user.disabledAt) return INACTIVE_ACCOUNT;
     }
 
     // Client-scoped methods carry no document; a valid token is enough.

@@ -132,6 +132,8 @@ export type CellStyle = {
   nf?: NumberFormat; // number format
   cu?: string; // currency code (e.g. KRW, USD) when nf is currency/accounting
   dp?: number; // decimal places (for number/currency/percent formats)
+  ff?: string; // font family; unset is the default font
+  fs?: number; // font size in points; unset is the default size
 };
 
 /**

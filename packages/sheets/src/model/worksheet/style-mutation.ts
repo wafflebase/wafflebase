@@ -5,6 +5,7 @@ import {
   Range,
 } from '../core/types';
 import { isSameRange } from '../core/coordinates';
+import { DefaultCellFontFamily, DefaultCellFontSize } from '../core/cell-font';
 import { stylesEqual } from './range-styles';
 import type { RangeStylePatch } from './range-styles';
 
@@ -29,6 +30,8 @@ export const DefaultStyleValues: Partial<CellStyle> = {
   bg: '',
   va: 'top',
   nf: 'plain',
+  ff: DefaultCellFontFamily,
+  fs: DefaultCellFontSize,
 };
 
 /**

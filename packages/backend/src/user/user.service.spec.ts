@@ -1,6 +1,9 @@
 import { Logger } from '@nestjs/common';
+import { fakeAudit } from '../../test/helpers/fake-audit';
 import { PrismaService } from '../database/prisma.service';
+import { SignUpRestrictedError } from './sign-up-policy';
 import {
+  AccountSuspendedError,
   BotSignInRefusedError,
   EmailProviderConflictError,
   UserService,
@@ -148,7 +151,12 @@ describe('UserService.createUserWithWorkspace', () => {
   // merge into; an omitted value means "verified now", as before.
   it('keeps an explicit null emailVerifiedAt, defaults an omitted one to now', async () => {
     const prisma = makePrisma();
-    const users = new UserService(prisma.client, noEvents(), noSamples());
+    const users = new UserService(
+      prisma.client,
+      noEvents(),
+      noSamples(),
+      fakeAudit().audit,
+    );
 
     const review = await users.createUserWithWorkspace({
       authProvider: 'review',
@@ -171,7 +179,12 @@ describe('UserService.findOrCreateUser', () => {
   function service() {
     const prisma = makePrisma();
     return {
-      service: new UserService(prisma.client, noEvents(), noSamples()),
+      service: new UserService(
+        prisma.client,
+        noEvents(),
+        noSamples(),
+        fakeAudit().audit,
+      ),
       ...prisma,
     };
   }
@@ -509,6 +522,7 @@ describe('UserService.claimGithubWorkspaces', () => {
       client,
       noEvents(),
       noSamples(),
+      fakeAudit().audit,
     ).claimGithubWorkspaces(5, '7');
 
     expect(claimed).toBe(2);
@@ -530,6 +544,7 @@ describe('UserService.claimGithubWorkspaces', () => {
       client,
       noEvents(),
       noSamples(),
+      fakeAudit().audit,
     ).claimGithubWorkspaces(5, '7');
 
     expect(joins).toEqual([{ channelId: 'general-w1', userId: 5 }]);
@@ -538,7 +553,12 @@ describe('UserService.claimGithubWorkspaces', () => {
   it('does not claim a workspace twice', async () => {
     const claims = [{ id: 'c1', workspaceId: 'w1', githubId: '7' }];
     const { client, members } = makeClaimPrisma(claims, []);
-    const service = new UserService(client, noEvents(), noSamples());
+    const service = new UserService(
+      client,
+      noEvents(),
+      noSamples(),
+      fakeAudit().audit,
+    );
 
     expect(await service.claimGithubWorkspaces(5, '7')).toBe(1);
     expect(await service.claimGithubWorkspaces(5, '7')).toBe(0);
@@ -573,6 +593,7 @@ describe('UserService.claimGithubWorkspaces', () => {
         client,
         noEvents(),
         noSamples(),
+        fakeAudit().audit,
       ).claimGithubWorkspaces(5, '7'),
     ).toBe(0);
     expect(members).toEqual([]);
@@ -589,6 +610,7 @@ describe('UserService.claimGithubWorkspaces', () => {
       client,
       noEvents(),
       noSamples(),
+      fakeAudit().audit,
     ).claimGithubWorkspaces(5, '7');
 
     expect(members).toEqual([{ workspaceId: 'w1', userId: 5, role: 'owner' }]);
@@ -605,6 +627,7 @@ describe('UserService.claimGithubWorkspaces', () => {
       client,
       noEvents(),
       noSamples(),
+      fakeAudit().audit,
     ).claimGithubWorkspaces(5, '7');
 
     expect(members).toContainEqual({
@@ -629,6 +652,7 @@ describe('UserService member.joined webhook events', () => {
       prisma.client,
       events,
       noSamples(),
+      fakeAudit().audit,
     ).findOrCreateUser({
       authProvider: 'google',
       username: 'ada',
@@ -653,10 +677,12 @@ describe('UserService member.joined webhook events', () => {
     members.push({ workspaceId: 'w2', userId: 5, role: 'member' });
     const { events, emitMemberEvent } = fakeEvents(true);
 
-    await new UserService(client, events, noSamples()).claimGithubWorkspaces(
-      5,
-      '7',
-    );
+    await new UserService(
+      client,
+      events,
+      noSamples(),
+      fakeAudit().audit,
+    ).claimGithubWorkspaces(5, '7');
 
     expect(emitMemberEvent).toHaveBeenCalledTimes(1);
     expect(emitMemberEvent).toHaveBeenCalledWith(expect.anything(), {
@@ -704,9 +730,12 @@ describe('UserService sample seeding', () => {
       }),
     );
 
-    await new UserService(prisma.client, noEvents(), samples).findOrCreateUser(
-      login,
-    );
+    await new UserService(
+      prisma.client,
+      noEvents(),
+      samples,
+      fakeAudit().audit,
+    ).findOrCreateUser(login);
 
     expect(seedWelcome).toHaveBeenCalledTimes(1);
     expect(seedWelcome).toHaveBeenCalledWith(prisma.state.workspaces()[0].id);
@@ -716,7 +745,12 @@ describe('UserService sample seeding', () => {
   it('does not seed when the sign-in finds an existing user', async () => {
     const prisma = makePrisma();
     const { samples, seedWelcome } = fakeSamples();
-    const users = new UserService(prisma.client, noEvents(), samples);
+    const users = new UserService(
+      prisma.client,
+      noEvents(),
+      samples,
+      fakeAudit().audit,
+    );
 
     await users.findOrCreateUser(login);
     await users.findOrCreateUser(login);
@@ -743,6 +777,7 @@ describe('UserService sample seeding', () => {
       prisma.client,
       noEvents(),
       samples,
+      fakeAudit().audit,
     ).findOrCreateUser(login);
 
     expect(user!.email).toBe('ada@example.com');
@@ -751,5 +786,113 @@ describe('UserService sample seeding', () => {
       expect.stringContaining('yorkie is down'),
     );
     warn.mockRestore();
+  });
+});
+
+describe('UserService sign-in rules', () => {
+  const saved = { ...process.env };
+  afterEach(() => {
+    process.env = { ...saved };
+  });
+
+  const ada = {
+    authProvider: 'google',
+    username: 'Ada',
+    email: 'ada@x.com',
+  };
+
+  function setup() {
+    const prisma = makePrisma();
+    const findInvite = jest.fn().mockResolvedValue(null);
+    const audit = fakeAudit();
+    Object.assign(prisma.client, {
+      workspaceInvite: { findUnique: findInvite },
+    });
+    return {
+      users: new UserService(
+        prisma.client,
+        noEvents(),
+        noSamples(),
+        audit.audit,
+      ),
+      audit,
+      state: prisma.state,
+      findInvite,
+    };
+  }
+
+  it('limits creation only: an existing account still signs in', async () => {
+    const { users, state } = setup();
+    await users.findOrCreateUser(ada);
+    process.env.SIGNUP_MODE = 'invite';
+
+    await expect(users.findOrCreateUser(ada)).resolves.toMatchObject({
+      email: 'ada@x.com',
+    });
+    await expect(
+      users.findOrCreateUser({ ...ada, email: 'new@x.com' }),
+    ).rejects.toBeInstanceOf(SignUpRestrictedError);
+    // A caller that says nothing about admission is refused, not waved on.
+    await expect(
+      users.createUserWithWorkspace({ ...ada, email: 'new@x.com' }),
+    ).rejects.toBeInstanceOf(SignUpRestrictedError);
+    expect(state.users()).toHaveLength(1);
+    expect(state.workspaces()).toHaveLength(1);
+  });
+
+  it('records who was created, and only the domain of who was refused', async () => {
+    const { users, audit } = setup();
+    await users.findOrCreateUser(ada);
+    process.env.SIGNUP_MODE = 'invite';
+    await expect(
+      users.findOrCreateUser({ ...ada, email: 'new@y.com' }),
+    ).rejects.toBeInstanceOf(SignUpRestrictedError);
+
+    const rows = audit.entries.filter((e) => e.workspaceId === null);
+    expect(rows).toMatchObject([
+      { action: 'account.created', targetName: 'Ada' },
+      {
+        action: 'signup.refused',
+        actorUserId: null,
+        targetId: null,
+        metadata: { authProvider: 'google', domain: 'y.com' },
+      },
+    ]);
+    expect(JSON.stringify(rows[1])).not.toContain('new@');
+  });
+
+  it('admits a new account that holds a live invite', async () => {
+    const { users, findInvite } = setup();
+    process.env.SIGNUP_MODE = 'invite';
+    findInvite.mockResolvedValue({
+      expiresAt: null,
+      creator: { disabledAt: null },
+    });
+    await expect(
+      users.findOrCreateUser(ada, { inviteToken: 'tok' }),
+    ).resolves.toMatchObject({ email: 'ada@x.com' });
+  });
+
+  it('refuses a suspended account, writing nothing', async () => {
+    const { users, state } = setup();
+    await users.findOrCreateUser(ada);
+    Object.assign(state.users()[0], {
+      disabledAt: new Date(),
+      emailVerifiedAt: null,
+    });
+    await expect(users.findOrCreateUser(ada)).rejects.toBeInstanceOf(
+      AccountSuspendedError,
+    );
+    expect(state.users()[0].emailVerifiedAt).toBeNull();
+  });
+
+  it('gives both of two racing first sign-ins the one account', async () => {
+    const { users, state } = setup();
+    const [a, b] = await Promise.all([
+      users.findOrCreateUser(ada),
+      users.findOrCreateUser(ada),
+    ]);
+    expect(a.id).toBe(b.id);
+    expect(state.users()).toHaveLength(1);
   });
 });

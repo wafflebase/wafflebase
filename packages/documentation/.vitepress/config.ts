@@ -371,6 +371,10 @@ export default defineConfig({
             {
               text: "Delete and restore documents",
               link: "/collaborate/trash"
+            },
+            {
+              text: "Check who changed access",
+              link: "/collaborate/audit-log"
             }
           ]
         },

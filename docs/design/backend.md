@@ -81,7 +81,7 @@ imports the full module set listed below.
 | Module | Responsibility |
 |--------|---------------|
 | **AppModule** | Root module. Imports ConfigModule (global), LoggerModule (nestjs-pino), ThrottlerModule, plus the feature modules: AuthModule, DocumentModule, ShareLinkModule, DataSourceModule, WorkspaceModule, ApiKeyModule, YorkieModule, ApiV1Module, ImageModule, FileModule, HealthModule, UserDocStylesModule, AnalyticsModule, FolderModule, MiroModule. |
-| **AuthModule** | GitHub, Google and Apple OAuth, local password accounts ([self-hosting.md](self-hosting.md)) and JWT authentication; each sign-in method is optional. Provides AuthService, JwtStrategy, CliAuthStore, LocalLoginService, `GitHubStrategy` **only** where the GitHub client ID and secret are set, and `GoogleStrategy` **only** where `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`/`GOOGLE_CALLBACK_URL` are all set. Imports UserModule for user lookup/creation. Configures one middleware, `CliLoginConfirmMiddleware`, on `GET /auth/github`. |
+| **AuthModule** | GitHub, Google and Apple OAuth, OpenID Connect ([oidc-login.md](oidc-login.md)), local password accounts ([self-hosting.md](self-hosting.md)) and JWT authentication; each sign-in method is optional. Provides AuthService, JwtStrategy, CliAuthStore, LocalLoginService, `GitHubStrategy` **only** where the GitHub client ID and secret are set, and `GoogleStrategy` **only** where `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`/`GOOGLE_CALLBACK_URL` are all set. Imports UserModule for user lookup/creation. Configures one middleware, `CliLoginConfirmMiddleware`, on `GET /auth/github`. |
 | **UserModule** | User CRUD via Prisma. Exports UserService for use by AuthModule and DocumentModule. |
 | **DocumentModule** | Document REST endpoints. Uses DocumentService + UserService + PrismaService. |
 | **ShareLinkModule** | URL-based document sharing with token-based access. Manages share link CRUD and public token resolution for anonymous access. |
@@ -884,6 +884,12 @@ erDiagram
   verification flag, which is what a **cross-provider** sign-in refuses to
   merge into (see the risk entry below).
 - `photo` — Optional profile photo URL.
+- `disabledAt` — Set while a server admin has suspended the account. Every
+  credential path refuses it ([oidc-login.md](oidc-login.md)).
+
+**UserIdentity:**
+- `(issuer, subject)` — Who the account is at the OpenID Connect provider,
+  unique, and one subject per account and issuer. Cascade-deletes with the user.
 
 **Document:**
 - `id` — UUID primary key (auto-generated).
@@ -945,6 +951,7 @@ erDiagram
 | `GOOGLE_CLIENT_ID` | No | — | Google OAuth client ID. All three `GOOGLE_*` unset = no Google login, which is the default |
 | `GOOGLE_CLIENT_SECRET` | No | — | Google OAuth client secret |
 | `GOOGLE_CALLBACK_URL` | No | — | Required when the other two are set — Google has no fallback to the URL registered on the client |
+| `OIDC_*`, `SIGNUP_MODE`, `SIGNUP_ALLOWED_DOMAINS` | No | — | OpenID Connect sign-in and sign-up limits ([oidc-login.md](oidc-login.md)) |
 | `PORT` | No | `3000` | Server listen port |
 | `NODE_ENV` | No | — | Affects log transport and rate-limiter skip, and is the *fallback* for the cookie `secure` flag when `GITHUB_CALLBACK_URL` is unset (an explicit `http://` or `https://` callback wins). `production` enables JSON Pino logs; `test` disables the limiter and autoLogging. |
 | `LOG_LEVEL` | No | `info` | Pino log level (`trace`/`debug`/`info`/`warn`/`error`/`fatal`/`silent`). |

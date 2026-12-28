@@ -149,6 +149,8 @@ export class PushService implements OnModuleDestroy {
       where: {
         userId: { in: [...new Set(rows.map((r) => r.recipientId))] },
         platform: 'ios',
+        // A suspended person's phone stays registered, but hears nothing.
+        user: { disabledAt: null },
       },
       select: { token: true, environment: true, userId: true },
     });

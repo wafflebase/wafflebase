@@ -52,6 +52,8 @@ type CellStyle = {
   nf?: NumberFormat;   // number format
   cu?: string;         // explicit currency code for nf='currency'/'accounting'
   dp?: number;         // decimal places
+  ff?: string;         // font family; unset = Arial
+  fs?: number;         // font size in points; unset = 10
 };
 ```
 
@@ -209,6 +211,39 @@ Shift/move iterate every range and drop any range that collapses to zero size,
 dropping the whole rule if all of its ranges go. The frontend edits ranges as
 comma-separated text (`A1:B10, D1:E10`) that is parsed and joined; there is no
 multi-select-via-Ctrl+click UI.
+
+### Font family and size
+
+`ff` and `fs` are unset on most cells, and an unset cell looks as it did before
+the keys existed: `13px Arial`. That is 10 points here, so a point is 1.3px at
+100% zoom. The defaults (`Arial`, `10`) are pruned like `b: false`.
+
+- **Bounds.** `model/core/cell-font.ts` holds the rules: a size is clamped to
+  1–400 and rounded to a half point, a family is one name with the characters
+  that could leave a CSS string removed. Style patches, pasted HTML and `.xlsx`
+  import pass through it, and so does painting, since another client may have
+  stored anything. The REST API answers 400 instead of clamping.
+- **Font strings.** `view/cell-font.ts` builds each canvas font once per
+  family, size and weight. The host says how a family is drawn
+  (`setCellFontResolver`): the frontend's `sheet-fonts.ts` loads the docs
+  resolver and font catalog when the first cell with a font is painted, so
+  sheets show the same substitutes and web fonts as docs without loading that
+  engine for every sheet. A `loadingdone` event on `document.fonts` repaints.
+- **Lines.** The gap between lines is a constant 6.5px instead of a share of
+  the size. Half of it is where the browser starts the text of the in-cell
+  editor, so that stays level with the painted text at any size.
+- **Row height.** A row without a stored height fits its tallest text, by lines
+  and by size. This is the fitted layer of
+  [sheet.md](sheet.md#row-height-is-fit-to-data-unless-pinned): nothing is
+  written to the document, and a height set by hand stays. Only cells with
+  content count. A column styled large would otherwise size every row, and a
+  render would have to look at empty cells to find out; Google Sheets grows an
+  empty styled row too. `Sheet.getFontSizeLookup` indexes the range styles that
+  set a size, and is undefined while none does, so a sheet without font sizes
+  does no work per cell that it did not do before.
+
+A client from before these keys keeps them when it rewrites a style, and paints
+the default font.
 
 `CellInput.applyStyle` mirrors active-cell effective style in inline editor.
 

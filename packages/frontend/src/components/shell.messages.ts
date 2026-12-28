@@ -53,6 +53,7 @@ export const shellMessages = defineMessages({
       templateReview: "Template review",
       reportedContent: "Reported content",
       waiting: (count: number) => `${count} waiting`,
+      accounts: "Accounts",
       adminWaiting: "Admin items waiting",
       recordViews: "Record my document views",
       recordViewsHint:
@@ -145,6 +146,9 @@ export const shellMessages = defineMessages({
           : `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}`,
       continueWithGoogle: "Continue with Google",
       continueWithApple: "Continue with Apple",
+      continueWith: (provider: string) => `Continue with ${provider}`,
+      oidcUseBrowser: (provider: string) =>
+        `This server signs in with ${provider}, which the app doesn't support yet. Open it in a web browser.`,
       continueWithGitHub: "Continue with GitHub",
       reviewToggle: "Sign in with a review account",
       reviewHint: "For app-directory reviewers. Accounts expire automatically.",
@@ -176,6 +180,16 @@ export const shellMessages = defineMessages({
         desktopSession:
           "The desktop app could not finish signing you in. Sign in again.",
         oauthDenied: "Sign-in was cancelled. Sign in again when you are ready.",
+        signupRestricted:
+          "This server limits who can create an account. Ask a teammate for an invite link, or ask your administrator which email addresses can sign up.",
+        accountSuspended:
+          "This account has been suspended. Ask your administrator to restore it.",
+        oidcFailed:
+          "Your sign-in could not be verified. Sign in again, or ask your administrator if it keeps happening.",
+        oidcUnavailable:
+          "The sign-in service can't be reached right now. Try again in a few minutes.",
+        oidcIdentityConflict:
+          "The account for that email address belongs to a different identity. Ask your administrator for help.",
         appleFailed: "Apple could not confirm that sign-in. Sign in again.",
         reviewLoginFailed:
           "That review account email or password is incorrect.",
@@ -230,6 +244,7 @@ export const shellMessages = defineMessages({
       templateReview: "템플릿 검토",
       reportedContent: "신고된 콘텐츠",
       waiting: (count: number) => `대기 ${count}건`,
+      accounts: "계정",
       adminWaiting: "처리할 관리 항목 있음",
       recordViews: "내 문서 조회 기록",
       recordViewsHint:
@@ -321,6 +336,9 @@ export const shellMessages = defineMessages({
           : `${names.slice(0, -1).join(", ")} 또는 ${names[names.length - 1]}`,
       continueWithGoogle: "Google로 계속하기",
       continueWithApple: "Apple로 계속하기",
+      continueWith: (provider: string) => `${provider} 계정으로 계속하기`,
+      oidcUseBrowser: (provider: string) =>
+        `이 서버는 ${provider} 계정으로 로그인하며, 앱에서는 아직 지원하지 않습니다. 웹 브라우저에서 여세요.`,
       continueWithGitHub: "GitHub로 계속하기",
       reviewToggle: "검토용 계정으로 로그인",
       reviewHint: "앱 디렉터리 검토자용입니다. 계정은 자동으로 만료됩니다.",
@@ -352,6 +370,16 @@ export const shellMessages = defineMessages({
         desktopSession:
           "데스크톱 앱에서 로그인을 완료하지 못했습니다. 다시 로그인하세요.",
         oauthDenied: "로그인이 취소되었습니다. 준비되면 다시 로그인하세요.",
+        signupRestricted:
+          "이 서버에서는 계정을 만들 수 있는 사람이 제한되어 있습니다. 팀원에게 초대 링크를 요청하거나, 가입할 수 있는 이메일 주소를 관리자에게 문의하세요.",
+        accountSuspended:
+          "이 계정은 정지되었습니다. 관리자에게 복원을 요청하세요.",
+        oidcFailed:
+          "로그인을 확인하지 못했습니다. 다시 로그인하세요. 계속 실패하면 관리자에게 문의하세요.",
+        oidcUnavailable:
+          "지금은 로그인 서비스에 연결할 수 없습니다. 몇 분 뒤에 다시 시도하세요.",
+        oidcIdentityConflict:
+          "이 이메일 주소의 계정은 다른 사용자에게 연결되어 있습니다. 관리자에게 문의하세요.",
         appleFailed: "Apple에서 로그인을 확인하지 못했습니다. 다시 로그인하세요.",
         reviewLoginFailed:
           "검토용 계정 이메일 또는 비밀번호가 올바르지 않습니다.",

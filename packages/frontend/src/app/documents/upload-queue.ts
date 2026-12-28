@@ -455,8 +455,14 @@ async function runItem(item: UploadItem): Promise<void> {
       try {
         if (item.kind === "sheet") {
           patchItem(item.id, { status: "parsing" });
-          const { document, truncated, rowCount, skippedCharts } =
-            await d.importSheetFile(file, { workspaceId: item.workspaceId });
+          const {
+            document,
+            truncated,
+            rowCount,
+            skippedCharts,
+            skippedConditionalFormats,
+            skippedHyperlinks,
+          } = await d.importSheetFile(file, { workspaceId: item.workspaceId });
           const title = sheetImportBaseName(item.fileName);
           const created = await getOrCreateDoc(item, { title, type: "sheet" });
           // Persist the parsed content into the Yorkie doc now (see
@@ -472,10 +478,16 @@ async function runItem(item: UploadItem): Promise<void> {
           // The count is the imported sheet's row extent, so it is one the user
           // can check: it is the last row of the sheet they are about to open.
           const t = transfersMessages().upload;
+          const skipped = [
+            skippedCharts && t.skippedCharts(skippedCharts),
+            skippedConditionalFormats &&
+              t.skippedConditionalFormats(skippedConditionalFormats),
+            skippedHyperlinks && t.skippedHyperlinks(skippedHyperlinks),
+          ].filter(Boolean);
           const warnings = [
             truncated &&
               t.truncated((rowCount ?? 0).toLocaleString(intlLocale())),
-            skippedCharts && t.skippedCharts(skippedCharts),
+            skipped.join(", "),
           ].filter(Boolean);
           finish(item.id, created, warnings.join(" ") || undefined);
         } else if (item.kind === "doc") {

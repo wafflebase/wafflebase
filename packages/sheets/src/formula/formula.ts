@@ -35,7 +35,9 @@ import {
   isCrossSheetRef,
   isUnboundedRange,
   resolveRange,
+  parseCrossSheetRef,
   stripAbsoluteMarkers,
+  toCanonicalReference,
   toSrefs,
   toSrng,
 } from '../model/core/coordinates';
@@ -87,9 +89,17 @@ export const EMPTY_SENTINEL = 'zEmptyArg__';
 function preprocessEmptyArgs(body: string): string {
   let result = '';
   let inString = false;
+  let inSheetName = false;
 
   for (let i = 0; i < body.length; i++) {
     const ch = body[i];
+
+    // A quoted sheet name may hold any of the characters handled below.
+    if (ch === "'" && !inString) inSheetName = !inSheetName;
+    if (inSheetName) {
+      result += ch;
+      continue;
+    }
 
     if (ch === '"') {
       if (inString && i + 1 < body.length && body[i + 1] === '"') {
@@ -251,7 +261,7 @@ export function extractReferences(formula: string): Set<Reference> {
   const references = new Set<Reference>();
   for (const token of tokens.getTokens()) {
     if (token.type === FormulaParser.REFERENCE) {
-      references.add(token.text!.toUpperCase());
+      references.add(toCanonicalReference(token.text!));
     }
   }
 
@@ -845,7 +855,7 @@ class Evaluator implements FormulaVisitor<EvalNode> {
 
     // The grid is keyed by canonical srefs (`toSrefs`), so `$A$1` must look
     // up `A1`; the `$` markers only matter when a formula is moved or filled.
-    return { t: 'ref', v: stripAbsoluteMarkers(ctx.text.toUpperCase()) };
+    return { t: 'ref', v: stripAbsoluteMarkers(toCanonicalReference(ctx.text)) };
   }
 
   visitParentheses(ctx: ParenthesesContext): EvalNode {
@@ -1123,7 +1133,11 @@ class Evaluator implements FormulaVisitor<EvalNode> {
     }
 
     try {
-      const [start, end] = parseRange(node.v);
+      const [start, end] = parseRange(
+        isCrossSheetRef(node.v)
+          ? parseCrossSheetRef(node.v).localRef
+          : node.v,
+      );
       const rows = Math.abs(end.r - start.r) + 1;
       const cols = Math.abs(end.c - start.c) + 1;
       const refs = Array.from(toSrefs([node.v]));

@@ -1,4 +1,4 @@
-import { IconFlag, IconTemplate } from "@tabler/icons-react";
+import { IconFlag, IconTemplate, IconUsers } from "@tabler/icons-react";
 import { Link } from "react-router-dom";
 
 import {
@@ -38,6 +38,12 @@ export function AdminMenuGroup({
       icon: IconFlag,
       label: t.account.reportedContent,
       count: summary?.contentReports ?? 0,
+    },
+    {
+      to: "/admin/accounts",
+      icon: IconUsers,
+      label: t.account.accounts,
+      count: 0,
     },
   ];
 

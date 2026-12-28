@@ -1,11 +1,22 @@
 import { ForbiddenException, Logger } from '@nestjs/common';
+import { fakeAudit } from '../../test/helpers/fake-audit';
 import { ConfigService } from '@nestjs/config';
 import type { Response } from 'express';
 import { YorkieAuthController } from './yorkie-auth.controller';
 import { AuthService, YorkieTokenPayload } from '../auth/auth.service';
 import { DocumentService } from './document.service';
 import { ShareLinkService } from '../share-link/share-link.service';
+import { UserService } from '../user/user.service';
 import { WorkspaceService } from '../workspace/workspace.service';
+
+/** A `UserService` whose every lookup finds `account`. */
+function accounts(
+  account: { disabledAt: Date | null } | null = { disabledAt: null },
+): UserService {
+  return {
+    user: jest.fn().mockResolvedValue(account),
+  } as unknown as UserService;
+}
 
 /**
  * Builds a controller with configurable stubs. `token` is decoded straight to
@@ -18,6 +29,8 @@ function makeController(opts: {
   doc?: { id: string; workspaceId: string } | null;
   members?: Set<number>;
   share?: { documentId: string; role: string } | 'throw';
+  /** The token's account; an active one unless the test says otherwise. */
+  account?: { disabledAt: Date | null } | null;
 }) {
   const authService = {
     verifyYorkieToken: jest.fn((): YorkieTokenPayload => {
@@ -66,6 +79,7 @@ function makeController(opts: {
     documentService,
     workspaceService,
     shareLinkService,
+    accounts(opts.account),
     configService,
   );
 }
@@ -104,6 +118,32 @@ describe('YorkieAuthController.decide', () => {
       attributes: [{ key: 'sheet-1', verb: 'r' }],
     });
     expect(d).toMatchObject({ status: 401, allowed: false });
+  });
+
+  // The token was minted before the suspension and is good for minutes more.
+  it.each([
+    ['suspended', { disabledAt: new Date() }],
+    ['deleted', null],
+  ])('401s a %s account, member or not', async (_state, account) => {
+    const c = makeController({
+      identity: { typ: 'yorkie', sub: 1 },
+      doc: { id: '1', workspaceId: 'ws' },
+      members: new Set([1]),
+      account,
+    });
+    for (const body of [
+      { method: 'ActivateClient', token: 't' },
+      {
+        method: 'PushPull',
+        token: 't',
+        attributes: [{ key: 'sheet-1', verb: 'rw' as const }],
+      },
+    ]) {
+      expect(await c.decide(body)).toMatchObject({
+        status: 401,
+        allowed: false,
+      });
+    }
   });
 
   it('allows ActivateClient with only a valid token', async () => {
@@ -409,12 +449,15 @@ describe('YorkieAuthController.handleAuth (shadow vs enforce)', () => {
   // has to be the one that refuses it: shadow mode is opt-in, not the floor.
   it('enforces when YORKIE_AUTH_WEBHOOK_ENFORCE is unset', async () => {
     const c = new YorkieAuthController(
-      { verifyYorkieToken: () => ({ typ: 'yorkie-share', shareToken: 's' }) } as unknown as AuthService,
+      {
+        verifyYorkieToken: () => ({ typ: 'yorkie-share', shareToken: 's' }),
+      } as unknown as AuthService,
       { document: jest.fn() } as unknown as DocumentService,
       {} as unknown as WorkspaceService,
       {
         findByToken: () => ({ documentId: '1', role: 'viewer' }),
       } as unknown as ShareLinkService,
+      accounts(),
       { get: () => undefined } as unknown as ConfigService,
     );
     const { res, status } = mockRes();
@@ -441,10 +484,15 @@ describe('YorkieAuthController.handleAuth (shadow vs enforce)', () => {
     ['true', true],
   ])('reads %p as enforcing=%p', async (raw, enforcing) => {
     const c = new YorkieAuthController(
-      { verifyYorkieToken: () => { throw new Error('invalid'); } } as unknown as AuthService,
+      {
+        verifyYorkieToken: () => {
+          throw new Error('invalid');
+        },
+      } as unknown as AuthService,
       {} as unknown as DocumentService,
       {} as unknown as WorkspaceService,
       {} as unknown as ShareLinkService,
+      accounts(),
       { get: () => raw } as unknown as ConfigService,
     );
     const { res, status } = mockRes();
@@ -827,8 +875,14 @@ describe('YorkieAuthController.decide (trashed documents)', () => {
         }),
       },
     };
-    const documentService = new DocumentService(prisma as never);
-    const shareLinkService = new ShareLinkService(prisma as never);
+    const documentService = new DocumentService(
+      prisma as never,
+      fakeAudit().audit,
+    );
+    const shareLinkService = new ShareLinkService(
+      prisma as never,
+      fakeAudit().audit,
+    );
     const workspaceService = {
       assertMember: jest.fn().mockResolvedValue({ role: 'owner' }),
     } as unknown as WorkspaceService;
@@ -840,6 +894,7 @@ describe('YorkieAuthController.decide (trashed documents)', () => {
         documentService,
         workspaceService,
         shareLinkService,
+        accounts(),
         { get: jest.fn() } as unknown as ConfigService,
       );
   }

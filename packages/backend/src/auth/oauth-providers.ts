@@ -138,3 +138,69 @@ export function appleAuthProblems(): string[] {
   }
   return problems;
 }
+
+/** The four variables a working OIDC sign-in needs. */
+const OIDC_VARS = [
+  'OIDC_ISSUER',
+  'OIDC_CLIENT_ID',
+  'OIDC_CLIENT_SECRET',
+  'OIDC_CALLBACK_URL',
+] as const;
+
+const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+function parseUrl(name: string): URL | null {
+  try {
+    const url = new URL((process.env[name] ?? '').trim());
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The configured issuer, or null when it cannot be used. It must be https,
+ * since everything a login believes comes from it; http is accepted only for
+ * a provider on this machine.
+ */
+export function oidcIssuerUrl(): URL | null {
+  const url = parseUrl('OIDC_ISSUER');
+  if (!url) return null;
+  return url.protocol === 'https:' || LOOPBACK.has(url.hostname) ? url : null;
+}
+
+/** What is wrong with the OIDC settings; empty when they are usable. */
+export function oidcAuthProblems(): string[] {
+  const missing = OIDC_VARS.filter(
+    (name) => (process.env[name] ?? '').trim() === '',
+  );
+  const problems = missing.map((name) => `${name} is not set`);
+  if (!missing.includes('OIDC_ISSUER') && !oidcIssuerUrl()) {
+    problems.push('OIDC_ISSUER is not an https URL');
+  }
+  if (
+    !missing.includes('OIDC_CALLBACK_URL') &&
+    !parseUrl('OIDC_CALLBACK_URL')
+  ) {
+    problems.push('OIDC_CALLBACK_URL is not a URL');
+  }
+  return problems;
+}
+
+/** Whether `GET /auth/oidc` (and its callback) is served. */
+export function oidcAuthConfigured(): boolean {
+  return oidcAuthProblems().length === 0;
+}
+
+/** Some of it is set, but it does not work. Worth one warning at boot. */
+export function oidcAuthMisconfigured(): boolean {
+  return (
+    !oidcAuthConfigured() &&
+    OIDC_VARS.some((name) => (process.env[name] ?? '').trim() !== '')
+  );
+}
+
+/** The name on the sign-in button. */
+export function oidcProviderName(): string {
+  return (process.env.OIDC_PROVIDER_NAME ?? '').trim().slice(0, 40) || 'SSO';
+}

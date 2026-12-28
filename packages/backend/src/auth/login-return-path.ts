@@ -61,6 +61,21 @@ export function safeReturnPath(value: unknown): string | null {
 }
 
 /**
+ * The invite token a validated return path carries, or `null`: somebody sent
+ * to sign in from `/invite/<token>`. The path came from an unauthenticated
+ * request, so the token proves nothing until it is looked up (`isLiveInvite`).
+ */
+export function inviteTokenOf(path: string | null): string | null {
+  const match = /^\/invite\/([^/?#]+)/.exec(path ?? '');
+  if (!match) return null;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Join a validated path onto the frontend origin. Returns the bare origin when
  * there is no path, which is the pre-existing behavior.
  */

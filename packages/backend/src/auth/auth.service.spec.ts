@@ -38,6 +38,7 @@ describe('AuthService', () => {
     onboardingPromptedAt: null,
     onboardingChecklistDismissedAt: null,
     onboardingTemplateUsedAt: null,
+    disabledAt: null,
   };
 
   it('creates access and refresh tokens with different token types', () => {
@@ -194,7 +195,9 @@ describe('AuthService', () => {
         YORKIE_TOKEN_EXPIRES_IN: '-1s',
       });
       const service = new AuthService(new JwtService(), configService);
-      expect(() => service.verifyYorkieToken(service.issueYorkieUserToken(1))).toThrow();
+      expect(() =>
+        service.verifyYorkieToken(service.issueYorkieUserToken(1)),
+      ).toThrow();
     });
   });
 });

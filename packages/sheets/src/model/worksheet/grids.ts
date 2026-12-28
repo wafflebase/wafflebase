@@ -1,4 +1,10 @@
 import { parseRef, toSref } from '../core/coordinates';
+import {
+  DefaultCellFontFamily,
+  DefaultCellFontSize,
+  normalizeCellFontFamily,
+  normalizeCellFontSize,
+} from '../core/cell-font';
 import { Cell, CellStyle, Grid, Ref, Sref, TextAlign } from '../core/types';
 
 /**
@@ -145,6 +151,13 @@ export function cssColorToHex(color: string): string | undefined {
   );
 }
 
+/** A CSS `font-size` in `pt` or `px` as a cell font size. */
+function cssLengthToPoints(size: string): number | undefined {
+  const m = size.match(/^([\d.]+)(pt|px)$/);
+  if (!m) return undefined;
+  return normalizeCellFontSize(Number(m[1]) * (m[2] === 'px' ? 0.75 : 1));
+}
+
 /**
  * `isSpreadsheetHtml` detects whether the HTML came from Google Sheets or Excel.
  */
@@ -220,6 +233,21 @@ export function html2grid(html: string, destRef: Ref): Grid {
           style.al = al;
           hasStyle = true;
         }
+      }
+
+      // Font, unless it is the one a cell has anyway. Google Sheets writes
+      // some web fonts as `docs-<family>`.
+      const ff = normalizeCellFontFamily(
+        el.style.fontFamily.replace(/^["']?docs-/, ''),
+      );
+      if (ff && ff !== DefaultCellFontFamily) {
+        style.ff = ff;
+        hasStyle = true;
+      }
+      const fs = cssLengthToPoints(el.style.fontSize);
+      if (fs !== undefined && fs !== DefaultCellFontSize) {
+        style.fs = fs;
+        hasStyle = true;
       }
 
       if (hasStyle) {
