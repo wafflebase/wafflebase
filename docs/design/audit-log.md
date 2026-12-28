@@ -32,7 +32,7 @@ Rows are kept for `AUDIT_LOG_RETENTION_DAYS`, 365 by default.
 - Tamper evidence. Whoever can write to the database can change the log.
 - `/api/v1`, CLI or MCP access to the log, and webhook events for it (the
   audit pack in [webhooks.md](webhooks.md)). Owners read it in the app.
-- An admin page. Server-wide events are an API route for now.
+- A page for server-wide events. `/admin/accounts` downloads them as CSV.
 
 ## Proposal Details
 
@@ -162,8 +162,8 @@ Deleting an account calls `AuditService.scrubPerson` in the same transaction:
   in the metadata;
 - rows about the workspaces that go with them lose name and metadata, since a
   first workspace is named after its owner;
-- `signup.refused` rows hold no address, only its domain. Should one ever
-  hold it, it is removed.
+- `signup.refused` rows hold no address, only its domain, so there is nothing
+  to remove.
 
 Metadata refers to other people by id only (`ownerUserId`), so a new event
 must not put anyone's name there but the target user's.

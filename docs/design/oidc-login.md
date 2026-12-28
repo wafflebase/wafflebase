@@ -128,8 +128,8 @@ in with GitHub or an API key.
 
 ### Suspension
 
-`User.disabledAt` is the whole state. Nothing is revoked, so restoring an
-account makes the same credentials work again until they expire.
+Every credential check reads `User.disabledAt`. Nothing is revoked, so
+restoring an account makes the same credentials work again until they expire.
 
 | Credential | Where it is refused |
 | --- | --- |
@@ -160,6 +160,11 @@ machine, with the owner's credentials, and works only on the owner's authority
 same query, and a poll that was already waiting claims no task. A bot cannot be
 suspended by itself: suspend the owner or delete the bot.
 
+**Webhooks.** The active webhooks the person created are turned off
+(`creator_suspended`), or workspace events would keep going to an address they
+chose. Their owners see why and can take one over by enabling it. Restoring
+the account turns the rest back on, without sending what was missed.
+
 **Who may.** `/admin/accounts` uses the same allowlist as the other admin pages
 ([admin-role.md](admin-role.md)). An admin cannot suspend themself, so one
 mistake cannot lock out the only admin.
@@ -182,8 +187,10 @@ POST   /admin/accounts/:id/restore
   Delete the old issuer's `UserIdentity` rows; the next sign-in links by
   verified email again.
 - **`OIDC_TRUST_EMAIL` with a provider where people set their own address**
-  lets one person claim another's account. The documentation limits it to
-  directories whose administrators assign addresses.
+  lets one person claim another's account. It is off by default, and the
+  documentation limits it to directories whose administrators assign
+  addresses. There, linking by address is the point: without it, everyone who
+  signed in with GitHub or Google before would be refused.
 - **A document already open stays open for a moment.** Yorkie caches webhook
   answers for a few seconds. With `YORKIE_AUTH_WEBHOOK_ENFORCE=false`, or with
   the webhook not registered, Yorkie enforces no suspension at all.

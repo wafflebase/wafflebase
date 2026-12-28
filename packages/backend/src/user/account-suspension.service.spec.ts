@@ -14,6 +14,7 @@ describe('AccountSuspensionService', () => {
     findMany: jest.fn(),
     updateMany: jest.fn(),
   };
+  const webhook = { updateManyAndReturn: jest.fn() };
   const executeRaw = jest.fn();
   let service: AccountSuspensionService;
   let audit: ReturnType<typeof fakeAudit>;
@@ -26,6 +27,7 @@ describe('AccountSuspensionService', () => {
     user.updateMany.mockResolvedValue({ count: 1 });
     user.findUnique.mockResolvedValue({ kind: 'person', disabledAt: null });
     executeRaw.mockResolvedValue(1);
+    webhook.updateManyAndReturn.mockResolvedValue([]);
     const bus = {
       listen: (_channel: string, handler: { onNotify: typeof onNotify }) => {
         onNotify = handler.onNotify;
@@ -37,7 +39,7 @@ describe('AccountSuspensionService', () => {
       {
         user,
         $executeRaw: executeRaw,
-        $transaction: (run: (tx: unknown) => unknown) => run({ user }),
+        $transaction: (run: (tx: unknown) => unknown) => run({ user, webhook }),
       } as unknown as PrismaService,
       audit.audit,
       bus,

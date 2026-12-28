@@ -20,9 +20,12 @@ import {
   of,
   take,
 } from 'rxjs';
+import type { Prisma } from '@prisma/client';
+import { webhookEntry } from '../audit/audit-entries';
 import { AuditService } from '../audit/audit.service';
 import { PgBus, sharedPgBus } from '../common/pg-bus';
 import { PrismaService } from '../database/prisma.service';
+import { stopQueuedDeliveries } from '../webhook/webhook-disable';
 
 /** NOTIFY channel naming an account that was just suspended (payload: id). */
 export const ACCOUNT_SUSPENDED_CHANNEL = 'account_suspended';
@@ -44,6 +47,13 @@ const ACCOUNT_FIELDS = {
   disabledAt: true,
 } as const;
 
+const AUDITED_WEBHOOK = {
+  id: true,
+  name: true,
+  url: true,
+  workspaceId: true,
+} as const;
+
 /** An account as the admin page lists it. */
 export interface AdminAccount {
   id: number;
@@ -56,10 +66,10 @@ export interface AdminAccount {
 /**
  * Suspends and restores accounts (`docs/design/oidc-login.md` § Suspension).
  *
- * `User.disabledAt` is the whole state. Every credential check reads it, so
- * nothing is revoked or deleted here, and restoring makes the same
- * credentials work again. The one thing a check cannot reach is a stream that
- * is already open, which `endOf` closes.
+ * Every credential check reads `User.disabledAt`, so nothing is revoked or
+ * deleted here, and restoring makes the same credentials work again. Two
+ * things no check reaches: a stream that is already open, which `endOf`
+ * closes, and the webhooks they made, which are turned off until then.
  */
 @Injectable()
 export class AccountSuspensionService implements OnModuleInit, OnModuleDestroy {
@@ -165,6 +175,8 @@ export class AccountSuspensionService implements OnModuleInit, OnModuleDestroy {
         },
         tx,
       );
+      if (disabledAt) await this.stopWebhooks(tx, userId, actorId, disabledAt);
+      else await this.resumeWebhooks(tx, userId, actorId);
       return true;
     });
     if (changed) {
@@ -172,6 +184,77 @@ export class AccountSuspensionService implements OnModuleInit, OnModuleDestroy {
         `account ${userId} ${disabledAt ? 'suspended' : 'restored'} by ${actorId}`,
       );
     }
+  }
+
+  /**
+   * Their webhooks would keep sending workspace events to an address they
+   * chose. Turned off the way removing a member does, so an owner sees why
+   * and can take one over by enabling it.
+   */
+  private async stopWebhooks(
+    tx: Prisma.TransactionClient,
+    userId: number,
+    actorId: number,
+    now: Date,
+  ): Promise<void> {
+    const hooks = await tx.webhook.updateManyAndReturn({
+      where: { createdBy: userId, status: 'active' },
+      data: {
+        status: 'disabled',
+        disabledAt: now,
+        disabledReason: 'creator_suspended',
+      },
+      select: AUDITED_WEBHOOK,
+    });
+    await stopQueuedDeliveries(
+      tx,
+      hooks.map((hook) => hook.id),
+      now,
+    );
+    await this.audit.recordMany(
+      hooks.map((hook) =>
+        webhookEntry('webhook.changed', hook, actorId, {
+          changes: { status: { from: 'active', to: 'disabled' } },
+          reason: 'creator_suspended',
+        }),
+      ),
+      tx,
+    );
+  }
+
+  /**
+   * Turn back on what {@link stopWebhooks} turned off, where they are still an
+   * owner: they may have been removed from a workspace in the meantime.
+   */
+  private async resumeWebhooks(
+    tx: Prisma.TransactionClient,
+    userId: number,
+    actorId: number,
+  ): Promise<void> {
+    const hooks = await tx.webhook.updateManyAndReturn({
+      where: {
+        createdBy: userId,
+        disabledReason: 'creator_suspended',
+        workspace: { members: { some: { userId, role: 'owner' } } },
+      },
+      data: {
+        status: 'active',
+        disabledAt: null,
+        disabledReason: null,
+        recoverFrom: null,
+        failingSince: null,
+        warnedAt: null,
+      },
+      select: AUDITED_WEBHOOK,
+    });
+    await this.audit.recordMany(
+      hooks.map((hook) =>
+        webhookEntry('webhook.changed', hook, actorId, {
+          changes: { status: { from: 'disabled', to: 'active' } },
+        }),
+      ),
+      tx,
+    );
   }
 
   /**

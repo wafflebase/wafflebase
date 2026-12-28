@@ -77,6 +77,8 @@ export function statusLabel(
       return t.offGone;
     case "creator_removed":
       return t.offCreatorLeft;
+    case "creator_suspended":
+      return t.offCreatorSuspended;
     default:
       return t.off;
   }
@@ -100,6 +102,8 @@ export function disabledExplanation(
       return t.gone;
     case "creator_removed":
       return t.creatorRemoved;
+    case "creator_suspended":
+      return t.creatorSuspended;
     case "manual":
       return t.manual;
     default:

@@ -1774,7 +1774,7 @@ const registry: CommandSchema[] = [
     parameters: {
       'webhook-id': { type: 'string', required: true, description: 'Webhook ID' },
     },
-    response: { id: 'string', name: 'string', url: 'string', host: 'string', status: 'string', disabledReason: "'failing' | 'gone' | 'creator_removed' | 'manual' | null", events: 'string[]', documentTypes: 'string[]', folderIds: 'string[]', format: 'string', disabledAt: 'string | null', rotationExpiresAt: 'string | null', failingSince: 'string | null', createdBy: '{ id, username } | null' },
+    response: { id: 'string', name: 'string', url: 'string', host: 'string', status: 'string', disabledReason: "'failing' | 'gone' | 'creator_removed' | 'creator_suspended' | 'manual' | null", events: 'string[]', documentTypes: 'string[]', folderIds: 'string[]', format: 'string', disabledAt: 'string | null', rotationExpiresAt: 'string | null', failingSince: 'string | null', createdBy: '{ id, username } | null' },
     aliases: ['webhook.get'],
   },
   {
@@ -1788,7 +1788,7 @@ const registry: CommandSchema[] = [
       '--document-type': { type: 'string', required: false, description: 'Only documents of this type (repeatable)', default: 'every type' },
       '--folder': { type: 'string', required: false, description: 'Only documents filed directly in this folder (repeatable)', default: 'every folder' },
     },
-    response: { webhook: { id: 'string', name: 'string', url: 'string', host: 'string', status: 'string', disabledReason: "'failing' | 'gone' | 'creator_removed' | 'manual' | null", events: 'string[]', documentTypes: 'string[]', folderIds: 'string[]', format: 'string', disabledAt: 'string | null', rotationExpiresAt: 'string | null', failingSince: 'string | null', createdBy: '{ id, username } | null' }, test: { ok: 'boolean', status: 'number | null', durationMs: 'number | null', error: 'string | null', errorCode: 'string | null', responseExcerpt: 'string | null' } },
+    response: { webhook: { id: 'string', name: 'string', url: 'string', host: 'string', status: 'string', disabledReason: "'failing' | 'gone' | 'creator_removed' | 'creator_suspended' | 'manual' | null", events: 'string[]', documentTypes: 'string[]', folderIds: 'string[]', format: 'string', disabledAt: 'string | null', rotationExpiresAt: 'string | null', failingSince: 'string | null', createdBy: '{ id, username } | null' }, test: { ok: 'boolean', status: 'number | null', durationMs: 'number | null', error: 'string | null', errorCode: 'string | null', responseExcerpt: 'string | null' } },
     aliases: ['webhook.create'],
   },
   {
@@ -1858,7 +1858,7 @@ const registry: CommandSchema[] = [
       'webhook-id': { type: 'string', required: true, description: 'Webhook ID' },
       '--recover-since': { type: 'string', required: false, description: 'Re-queue failed deliveries created at or after this ISO 8601 instant', default: 'none' },
     },
-    response: { id: 'string', name: 'string', url: 'string', host: 'string', status: 'string', disabledReason: "'failing' | 'gone' | 'creator_removed' | 'manual' | null", events: 'string[]', documentTypes: 'string[]', folderIds: 'string[]', format: 'string', disabledAt: 'string | null', rotationExpiresAt: 'string | null', failingSince: 'string | null', createdBy: '{ id, username } | null' },
+    response: { id: 'string', name: 'string', url: 'string', host: 'string', status: 'string', disabledReason: "'failing' | 'gone' | 'creator_removed' | 'creator_suspended' | 'manual' | null", events: 'string[]', documentTypes: 'string[]', folderIds: 'string[]', format: 'string', disabledAt: 'string | null', rotationExpiresAt: 'string | null', failingSince: 'string | null', createdBy: '{ id, username } | null' },
     aliases: ['webhook.enable'],
   },
   {
@@ -1868,7 +1868,7 @@ const registry: CommandSchema[] = [
     parameters: {
       'webhook-id': { type: 'string', required: true, description: 'Webhook ID' },
     },
-    response: { id: 'string', name: 'string', url: 'string', host: 'string', status: 'string', disabledReason: "'failing' | 'gone' | 'creator_removed' | 'manual' | null", events: 'string[]', documentTypes: 'string[]', folderIds: 'string[]', format: 'string', disabledAt: 'string | null', rotationExpiresAt: 'string | null', failingSince: 'string | null', createdBy: '{ id, username } | null' },
+    response: { id: 'string', name: 'string', url: 'string', host: 'string', status: 'string', disabledReason: "'failing' | 'gone' | 'creator_removed' | 'creator_suspended' | 'manual' | null", events: 'string[]', documentTypes: 'string[]', folderIds: 'string[]', format: 'string', disabledAt: 'string | null', rotationExpiresAt: 'string | null', failingSince: 'string | null', createdBy: '{ id, username } | null' },
     aliases: ['webhook.disable'],
   },
   {

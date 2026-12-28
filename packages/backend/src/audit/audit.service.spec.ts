@@ -115,6 +115,7 @@ describe('AuditService', () => {
     expect(written()[0]).not.toHaveProperty('via');
     expect(auditViaOf(undefined)).toBeUndefined();
     expect(auditViaOf({ id: 7, isApiKey: true })).toBeUndefined();
+    expect(auditViaOf({ id: 7, isShareToken: true })).toBeUndefined();
   });
 });
 

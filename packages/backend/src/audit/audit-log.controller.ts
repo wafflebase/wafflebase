@@ -116,8 +116,9 @@ async function sendCsv(
     'Cache-Control': 'no-store',
     // The page says so when the file is not the whole answer.
     'X-Audit-Log-Truncated': String(truncated),
-    'Access-Control-Expose-Headers': 'X-Audit-Log-Truncated',
   });
+  // Added to what CORS already exposes, not in its place.
+  res.append('Access-Control-Expose-Headers', 'X-Audit-Log-Truncated');
   try {
     await pipeline(Readable.from(log.exportCsv(workspaceId, filter)), res);
   } catch {

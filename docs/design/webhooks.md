@@ -334,7 +334,7 @@ model Webhook {
   prevSecretExpiresAt DateTime?
   status              String    /// active | disabled
   disabledAt          DateTime?
-  disabledReason      String?   /// failing | gone | creator_removed | manual
+  disabledReason      String?   /// failing | gone | creator_removed | creator_suspended | manual
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
 }

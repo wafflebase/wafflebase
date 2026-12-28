@@ -391,6 +391,33 @@ describeDb('OIDC sign-in, sign-up limits and suspension', () => {
       await suspend(bot.id).expect(400);
       await suspend(999_999).expect(404);
 
+      // One webhook where they stay an owner, one where they are removed later.
+      const left = await createWorkspace(prisma, person.id);
+      const hooks = [];
+      for (const workspaceId of [workspace.id, left.id]) {
+        hooks.push(
+          await prisma.webhook.create({
+            data: {
+              workspaceId,
+              createdBy: person.id,
+              name: 'hook',
+              url: 'https://example.com/hook',
+              secretEnc: 'secret',
+              deliveries: {
+                create: { eventType: 'document.created', payload: {} },
+              },
+            },
+          }),
+        );
+      }
+      const hookStates = async () =>
+        (
+          await prisma.webhook.findMany({
+            where: { id: { in: hooks.map((h) => h.id) } },
+            orderBy: { createdAt: 'asc' },
+          })
+        ).map((h) => [h.status, h.disabledReason]);
+
       const chat = openStream('/chat/stream', cookies);
       const inbox = openStream('/notifications/stream', cookies);
       await Promise.all([chat.open, inbox.open]);
@@ -398,6 +425,19 @@ describeDb('OIDC sign-in, sign-up limits and suspension', () => {
       const res = await suspend(person.id).expect(200);
       expect(res.body.disabledAt).toBeTruthy();
       await Promise.all([chat.ended, inbox.ended]);
+
+      expect(await hookStates()).toEqual([
+        ['disabled', 'creator_suspended'],
+        ['disabled', 'creator_suspended'],
+      ]);
+      expect(
+        await prisma.webhookDelivery.count({ where: { status: 'pending' } }),
+      ).toBe(0);
+      await prisma.workspaceMember.delete({
+        where: {
+          workspaceId_userId: { workspaceId: left.id, userId: person.id },
+        },
+      });
 
       expect(await statuses()).toEqual(refused);
       await expect(login(ada)).resolves.toEqual(refusal('account_suspended'));
@@ -444,6 +484,10 @@ describeDb('OIDC sign-in, sign-up limits and suspension', () => {
         .set('Cookie', admin)
         .expect(200);
       expect(await statuses()).toEqual(active);
+      expect(await hookStates()).toEqual([
+        ['active', null],
+        ['disabled', 'creator_suspended'],
+      ]);
       expect(await claim()).toBeTruthy();
       expect((await login(ada)).cookies).toHaveLength(2);
       log.mockRestore();

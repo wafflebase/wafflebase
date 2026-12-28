@@ -145,6 +145,12 @@ describe('XLSX conditional formatting import', () => {
       cf('A1:A9', rule('type="expression" priority="1" stopIfTrue="1"', 'A1=""'), more('1', 'dxfId="0" priority="2"')),
     );
     expect(blind).toMatchObject({ rules: [], skipped: 2 });
+    // Which cells it stops is unknown, so nothing below it is kept.
+    const lost = await imported(
+      cf('?', more('9', 'dxfId="0" priority="1" stopIfTrue="1"')) +
+        cf('A1:A9', more('1', 'dxfId="0" priority="2"')),
+    );
+    expect(lost).toMatchObject({ rules: [], skipped: 2 });
   });
 
   it('counts a data bar once and the rules only newer Excel has', async () => {

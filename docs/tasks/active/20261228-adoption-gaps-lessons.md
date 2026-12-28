@@ -17,3 +17,7 @@
   font controls, plus keyboard-only and 393px): 12 findings, all fixed. The
   largest: the audit table keyed its columns on `sm:`, where this repo's
   sidebar already takes 256px, so the first column had no room on a tablet.
+- Round 1: 3 blocking. Fixed: suspending a person left their webhooks sending
+  (now turned off, and back on with the account), and the push filter had no
+  test. Disputed: linking under `OIDC_TRUST_EMAIL` (off by default, and the
+  documented meaning of the setting). Also fixed seven minor findings.

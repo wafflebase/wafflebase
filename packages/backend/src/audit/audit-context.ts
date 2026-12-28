@@ -38,10 +38,13 @@ export function auditViaOf(user: unknown): AuditVia | undefined {
           clientName: writer.oauthClient.name,
         };
   }
-  // A key we could not identify is not a session; say nothing instead.
-  return (user as { isApiKey?: boolean }).isApiKey
-    ? undefined
-    : { via: 'session' };
+  // Neither a key we could not identify nor a share token is a session; say
+  // nothing instead.
+  const { isApiKey, isShareToken } = user as {
+    isApiKey?: boolean;
+    isShareToken?: boolean;
+  };
+  return isApiKey || isShareToken ? undefined : { via: 'session' };
 }
 
 /**

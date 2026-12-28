@@ -75,11 +75,12 @@ export class AuditService {
       await this.write(entries, this.prisma);
     } catch (error) {
       for (const e of entries) {
-        // Ids only: names and emails do not belong in the server log.
+        // Ids and codes only: names and emails do not belong in the server
+        // log, and Prisma's messages quote the values of the query.
         this.logger.error(
           `audit row lost: action=${e.action} actor=${e.actorUserId} ` +
             `workspace=${e.workspaceId} target=${e.targetType}:${e.targetId}: ` +
-            String(error),
+            describe(error),
         );
       }
     }
@@ -173,7 +174,7 @@ export class AuditService {
    */
   async scrubPerson(
     tx: Prisma.TransactionClient,
-    person: { id: number; email: string },
+    person: { id: number },
     deletedWorkspaceIds: string[] = [],
   ): Promise<void> {
     await tx.auditLog.updateMany({
@@ -194,20 +195,12 @@ export class AuditService {
       SET "targetName" = NULL,
           "metadata" = "metadata" - ${PERSON_KEYS}::text[]
       WHERE "targetType" = 'user' AND "targetId" = ${String(person.id)}`;
-    // A refused sign-up has no account to match by id, only the address it
-    // was refused under. Such rows are few and carry no workspace, so
-    // reading their text is cheap. What else they say (which rule refused)
-    // is not worth keeping a person's address for.
-    await tx.$executeRaw`
-      UPDATE "AuditLog"
-      SET "targetId" = NULL, "targetName" = NULL, "metadata" = NULL
-      WHERE "workspaceId" IS NULL
-        AND "action" = 'signup.refused'
-        AND strpos(
-          lower(concat_ws(' ', "targetId", "targetName", "metadata"::text)),
-          ${person.email.toLowerCase()}
-        ) > 0`;
   }
+}
+
+function describe(error: unknown): string {
+  const { name, code } = (error ?? {}) as { name?: string; code?: string };
+  return [name, code].filter(Boolean).join(' ') || 'unknown error';
 }
 
 async function viaColumns(db: Prisma.TransactionClient) {

@@ -6,6 +6,9 @@ import { setCellFontResolver } from "@wafflebase/sheets";
  * cell that has a font, since they bring the docs engine along.
  */
 let loading: Promise<void> | undefined;
+/** After a failure, when to try again: every painted cell asks. */
+let retryAt = 0;
+const RETRY_MS = 30_000;
 /** Stylesheets and modules on their way, for `sheetFontsLoaded`. */
 const pending = new Set<Promise<unknown>>();
 
@@ -36,12 +39,13 @@ async function loadResolver(): Promise<void> {
   } catch (error) {
     // Off line, say: cells keep the fonts of the device.
     loading = undefined;
+    retryAt = Date.now() + RETRY_MS;
     console.warn("Failed to load the fonts of a sheet", error);
   }
 }
 
 setCellFontResolver((family) => {
-  if (!loading) track((loading = loadResolver()));
+  if (!loading && Date.now() >= retryAt) track((loading = loadResolver()));
   return `"${family}", Arial, sans-serif`;
 });
 

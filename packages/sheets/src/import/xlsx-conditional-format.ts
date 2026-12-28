@@ -294,7 +294,11 @@ export async function importConditionalFormats(params: {
   const stops: Array<{ ranges: Range[]; style?: ConditionalFormatStyle }> = [];
   let budget = MaxRanges;
   for (const { el, ranges, extension, stops: isStop } of source) {
-    if (!ranges) continue;
+    if (!ranges) {
+      // Where it stops the rules below it is unknown, so none can be kept.
+      if (isStop) break;
+      continue;
+    }
     budget -= ranges.length;
     // The rest are of a lower priority, so none of them hides one that stays.
     if (budget < 0) break;

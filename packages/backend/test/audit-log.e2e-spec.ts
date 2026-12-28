@@ -501,19 +501,6 @@ describeDb('Audit log', () => {
       role: 'viewer',
     }).expect(201);
     const audit = moduleRef.get(AuditService, { strict: false });
-    // What the account work will record: once before Bob was let in, once
-    // about him, and once about somebody else.
-    for (const email of [bob.email.toUpperCase(), 'other@example.com']) {
-      await audit.record({
-        action: 'signup.refused',
-        actorUserId: null,
-        workspaceId: null,
-        targetType: 'user',
-        targetId: null,
-        targetName: email,
-        metadata: { email, reason: 'domain' },
-      });
-    }
     await audit.record({
       action: 'account.suspended',
       actorUserId: ada.id,
@@ -532,13 +519,10 @@ describeDb('Audit log', () => {
     const stored = JSON.stringify(rows).toLowerCase();
     expect(stored).not.toContain(bob.username.toLowerCase());
     expect(stored).not.toContain(bob.email.toLowerCase());
-    expect(stored).toContain('other@example.com');
     expect(rows.map((r) => r.action).sort()).toEqual([
       'account.suspended',
       'member.left',
       'share_link.created',
-      'signup.refused',
-      'signup.refused',
       'workspace.deleted',
       'workspace.renamed',
     ]);

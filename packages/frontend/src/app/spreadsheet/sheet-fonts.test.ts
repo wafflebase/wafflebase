@@ -39,3 +39,19 @@ it("loads the fonts of docs with the first one used, and repaints", async () => 
   // Only fonts we serve are asked for by name.
   expect(ensureFontLink.mock.calls).toEqual([["Lato"]]);
 });
+
+it("asks once, not at every cell, when the fonts cannot load", async () => {
+  vi.resetModules();
+  vi.doMock("@wafflebase/docs", () => {
+    throw new Error("offline");
+  });
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const { sheetFontsLoaded: loaded } = await import("./sheet-fonts");
+  const resolve = engine.setCellFontResolver.mock.lastCall![0];
+  for (let i = 0; i < 3; i++) {
+    resolve("Lato");
+    await loaded();
+  }
+  expect(warn).toHaveBeenCalledTimes(1);
+  warn.mockRestore();
+});

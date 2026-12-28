@@ -941,7 +941,7 @@ model Webhook {
   /// active | disabled
   status              String            @default("active")
   disabledAt          DateTime?
-  /// failing | gone | creator_removed | manual
+  /// failing | gone | creator_removed | creator_suspended | manual
   disabledReason      String?
   /// Set by a disable: the creation time of the oldest row it stopped, or
   /// `disabledAt` when it stopped none. The default "recover since", so
