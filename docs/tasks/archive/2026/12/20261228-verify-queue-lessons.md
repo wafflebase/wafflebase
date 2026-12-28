@@ -32,3 +32,6 @@
 - The test added to prove the ReDoS growth check did real quadratic work, 0.3 s
   here and over 5 s in CI, which runs with coverage. Run a new test with
   `--coverage` before pushing, and test a threshold with fixed numbers.
+- Linux updates a thread's CPU clock once per timer tick (1 ms in a container
+  here, up to 4 ms by kernel), macOS about every 1 us. Work shorter than a tick
+  can read 0, which macOS never shows. The growth check allows for one tick.

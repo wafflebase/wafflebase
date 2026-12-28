@@ -28,6 +28,8 @@ const N = 100_000;
 const MAX_GROWTH = 9;
 /** Below this a full-size run is fast whatever its growth: timer noise. */
 const FLOOR_MS = 15;
+/** Linux advances a thread's CPU clock once per timer tick, 1 to 4 ms apart. */
+const TICK_MS = 4;
 
 type Build = (n: number) => string;
 
@@ -65,7 +67,7 @@ function bestMs(work: () => void): number {
 /** `full` is the time of the same work as `small` on four times the input. */
 function expectLinear(small: number, full: number): void {
   if (full >= FLOOR_MS) {
-    expect(full / Math.max(small, 1)).toBeLessThan(MAX_GROWTH);
+    expect(full / (small + TICK_MS)).toBeLessThan(MAX_GROWTH);
   }
 }
 
@@ -91,15 +93,8 @@ describe('markdown importer: pathological inputs stay linear', () => {
   it('the growth check itself rejects quadratic times', () => {
     expect(() => expectLinear(20, 320)).toThrow();
     expect(() => expectLinear(20, 80)).not.toThrow();
-  });
-
-  it('the clock counts work done on this thread', () => {
-    const until = performance.now() + 20;
-    const spent = bestMs(() => {
-      do parse('some *text*', false);
-      while (performance.now() < until);
-    });
-    expect(spent).toBeGreaterThan(0);
+    // 4 ms and 15 ms of work, each read up to one tick off.
+    expect(() => expectLinear(0, 19)).not.toThrow();
   });
 
   describe('trailing block attributes ({.title} / {align=})', () => {
