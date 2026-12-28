@@ -13,7 +13,8 @@ tools:
 When the user wants a `.docx` copy of a word-processor document — for
 editing in Word/Google Docs, archival, or downstream tools that accept
 OOXML. For Hancom Hangul (한글), export `.hwpx` instead: the same command
-with that extension.
+with that extension. HWPX export is beta: its files have not been checked in
+Hangul itself.
 
 ## Commands
 
@@ -54,7 +55,7 @@ Without `--force`, the CLI refuses to clobber an existing target.
 
 DOCX and HWPX have no native page concept — Word repaginates on every open
 based on the user's printer/system fonts. The CLI prints a stderr
-warning ("DOCX has no page concept — exporting full document, --pages
+warning ("<FORMAT> has no page concept — exporting full document, --pages
 ignored.") and exports the whole document.
 
 To get exact page subsets, export to PDF instead — see

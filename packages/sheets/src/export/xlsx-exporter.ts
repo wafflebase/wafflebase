@@ -560,7 +560,7 @@ class SheetWriter {
         const at = toSref({ r, c });
         if (
           other?.f ||
-          (other?.v && !other.spillAnchor) ||
+          (other?.v && other.spillAnchor !== sref) ||
           this.merged.has(at) ||
           this.spilled.has(at)
         ) {

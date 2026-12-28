@@ -17,5 +17,10 @@
   value typed as computed, a tab without a worksheet missing from the report,
   pictures fetched for a header that is not written. Disputed: "a scheme list
   restarts at a nested level" is what `computeListCounters` does too.
+- Round 2: one lens blocked, disputed. "An empty even header strips the header
+  from even pages" is what the editor shows: `regionKeyAt` picks the even
+  region whenever it exists. A test pins it. Fixed from the minor findings:
+  pictures in row-spanned cells, a spill claiming another anchor's cells, the
+  home page's format sentences, the beta note in the CLI skill.
 - A persisted Yorkie field can be missing whatever its TypeScript type says.
   Look at how the existing readers default it before reading it strictly.

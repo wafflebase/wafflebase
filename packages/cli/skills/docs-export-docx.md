@@ -13,7 +13,8 @@ tools:
 When the user wants a `.docx` copy of a word-processor document — for
 editing in Word/Google Docs, archival, or downstream tools that accept
 OOXML. For Hancom Hangul (한글), export `.hwpx` instead: the same command
-with that extension.
+with that extension. HWPX export is beta: its files have not been checked in
+Hangul itself.
 
 ## Commands
 

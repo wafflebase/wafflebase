@@ -4,6 +4,7 @@ import JSZip from 'jszip';
 import { setLocale } from '@wafflebase/core/i18n';
 import { HwpxExporter } from '../../src/export/hwpx/index.js';
 import { HwpImporter } from '../../src/import/hwp/index.js';
+import { regionKeyAt } from '../../src/model/page-regions.js';
 import { blockTextIndents } from '../../src/model/list-geometry.js';
 import type { Block, BlockStyle, Document, ImageData, Inline, InlineStyle, TableCell } from '../../src/model/types.js';
 
@@ -266,6 +267,14 @@ describe('HWPX page', () => {
     const [visibility] = all(xml, 'hp:visibility');
     expect([num(visibility, 'hideFirstHeader'), num(visibility, 'hideFirstFooter')]).toEqual([1, 0]);
     expect(report.notices()).toEqual([{ kind: 'firstPageRegions', count: 1 }]);
+  });
+
+  it('leaves even pages bare for an empty even header, as the editor does', async () => {
+    const region = (value: string) => ({ blocks: [para(value)], marginFromEdge: 48 });
+    const doc = { blocks: [para('x')], header: region('odd'), evenHeader: region('') };
+    expect(regionKeyAt(doc, 'header', 1)).toBe('evenHeader');
+    const { section: xml } = await open(doc);
+    expect(all(xml, 'hp:header').map((h) => h.getAttribute('applyPageType'))).toEqual(['ODD']);
   });
 
   it('round-trips page setup, headers, footers and page numbers', async () => {

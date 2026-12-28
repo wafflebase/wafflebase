@@ -30,7 +30,7 @@ function* imagesIn(blocks: readonly Block[]): Generator<ImageData> {
   for (const block of blocks) {
     for (const { style } of block.inlines) if (style.image) yield style.image;
     for (const row of block.tableData?.rows ?? []) {
-      for (const cell of row.cells) if (cell.colSpan !== 0) yield* imagesIn(cell.blocks);
+      for (const cell of row.cells) if (cell.colSpan !== 0 && cell.rowSpan !== 0) yield* imagesIn(cell.blocks);
     }
   }
 }
