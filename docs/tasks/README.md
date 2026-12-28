@@ -18,6 +18,7 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 | Task | Todo | Lessons |
 |---|---|---|
+| docx export fidelity (2026-12-28) | [20261228-docx-export-fidelity-todo.md](./active/20261228-docx-export-fidelity-todo.md) | [20261228-docx-export-fidelity-lessons.md](./active/20261228-docx-export-fidelity-lessons.md) |
 | gh pages single commit (2026-12-25) | [20261225-gh-pages-single-commit-todo.md](./active/20261225-gh-pages-single-commit-todo.md) | [20261225-gh-pages-single-commit-lessons.md](./active/20261225-gh-pages-single-commit-lessons.md) |
 | release v0.7.3 (2026-12-25) | [20261225-release-v0.7.3-todo.md](./active/20261225-release-v0.7.3-todo.md) | [20261225-release-v0.7.3-lessons.md](./active/20261225-release-v0.7.3-lessons.md) |
 | pptx powerpoint parity (2026-12-24) | [20261224-pptx-powerpoint-parity-todo.md](./active/20261224-pptx-powerpoint-parity-todo.md) | [20261224-pptx-powerpoint-parity-lessons.md](./active/20261224-pptx-powerpoint-parity-lessons.md) |
@@ -51,4 +52,4 @@ Track task-specific plan/review and lessons files using the active/archive layou
 - Archived task count: 827
 - Archive index: [archive/README.md](./archive/README.md)
 
-Latest active task: gh pages single commit (2026-12-25)
+Latest active task: docx export fidelity (2026-12-28)

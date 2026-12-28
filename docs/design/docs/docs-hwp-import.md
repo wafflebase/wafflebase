@@ -210,10 +210,10 @@ Checked by rendering samples side by side with rhwp's SVG export:
 
 - **Cell padding.** A cell uses its own margins only when "안 여백 지정"
   is on (HWP5 LIST_HEADER flag bit 0, HWPX `hasMargin="1"`); otherwise
-  the table's default inner margin applies. The model holds one padding
-  per cell, so the mapper keeps the *vertical* margin: HWP row heights
-  are line height + top + bottom margin, and the larger side margin
-  inflated every row and drifted pagination.
+  the table's default inner margin applies. The side margin becomes
+  `padding` and the vertical one `paddingY`, each the larger of its two
+  sides: HWP row heights are line height + top + bottom margin, so the
+  side margin must not reach them.
 - **Strikeout.** Hangul writes `<hh:strikeout shape="3D">` on charPrs
   whose strikeout is *off*; only the 13 real line shapes enable it.
   (HWPX `DOT` is the long dash and `DASH` the dotted line, as in rhwp.)

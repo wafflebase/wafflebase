@@ -1,10 +1,11 @@
-import { normalizeCharScale, normalizeLineHeightPt } from '../model/numeric-attrs.js';
+import type { ListReference } from './docx-lists.js';
+import { clampSpacing, normalizeCharScale, normalizeLineHeightPt } from '../model/numeric-attrs.js';
 import { readTabStops } from '../model/tab-stops.js';
 import { DEFAULT_BLOCK_STYLE } from '../model/types.js';
 import type { InlineStyle, BlockStyle, BorderStyle, CellStyle } from '../model/types.js';
 import { defaultColorResolver, toRgbHexColor } from '../model/color.js';
 import { pointsToHalfPoints, pxToTwips } from '../import/units.js';
-import { isKoreanCapableFamily } from '../view/fonts.js';
+import { hasHangul } from '../view/fonts.js';
 import { LIST_PARAGRAPH_STYLE_ID } from './docx-templates.js';
 
 /**
@@ -26,7 +27,7 @@ const DEFAULT_EAST_ASIAN_FAMILY = 'Noto Sans KR';
  * spec — applied to `&` first so subsequent escapes don't get
  * re-escaped.
  */
-function escapeXmlAttr(value: string): string {
+export function escapeXmlAttr(value: string): string {
   return value
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -108,7 +109,8 @@ export function buildRunPropertiesXml(style: InlineStyle): string {
   // separately keeps Latin runs unchanged while making Hangul render
   // with Noto Sans KR in Word.
   const ascii = style.fontFamily ?? DEFAULT_LATIN_FAMILY;
-  const eastAsia = style.fontFamily && isKoreanCapableFamily(style.fontFamily)
+  // A face with Hangul stays there also when we have none of that name.
+  const eastAsia = style.fontFamily && hasHangul(style.fontFamily)
     ? style.fontFamily
     : DEFAULT_EAST_ASIAN_FAMILY;
   const asciiAttr = escapeXmlAttr(ascii);
@@ -122,8 +124,11 @@ export function buildRunPropertiesXml(style: InlineStyle): string {
   if (style.caps === 'all') parts.push('<w:caps/>');
   else if (style.caps === 'small') parts.push('<w:smallCaps/>');
   if (style.strikethrough) parts.push('<w:strike/>');
-  // ST_TextScale: a whole percent, 1..600.
+  // ST_SignedTwipsMeasure; `CT_RPr` has it before `w:w`.
+  const spacing = Number.isFinite(style.letterSpacing) ? Math.round(clampSpacing(style.letterSpacing!) * 20) : 0;
+  if (spacing !== 0) parts.push(`<w:spacing w:val="${spacing}"/>`);
   const charScale = normalizeCharScale(style.charScale);
+  // ST_TextScale: a whole percent, 1..600.
   if (charScale !== undefined) {
     parts.push(`<w:w w:val="${Math.max(1, Math.round(charScale * 100))}"/>`);
   }
@@ -233,6 +238,11 @@ export function buildParagraphPropertiesXml(
      * on each row does not cover.
      */
     keepNext?: boolean;
+    /**
+     * The numbering of a list item. `style` then says where the marker stands
+     * (`textIndent`, from the text), which overrides the numbering's own indent.
+     */
+    list?: ListReference;
     /** `<w:rPr>` of the paragraph mark. */
     markXml?: string;
   },
@@ -250,6 +260,8 @@ export function buildParagraphPropertiesXml(
   if (opts?.keepNext || style.keepNext) parts.push('<w:keepNext/>');
   if (style.keepLines) parts.push('<w:keepLines/>');
   if (style.widowControl) parts.push('<w:widowControl/>');
+  const { list } = opts ?? {};
+  if (list) parts.push(`<w:numPr><w:ilvl w:val="${list.level}"/><w:numId w:val="${list.numId}"/></w:numPr>`);
   parts.push(tabsXml(style.tabStops));
   if (style.breakCjk) parts.push('<w:wordWrap w:val="0"/>');
 
@@ -318,10 +330,10 @@ export function buildParagraphPropertiesXml(
   if (spacingParts.length > 0) parts.push(`<w:spacing ${spacingParts.join(' ')}/>`);
 
   const indParts: string[] = [];
-  // A list keeps the place of its marker there, which its numbering has to say.
-  if (style.textIndent < 0 && !opts?.listItem) indParts.push(`w:hanging="${pxToTwips(-style.textIndent)}"`);
-  if (style.textIndent > 0) indParts.push(`w:firstLine="${pxToTwips(style.textIndent)}"`);
-  if (style.marginLeft > 0) indParts.push(`w:left="${pxToTwips(style.marginLeft)}"`);
+  // Without a numbering there is no marker to hang.
+  if (style.textIndent < 0 && (list || !opts?.listItem)) indParts.push(`w:hanging="${pxToTwips(-style.textIndent)}"`);
+  if (style.textIndent > 0 || (list && style.textIndent === 0)) indParts.push(`w:firstLine="${pxToTwips(style.textIndent)}"`);
+  if (style.marginLeft > 0 || list) indParts.push(`w:left="${pxToTwips(style.marginLeft)}"`);
   const right = pxToTwips(style.marginRight ?? 0);
   if (Number.isFinite(right) && right !== 0) indParts.push(`w:right="${right}"`);
   if (indParts.length > 0) parts.push(`<w:ind ${indParts.join(' ')}/>`);

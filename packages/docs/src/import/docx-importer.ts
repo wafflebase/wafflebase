@@ -860,6 +860,8 @@ export class DocxImporter {
       for (let s = 0; s < gridBefore; s++) cells.push(makeCoveredCell());
       let colIdx = gridBefore;
       let keepNext = true;
+      /** Columns of a merged cell taken before the row's own cells for them came. */
+      let taken = 0;
       const tcEls = [...DocxImporter.blockChildElements(trEl)].filter((el) => el.localName === 'tc');
       for (const tcEl of tcEls) {
         // Before the vMerge branch: a continuation cell's paragraph is part
@@ -884,6 +886,13 @@ export class DocxImporter {
           if (cellProps.colSpan) colSpan = cellProps.colSpan;
           vMerge = cellProps.vMerge;
         }
+
+        // Exports up to v0.7.4 continued a merged cell column by column.
+        if (vMerge === 'continue' && taken > 0 && !vMergeTracker.has(colIdx)) {
+          taken -= colSpan;
+          continue;
+        }
+        taken = 0;
 
         // Clamp colSpan to the remaining grid room. A malformed or
         // partially-edited docx can declare a gridSpan that overruns
@@ -926,6 +935,7 @@ export class DocxImporter {
               cells.push(makeCoveredCell());
             }
             colIdx += effectiveSpan;
+            taken = effectiveSpan - colSpan;
             continue;
           }
           // Orphan continue: the column never saw a restart. Some

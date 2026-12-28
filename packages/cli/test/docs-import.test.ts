@@ -47,6 +47,17 @@ describe('importDocx', () => {
     expect(text).toContain(PARAGRAPH_TEXT);
   });
 
+  it('merges the tab stops of a style and its paragraph', async () => {
+    // Runs on xmldom, which lacks the newer DOM methods.
+    const zip = new JSZip();
+    const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+    const tab = (pos: number) => `<w:pPr><w:tabs><w:tab w:val="left" w:pos="${pos}"/></w:tabs></w:pPr>`;
+    zip.file('word/styles.xml', `<w:styles ${W}><w:style w:type="paragraph" w:styleId="T">${tab(1440)}</w:style></w:styles>`);
+    zip.file('word/document.xml', `<w:document ${W}><w:body><w:p>${tab(720).replace('<w:pPr>', '<w:pPr><w:pStyle w:val="T"/>')}<w:r><w:t>a</w:t></w:r></w:p></w:body></w:document>`);
+    const doc = await importDocx(await zip.generateAsync({ type: 'uint8array' }));
+    expect(doc.blocks[0].style.tabStops?.map((t) => t.pos)).toEqual([48, 96]);
+  });
+
   it('wraps parser errors in InvalidDocxError', async () => {
     const garbage = new Uint8Array([1, 2, 3, 4, 5]);
     await expect(importDocx(garbage)).rejects.toBeInstanceOf(InvalidDocxError);

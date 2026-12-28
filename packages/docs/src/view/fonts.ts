@@ -163,6 +163,11 @@ export function isKoreanFaceName(family: string): boolean {
   return KOREAN_NAME.test(family);
 }
 
+/** Whether `family` has Hangul: a face we know to, or one whose name says so. */
+export function hasHangul(family: string): boolean {
+  return isKoreanCapableFamily(family) || isKoreanFaceName(family) || NARROW_NAME.test(family);
+}
+
 /** Korean faces of Windows and Hancom under their English names. */
 const EM_WIDE_NAME = /^(?:(?:batang|gulim|dotum|gungsuh)(?:che)?|malgun gothic|(?:hcr|haansoft) (?:batang|dotum))$/i;
 const NARROW_NAME = /나눔|nanum/i;
@@ -338,9 +343,7 @@ function escapeFontFamily(family: string): string {
 /**
  * True when `family` (a raw face name) carries Korean glyph coverage,
  * either as a Noto KR face or via a FONT_MAP entry that ends in one.
- * Exported so downstream surfaces — most notably the DOCX exporter's
- * `w:rFonts` East Asian slot — can decide whether to keep the user's
- * face or fall back to Noto Sans KR for the EA script axis.
+ * `hasHangul` also takes faces we only know by name.
  */
 export function isKoreanCapableFamily(family: string): boolean {
   if (KOREAN_CAPABLE_INDEX.has(family.toLowerCase())) return true;
