@@ -21,7 +21,10 @@ const tabsOf = (el: Element | null) => childElements(el).slice(0, MAX_TABS_READ)
 export function overlayTabs(lower: Element, upper: Element): void {
   const said = new Set(tabsOf(upper).map((tab) => wAttr(tab, 'pos')));
   const kept = tabsOf(lower).filter((tab) => !said.has(wAttr(tab, 'pos')));
-  lower.replaceChildren(...kept, ...tabsOf(upper).filter((tab) => wAttr(tab, 'val') !== 'clear'));
+  const all = [...kept, ...tabsOf(upper).filter((tab) => wAttr(tab, 'val') !== 'clear')];
+  // Not `replaceChildren`: the CLI's parser (xmldom) has DOM level 2 only.
+  while (lower.firstChild) lower.removeChild(lower.firstChild);
+  for (const tab of all) lower.appendChild(tab);
 }
 
 function readTabs(pPr: Element): TabStop[] {

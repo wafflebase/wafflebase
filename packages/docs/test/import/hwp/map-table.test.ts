@@ -100,9 +100,10 @@ describe('table grid', () => {
     // 0.5 mm double ≈ 1.89 px stack → 0.63 px per line.
     expect(style.borderTop).toEqual({ width: 0.63, color: '#ff0000', style: 'double' });
     expect(style.verticalAlign).toBe('middle');
-    // Vertical margin (141 HU), not the 510 HU side margin: rows keep
+    // 510 HU beside the text; above and below only 141, so rows keep
     // Hangul's height.
-    expect(style.padding).toBe(1.88);
+    expect(style.padding).toBe(6.8);
+    expect(style.paddingY).toBe(1.88);
   });
 
   it('fills holes left by a malformed file with plain cells', async () => {

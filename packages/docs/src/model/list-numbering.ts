@@ -128,6 +128,25 @@ const SCHEMES: ReadonlyMap<string, Format> = new Map<string, Format>([
   ['hindiNumParenR', paren(hindiDigits)],
 ]);
 
+/** What a scheme writes around its number. */
+const AFFIXES = new Map<string, (n: string) => string>([
+  ['ParenBoth', (n) => `(${n})`],
+  ['ParenR', (n) => `${n})`],
+  ['Period', (n) => `${n}.`],
+  ['Minus', (n) => `${n}-`],
+  ['Plain', (n) => n],
+]);
+
+/**
+ * A scheme's name taken apart, for formats that name the number and write the
+ * text around it themselves: `romanUcPeriod` is `romanUc` in `${n}.`.
+ */
+export function splitListNumbering(scheme: string): { format: string; affix: string; wrap: (n: string) => string } {
+  const [, format = '', affix = 'Period'] = /^(.*?)(ParenBoth|ParenR|Period|Plain|Minus)$/.exec(scheme) ?? [];
+  const wide = affix === 'Period' && format.endsWith('Db');
+  return { format, affix, wrap: wide ? (n) => `${n}．` : AFFIXES.get(affix)! };
+}
+
 /** Largest `startAt` (`ST_TextBulletStartAtNum`). */
 export const MAX_LIST_START = 32767;
 

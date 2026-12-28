@@ -350,7 +350,9 @@ describe('DOCX: floating pictures there and back', () => {
     const block = createBlock();
     const places: ImageFloat[] = [{ x: -10, y: 20 }, { x: 5, y: 40, fromPage: true, behind: true }];
     block.inlines = places.map((float) => ({ text: '\uFFFC', style: { image: { src: 'https://example.com/a.png', width: 50, height: 40, float } } }));
-    const file = await bytes(await DocxExporter.export({ blocks: [block] }, async () => new Blob([PNG], { type: 'image/png' })));
+    const file = await bytes(await DocxExporter.export({ blocks: [block] }, async () =>
+      // jsdom's Blob has no arrayBuffer().
+      Object.assign(new Blob([PNG], { type: 'image/png' }), { arrayBuffer: async () => PNG.slice().buffer })));
     const xml = await (await JSZip.loadAsync(file)).file('word/document.xml')!.async('string');
     expect(xml.match(/<wp:anchor/g)).toHaveLength(2);
     // The order of the elements is fixed by the format.

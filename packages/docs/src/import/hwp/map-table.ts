@@ -165,19 +165,16 @@ export function mapTable(table: HwpTable, ctx: TableMapContext, depth: number): 
     const rowSpan = Math.max(1, Math.min(cell.rowSpan || 1, rowCount - r));
     const fill =
       (cell.borderFillId !== undefined ? ctx.borderFills[cell.borderFillId] : undefined) ?? tableFill;
-    // The model holds one padding per cell. HWP's defaults are 1.8 mm
-    // left/right but 0.5 mm top/bottom, and its row heights are exactly
-    // line height + top + bottom margin — collapsing to the max (as DOCX
-    // does) inflates every row by ~10 px and drifts pagination by pages.
-    // Keep the vertical margin so rows match Hangul's heights.
-    const padding = cell.padding
-      ? normalizeCellPadding(round2(hwpUnitToPx(Math.max(cell.padding[2], cell.padding[3]))))
-      : undefined;
+    // Per axis the larger of the two sides. HWP's defaults are 1.8 mm beside
+    // the text but 0.5 mm above and below, and its row heights are exactly
+    // line height + top + bottom margin.
+    const px = (a: number, b: number) =>
+      normalizeCellPadding(round2(hwpUnitToPx(Math.max(a, b)))) ?? DEFAULT_CELL_STYLE.padding;
     const style: CellStyle = {
       ...DEFAULT_CELL_STYLE,
       ...mapBorderFill(fill),
       verticalAlign: cell.verticalAlign,
-      padding: padding ?? DEFAULT_CELL_STYLE.padding,
+      ...(cell.padding && { padding: px(cell.padding[0], cell.padding[1]), paddingY: px(cell.padding[2], cell.padding[3]) }),
     };
     const blocks = ctx.mapCellParagraphs(cell.paragraphs, depth + 1);
     grid[r][c] = {

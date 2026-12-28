@@ -14,6 +14,7 @@ import {
 import { exportPdf } from '../src/docs/pdf-export.js';
 import { FontkitMeasurer } from '../src/docs/fontkit-measurer.js';
 import { exportDocx } from '../src/docs/docx-export.js';
+import { importDocx } from '../src/docs/docx-import.js';
 import { writeBinary, type BinaryIO } from '../src/output/binary.js';
 import { parsePageRange } from '../src/docs/page-range.js';
 import { EXIT_SYSTEM_ERROR, SystemError, exitCodeFor } from '../src/errors.js';
@@ -264,14 +265,15 @@ describe('exportDocx', () => {
     expect(bytes.length).toBeGreaterThan(0);
   });
 
-  // The DOCX "imageFetcher required" guard lives in `DocxExporter` and
-  // is exercised directly by the docs package's
-  // `docx-exporter.test.ts > should throw when image inline has no
-  // matching media entry`. We deliberately don't repeat it here: a
-  // failing `DocxExporter.export` invocation in the CLI's pure-Node
-  // env perturbs JSZip's Blob support state and surfaces a phantom
-  // `blob.arrayBuffer is not a function` in subsequent tests. Keep
-  // DOCX-with-images coverage in the jsdom-env docs suite.
+  it('packs images in plain Node, where JSZip reads no Blob', async () => {
+    const doc: Document = { blocks: [imageParagraph('p1', 'https://example.com/a.png')] };
+    const bytes = await exportDocx(doc, {
+      imageFetcher: async () => new Blob([PNG_1x1], { type: 'image/png' }),
+    });
+    const back = await importDocx(bytes);
+    const src = back.blocks[0].inlines[0].style.image!.src;
+    expect(src).toBe(`data:image/png;base64,${Buffer.from(PNG_1x1).toString('base64')}`);
+  });
 });
 
 describe('writeBinary', () => {

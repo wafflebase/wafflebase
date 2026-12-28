@@ -2,7 +2,7 @@ import { splitFontFace } from '../model/font-face.js';
 import { listMarkerText, markerFontSize } from '../model/list-geometry.js';
 import { SYMBOL_FONT } from '../model/symbol-font.js';
 import type { Block } from '../model/types.js';
-import { isKoreanCapableFamily, isKoreanFaceName, resolveFontFamily } from './fonts.js';
+import { hasHangul, resolveFontFamily } from './fonts.js';
 
 /** Bullets that Latin fonts draw 0.6 em wide and Korean ones a full em. */
 const GEOMETRIC = /^[●○■]$/;
@@ -48,7 +48,7 @@ export function listMarkerFont(block: Block, defaultPt?: number): ListMarkerFont
   const standIn = STAND_INS.get(name.toLowerCase())?.get(text);
   const ownPt = markerFontSize(block, defaultPt);
   const sizePt = ownPt * (standIn?.[0] ?? 1);
-  const korean = isKoreanCapableFamily(name) || isKoreanFaceName(name) || /nanum/i.test(name);
+  const korean = hasHangul(name);
   const first = block.listKind === 'ordered' && marker?.numbering ? block.inlines?.[0]?.style : undefined;
   const face = {
     sizePt,
