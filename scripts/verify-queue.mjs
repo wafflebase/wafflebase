@@ -28,6 +28,8 @@ const HOST = "127.0.0.1";
 /** A holder answers at once; this long only passes on a badly loaded machine. */
 const GREETING_TIMEOUT_MS = 30_000;
 const REMINDER_MS = 60_000;
+/** A holder that is ending may hang up unnamed once or twice, never this often. */
+const MAX_SILENT_TRIES = 50;
 
 const [command, ...args] = process.argv.slice(2);
 if (!command) {
@@ -112,15 +114,21 @@ function describe({ pid, cwd, command: running, startedAt }) {
 
 async function acquire() {
   let reminder;
+  let silentTries = 0;
   try {
     for (;;) {
       const server = await tryAcquire();
       if (server) return server;
+      silentTries += 1;
       await waitForHolder((holder) => {
+        silentTries = 0;
         say(`waiting for ${describe(holder)}`);
         reminder = setInterval(() => say(`still waiting for ${describe(holder)}`), REMINDER_MS);
       });
       clearInterval(reminder);
+      if (silentTries >= MAX_SILENT_TRIES) {
+        throw new Error(`port ${PORT} is taken, but nothing on it answers`);
+      }
       // Several runs wake together; spread them, and do not spin on a port
       // that refuses both a listener and a client.
       await new Promise((resolve) => setTimeout(resolve, 20 + Math.random() * 80));

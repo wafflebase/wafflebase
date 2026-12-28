@@ -21,3 +21,7 @@
   which test a limit is attached to.
 - An iOS simulator booted by another session took load to 248 during a commit.
   The queue cannot help there; only the longer limits do.
+- Self-review round 2: one blocker fixed (endless silent retry when the port is
+  taken but hangs up), two disputed with evidence — the `threadCpuUsage`
+  fallback already exists, and a quadratic regex takes 16.8 s at the suite's
+  input size, so the 15 ms floor cannot hide one.

@@ -191,6 +191,16 @@ test("another program on the port does not block verification", async (t) => {
   assert.match(result.err, /without the queue/);
 });
 
+test("a port that hangs up without a word does not block verification", async (t) => {
+  const server = createServer((socket) => socket.destroy());
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const result = await queued(server.address().port, "console.log('ran')").done;
+  assert.equal(result.status, 0);
+  assert.match(result.out, /ran/);
+  assert.match(result.err, /without the queue/);
+});
+
 test("a holder's text cannot send escape sequences to the terminal", async (t) => {
   const server = createServer((socket) => {
     socket.write(`${JSON.stringify({
