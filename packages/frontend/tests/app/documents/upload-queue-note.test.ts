@@ -119,6 +119,17 @@ describe("upload queue: markdown notes", () => {
     expect(deps.applyContent).toHaveBeenCalledTimes(2);
   });
 
+  it("says so when a retry finds the note already edited", async () => {
+    const deps = makeDeps();
+    deps.applyContent.mockResolvedValueOnce({
+      droppedConnectors: 0,
+      keptExisting: true,
+    });
+    const item = await run("a.md", ["x"], deps);
+    expect(item.status).toBe("done");
+    expect(item.warning).toMatch(/already has other text/);
+  });
+
   it("reuses the created note when a rate-limited write re-enters", async () => {
     const deps = makeDeps();
     deps.applyContent.mockRejectedValueOnce(

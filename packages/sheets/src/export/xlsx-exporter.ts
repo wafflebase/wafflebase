@@ -12,7 +12,10 @@ import {
   getWorksheetEntries,
   resolveWorksheetCellStyle,
 } from '../model/workbook/worksheet-grid';
-import { safeWorksheetRecordKeys } from '../model/workbook/worksheet-record';
+import {
+  safeWorksheetRecordEntries,
+  safeWorksheetRecordKeys,
+} from '../model/workbook/worksheet-record';
 import { DefaultCellHeight, DefaultCellWidth } from '../view/layout';
 import { RowStyleResolver } from './row-styles';
 import { XlsxMaxColumn, XlsxMaxRow, toXlsxFormula } from './xlsx-formula';
@@ -186,6 +189,9 @@ class SheetWriter {
   private readonly merges: Range[] = [];
   /** Every merged cell, by the anchor it takes its format from. */
   private readonly merged = new Map<Sref, Ref>();
+  private readonly anchorStyles = new Map<Ref, CellStyle>();
+  /** Every cell under a merge, of one the file leaves out too. */
+  private hidden: ReadonlyMap<Sref, Sref> = new Map();
   /** Cells of the spilled arrays written so far. */
   private readonly spilled = new Set<Sref>();
   private readonly hiddenRows: Set<number>;
@@ -231,9 +237,10 @@ class SheetWriter {
   }
 
   private readMerges(): void {
-    const { admitted } = buildMergeCoverMap(
-      Object.entries(this.ws.merges ?? {}) as Array<[Sref, MergeSpan]>,
+    const { admitted, coverToAnchor } = buildMergeCoverMap(
+      safeWorksheetRecordEntries<MergeSpan>(this.ws.merges),
     );
+    this.hidden = coverToAnchor;
     for (const [sref, span] of admitted) {
       if (span.rs * span.cs <= 1) continue;
       const anchor = parseRef(sref);
@@ -428,9 +435,11 @@ class SheetWriter {
       let xml = '';
       for (const c of [...columns].sort((a, b) => a - b)) {
         xml += this.cell({ r, c }, cells?.get(c));
+        const pause = ctx.pacer.advance(cells?.has(c) ? 1 : 0);
+        if (pause) await pause;
       }
       out.push(`<row r="${r}"${this.rowAttributes(r, rowStyle)}>${xml}</row>`);
-      const pause = ctx.pacer.advance(cells?.size ?? 0);
+      const pause = ctx.pacer.advance(0);
       if (pause) await pause;
     }
     return out.join('');
@@ -455,13 +464,14 @@ class SheetWriter {
     const sref = toSref(ref);
     const anchor = this.merged.get(sref);
     const covered = !!anchor && (anchor.r !== ref.r || anchor.c !== ref.c);
-    // Neither does the grid show or compute what a merge covers.
-    if (covered) cell = undefined;
+    // Neither does the grid show or compute what a merge covers, be it one the
+    // file leaves out.
+    if (this.hidden.has(sref)) cell = undefined;
     // The grid draws one box for a merge, with the anchor's format. Excel
     // draws each cell of it, so each needs that format for the outer borders.
     const style =
       covered
-        ? (resolveWorksheetCellStyle(this.ws, anchor) ?? {})
+        ? this.anchorStyle(anchor)
         : this.styles.at(ref.r, ref.c, cell?.s);
     const formula = cell?.f ? this.formula(ref, sref, cell) : undefined;
     // Without its formula a value is a literal, and is typed as one.
@@ -479,6 +489,16 @@ class SheetWriter {
       `${this.valueType(value, !!formula)}${formula?.attributes ?? ''}>` +
       `${formula?.xml ?? ''}${this.valueXml(value, !!formula)}</c>`
     );
+  }
+
+  /** Resolved once: a merge can cover many cells, all of this format. */
+  private anchorStyle(anchor: Ref): CellStyle {
+    let style = this.anchorStyles.get(anchor);
+    if (!style) {
+      style = resolveWorksheetCellStyle(this.ws, anchor) ?? {};
+      this.anchorStyles.set(anchor, style);
+    }
+    return style;
   }
 
   private valueType(value: XlsxValue | undefined, computed: boolean): string {

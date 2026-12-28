@@ -20,7 +20,7 @@ vi.mock("@/app/docs/export-utils", async (importOriginal) => ({
   downloadBlob: h.downloadBlob,
 }));
 
-import { NotesExportButton } from "./notes-export-button";
+import { NotesExportButton } from "@/app/notes/notes-export-button";
 
 function renderButton(
   getText: (() => string) | null,

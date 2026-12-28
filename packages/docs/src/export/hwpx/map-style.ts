@@ -9,6 +9,7 @@ import { readTabStops, type TabLeader } from '../../model/tab-stops.js';
 import type { BlockSpacing } from '../../model/named-styles.js';
 import { docsSingleLineMetrics } from '../../view/font-metrics.js';
 import { pointsToHwpUnit, pxToHwpUnit } from '../../import/units.js';
+import { HALF_EM_SPACE, webSpaceEm } from '../../import/hwp/map-style.js';
 import { NO_EDGE, TEXT_BORDER_ID, type BorderFill, type CharShape, type Edge, type ParaShape, type TabStopEntry } from './tables.js';
 
 const LINK_COLOR = '#1155CC';
@@ -60,6 +61,20 @@ export function fontSizeOf(style: InlineStyle): number {
   return normalizeFontSize(style.fontSize) ?? DEFAULT_INLINE_STYLE.fontSize!;
 }
 
+/**
+ * Whether the spaces of `style` are nearer Hangul's half em than the font's
+ * own: `hangulAdvanceSpacing` of the importer, solved for the space. That one
+ * also sets `wordSpacing` to undo letter spacing on a font's own space, so its
+ * presence alone says nothing.
+ */
+function hasHalfEmSpaces(style: InlineStyle, size: number, ratio: number, spacing: number): boolean {
+  if (!style.wordSpacing) return false;
+  const own = webSpaceEm(faceOf(style), style.bold === true);
+  const added = (style.wordSpacing + (style.letterSpacing || 0)) / (size * ratio);
+  const space = (own + added) / (1 + spacing);
+  return Math.abs(space - HALF_EM_SPACE) < Math.abs(space - own);
+}
+
 /** `style` with its named style's defaults under it, over `fills` (nearest first). */
 export function charShape(style: InlineStyle, fills: readonly (StoredColor | undefined)[]): CharShape {
   const size = fontSizeOf(style);
@@ -77,9 +92,7 @@ export function charShape(style: InlineStyle, fills: readonly (StoredColor | und
     shade: hex(style.backgroundColor) ?? 'none',
     ratio,
     spacing,
-    // `wordSpacing` is how the importer keeps Hangul's half-em space. A run
-    // without it was laid out with the spaces of its own font.
-    fontSpaces: !style.wordSpacing,
+    fontSpaces: !hasHalfEmSpaces(style, size, ratio / 100, spacing / 100),
     bold: style.bold === true,
     italic: style.italic === true,
   };

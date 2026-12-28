@@ -47,11 +47,13 @@ export async function exportCsvAndDownload(
   title: string,
   onProgress?: OnProgress,
 ): Promise<void> {
+  // Read now: someone may delete the tab while the export runs.
+  const { name } = root.tabs[tabId];
   const csv = await exportWorksheetCsv(detach(root.sheets[tabId]), {
     onProgress,
   });
   downloadBlob(
     new Blob([csv], { type: "text/csv;charset=utf-8" }),
-    safeFilename(`${title} - ${root.tabs[tabId].name}`, "csv"),
+    safeFilename(`${title} - ${name}`, "csv"),
   );
 }

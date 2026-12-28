@@ -40,11 +40,14 @@ export function toXlsxParameterName(name: string): string {
   return `_xlpm.${name}`;
 }
 
-/** Drops every storage prefix, leaving strings and sheet names alone. */
+/**
+ * Drops the storage prefixes a name starts with, leaving strings and sheet
+ * names alone. `my_xlfn.var` is a valid parameter name.
+ */
 export function stripXlsxFunctionPrefixes(formula: string): string {
   if (!formula.includes('_xl')) return formula;
   return formula.replace(
-    /("(?:[^"]|"")*"|'(?:[^']|'')*')|_xl(?:fn|ws|pm)\./g,
-    (_match, literal?: string) => literal ?? '',
+    /"(?:[^"]|"")*"|'(?:[^']|'')*'|[\w.]+/g,
+    (part) => part.replace(/^(?:_xl(?:fn|ws|pm)\.)+/, ''),
   );
 }

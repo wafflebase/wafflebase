@@ -257,6 +257,16 @@ describe('HWPX page', () => {
     expect([num(margin, 'top'), num(margin, 'header')]).toEqual([3000, 4200]);
   });
 
+  it('takes the band from the headers it writes', async () => {
+    const doc = {
+      header: { blocks: [para('h')], marginFromEdge: 48 },
+      firstHeader: { blocks: [para('')], marginFromEdge: 20 },
+      evenHeader: { blocks: [para('')], marginFromEdge: 10 },
+    };
+    const { document } = await reimport({ blocks: [para('x')], ...doc });
+    expect(document.header!.marginFromEdge).toBe(48);
+  });
+
   it('assigns headers to odd and even pages, and hides an empty first one', async () => {
     const region = (value: string) => ({ blocks: [para(value)], marginFromEdge: 48 });
     const { section: xml, report } = await open({
@@ -336,6 +346,17 @@ describe('HWPX text', () => {
     expect(b.style.superscript).toBe(true);
     expect(c.style.subscript).toBe(true);
     expect(d.style.letterSpacing).toBeCloseTo(1);
+  });
+
+  it('keeps the kind of space of a run with letter spacing', async () => {
+    const source = [para('a b', { fontFamily: 'Arial', fontSize: 10, letterSpacing: 1 })];
+    const once = (await reimport(source)).document;
+    const twice = (await reimport(once)).document;
+    expect(once.blocks[0].inlines[0].style.wordSpacing).toBe(-0.75);
+    expect(twice.blocks[0].inlines[0].style.wordSpacing).toBe(-0.75);
+    // Half-em spaces of the importer stay half an em.
+    const half = [para('a b', { fontFamily: 'Arial', fontSize: 10, letterSpacing: 1, wordSpacing: 2 })];
+    expect((await reimport(half)).document.blocks[0].inlines[0].style.wordSpacing).toBe(2);
   });
 
   it('round-trips tabs, line breaks and links', async () => {
@@ -505,6 +526,16 @@ describe('HWPX tables', () => {
     expect(data.rows[0].cells[0].style.verticalAlign).toBe('middle');
     expect(data.rows[1].cells[0].style.borderTop).toMatchObject({ style: 'dashed' });
     expect(data.rows[1].cells[1].blocks.map((b) => b.type)).toEqual(['table', 'paragraph']);
+  });
+
+  it('indents a table in the line by its paragraph', async () => {
+    const indented = table({ keepTogether: true });
+    indented.style.marginLeft = 40;
+    const { header, section } = await open([indented]);
+    const id = all(section, 'hp:tbl')[0].closest('p')?.getAttribute('paraPrIDRef')
+      ?? all(section, 'hp:tbl')[0].parentElement!.parentElement!.getAttribute('paraPrIDRef');
+    const shape = all(header, 'hh:paraPr').find((e) => e.getAttribute('id') === id)!;
+    expect(all(shape, 'hc:left').map((e) => num(e, 'value'))).toContain(3000);
   });
 
   it('writes header rows and row splitting, and reports mixed rules', async () => {

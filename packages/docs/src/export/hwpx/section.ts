@@ -119,8 +119,9 @@ export class SectionWriter {
     landscape: boolean,
   ): string {
     const area = (side: RegionSide, margin: number) => {
+      // Of the regions `regions` writes.
       const edges = regionsOf(this.doc)
-        .filter(([key]) => regionSide(key) === side)
+        .filter(([key, region]) => regionSide(key) === side && !key.startsWith('first') && !isEmpty(region))
         .map(([, region]) => region.marginFromEdge);
       // Hangul's margin starts after the header's band, whose height is what
       // is left of the margin above the body.
@@ -218,7 +219,8 @@ export class SectionWriter {
         // table in the line fills it; one beside it needs it out of the way.
         const inLine = block.tableData.keepTogether === true;
         const table = this.table(block, at, inLine);
-        if (table) emit(this.tightParaPr(), 0, this.run(inLine ? this.plainCharPr() : this.tinyCharPr(), table + el('hp:t')));
+        const left = inLine ? Math.max(0, block.style.marginLeft || 0) : 0;
+        if (table) emit(this.tightParaPr(left), 0, this.run(inLine ? this.plainCharPr() : this.tinyCharPr(), table + el('hp:t')));
         return;
       }
       const spacing = effectiveBlockSpacing(block, this.doc.styles, { ...SPACING, prev: blocks[i - 1], next: blocks[i + 1] });
@@ -281,10 +283,10 @@ export class SectionWriter {
     return this.tables.charPr({ ...charShape(resolveStyleInline('normal', this.doc.styles) as InlineStyle, []), height: 100 });
   }
 
-  private tightParaPr(): number {
+  private tightParaPr(marginLeft = 0): number {
     const block = {
       id: '', type: 'paragraph', inlines: [],
-      style: { alignment: 'left', lineHeight: 1, marginTop: 0, marginBottom: 0, textIndent: 0, marginLeft: 0 },
+      style: { alignment: 'left', lineHeight: 1, marginTop: 0, marginBottom: 0, textIndent: 0, marginLeft },
     } as Block;
     const shape = paraShape(block, { marginTop: 0, marginBottom: 0, lineHeight: 1 }, {}, 0);
     return this.tables.paraPr({ ...shape, lineSpacing: { type: 'PERCENT', value: 100 } });

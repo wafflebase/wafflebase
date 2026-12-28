@@ -185,12 +185,15 @@ export function applyBoardElements(
 /**
  * What the apply had to give up on, for callers that report it.
  *
- * Only the board branch can currently drop anything; every other type is
- * a whole-root overwrite that either lands or throws. The queue-driven
- * callers ignore this — the Miro dialog folds it into its summary.
+ * The board branch can drop connectors, which the Miro dialog folds into its
+ * summary. The note branch can find text it must not overwrite, which the
+ * upload queue warns about. Every other type is a whole-root overwrite that
+ * either lands or throws.
  */
 export interface ImportApplyResult {
   droppedConnectors: number;
+  /** The note already had other text, so the file was not written to it. */
+  keptExisting?: boolean;
 }
 
 export async function applyImportedContent(
@@ -259,13 +262,15 @@ export async function applyImportedContent(
       // and a CRDT value has to be built by the SDK copy that owns the
       // document (see `types/notes-document.ts`).
       await client.attach(doc, { initialRoot: { content: new Text() } });
-      // Replace the whole text, so a retry never appends. Text an earlier
-      // attempt already saved is left alone: rewriting it would leave a
-      // tombstone of the same size, which counts against the document cap.
-      if (doc.getRoot().content.toString() !== content.markdown) {
+      // Only an empty note is filled. Text in it came from an earlier attempt,
+      // which may have been edited since: the note is in the list by then.
+      const existing = doc.getRoot().content.toString();
+      if (existing === "") {
         doc.update((r) => {
-          r.content.edit(0, r.content.length, content.markdown);
+          r.content.edit(0, 0, content.markdown);
         });
+      } else if (existing !== content.markdown) {
+        result = { ...result, keptExisting: true };
       }
       await client.detach(doc);
     } else {

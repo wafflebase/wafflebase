@@ -540,8 +540,17 @@ async function runItem(item: UploadItem): Promise<void> {
           );
           const created = await getOrCreateDoc(item, { title, type: "note" });
           patchItem(item.id, { status: "uploading" });
-          await d.applyContent(created.id, { type: "note", markdown });
-          finish(item.id, created);
+          const applied = await d.applyContent(created.id, {
+            type: "note",
+            markdown,
+          });
+          finish(
+            item.id,
+            created,
+            applied.keptExisting
+              ? transfersMessages().upload.noteKeptExisting
+              : undefined,
+          );
         } else if (
           item.kind === "pdf" ||
           item.kind === "image" ||

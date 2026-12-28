@@ -24,6 +24,7 @@ export const transfersMessages = defineMessages({
       hwpLimit: "This Hangul document is too large or complex to import. Split it into smaller files in Hangul, then upload them.",
       hwpUnsupported: "This Hangul file version isn't supported. Save it as .hwpx in Hangul, then upload again.",
       noteKeptAsFile: "Saved as a file. Only UTF-8 Markdown up to 4 MB opens as a note.",
+      noteKeptExisting: "This note already has other text, so the file wasn't added. To import it, upload the file again.",
     },
     download: {
       failed: "Couldn't download this file. Check your connection and retry.",
@@ -86,6 +87,7 @@ export const transfersMessages = defineMessages({
       hwpLimit: "한글 문서가 너무 크거나 복잡해서 가져올 수 없습니다. 한글에서 여러 파일로 나눈 뒤 올려 주세요.",
       hwpUnsupported: "지원하지 않는 한글 파일 버전입니다. 한글에서 .hwpx로 저장한 뒤 다시 올려 주세요.",
       noteKeptAsFile: "파일로 저장했습니다. 4MB 이하의 UTF-8 Markdown만 노트로 열 수 있습니다.",
+      noteKeptExisting: "노트에 이미 다른 내용이 있어 파일을 넣지 않았습니다. 가져오려면 파일을 다시 올려 주세요.",
     },
     download: {
       failed:

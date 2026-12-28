@@ -251,6 +251,25 @@ describe('exportXlsxWorkbook formulas', () => {
     expect(text('=_xlfn.CONCAT("_xlfn.",A1)')).toBe('_xlfn.CONCAT("_xlfn.",A1)');
   });
 
+  it('takes a name for a parameter only where it is one', () => {
+    // The evaluator calls the built-in whatever a parameter is named.
+    expect(text('=LET(SUM,2,SUM)+SUM(1,2)')).toBe('_xlfn.LET(_xlpm.SUM,2,_xlpm.SUM)+SUM(1,2)');
+    expect(text('=LET(SUM,2,SUM(1,SUM))')).toBe('_xlfn.LET(_xlpm.SUM,2,SUM(1,_xlpm.SUM))');
+    expect(text('=LET(x,1,x)+x')).toBeUndefined();
+    expect(text('=LET(x,x,1)')).toBeUndefined();
+    expect(text('=LET(a,1,b,,a+b)')).toBe('_xlfn.LET(_xlpm.a,1,_xlpm.b,,_xlpm.a+_xlpm.b)');
+    expect(text('=LET(f,LAMBDA(n,n),f(1))+f(1)')).toBe(
+      '_xlfn.LET(_xlpm.f,_xlfn.LAMBDA(_xlpm.n,_xlpm.n),_xlpm.f(1))+F(1)',
+    );
+  });
+
+  it('drops a storage prefix only at the start of a name', () => {
+    expect(text('=LET(myvar,1,my_xlfn.var,2,myvar)')).toBe(
+      '_xlfn.LET(_xlpm.myvar,1,_xlpm.my_xlfn.var,2,_xlpm.myvar)',
+    );
+    expect(text('=_xlfn._xlws.SORT(A1:A3)')).toBe('_xlfn._xlws.SORT(A1:A3)');
+  });
+
   it('refuses what Excel would reject', () => {
     for (const f of [
       '=COUNTUNIQUE(A1:A3)',
@@ -479,6 +498,20 @@ describe('exportXlsxWorkbook sheets', () => {
     ).toEqual(['A1:B2']);
     expect(out.report.merges).toBe(1);
   });
+
+  it('hides what a merge it leaves out covers, as the grid does', async () => {
+    const out = await exported(
+      book({
+        S: sheet(
+          { A1: 'a', C3: 'hidden', D4: 'd' },
+          { merges: { A1: { rs: 2, cs: 2 }, B2: { rs: 2, cs: 2 } } },
+        ),
+      }),
+    );
+    expect(out.value('A1')).toBe('s:a');
+    expect(out.value('C3')).toBeUndefined();
+    expect(out.value('D4')).toBe('s:d');
+  });
 });
 
 describe('exportXlsxWorkbook styles', () => {
@@ -532,6 +565,22 @@ describe('exportXlsxWorkbook styles', () => {
       Object.keys(styles),
     );
     expect(out.formatCode('B1')).toBe('@');
+  });
+
+  it('leaves a bare number as it is under a time format', async () => {
+    const out = await exported(
+      book({
+        S: sheet({
+          A1: { v: '42', s: { nf: 'time' } },
+          A2: { v: '42', s: { nf: 'datetime' } },
+          A3: { v: '06:00:00', s: { nf: 'time' } },
+        }),
+      }),
+    );
+    expect(out.value('A1')).toBe('n:42');
+    expect(out.formatCode('A1')).toBe('General');
+    expect(out.formatCode('A2')).toBe('General');
+    expect(out.formatCode('A3')).toBe('hh:mm:ss');
   });
 
   it('layers styles as the grid does, on empty cells too', async () => {

@@ -593,7 +593,9 @@ See [cli.md](../cli.md).
   `applyImportedContent`). `note-import.ts` requires UTF-8, drops a BOM, and
   turns CRLF/CR into LF: CodeMirror counts a CRLF as one character, so a CR
   left in the shared `Text` would shift every later edit. A file that
-  is not UTF-8 or is over 4 MB stays a stored `file`, with a note saying so.
+  is not UTF-8 or is over 4 MB stays a stored `file`, with a note saying so,
+  as long as it is within the general upload limit. A retry fills only an
+  empty note: text already in it may have been edited since.
   The cap follows Yorkie's: two bytes per UTF-16 unit under a 10 MiB document
   limit, so a file at the cap still leaves room to edit.
 - **Export.** `notes-export-button.tsx` downloads `editor.getText()` as `.md`,

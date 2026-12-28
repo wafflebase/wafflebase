@@ -131,7 +131,13 @@ const WEB_FACE_SPACE_EM: Record<string, [number, number]> = {
 const DEFAULT_SPACE_EM = 0.25;
 
 /** Space advance Hangul uses for every face unless 글꼴에 어울리는 빈칸 is on. */
-const HALF_EM_SPACE = 0.5;
+export const HALF_EM_SPACE = 0.5;
+
+/** Space advance in em of the face `family` is drawn with. */
+export function webSpaceEm(family: string | undefined, bold: boolean): number {
+  const known = family !== undefined && Object.prototype.hasOwnProperty.call(WEB_FACE_SPACE_EM, family);
+  return known ? WEB_FACE_SPACE_EM[family][bold ? 1 : 0] : DEFAULT_SPACE_EM;
+}
 
 /**
  * Own space, in em, of source faces a `useFontSpace` run names in its Latin
@@ -176,8 +182,7 @@ function hangulAdvanceSpacing(
 ): Pick<InlineStyle, 'letterSpacing' | 'wordSpacing' | 'charScale'> {
   const spacing = cs.spacings[HANGUL] ?? 0;
   const scale = 1 + (Number.isFinite(spacing) ? spacing : 0) / 100;
-  const known = family !== undefined && Object.prototype.hasOwnProperty.call(WEB_FACE_SPACE_EM, family);
-  const spaceEm = known ? WEB_FACE_SPACE_EM[family][bold ? 1 : 0] : DEFAULT_SPACE_EM;
+  const spaceEm = webSpaceEm(family, bold);
   const targetEm = cs.useFontSpace
     ? SOURCE_SPACE_EM.get(ir.fontFaces[LATIN]?.[cs.fontIds[LATIN]]?.name?.trim() ?? '') ?? spaceEm
     : HALF_EM_SPACE;

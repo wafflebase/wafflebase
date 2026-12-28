@@ -81,4 +81,18 @@ describe("applyImportedContent: note", () => {
     expect(String(doc().getRoot().content)).toBe("hello");
     expect(doc().getDocSize().gc.data).toBe(0);
   });
+
+  it("keeps what someone wrote between a failed import and its retry", async () => {
+    const content = { type: "note", markdown: "original" } as const;
+    h.detach.mockRejectedValueOnce(new Error("offline"));
+    await expect(applyImportedContent("n4", content)).rejects.toThrow("offline");
+    doc().update((root) => {
+      (root.content as { edit(from: number, to: number, text: string): void })
+        .edit(8, 8, " edited");
+    });
+
+    const result = await applyImportedContent("n4", content);
+    expect(String(doc().getRoot().content)).toBe("original edited");
+    expect(result.keptExisting).toBe(true);
+  });
 });

@@ -34,7 +34,9 @@ const { SheetExportButton } = await import(
 );
 // The button loads this on first use, which can outlast `waitFor` on a cold
 // module graph.
-await import("@/app/spreadsheet/sheet-export-actions");
+const { exportCsvAndDownload } = await import(
+  "@/app/spreadsheet/sheet-export-actions"
+);
 
 function makeRoot(change?: (root: SpreadsheetDocument) => void) {
   const ws = createWorksheet();
@@ -123,6 +125,21 @@ describe("SheetExportButton", () => {
     expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
     expect(new TextDecoder().decode(bytes)).toBe("이름\r\n7\r\n");
     expect(success.mock.calls[0][1]?.description).toBeUndefined();
+  });
+
+  it("finishes the CSV of a tab deleted meanwhile", async () => {
+    const ws = createWorksheet();
+    writeWorksheetCell(ws, { r: 1, c: 1 }, { v: "x" });
+    const root: SpreadsheetDocument = {
+      tabs: { s: { id: "s", name: "Plan", type: "sheet" } },
+      tabOrder: ["s"],
+      sheets: { s: ws },
+    };
+    const exporting = exportCsvAndDownload(root, "s", "Budget");
+    delete root.tabs.s;
+    delete root.sheets.s;
+    await exporting;
+    expect(downloadBlob.mock.calls[0][1]).toBe("Budget - Plan.csv");
   });
 
   it("disables CSV on a tab that has no cells", async () => {

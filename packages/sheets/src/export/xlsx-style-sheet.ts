@@ -84,10 +84,12 @@ export function numberFormatCode(
     }
     case 'date':
       return DateCode;
+    // The grid shows a bare number as it is under these two; Excel would read
+    // it as a day.
     case 'time':
-      return TimeCode;
+      return kind === 'number' ? undefined : TimeCode;
     case 'datetime':
-      return DateTimeCode;
+      return kind === 'number' ? undefined : DateTimeCode;
     default:
       return undefined;
   }

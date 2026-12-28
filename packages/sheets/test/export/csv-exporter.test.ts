@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   createWorksheet,
   exportWorksheetCsv,
   parseRef,
+  toSref,
   writeWorksheetCell,
   type Cell,
   type Worksheet,
@@ -82,6 +83,23 @@ describe('exportWorksheetCsv', () => {
       { merges: { A1: { rs: 1, cs: 2 } } },
     );
     expect(await csv(ws)).toBe('a,,c\r\n');
+  });
+
+  it('lets the page paint inside a wide row', async () => {
+    const cells = Object.fromEntries(
+      Array.from({ length: 50 }, (_, i) => [toSref({ r: 1, c: i + 1 }), { v: 'x' }]),
+    );
+    // Every look at the clock finds a slice used up.
+    let now = 0;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => (now += 100));
+    const seen: number[] = [];
+    try {
+      await exportWorksheetCsv(sheet(cells), { onProgress: (done) => seen.push(done) });
+    } finally {
+      clock.mockRestore();
+    }
+    expect(seen).toContain(25);
+    expect(Math.max(...seen)).toBe(50);
   });
 
   it('does not pad rows when one value is far away', async () => {

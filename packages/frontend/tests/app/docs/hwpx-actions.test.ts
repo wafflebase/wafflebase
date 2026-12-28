@@ -1,3 +1,4 @@
+// @vitest-environment dom-free
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Doc } from "@wafflebase/docs";
 import * as utils from "@/app/docs/export-utils";

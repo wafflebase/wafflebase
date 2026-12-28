@@ -1,9 +1,10 @@
 import { parseRef } from '../model/core/coordinates';
-import type { Cell, MergeSpan, Sref } from '../model/core/types';
+import type { Cell, MergeSpan } from '../model/core/types';
 import { formatValue } from '../model/worksheet/format';
 import { buildMergeCoverMap } from '../model/worksheet/merging';
 import type { Worksheet } from '../model/workbook/worksheet-document';
 import { getWorksheetEntries } from '../model/workbook/worksheet-grid';
+import { safeWorksheetRecordEntries } from '../model/workbook/worksheet-record';
 import { RowStyleResolver } from './row-styles';
 import { ExportPacer, type ExportProgress } from './yield';
 
@@ -51,7 +52,7 @@ export async function exportWorksheetCsv(
   options: CsvExportOptions = {},
 ): Promise<string> {
   const { coverToAnchor } = buildMergeCoverMap(
-    Object.entries(ws.merges ?? {}) as Array<[Sref, MergeSpan]>,
+    safeWorksheetRecordEntries<MergeSpan>(ws.merges),
   );
   const rows = new Map<number, Array<[number, Cell]>>();
   let lastRow = 0;
@@ -89,11 +90,11 @@ export async function exportWorksheetCsv(
         currency: style.cu,
       });
       line += csvField(cell.v!, shown);
+      const pause = pacer.advance(1);
+      if (pause) await pause;
     }
     if (padded) line += ','.repeat(lastCol - col);
     lines.push(line);
-    const pause = pacer.advance(cells.length);
-    if (pause) await pause;
   }
   pacer.finish();
   return ByteOrderMark + lines.map((line) => `${line}\r\n`).join('');

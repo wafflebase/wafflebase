@@ -162,7 +162,9 @@ function isConstant(node: ParseTree): boolean {
  */
 class FormulaCheck {
   array = false;
-  readonly parameters = new Set<string>();
+  /** For each name in the formula, in order: whether it is a parameter there. */
+  readonly names: boolean[] = [];
+  private scope: ReadonlySet<string> = new Set();
 
   /**
    * Checks `node` and answers whether it evaluates to an array. `nesting`
@@ -184,6 +186,11 @@ class FormulaCheck {
       return true;
     }
     if (node instanceof FunctionContext) return this.call(node, nesting, level);
+    if (node instanceof IdentifierContext) {
+      if (!this.scope.has(node.text.toUpperCase())) throw new NotExpressible();
+      this.names.push(true);
+      return false;
+    }
     if (node instanceof CallContext) this.expressionCall(node);
 
     const operator = isOperator(node);
@@ -232,6 +239,8 @@ class FormulaCheck {
     if (name === EMPTY_SENTINEL.toUpperCase()) return false;
     const args = node.args()?.expr() ?? [];
     const info = findFunction(name);
+    // The evaluator calls the built-in whatever a parameter is named.
+    this.names.push(!info && this.scope.has(name));
     const lead = PairedArguments[name];
     if (
       NotInExcel.has(name) ||
@@ -249,22 +258,34 @@ class FormulaCheck {
         : name === 'LAMBDA'
           ? (i: number) => i < args.length - 1
           : () => false;
+    const outer = this.scope;
+    let declared: string | undefined;
     args.forEach((arg, i) => {
-      if (isParameter(i)) this.declare(arg);
+      if (isParameter(i)) {
+        declared = this.declare(arg);
+        if (name === 'LAMBDA') this.scope = new Set([...this.scope, declared]);
+        return;
+      }
       if (ReferenceArguments[name]?.(i) && !this.isReference(arg)) {
         throw new NotExpressible();
       }
       this.visit(arg, nesting + 1, level + 1, name === 'SUMPRODUCT');
+      // A `LET` name holds from the argument after its value on.
+      if (name === 'LET' && declared) {
+        this.scope = new Set([...this.scope, declared]);
+      }
     });
+    this.scope = outer;
     return ArrayFunctions.has(name);
   }
 
-  private declare(node: ParseTree): void {
+  private declare(node: ParseTree): string {
     // `R` and `C` are whole-row and whole-column references to Excel.
     if (!(node instanceof IdentifierContext) || /^[RC]$/i.test(node.text)) {
       throw new NotExpressible();
     }
-    this.parameters.add(node.text.toUpperCase());
+    this.names.push(true);
+    return node.text.toUpperCase();
   }
 
   private isReference(expr: ParseTree): boolean {
@@ -327,13 +348,14 @@ function rewriteReference(text: string, sheetNames: SheetNames): string {
 
 function rewriteTokens(
   formula: string,
-  parameters: ReadonlySet<string>,
+  names: readonly boolean[],
   sheetNames: SheetNames,
 ): string {
   const tokens = extractTokens(formula);
   const calls: Array<{ name?: string; commas: number }> = [];
   let out = '';
   let callee: string | undefined;
+  let seen = 0;
   for (let i = 0; i < tokens.length; i++) {
     const { type, text } = tokens[i];
     if (type === 'FUNCNAME') {
@@ -341,7 +363,7 @@ function rewriteTokens(
       while (tokens[after] && !tokens[after].text.trim()) after++;
       const isCall = tokens[after]?.text === '(';
       const name = text.toUpperCase();
-      if (parameters.has(name)) out += toXlsxParameterName(text);
+      if (names[seen++]) out += toXlsxParameterName(text);
       else if (isCall) out += toXlsxFunctionName(name);
       else throw new NotExpressible();
       if (isCall) {
@@ -395,7 +417,7 @@ export function toXlsxFormula(
   try {
     const check = new FormulaCheck();
     check.visit(tree);
-    const text = rewriteTokens(formula, check.parameters, sheetNames).trim();
+    const text = rewriteTokens(formula, check.names, sheetNames).trim();
     if (text.length > MaxFormulaLength) return undefined;
     return { text, array: check.array };
   } catch (error) {

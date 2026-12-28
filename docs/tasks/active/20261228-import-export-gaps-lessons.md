@@ -28,5 +28,11 @@
 - The maintainer then had the beta label removed, so HWPX is offered like any
   other format. That no file has been opened in Hangul stays in the design doc
   and the PR.
+- The review on the PR found eleven more, all real, each reproduced by a failing
+  test first (one was wording). Three patterns: a retry must not overwrite a
+  document that people can already open; an exporter has to ask the evaluator's
+  and the grid's own rule (built-ins win over parameters, every merge hides)
+  instead of a set collected over the whole formula or file; and state read
+  after an `await` can be gone.
 - A persisted Yorkie field can be missing whatever its TypeScript type says.
   Look at how the existing readers default it before reading it strictly.
