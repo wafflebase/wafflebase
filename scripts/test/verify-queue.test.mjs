@@ -201,6 +201,21 @@ test("a port that hangs up without a word does not block verification", async (t
   assert.match(result.err, /without the queue/);
 });
 
+test("a holder that never ends does not block the next run for good", async () => {
+  const port = await freePort();
+  const holder = queued(port, HOLD);
+  await until(() => holder.out.includes("started"), "the holder to start");
+  const next = await queued(port, "console.log('ran')", {
+    WAFFLEBASE_VERIFY_QUEUE_LIMIT_MS: "200",
+  }).done;
+  assert.equal(next.status, 0);
+  assert.match(next.out, /ran/);
+  assert.match(next.err, /waiting for/);
+  assert.match(next.err, /without the queue: .*still running/);
+  holder.child.kill("SIGTERM");
+  await holder.done;
+});
+
 test("a holder's text cannot send escape sequences to the terminal", async (t) => {
   const server = createServer((socket) => {
     socket.write(`${JSON.stringify({

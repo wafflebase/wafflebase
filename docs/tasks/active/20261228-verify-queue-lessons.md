@@ -25,3 +25,7 @@
   taken but hangs up), two disputed with evidence — the `threadCpuUsage`
   fallback already exists, and a quadratic regex takes 16.8 s at the suite's
   input size, so the 15 ms floor cannot hide one.
+- Self-review round 3, the last: 2 blockers. The unbounded wait for a stuck
+  holder is fixed after the round (30-minute limit, with a test), so no panel
+  round has seen it. The ReDoS floor finding was overturned on rebuttal in the
+  same round and raised again in other words; left as is.

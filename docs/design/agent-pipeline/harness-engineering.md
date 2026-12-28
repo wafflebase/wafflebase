@@ -190,8 +190,9 @@ run it waits for and starts when that one ends.
 - **Lock:** a listening port on `127.0.0.1`. The kernel frees it when the
   holder dies, so a killed run never blocks the next. The order among several
   waiting runs is not defined.
-- **Fails open:** if the port is unusable or another program has it, the
-  command runs without the queue and says so.
+- **Fails open:** if the port is unusable, another program has it, or a run
+  has waited 30 minutes for the same holder, the command runs without the
+  queue and says so.
 - **Workers:** the holder drops `VITEST_MAX_WORKERS`. Set that variable to cap
   the test runs you start by hand, which do not queue.
 - **CI:** runs the command directly.

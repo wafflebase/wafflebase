@@ -10,8 +10,8 @@
 // connection closing is what tells it to try again. When several wait, any of
 // them may be next.
 //
-// It fails open. If the port cannot be used, or another program has it, the
-// command runs without the queue: verification must not depend on this file.
+// It fails open. If the port cannot be used, another program has it, or one run
+// holds it for 30 minutes, the command runs without the queue: verification must not depend on this file.
 //
 // Usage: node scripts/verify-queue.mjs <command> [args...]
 //   WAFFLEBASE_VERIFY_QUEUE=off   run now, without waiting
@@ -28,6 +28,8 @@ const HOST = "127.0.0.1";
 /** A holder answers at once; this long only passes on a badly loaded machine. */
 const GREETING_TIMEOUT_MS = 30_000;
 const REMINDER_MS = 60_000;
+/** More than twice a slow `verify:self`: a run this long is stuck. */
+const HOLDER_LIMIT_MS = Number(process.env.WAFFLEBASE_VERIFY_QUEUE_LIMIT_MS) || 30 * 60_000;
 /** A holder that is ending may hang up unnamed once or twice, never this often. */
 const MAX_SILENT_TRIES = 50;
 
@@ -79,11 +81,12 @@ function waitForHolder(onHolder) {
     let received = "";
     let known = false;
     const socket = connect({ port: PORT, host: HOST });
-    const notAQueue = () => {
-      reject(new Error(`port ${PORT} belongs to another program`));
+    const giveUp = (reason) => {
+      reject(new Error(reason));
       socket.destroy();
     };
-    const timer = setTimeout(notAQueue, GREETING_TIMEOUT_MS);
+    const notAQueue = () => giveUp(`port ${PORT} belongs to another program`);
+    let timer = setTimeout(notAQueue, GREETING_TIMEOUT_MS);
     socket.setEncoding("utf8");
     socket.on("data", (data) => {
       if (known) return;
@@ -97,6 +100,10 @@ function waitForHolder(onHolder) {
       if (!holder) return notAQueue();
       known = true;
       clearTimeout(timer);
+      timer = setTimeout(
+        () => giveUp(`pid ${printable(holder.pid)} is still running and may be stuck`),
+        HOLDER_LIMIT_MS,
+      );
       onHolder(holder);
     });
     socket.on("error", () => {}); // refused or reset: `close` follows
