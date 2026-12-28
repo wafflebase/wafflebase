@@ -35,3 +35,7 @@
   it, and `sizeShare` of a marker was lost. Fixed. The proposed guard also asked
   for no open merge in the column, which breaks old exports with merges side by
   side; two tests say so.
+- PR review, second pass: resolving `sizeShare` had fixed the marker size of the
+  first item on the whole list; a share of 1 now leaves it to each paragraph
+  mark. A link target XML cannot hold is not written, a `gridSpan` below 1 is
+  no span, and a leftover continuation cell keeps its text where it fits.

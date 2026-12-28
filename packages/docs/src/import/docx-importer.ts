@@ -892,8 +892,11 @@ export class DocxImporter {
           vMerge = cellProps.vMerge;
         }
 
-        // Exports up to v0.7.4 continued a merged cell column by column.
-        if (vMerge === 'continue' && fillsGrid && colSpan <= taken) {
+        // Exports up to v0.7.4 continued a merged cell column by column, with
+        // empty cells. One with text is kept where that pushes no other cell
+        // off the grid.
+        const spare = !place.last || tcEl.getElementsByTagNameNS(W, 'r').length === 0;
+        if (vMerge === 'continue' && fillsGrid && colSpan <= taken && spare) {
           taken -= colSpan;
           continue;
         }

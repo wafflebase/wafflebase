@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import JSZip from 'jszip';
 import { DocxExporter } from '../../src/export/docx-exporter.js';
 import { DocxImporter } from '../../src/import/docx-importer.js';
-import { listMarkerText, listMarkerX, blockTextIndents } from '../../src/model/list-geometry.js';
+import { listMarkerText, listMarkerX, blockTextIndents, markerFontSize } from '../../src/model/list-geometry.js';
 import {
   createTableBlock, DEFAULT_BLOCK_STYLE, generateBlockId, type Block, type BlockMarker, type Document, type InlineStyle, type TableCell,
 } from '../../src/model/types.js';
@@ -119,6 +119,19 @@ describe('lists in a DOCX export', () => {
     expect(await (await roundTrip({ blocks: [block(1)] })).part('word/numbering.xml')).not.toContain('<w:sz w:val="80"/>');
   });
 
+  it('sizes markers as large as the text by the text of each item', async () => {
+    const sized = (fontSize: number, marker: BlockMarker) => {
+      const block = item('a', 'ordered', 0, marker);
+      block.inlines[0].style = { fontSize };
+      return block;
+    };
+    for (const marker of [{ sizeShare: 1 }, { sizeShare: 1, numbering: 'arabicPeriod' }]) {
+      const { doc } = await roundTrip({ blocks: [sized(20, marker), sized(10, marker)] });
+      expect(doc.blocks.map((block) => markerFontSize(block))).toEqual([20, 10]);
+      expect(labels(doc.blocks)).toEqual(['1.', '2.']);
+    }
+  });
+
   it('leaves the font of a marker without one to the text', async () => {
     const { part } = await roundTrip({ blocks: [item('a', 'ordered', 0, { color: '#FF0000' })] });
     const xml = await part('word/numbering.xml');
@@ -194,6 +207,12 @@ describe('links in a DOCX export', () => {
     expect((await part('word/_rels/document.xml.rels')).match(/TargetMode="External"/g)).toHaveLength(2);
   });
 
+  it('writes no link to a target XML cannot hold', async () => {
+    const { doc, part } = await roundTrip({ blocks: [para('x', { href: 'https://example.com/a\uFFFFb' })] });
+    expect(doc.blocks[0].inlines[0].text).toBe('x');
+    expect(await part('word/_rels/document.xml.rels')).not.toContain('example.com');
+  });
+
   it('leaves the text of a target it may not write', async () => {
     const { doc, part } = await roundTrip({ blocks: [para('x', { href: 'javascript:alert(1)' })] });
     expect(doc.blocks[0].inlines[0]).toMatchObject({ text: 'x' });
@@ -253,6 +272,26 @@ describe('cells and spacing in a DOCX export', () => {
       + `<w:tr>${tc('<w:vMerge/>')}${tc('<w:gridSpan w:val="2"/><w:vMerge/>', 'KEEP')}</w:tr></w:tbl></w:body></w:document>`);
     const { blocks } = await DocxImporter.import(await zip.generateAsync({ type: 'arraybuffer' }));
     expect(shape(blocks[0])).toEqual([['A2x2', '-', 'B1x1'], ['-', '-', 'KEEP1x1']]);
+  });
+
+  it('keeps the text of a continuation that no merge above it owns', async () => {
+    const tc = (pr: string, text = '') => `<w:tc><w:tcPr>${pr}</w:tcPr><w:p>${text && `<w:r><w:t>${text}</w:t></w:r>`}</w:p></w:tc>`;
+    const read = async (grid: number, rows: string[]) => {
+      const zip = new JSZip();
+      zip.file('word/document.xml', '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:tbl>'
+        + `<w:tblGrid>${'<w:gridCol w:w="1000"/>'.repeat(grid)}</w:tblGrid>${rows.map((row) => `<w:tr>${row}</w:tr>`).join('')}</w:tbl></w:body></w:document>`);
+      return shape((await DocxImporter.import(await zip.generateAsync({ type: 'arraybuffer' }))).blocks[0]);
+    };
+    const wide = tc('<w:gridSpan w:val="2"/><w:vMerge w:val="restart"/>', 'A');
+    const merged = tc('<w:vMerge/>') + tc('<w:vMerge/>', 'KEEP');
+    expect(await read(3, [wide + tc('', 'B'), `<w:trPr><w:gridAfter w:val="1"/></w:trPr>${merged}`]))
+      .toEqual([['A2x2', '-', 'B1x1'], ['-', '-', 'KEEP1x1']]);
+    // There is no room for it beside a cell of the row's own.
+    expect(await read(3, [wide + tc('', 'B'), merged + tc('', 'C')]))
+      .toEqual([['A2x2', '-', 'B1x1'], ['-', '-', 'C1x1']]);
+    // A width below one is no width.
+    expect(await read(2, [tc('<w:gridSpan w:val="-1"/><w:vMerge/>', 'x') + tc('<w:gridSpan w:val="3"/>', 'y')]))
+      .toEqual([['x1x1', 'y1x1']]);
   });
 
   it('takes the next merge of a file by Word for its own, also after a cell that is too narrow', async () => {

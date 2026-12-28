@@ -1,5 +1,5 @@
 /** Which Word numbering each list item belongs to, and `word/numbering.xml`. */
-import { listMarkerText, markerFontSize } from '../model/list-geometry.js';
+import { listMarkerText, markerFontSize, markerShare } from '../model/list-geometry.js';
 import { MAX_LIST_LEVEL, normalizeListLevel } from '../model/list-level.js';
 import { isListNumbering, normalizeListStart, splitListNumbering } from '../model/list-numbering.js';
 import { normalizeFontSize } from '../model/numeric-attrs.js';
@@ -40,9 +40,9 @@ const bulletLook = (level: number): Look => ({ format: 'bullet', text: UNORDERED
 
 /** What the marker has of its own; the rest Word takes from the paragraph mark. */
 function markerProperties(block: Block): string {
-  const { fontFamily, fontSize: own, sizeShare, color }: BlockMarker = block.marker ?? {};
-  // Word has no share of the text's size.
-  const fontSize = normalizeFontSize(own ?? (sizeShare === undefined ? undefined : markerFontSize(block)));
+  const { fontFamily, fontSize: own, color }: BlockMarker = block.marker ?? {};
+  // Word has no share of the text's size. All of it is what the paragraph mark says.
+  const fontSize = normalizeFontSize(own ?? (markerShare(block) === 1 ? undefined : markerFontSize(block)));
   if (!fontFamily && !fontSize && !color) return '';
   const xml = buildRunPropertiesXml({ fontFamily, fontSize, color });
   return fontFamily ? xml : xml.replace(/<w:rFonts[^>]*>/, '');

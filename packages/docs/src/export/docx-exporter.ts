@@ -325,7 +325,9 @@ ${bodyXml}
     let open: string | undefined;
     for (const inline of inlines) {
       // The importer's own allowlist: a stored target may be anything.
-      const href = typeof inline.style.href === 'string' ? externalHref(inline.style.href) : undefined;
+      const target = typeof inline.style.href === 'string' ? externalHref(inline.style.href) : undefined;
+      // Without a character XML cannot hold it would be another target.
+      const href = target !== undefined && stripIllegalXml(target) === target ? target : undefined;
       if (href !== open) {
         if (open !== undefined) xml += '</w:hyperlink>';
         if (href !== undefined) {

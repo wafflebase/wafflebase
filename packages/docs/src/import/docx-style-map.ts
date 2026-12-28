@@ -288,7 +288,8 @@ export function mapTableCellProperties(tcPr: Element): {
   const gridSpan = getW(tcPr, 'gridSpan');
   if (gridSpan) {
     const val = getWAttr(gridSpan, 'val');
-    if (val) result.colSpan = parseInt(val, 10);
+    const span = parseInt(val ?? '', 10);
+    if (span >= 1) result.colSpan = span;
   }
 
   const vMerge = getW(tcPr, 'vMerge');
