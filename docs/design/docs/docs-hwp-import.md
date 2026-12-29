@@ -593,7 +593,10 @@ solves it for the glyphs that carry a Hangul line (`hangulAdvanceSpacing`
 in `map-style.ts`):
 
 - `charScale = 장평` — every glyph, spaces included.
-- `letterSpacing = size × 자간` — exact for a 1 em syllable.
+- `letterSpacing = size × 자간` — exact for a 1 em syllable. Two kinds of face
+  have others (`syllableEm`): 0.97 em in 함초롬돋움, and 1.05 em in the 한양 faces
+  when bold, which most form titles are. There it is
+  `size × (syllable × (장평 + 자간) − 장평)`.
 - `wordSpacing = size × (0.5 × (장평 + 자간) − 장평 × spaceEm) − letterSpacing` —
   added to every space (U+0020/U+00A0) on top of `letterSpacing`, so a
   space lands on Hangul's width. `spaceEm` is the mapped web face's space
@@ -664,7 +667,8 @@ below is laid out exactly as before.
   too, but a speck in web faces, so `・` of Noto Serif KR is drawn for it.
   Digits and marks of 돋움, 돋움체/굴림체 and regular 맑은 고딕 take the
   widths those faces have in PDF files written by Hangul (`namedEm`); `√` of
-  돋움 is 0.5 em and 0.77 in Gothic A1. Digits of other faces keep their own. A
+  돋움 is 0.5 em and 0.77 in Gothic A1. Digits of other faces keep their own,
+  and like all of these take 자간 as a percent of that width. A
   space comes out at the width the import solved, also where the reader's own
   face has another one. All of it is zero where the reader has the font.
 - **`▪`** is 1 em: Hangul takes this bullet from its own font.

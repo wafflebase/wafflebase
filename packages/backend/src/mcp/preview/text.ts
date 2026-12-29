@@ -878,6 +878,10 @@ function verticalRun(
   for (const p of drawnPieces(run.text, style, run.vertical) ?? []) {
     if (!p.text.trim()) continue;
     const px = x + (p.start > 0 ? run.charOffsets[p.start - 1] : 0);
+    if (p.boxed) {
+      out.push(boxMarkup(run, p.boxed, px, y, fontPx * charScaleOf(run), ink));
+      continue;
+    }
     const span = pieceTspan(run, p.text, p.scale, ink, true, 0, p.family);
     if (p.upright) {
       const at = uprightPlacement(

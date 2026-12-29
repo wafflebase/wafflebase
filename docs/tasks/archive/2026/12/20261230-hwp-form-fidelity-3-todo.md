@@ -45,7 +45,7 @@ synthetic builders.
 - [x] D. Measure forms 31-40, fix 7, 8 and the circled numbers, measure 1-40
 - [x] E. Measure forms 41-50, fix 9 and 10, measure 1-50
 - [x] F. Measure forms 51-60, fix 11 and 12, measure 1-60
-- [ ] G. Self-review, PR
+- [x] G. Self-review, PR (one with rounds 7 to 10)
 
 ## Review
 

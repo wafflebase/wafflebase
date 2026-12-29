@@ -102,6 +102,22 @@ describe('mapCharShape', () => {
     expect(mapCharShape(ir, charShape({})).style.charScale).toBeUndefined();
   });
 
+  it('gives syllables the width of the faces that do not have 1 em', () => {
+    const of = (name: string, extra: Parameters<typeof charShape>[0] = {}) => {
+      const doc = makeDoc();
+      doc.fontFaces[0] = [{ name }];
+      return mapCharShape(doc, charShape({ height: 1000, ...extra })).style;
+    };
+    expect(of('한양견고딕', { bold: true }).letterSpacing).toBe(0.5);
+    // 1.05 × (0.95 − 0.1) − 0.95, and the space keeps its half em.
+    const tight = of('한양견고딕', { bold: true, spacings: perLang(-10), ratios: perLang(95) });
+    expect(tight.letterSpacing).toBeCloseTo(-0.575, 1);
+    expect(tight.letterSpacing! + tight.wordSpacing!).toBeCloseTo(10 * (0.5 * 0.85 - 0.95 * 0.244), 1);
+    expect(of('한양견고딕').letterSpacing).toBeUndefined();
+    expect(of('HY견고딕', { bold: true }).letterSpacing).toBeUndefined();
+    expect(of('함초롬돋움').letterSpacing).toBe(-0.3);
+  });
+
   it('marks heavy display faces bold', () => {
     for (const face of ['HY헤드라인M', 'HY견고딕', '견고딕', 'HY견명조', '견명조', 'HY태고딕']) {
       const doc = makeDoc();

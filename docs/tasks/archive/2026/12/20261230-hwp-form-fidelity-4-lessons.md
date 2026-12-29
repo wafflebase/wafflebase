@@ -1,4 +1,4 @@
-# Lessons: HWP form fidelity, rounds 7 to 9
+# Lessons: HWP form fidelity, rounds 7 to 10
 
 - **Positions in a PDF are rounded, advances are not.** One glyph's advance in a
   600 dpi PDF is a multiple of 0.16 px and says little. The mean over many of
@@ -11,3 +11,8 @@
   before the text in it.
 - **A fallback is a claim.** "No border fill, so the table's" was a guess that
   drew lines Hangul does not have.
+- **Group samples by the name in the source file.** By painted face, 1.05 em
+  titles looked like noise. By HWP face name and bold they were one rule in 32
+  forms.
+- **A changed import formula has an inverse.** The exporter kept the old one and
+  its test agreed with it. Look for the reverse mapping in the same change.

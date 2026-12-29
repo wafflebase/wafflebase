@@ -229,6 +229,9 @@ describe('BlockStyle.hangulWidths', () => {
     expect(width('12', {}, { fontFamily: '돋움' })).toBeCloseTo(10);
     // Spacing is a percent of each advance: a tenth of a digit, not of an em.
     expect(dotum('12', { letterSpacing: 0.75 })).toBeCloseTo(11.66 * 1.1);
+    // Also in a face whose widths we do not know: half an em gives back half.
+    expect(width('(가', { hangulWidths: true }, { letterSpacing: -1.5 })).toBeCloseTo(4 + 8);
+    expect(width('(가', {}, { letterSpacing: -1.5 })).toBeCloseTo(3 + 7);
     // The bold of Malgun Gothic is another font, whose widths we do not have.
     const malgun = { fontFamily: '맑은 고딕' };
     expect(width('12', { hangulWidths: true }, malgun)).toBeCloseTo(11);

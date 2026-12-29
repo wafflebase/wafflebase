@@ -357,7 +357,7 @@ describe('HWPX text', () => {
     expect(num(shape, 'height')).toBe(1050);
     expect([shape.getAttribute('textColor'), shape.getAttribute('shadeColor')]).toEqual(['#FF0000', '#00FF00']);
     expect(num(all(shape, 'hh:ratio')[0], 'latin')).toBe(90);
-    expect(num(all(shape, 'hh:spacing')[0], 'hangul')).toBe(-11);
+    expect(num(all(shape, 'hh:spacing')[0], 'hangul')).toBe(-10);
   });
 
   it('names dotted and dashed lines as Hangul draws them', async () => {

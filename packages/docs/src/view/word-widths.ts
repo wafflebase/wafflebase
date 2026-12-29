@@ -4,6 +4,7 @@ import { hangulWidth, isSerifFamily } from './fonts.js';
 import { Theme } from './theme.js';
 
 const SYLLABLE = /[\uAC00-\uD7A3]/g;
+const SPACES = ' \u00A0\t\n';
 const SPACE = /[ \u00A0]/g;
 /** A space with Hangul on both sides, the only kind Word balances. */
 export const SPACE_IN_HANGUL = /(?<=[\uAC00-\uD7A3])[ \u00A0](?=[\uAC00-\uD7A3])/g;
@@ -205,9 +206,10 @@ export function withHangulWidth(
       const isSyllable = char >= '\uAC00' && char <= '\uD7A3';
       const target = isSyllable || (face && WIDE.test(char)) ? 1
         : char === FIXED_SPACE ? FIXED_SPACE_EM : namedEm(char, fontFamily, style.bold === true);
-      if (target === undefined) continue;
+      if (target === undefined && (spacing === 0 || SPACES.includes(char))) continue;
       const own = isSyllable ? advance('가', style) : advance(char, face ? { ...style, eaFontFamily: face } : style);
-      lack += target - own - (1 - target) * spacing;
+      const width = target ?? own;
+      lack += width - own - (1 - width) * spacing;
     }
   }
   const spaces = count(text, SPACE);

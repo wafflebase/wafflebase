@@ -128,6 +128,16 @@ const SOURCE_SPACE_EM = new Map<string, number>([
 ]);
 
 /**
+ * Advance of a syllable, in em, in the source faces that do not give it 1:
+ * 함초롬돋움 is narrower, and Hangul widens its own 한양 faces to embolden them
+ * (both measured in the official PDFs of statutory forms).
+ */
+function syllableEm(face: string, bold: boolean): number {
+  if (/^함초롬돋움/.test(face)) return 0.97;
+  return bold && /^한양/.test(face) ? 1.05 : 1;
+}
+
+/**
  * `letterSpacing` / `wordSpacing` (points) and `charScale` that advance the substituted face
  * the way Hangul lays the Hancom face out.
  *
@@ -136,8 +146,8 @@ const SOURCE_SPACE_EM = new Map<string, number>([
  * official PDFs of statutory forms; rhwp takes it after): at −14 % a 1 em
  * syllable advances 0.86 em and a 0.5 em space 0.43 em. The model's spacing is one
  * constant per character, so it is solved for the two glyphs that carry a
- * Hangul line: syllables get `letterSpacing` (percent × size, exact for a
- * 1 em syllable), and spaces get `wordSpacing` on top so a space lands on
+ * Hangul line: syllables get `letterSpacing` (percent × size for a 1 em
+ * syllable, see `syllableEm` for others), and spaces get `wordSpacing` on top so a space lands on
  * Hangul's width as well. Without the second term every web space (~0.25
  * em) also lost the full syllable spacing and a −14 % line rendered 11 %
  * short; with it, the sample's lines wrap where Hangul wraps them.
@@ -165,7 +175,8 @@ function hangulAdvanceSpacing(
     : HALF_EM_SPACE;
   // 장평 scales every glyph, spaces included, but not the 자간 between them.
   const ratio = normalizeCharScale((cs.ratios[HANGUL] ?? 100) / 100) ?? 1;
-  const letter = round2(fontSizePt * tracking);
+  const syllable = syllableEm(ir.fontFaces[HANGUL]?.[cs.fontIds[HANGUL]]?.name?.trim() ?? '', cs.bold);
+  const letter = round2(fontSizePt * (syllable * (ratio + tracking) - ratio));
   const word = round2(fontSizePt * (targetEm * (ratio + tracking) - ratio * spaceEm) - letter);
   const out: Pick<InlineStyle, 'letterSpacing' | 'wordSpacing' | 'charScale'> = {};
   if (ratio !== 1) out.charScale = ratio;

@@ -340,6 +340,9 @@ describe('paintLine charScale', () => {
     // One em from 134 on: the square is 0.78 of it, the digit in its middle.
     expect(svg).toMatch(/<rect x="135.76" y="53" width="12.48" height="12.48"/);
     expect(svg).toMatch(/<text x="142"[^>]*><tspan font-size="11.2"[^>]*>3</);
+    const turned = paint([{ ...boxed, vertical: 'mixed' } as typeof boxed]);
+    expect(turned).not.toContain('\u20DE');
+    expect(turned).toContain('<rect x="135.76"');
   });
 
   it('draws the letter and word spacing each word was laid out with', () => {

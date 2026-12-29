@@ -600,10 +600,11 @@ describe('cell zones', () => {
   });
 
   it('keeps the last zones when a table has too many', async () => {
-    const zone = (borderFillId: number) => ({ startRow: 0, startCol: 0, endRow: 0, endCol: 0, borderFillId });
-    const zones = [...Array.from({ length: 200 }, () => zone(0)), zone(1)];
+    const zone = (borderFillId: number, col = 0) => ({ startRow: 0, startCol: col, endRow: 0, endCol: col, borderFillId });
+    // Of 201, the first is the one to go.
+    const zones = [zone(1, 1), ...Array.from({ length: 199 }, () => zone(0)), zone(1)];
     const { block } = await mapOne(table([at(0, 0), at(0, 1)], { zones }), { borderFills });
-    expect(block.tableData!.rows[0].cells[0].style.backgroundColor).toBe('#eeeeee');
+    expect(block.tableData!.rows[0].cells.map((c) => c.style.backgroundColor)).toEqual(['#eeeeee', undefined]);
   });
 
   it('ignores a turned range and an unknown border fill', async () => {
