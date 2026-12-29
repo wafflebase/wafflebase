@@ -63,9 +63,11 @@ describe('BlockStyle.spaceSqueeze', () => {
 
   it('measures the same text again from fresh widths', () => {
     const measurer = face();
-    const once = lay(text, 54, { spaceSqueeze: 25 }, {}, measurer);
+    const plain = lay(text, 100, {}, {}, face());
+    // A copy: the lines may share their offsets with the measurer's cache.
+    const once = structuredClone(lay(text, 54, { spaceSqueeze: 25 }, {}, measurer));
     expect(lay(text, 54, { spaceSqueeze: 25 }, {}, measurer)).toEqual(once);
-    expect(lay(text, 100, {}, {}, measurer)[0].width).toBeCloseTo(55);
+    expect(lay(text, 100, {}, {}, measurer)).toEqual(plain);
   });
 
   it('starts no new word on a line that is full by itself', () => {

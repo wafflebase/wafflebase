@@ -407,6 +407,25 @@ describe('HWPX text', () => {
     }
   });
 
+  it('solves the spaces of a hangulWidths paragraph against the faces kept by name', async () => {
+    const fontSpaces = async (own: number, em: number, percent: number, fontFamily: string) => {
+      const letterSpacing = percent / 10;
+      const wordSpacing = 10 * (em * (1 + percent / 100) - own) - letterSpacing;
+      const { header, section } = await open([
+        para('x', { fontFamily, fontSize: 10, letterSpacing, wordSpacing }, { hangulWidths: true }),
+      ]);
+      const ref = all(section, 'hp:run').at(-1)!.getAttribute('charPrIDRef');
+      return num(all(header, 'hh:charPr').find((e) => e.getAttribute('id') === ref)!, 'useFontSpace');
+    };
+    for (const [face, own] of [['돋움', 0.333], ['맑은 고딕', 0.352]] as const) {
+      // Against 0.25 em the half em at −40 % and below would read as the font's own.
+      for (const percent of [-50, -40, -10, 10, 40]) {
+        expect(await fontSpaces(own, 0.5, percent, face), `${face} half em at ${percent} %`).toBe(0);
+        expect(await fontSpaces(own, own, percent, face), `${face} own space at ${percent} %`).toBe(1);
+      }
+    }
+  });
+
   it('round-trips tabs, line breaks and links', async () => {
     const { document } = await reimport([
       block({ inlines: [run('a\tb\nc\u00a0d')] }),
