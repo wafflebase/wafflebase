@@ -103,7 +103,9 @@ function runFontPx(run: LayoutRun): number {
 /**
  * A line's runs with word-split pieces of one inline joined back together:
  * the layout engine breaks runs at word boundaries, and one `<text>` per
- * inline keeps the markup small and lets the font kern across words.
+ * inline keeps the markup small and lets the font kern across words. Words the
+ * layout gave spacing or a face of their own (`BlockStyle.hangulWidths`) stay
+ * apart.
  */
 export function lineRuns(line: LayoutLine): LayoutRun[] {
   const out: LayoutRun[] = [];
@@ -118,6 +120,7 @@ export function lineRuns(line: LayoutLine): LayoutRun[] {
       !prev.rtl &&
       !run.rtl &&
       prev.inlineIndex === run.inlineIndex &&
+      sameSpacing(prev, run) &&
       Math.abs(run.x - (prev.x + prev.width)) < 0.5
     ) {
       out[out.length - 1] = {
@@ -130,6 +133,15 @@ export function lineRuns(line: LayoutLine): LayoutRun[] {
     }
   }
   return out;
+}
+
+function sameSpacing(a: LayoutRun, b: LayoutRun): boolean {
+  const [one, other] = [a.inline.style ?? {}, b.inline.style ?? {}];
+  return (
+    one.letterSpacing === other.letterSpacing &&
+    one.wordSpacing === other.wordSpacing &&
+    one.eaFontFamily === other.eaFontFamily
+  );
 }
 
 function charScaleOf(run: LayoutRun): number {
@@ -153,11 +165,14 @@ function inkRight(run: LayoutRun): number {
   return run.x + (whole ? run.width : ink > 0 ? run.charOffsets[ink - 1] : 0);
 }
 
-/** The letter spacing of a run in px; layout adds that of distributed text. */
-function letterSpacingPx(run: LayoutRun): number {
+/** Letter or word spacing of a run in px, with what the layout added to it. */
+function spacingPx(
+  run: LayoutRun,
+  kind: 'letterSpacing' | 'wordSpacing',
+): number {
   const style = run.inline.style ?? {};
   const shrink = style.superscript || style.subscript ? 0.6 : 1;
-  return (style.letterSpacing ?? 0) * PX_PER_PT * shrink;
+  return (style[kind] ?? 0) * PX_PER_PT * shrink;
 }
 
 /** How the glyphs of a run are coloured, in one of the passes over a line. */
@@ -440,7 +455,7 @@ function placedRun(run: LayoutRun, lineX: number, y: number, ink: Ink): string {
       p.scale,
       ink,
       false,
-      false,
+      0,
       p.family,
       width,
     );
@@ -543,7 +558,8 @@ function spreadWords(segments: LayoutRun[][], distributed: boolean): Segment[] {
 }
 
 /**
- * `spaced`: apply the run's letter spacing. `approximateScale`: give the run about its `charScale`d width on its own,
+ * `spaced`: apply the run's letter and word spacing, divided by this scale,
+ * that of the `<text>` around it. `approximateScale`: give the run about its `charScale`d width on its own,
  * by a smaller size when narrowed and by letter spacing when widened (a
  * larger size would grow into the lines around it).
  */
@@ -552,7 +568,7 @@ function tspan(
   text: string,
   ink: Ink,
   approximateScale: boolean,
-  spaced = false,
+  spaced = 0,
 ): string {
   // Capitals change the drawn text, and small ones its size.
   const pieces = drawnPieces(text, run.inline.style ?? {});
@@ -570,7 +586,7 @@ function pieceTspan(
   pieceScale: number,
   { paint, glyphs }: Ink,
   approximateScale: boolean,
-  spaced = false,
+  spaced = 0,
   family?: string,
   /** Stretch the piece to this width. */
   width?: number,
@@ -580,7 +596,8 @@ function pieceTspan(
   const fontPx = runFontPx(run);
   // Half an em is about an average glyph's advance.
   const widen = scale > 1 ? (scale - 1) * fontPx * 0.5 : 0;
-  const spacing = spaced ? letterSpacingPx(run) : 0;
+  const spacing = (kind: 'letterSpacing' | 'wordSpacing') =>
+    spaced ? spacingPx(run, kind) / spaced : 0;
   const decoration = [
     !run.vertical && (style.underline || style.href) && !underlineOf(run, paint)
       ? 'underline'
@@ -591,7 +608,8 @@ function pieceTspan(
     .join(' ');
   return `<tspan ${attrs({
     'font-size': fontPx * pieceScale * Math.min(scale, 1),
-    'letter-spacing': widen + spacing || undefined,
+    'letter-spacing': widen + spacing('letterSpacing') || undefined,
+    'word-spacing': spacing('wordSpacing') || undefined,
     textLength: width,
     lengthAdjust: width && 'spacingAndGlyphs',
     'font-family': fontStack(family ?? style.fontFamily ?? paint.defaultFont),
@@ -784,7 +802,7 @@ function lineContent(
       })} xml:space="preserve">` +
       seg
         .map((run, i) =>
-          texts[i] ? tspan(run, texts[i], ink, mixed, distributed) : '',
+          texts[i] ? tspan(run, texts[i], ink, mixed, scale) : '',
         )
         .join('') +
       '</text>';
@@ -815,7 +833,7 @@ function verticalRun(
   for (const p of drawnPieces(run.text, style, run.vertical) ?? []) {
     if (!p.text.trim()) continue;
     const px = x + (p.start > 0 ? run.charOffsets[p.start - 1] : 0);
-    const span = pieceTspan(run, p.text, p.scale, ink, true, false, p.family);
+    const span = pieceTspan(run, p.text, p.scale, ink, true, 0, p.family);
     if (p.upright) {
       const at = uprightPlacement(
         p.text,
@@ -865,11 +883,11 @@ function bidiLineRun(
   const kind = underlineOf(run, ink.paint);
   const at = { x, y, 'text-anchor': run.rtl ? 'end' : undefined };
   if (!kind && ink.paint.place !== 'fit') {
-    return `<text ${attrs(at)} xml:space="preserve">${tspan(run, text, ink, true)}</text>`;
+    return `<text ${attrs(at)} xml:space="preserve">${tspan(run, text, ink, true, 1)}</text>`;
   }
   if (!run.rtl) return placedRun(run, lineX, y, ink);
   const width = inkRight(run) - run.x;
-  const span = pieceTspan(run, text, 1, ink, false, false, undefined, width);
+  const span = pieceTspan(run, text, 1, ink, false, 0, undefined, width);
   return (
     `<text ${attrs(at)} xml:space="preserve">${span}</text>` +
     (kind ? underlineMarkup(run, kind, lineX + run.x, y, ink) : '')

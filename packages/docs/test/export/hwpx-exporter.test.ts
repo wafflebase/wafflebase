@@ -382,6 +382,19 @@ describe('HWPX text', () => {
     expect((await reimport(half)).document.blocks[0].inlines[0].style.wordSpacing).toBe(2);
   });
 
+  it('tells apart the spaces of an older import, solved against 0.25 em for 맑은 고딕', async () => {
+    const fontSpaces = async (em: number, percent: number) => {
+      const letterSpacing = percent / 10;
+      const wordSpacing = 10 * (em * (1 + percent / 100) - 0.25) - letterSpacing;
+      const shape = await shapeOf({ fontFamily: '맑은 고딕', fontSize: 10, letterSpacing, wordSpacing });
+      return num(shape, 'useFontSpace');
+    };
+    for (const percent of [-40, -10, 0, 10, 40]) {
+      expect(await fontSpaces(0.5, percent), `half em at ${percent} %`).toBe(0);
+      expect(await fontSpaces(0.25, percent), `own space at ${percent} %`).toBe(1);
+    }
+  });
+
   it('round-trips tabs, line breaks and links', async () => {
     const { document } = await reimport([
       block({ inlines: [run('a\tb\nc\u00a0d')] }),

@@ -329,6 +329,30 @@ describe('paintLine charScale', () => {
     expect(svg).toMatch(/font-size="12.8"[^>]*>slim/);
     expect(svg).toMatch(/font-size="16" letter-spacing="4"[^>]*>broad/);
   });
+
+  it('draws the letter and word spacing each word was laid out with', () => {
+    const spaced = (text: string, x: number, style: object, scale?: number) => {
+      const plain = run(text, x, 0, scale);
+      return {
+        ...plain,
+        inline: { text, style: { ...plain.inline.style, ...style } },
+      };
+    };
+    const tight = { letterSpacing: 0.75, wordSpacing: -1.5 };
+    // Of one inline: the layout gave the second word spacing of its own.
+    const svg = paint([spaced('ab ', 0, {}), spaced('cd e', 50, tight)]);
+    expect(svg.match(/<text /g)).toHaveLength(1);
+    expect(svg).toMatch(/<tspan font-size="16" font-family[^>]*>ab /);
+    expect(svg).toMatch(
+      /<tspan font-size="16" letter-spacing="1" word-spacing="-2"[^>]*>cd e/,
+    );
+    const same = paint([spaced('ab ', 0, tight), spaced('cd e', 50, tight)]);
+    expect(same.match(/<tspan /g)).toHaveLength(1);
+    // The transform of a narrowed line narrows its spacing as well.
+    expect(paint([spaced('ab c', 0, tight, 0.5)])).toContain(
+      'letter-spacing="2" word-spacing="-4"',
+    );
+  });
 });
 
 describe('paints, clips and outlines', () => {
