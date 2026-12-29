@@ -889,8 +889,8 @@ export function computeCharOffsets(
     for (let i = 0; i < text.length; i++) {
       offsets[i] = measureDrawnText(measurer, text.slice(0, i + 1), font);
     }
-    // A boxed number is one thing: the caret stands before or after it.
-    for (const [from, to] of boxedSpans(text)) offsets.fill(offsets[from - 1] ?? 0, from, to - 1);
+    // A boxed number is one thing: every place inside it is its end.
+    for (const [from, to] of boxedSpans(text)) offsets.fill(offsets[to - 1], from, to - 1);
     cache.set(key, offsets);
   }
   return offsets;

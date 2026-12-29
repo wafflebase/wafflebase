@@ -26,3 +26,6 @@
   letter spacing only: disputed, as the suggested change made one form of 119
   worse and none better. A heading was kept with the whole first row of Word
   tables too: fixed, Hangul tables only.
+- Round 3: both disputes were accepted. One new one: a click still put the caret
+  inside a boxed number, as only its offsets had been changed and not what reads
+  them. Fixed after the last round, so no review has seen it.

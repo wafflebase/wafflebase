@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { drawnPieces, HANGUL_DOT_FACE, uprightPlacement } from '../../src/view/drawn-text.js';
 import { computeLayout, SLIDES_LAYOUT_OPTIONS, type LayoutOptions } from '../../src/view/layout.js';
+import { findPositionAtPixel } from '../../src/view/find-position-at-pixel.js';
 import { canBreakBefore } from '../../src/view/line-break.js';
 import { fillSpacedText } from '../../src/view/paint-layout.js';
 import { ptToPx } from '../../src/view/theme.js';
@@ -150,7 +151,11 @@ describe('painting drawn text', () => {
 
   it('has no caret place inside a boxed number', () => {
     const [run] = lines('a12\u20DEb', {})[0].runs;
-    expect(run.charOffsets).toEqual([EM, EM, EM, 2 * EM, 3 * EM]);
+    expect(run.charOffsets).toEqual([EM, 2 * EM, 2 * EM, 2 * EM, 3 * EM]);
+    // Nor does a click put it there: before or after the number.
+    const { layout } = computeLayout([{ ...createBlock('paragraph'), inlines: [{ text: 'a12\u20DEb', style: { fontSize: PT } }] }], measurer, 1000);
+    const at = (em: number) => findPositionAtPixel(layout, em * EM, 1)?.offset;
+    expect([0.9, 1.2, 1.4, 1.6, 1.9, 2.4, 2.6].map(at)).toEqual([1, 1, 1, 4, 4, 4, 5]);
   });
 
   it('never breaks a line inside a boxed number', () => {

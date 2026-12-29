@@ -53,4 +53,4 @@ after.
 
 ## Ship
 
-- [ ] Self-review, PR
+- [x] Self-review, PR
