@@ -252,7 +252,9 @@ const NO_ROW_HEIGHT = 0.01;
  */
 function growRowsToMergedCells(rowHeights: (number | undefined)[], cells: PlacedCell[]): void {
   const laid = rowHeights.map((h) => h ?? 0);
-  // NaN, for a row with a cell that is not known, takes no part below.
+  // One cell the file says nothing of makes its row NaN on purpose, also beside
+  // known ones: how far the row had grown is then not known, and a merged cell
+  // over it is left alone rather than given a guess.
   for (const { source, row, endRow } of cells) {
     if (endRow - row === 1) laid[row] = Math.max(laid[row], laidOutHeight(source));
   }

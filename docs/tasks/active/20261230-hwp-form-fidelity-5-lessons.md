@@ -15,3 +15,10 @@
 - **A new test that passes at once proves nothing yet.** The one for a boxed number
   in PDF export passed with the fix taken out, because its run had no width to
   fill. Take the fix out once for every test that was never red.
+
+## Self-review
+
+- Round 1: one blocking finding, that one unknown cell takes its whole row out of
+  the merged-cell heights. That is intended (disputed, comment made plain, test
+  added). Fixed from its minor ones: `oneLine` survived a paste onto a slide, and
+  four branches had no test.

@@ -346,6 +346,18 @@ describe('paintLine charScale', () => {
     expect(turned).toContain('<rect x="135.76"');
   });
 
+  it('keeps a fixed-width space at the end of a line, unlike others', () => {
+    expect(paint([run('a \u2007', 0, 0)], 'right')).toContain('a \u2007<');
+    expect(paint([run('a  ', 0, 0)], 'right')).toContain('a<');
+  });
+
+  it('does not join a run in a face of its own to the one before it', () => {
+    const base = run('\u318D', 50, 0);
+    const style = { ...base.inline.style, eaFontFamily: 'Noto Serif KR' };
+    const dot = { ...base, inline: { ...base.inline, style } };
+    expect(paint([run('a', 0, 0), dot])).toMatch(/font-family="[^"]*Noto Serif KR[^"]*"[^>]*>[^<]*\u318D</);
+  });
+
   it('keeps the square of a boxed number with its digits, and square', () => {
     const style = { ...run('3\u20DE', 0, 0).inline.style };
     const of = (extra: object, width = 16, bidi = false) => {

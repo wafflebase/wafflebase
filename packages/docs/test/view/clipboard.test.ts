@@ -5,7 +5,7 @@ import type { TableCell } from '../../src/model/types.js';
 import { createTableBlock, DEFAULT_BLOCK_STYLE, DEFAULT_CELL_STYLE, type Block } from '../../src/model/types.js';
 import { MAX_CELL_PADDING, MAX_FONT_SIZE, MAX_IMAGE_SIZE, MAX_LINE_HEIGHT, MAX_LINE_HEIGHT_PT } from '../../src/model/numeric-attrs.js';
 import { MAX_ROW_HEIGHT } from '../../src/model/row-height.js';
-import { dropPresentationFields, serializeClipboard, deserializeClipboard, cloneTableCells, serializeBlocks, deserializeBlocks, parseHtmlToInlines, parseHtmlToBlocks, parseHtmlTableToTableCells, parseMarkdownTableToTableCells, parseMarkdownWithTables } from '../../src/view/clipboard.js';
+import { dropCellFields, dropPresentationFields, serializeClipboard, deserializeClipboard, cloneTableCells, serializeBlocks, deserializeBlocks, parseHtmlToInlines, parseHtmlToBlocks, parseHtmlTableToTableCells, parseMarkdownTableToTableCells, parseMarkdownWithTables } from '../../src/view/clipboard.js';
 
 describe('clipboard JSON serialization', () => {
   it('should round-trip blocks with formatting', () => {
@@ -1008,7 +1008,7 @@ it('keeps tight lines between slides and drops them from a document', () => {
 it('keeps text on one line in pasted cells, not in paragraphs taken out of one', () => {
   const block = { id: 'b', type: 'paragraph', style: { oneLine: true }, inlines: [] };
   const data = deserializeClipboard(JSON.stringify({ version: 1, blocks: [block], tableCells: [[{ blocks: [block], style: {} }]] }));
-  dropPresentationFields(data);
+  dropCellFields(data);
   expect(data.blocks[0].style).not.toHaveProperty('oneLine');
   expect(data.tableCells![0][0].blocks[0].style.oneLine).toBe(true);
 });

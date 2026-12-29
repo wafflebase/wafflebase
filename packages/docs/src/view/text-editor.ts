@@ -3,7 +3,7 @@ import { generateBlockId, getBlockText, getBlockTextLength, CLEAR_INLINE_STYLE, 
 import { Doc, type EditContext } from '../model/document.js';
 import { setBlocksType, toggleBlocksList, allBlocksAtHeadingLevel } from '../model/block-commands.js';
 import { cloneBlockWithFreshIds, mergeDropsHeadingMemory } from '../store/block-helpers.js';
-import { serializeClipboard, deserializeClipboard, dropPresentationFields, capTableNesting, capTableCellsNesting, cloneTableCells, parseHtmlToBlocks, parseHtmlTableToTableCells, parseMarkdownTableToTableCells, parseMarkdownWithTables, WAFFLEDOCS_MIME } from './clipboard.js';
+import { serializeClipboard, deserializeClipboard, dropCellFields, dropPresentationFields, capTableNesting, capTableCellsNesting, cloneTableCells, parseHtmlToBlocks, parseHtmlTableToTableCells, parseMarkdownTableToTableCells, parseMarkdownWithTables, WAFFLEDOCS_MIME } from './clipboard.js';
 import { Cursor } from './cursor.js';
 import {
   Selection,
@@ -1862,6 +1862,7 @@ export class TextEditor {
         // Paste-as-plain (Mod+Shift+V) skips it like the HTML format.
         if (json && !this.shiftHeld) {
           const data = deserializeClipboard(json);
+          dropCellFields(data);
           if (!this.presentation) dropPresentationFields(data);
           // `dropStaleStyleOff` on both: `cloneTableCells` carries each
           // block's `type`/`headingLevel`, so a same-document paste keeps its

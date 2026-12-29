@@ -556,6 +556,10 @@ describe('row heights only merged cells know', () => {
     expect(await heights([laid(0, 0, 750, undefined), laid(0, 1, 3000, 600, 2), second])).toEqual([10, 8]);
     expect(await heights([laid(0, 0, 750, 300), laid(0, 1, 3000, undefined, 2), second])).toEqual([10, 8]);
     expect(await heights([laid(0, 0, 750, 300), laid(0, 1, 3000, 3000, 2), second])).toEqual([10, 8]);
+    // A known cell beside the one that is not does not tell the row's height.
+    expect(await heights([
+      laid(0, 0, 750, undefined), laid(0, 1, 750, 300), laid(0, 2, 3000, 600, 2), second, laid(1, 1, 600, 300),
+    ])).toEqual([10, 8]);
     // Two paragraphs, the second back at the top: a page ended between them.
     const cut = { ...laid(0, 0, 750, 300), paragraphs: [900, 300].map((laidOutBottom) => ({ ...para([]), laidOutBottom })) };
     expect(await heights([cut, laid(0, 1, 3000, 600, 2), second])).toEqual([10, 8]);

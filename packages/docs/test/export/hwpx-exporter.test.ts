@@ -202,6 +202,8 @@ describe('HWPX package', () => {
     expect(all(section, 'hp:fwSpace')).toHaveLength(1);
     // Hangul has its own characters for 0 to 20.
     expect(section.documentElement.textContent).toContain('\u{F02B3} \u{F02C4} 21\u20DE');
+    // The end of a longer number is none of them.
+    expect((await open([para('123\u20DE')])).section.documentElement.textContent).toContain('123\u20DE');
     const { document } = await reimport(blocks);
     expect(document.blocks.map((b) => b.style.breakLatin)).toEqual([true, undefined]);
     expect(text(document.blocks[0])).toBe(boxed);

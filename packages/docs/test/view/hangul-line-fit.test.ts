@@ -206,6 +206,17 @@ describe('BlockStyle.hangulWidths', () => {
     expect(malgun[0].runs.some((r) => r.inline.style.eaFontFamily)).toBe(false);
   });
 
+  it('gives a squared unit 1 em, in another face where the painted one has it narrower', () => {
+    const style = { hangulWidths: true };
+    const [line] = lay('10㎡', 1000, style, {}, narrow);
+    expect(line.width).toBeCloseTo(5 + 5 + 10);
+    expect(line.runs.at(-1)!.inline.style.eaFontFamily).toBeDefined();
+    const wide: TextMeasurer = { measureWidth: (text, font) => face().measureWidth(text.replace('㎡', '가'), font) };
+    const kept = lay('10㎡', 1000, style, {}, wide)[0];
+    expect(kept.width).toBeCloseTo(20);
+    expect(kept.runs.some((r) => r.inline.style.eaFontFamily)).toBe(false);
+  });
+
   it('gives the small square bullet 1 em', () => {
     expect(width('▪ 가', {})).toBeCloseTo(5 + 2.5 + 9);
     expect(width('▪ 가', { hangulWidths: true })).toBeCloseTo(10 + 2.5 + 10);
