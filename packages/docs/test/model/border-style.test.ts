@@ -8,7 +8,7 @@ import {
   borderStrokeOffsets,
   type BorderStyle,
 } from '../../src/model/types.js';
-import { parseBorderStyle } from '../../src/model/crdt-tree.js';
+import { parseBorderStyle, treeNodeToBlock } from '../../src/model/crdt-tree.js';
 import { deserializeBlocks } from '../../src/view/clipboard.js';
 import { drawBorder } from '../../src/view/table-renderer.js';
 import { drawEdge } from '../../src/export/pdf-table-painter.js';
@@ -26,6 +26,19 @@ describe('border wire format', () => {
       style,
       color: 'rgb(1, 2, 3)',
     });
+  });
+
+  it('reads the diagonals of a stored cell', () => {
+    const read = (attributes: Record<string, string>) => treeNodeToBlock({
+      type: 'block',
+      attributes: { id: 't', type: 'table', cols: '1' },
+      children: [{ type: 'row', children: [{ type: 'cell', attributes, children: [] }] }],
+    }).tableData!.rows[0].cells[0].style;
+    expect(read({ borderDiagonalDown: '2,dashed,#808080', borderDiagonalUp: '1,none,#000000' })).toMatchObject({
+      borderDiagonalDown: { width: 2, style: 'dashed', color: '#808080' },
+      borderDiagonalUp: { width: 1, style: 'none', color: '#000000' },
+    });
+    expect(read({})).not.toHaveProperty('borderDiagonalDown');
   });
 
   it('degrades an unknown kind to solid so the edge still renders', () => {

@@ -5,6 +5,7 @@ import { paintTableRows } from '../../src/export/pdf-table-painter.js';
 import {
   createTableBlock, DEFAULT_BLOCK_STYLE, type BorderStyle, type CellStyle, type TableData,
 } from '../../src/model/types.js';
+import { cellDiagonals } from '../../src/view/table-geometry.js';
 import { computeLayout } from '../../src/view/layout.js';
 import { renderTableContent } from '../../src/view/table-renderer.js';
 import { stubMeasurer } from './_stub-measurer.js';
@@ -63,6 +64,12 @@ function inPdf({ data, table }: ReturnType<typeof lay>, { rows = [0, 2], extent 
   }, () => {});
   return segments;
 }
+
+it('has no diagonals for a cell without height', () => {
+  const crossed = { borderDiagonalDown: LINE, borderDiagonalUp: LINE };
+  expect(cellDiagonals(crossed, 0, 0, 100, 40)).toHaveLength(2);
+  for (const height of [0, -1, NaN]) expect(cellDiagonals(crossed, 0, 0, 100, height)).toEqual([]);
+});
 
 describe.each([['canvas', onCanvas], ['PDF', inPdf]] as const)('cell diagonals (%s)', (_name, paint) => {
   it('draws each from corner to corner', () => {

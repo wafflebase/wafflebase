@@ -26,7 +26,7 @@ tests use the synthetic builders.
 - [x] C. Tables: nested table width, column widths
 - [x] D. Diagonal borders and the seal character
 - [x] E. Integrate, measure the ten forms again, handle what is left of 5
-- [ ] F. Design doc, self-review, PR
+- [x] F. Design doc, self-review, PR (#1399)
 
 ## Baseline (main at a2b36391b)
 

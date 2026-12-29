@@ -6,12 +6,13 @@ Completed task records, grouped by year/month.
 - Move completed tasks from root/active into archive: `pnpm tasks:archive`
 - Back to tasks index: [../README.md](../README.md)
 
-Total archived tasks: 829
+Total archived tasks: 830
 
-## 2026/12 (118 tasks)
+## 2026/12 (119 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
+| hwp form fidelity (2026-12-29) | [20261229-hwp-form-fidelity-todo.md](./2026/12/20261229-hwp-form-fidelity-todo.md) | [20261229-hwp-form-fidelity-lessons.md](./2026/12/20261229-hwp-form-fidelity-lessons.md) |
 | adoption gaps (2026-12-28) | [20261228-adoption-gaps-todo.md](./2026/12/20261228-adoption-gaps-todo.md) | [20261228-adoption-gaps-lessons.md](./2026/12/20261228-adoption-gaps-lessons.md) |
 | docx export fidelity (2026-12-28) | [20261228-docx-export-fidelity-todo.md](./2026/12/20261228-docx-export-fidelity-todo.md) | [20261228-docx-export-fidelity-lessons.md](./2026/12/20261228-docx-export-fidelity-lessons.md) |
 | folder move workspace (2026-12-28) | [20261228-folder-move-workspace-todo.md](./2026/12/20261228-folder-move-workspace-todo.md) | [20261228-folder-move-workspace-lessons.md](./2026/12/20261228-folder-move-workspace-lessons.md) |
