@@ -74,7 +74,8 @@ function hasHalfEmSpaces(
   if (!style.wordSpacing && !hangulWidths) return false;
   const own = webSpaceEm(faceOf(style), style.bold === true, hangulWidths);
   const added = ((style.wordSpacing || 0) + (style.letterSpacing || 0)) / size;
-  const space = (own * ratio + added) / (ratio + spacing);
+  // At 장평 50 % and 자간 -50 % nothing has a width.
+  const space = (own * ratio + added) / Math.max(0.01, ratio + spacing);
   return Math.abs(space - HALF_EM_SPACE) < Math.abs(space - own);
 }
 

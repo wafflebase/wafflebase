@@ -204,9 +204,11 @@ export function withHangulWidth(
   }
 
   let lack = 0;
+  let letters = 0;
   if (Math.abs(1 - advance('가', style)) < MAX_LACK) {
     const spacing = (style.letterSpacing ?? 0) / em;
     for (const char of text) {
+      if (!SPACES.includes(char)) letters += 1;
       const isSyllable = char >= '\uAC00' && char <= '\uD7A3';
       const target = isSyllable || (face && WIDE.test(char)) ? 1
         : char === FIXED_SPACE ? FIXED_SPACE_EM : namedEm(char, fontFamily, style.bold === true);
@@ -217,7 +219,7 @@ export function withHangulWidth(
     }
   }
   const spaces = count(text, SPACE);
-  const letter = (lack * em) / Math.max(1, text.length - spaces);
+  const letter = (lack * em) / Math.max(1, letters);
   // An unknown face keeps its own space unless the import gave it another.
   const solved = !!style.wordSpacing || knowsSpace(fontFamily);
   const space = solved && spaces > 0

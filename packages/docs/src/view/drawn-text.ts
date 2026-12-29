@@ -14,9 +14,11 @@ export type VerticalGlyphs = 'mixed' | 'upright';
  * `eaFontFamily` of the middle dot (`ㆍ`, U+318D) of a Hangul import. Web faces
  * draw it as a speck or a slanted drop; `・` of Noto Serif KR has the size and
  * place of the dot in Hangul's faces, so that is drawn instead. A chain, so
- * that no font a document can name is mistaken for it.
+ * that no font a document can name is mistaken for it; the piece names the
+ * family alone, by which hosts without CSS look a face up.
  */
 export const HANGUL_DOT_FACE = "'Noto Serif KR', serif";
+const HANGUL_DOT_FAMILY = 'Noto Serif KR';
 
 /** Small capitals are drawn at this share of the font size, as in Office. */
 export const SMALL_CAPS_SCALE = 0.8;
@@ -123,7 +125,8 @@ export function drawnPieces(
     const scale = caps === 'small' && !dot && drawn !== cluster ? SMALL_CAPS_SCALE : 1;
     const upright =
       vertical === 'upright' ? /\S/.test(cluster) : vertical === 'mixed' && isUprightInVertical(cluster);
-    const family = scripts ? scriptFace(cluster, style) : undefined;
+    const face = scripts ? scriptFace(cluster, style) : undefined;
+    const family = face === HANGUL_DOT_FACE ? HANGUL_DOT_FAMILY : face;
     const last = pieces[pieces.length - 1];
     if (last && !upright && !last.upright && !last.boxed && last.scale === scale && last.family === family) {
       last.text += drawn;

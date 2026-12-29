@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import type { HwpControl, HwpInline, HwpObjectPosition, HwpParaShape, HwpTable, HwpParagraph } from '../../../src/import/hwp/ir.js';
+import { defaultCharShape } from '../../../src/import/hwp/ir.js';
+import type { HwpControl, HwpDocument, HwpInline, HwpObjectPosition, HwpParaShape, HwpTable, HwpParagraph } from '../../../src/import/hwp/ir.js';
 import { deriveColumnWidths, mapBorder, mapBorderKind } from '../../../src/import/hwp/map-table.js';
 import { MAX_TABLE_NESTING_DEPTH } from '../../../src/model/table-nesting.js';
 import type { Block } from '../../../src/model/types.js';
@@ -315,8 +316,8 @@ describe('table width and place', () => {
   });
 
   it('is pushed by the spaces before it on its line', async () => {
-    const left = async (inlines: HwpInline[], align: HwpParaShape['align'] = 'left') => {
-      const { doc } = await run(makeDoc({ paraShapes: [paraShape({ align })], sections: [section([para(inlines)])] }));
+    const left = async (inlines: HwpInline[], align: HwpParaShape['align'] = 'left', rest: Partial<HwpDocument> = {}) => {
+      const { doc } = await run(makeDoc({ ...rest, paraShapes: [paraShape({ align })], sections: [section([para(inlines)])] }));
       return Math.round(doc.blocks.find((b) => b.type === 'table')!.style.marginLeft);
     };
     // Ten spaces of a 10 pt face are 66.7 px.
@@ -324,6 +325,10 @@ describe('table width and place', () => {
     expect(await left([control(small())])).toBe(0);
     expect(await left([spaces, control(small())])).toBe(67);
     expect(await left([control(small()), spaces])).toBe(0);
+    // 글꼴에 어울리는 빈칸 takes the font's own: 0.333 em in 바탕.
+    const batang = Array.from({ length: 7 }, () => [{ name: '바탕' }]) as HwpDocument['fontFaces'];
+    const charShapes = [{ ...defaultCharShape(), useFontSpace: true }];
+    expect(await left([spaces, control(small())], 'left', { charShapes, fontFaces: batang })).toBe(44);
     // Fixed-width ones are half as wide, and leave no line of their own either.
     const fixed = text('\u2007'.repeat(10));
     expect(await left([fixed, control(small())])).toBe(33);
@@ -444,6 +449,10 @@ describe('room above and below a table', () => {
     const inner = (await mapOne(followed, shapes)).block.tableData!.rows[0].cells[0].blocks;
     expect(inner.map((b) => b.type)).toEqual(['table', 'paragraph']);
     expect(room(inner[0])).toEqual([2, 12, true, true]);
+    // So does an equation, which becomes text.
+    const equation: HwpControl = { kind: 'equation', script: 'x', placement: 'inline' } as HwpControl;
+    const math = table([{ ...cell(0, 0, ''), paragraphs: [para([control(boxed()), control(equation)])] }]);
+    expect(room((await mapOne(math, shapes)).block.tableData!.rows[0].cells[0].blocks[0])).toEqual([3, 15, true, true]);
   });
 
   it('is nothing without outer margins, or with a gap below zero', async () => {

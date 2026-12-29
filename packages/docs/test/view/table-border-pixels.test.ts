@@ -138,7 +138,7 @@ describe('the clip around a Hangul table on the device pixels', () => {
     expect([x, width]).toEqual([5, 50]);
   });
 
-  /** Clips set while the second 20 px of a 60 px row are painted, `y` and height. */
+  /** Clips in force while the second 20 px of a 60 px row are painted, `y` and height. */
   const clips = (cellLayout: 'hwp' | 'word') => {
     const table = createTableBlock(1, 1);
     const data = table.tableData!;
@@ -147,10 +147,20 @@ describe('the clip around a Hangul table on the device pixels', () => {
     table.style = { ...DEFAULT_BLOCK_STYLE };
     const { layout } = computeLayout([table], stubMeasurer(7), 100);
     const out: number[][] = [];
+    const saved: (number[] | undefined)[] = [];
+    let path: number[] = [];
+    let clip: number[] | undefined;
     const known: Record<string, unknown> = {
       measureText: () => ({ width: 10 }),
       getTransform: () => at(1, 0, 0.3),
-      rect: (_x: number, y: number, _w: number, h: number) => out.push([y, h].map((v) => Math.round(v * 1000) / 1000)),
+      save: () => saved.push(clip),
+      restore: () => { clip = saved.pop(); },
+      rect: (_x: number, y: number, _w: number, h: number) => { path = [y, y + h]; },
+      // A clip only ever cuts more off the one before it.
+      clip: () => {
+        clip = clip ? [Math.max(clip[0], path[0]), Math.min(clip[1], path[1])] : path;
+        out.push([clip[0], clip[1] - clip[0]].map((v) => Math.round(v * 1000) / 1000));
+      },
     };
     const ctx = new Proxy(known, { get: (target, key: string) => (key in target ? target[key] : () => {}) });
     renderTableContent(

@@ -66,7 +66,8 @@ function readLines(data: Uint8Array): Array<[number, number]> {
     out.push([r.i32(), r.i32()]);
     r.skip(24);
   }
-  return out;
+  // A cut record does not say where the paragraph ends.
+  return r.remaining > 0 ? [] : out;
 }
 
 function parseParagraph(

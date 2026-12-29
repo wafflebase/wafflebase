@@ -168,6 +168,14 @@ describe('where Hangul laid a paragraph out', () => {
     expect(lined([90000, 1000], [0, 1000])).toBeUndefined();
     expect(lined([0, 0])).toBeUndefined();
   });
+
+  it('is not known when the record is cut within a line', () => {
+    const w = new W();
+    for (const top of [0, 1000]) w.u32(0).i32(top).i32(600).zeros(24);
+    const p = para(['x']);
+    p.children!.push(rec(TAG.PARA_LINE_SEG, w.done().slice(0, 50)));
+    expect(decode([p]).section.paragraphs[0].laidOutBottom).toBeUndefined();
+  });
 });
 
 describe('hyperlinkHref', () => {

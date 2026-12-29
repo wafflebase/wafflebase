@@ -783,9 +783,9 @@ class HwpMapper {
       if (inline.kind === 'control' && inline.control === table) return px;
       if (inline.kind !== 'text' || inline.text.trim() !== '') px = 0;
       else {
-        // A fixed-width space (U+2007) is half as wide as another.
-        const spaces = inline.text.length - (inline.text.split('\u2007').length - 1) / 2;
-        px += spaces * hangulSpacePt(this.charShape(inline.charShapeId)) * (96 / 72);
+        const fixed = inline.text.split('\u2007').length - 1;
+        const pt = hangulSpacePt(this.ir, this.charShape(inline.charShapeId));
+        px += ((inline.text.length - fixed) * pt.space + fixed * pt.fixed) * (96 / 72);
       }
     }
     return 0;
@@ -996,10 +996,12 @@ function hangsBelowFirstLine(table: HwpTable, font: ParagraphFont): boolean {
   return pos?.vertRelTo === 'para' && pos.vertAlign === 'top' && pos.vertOffset >= font.sizePt * 100;
 }
 
-/** Whether `p` has text after `control`, which then gets a block below it. */
+/** Whether `p` has text, or what becomes some, after `control`: it gets a block below it. */
 function textFollows({ inlines }: HwpParagraph, control: HwpControl): boolean {
   const at = inlines.findIndex((i) => i.kind === 'control' && i.control === control);
-  return inlines.slice(at + 1).some((i) => i.kind === 'text' && i.text.trim() !== '');
+  return inlines.slice(at + 1).some((i) => (i.kind === 'text' ? i.text.trim() !== ''
+    : i.kind === 'control' && ((i.control.kind === 'equation' && i.control.script.trim() !== '')
+      || (i.control.kind === 'picture' && i.control.placement !== 'floating'))));
 }
 
 /**

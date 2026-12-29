@@ -182,6 +182,19 @@ describe('BlockStyle.oneLine', () => {
     expect(lay('가나', 51, { oneLine: true })[0].runs[0].inline.style.letterSpacing).toBeUndefined();
   });
 
+  it('starts at the edge whatever its alignment, as it fills the line', () => {
+    for (const alignment of ['center', 'right'] as const) {
+      const { layout } = computeLayout([block(['가나다라 마바'], { oneLine: true, hangulWidths: true, alignment })], face(), 51);
+      expect(layout.blocks[0].lines[0].runs[0].x).toBeCloseTo(0);
+    }
+  });
+
+  it('takes a boxed number as one character', () => {
+    // 5 + 10 + 5 px in 14: 3 px from each of two gaps.
+    const [line] = lay('a12\u20DEb', 14, { oneLine: true });
+    expect(line.runs[0].charOffsets.map((x) => Math.round(x * 100) / 100)).toEqual([2, 9, 9, 9, 14]);
+  });
+
   it('keeps line breaks, and wraps text more than twice as long', () => {
     expect(wrap('가나다\n라', 25, { oneLine: true })).toEqual(['가나다\n', '라']);
     expect(wrap('가나다라마', 24, { oneLine: true })).toEqual(wrap('가나다라마', 24, {}));
@@ -343,6 +356,24 @@ describe('BlockStyle.hangulWidths', () => {
     expect(at({ alignment: 'center', hangulWidths: true })).toBeCloseTo(38);
     expect(at({ alignment: 'right', hangulWidths: true })).toBeCloseTo(76);
     expect(at({ alignment: 'right' })).toBeCloseTo(72);
+  });
+
+  it('names the face of the middle dot as hosts without CSS look it up', () => {
+    const families = new Set<string>();
+    const measurer: TextMeasurer = {
+      measureWidth: (text, font) => {
+        if (text.includes('\u30FB')) families.add(font.family);
+        return face().measureWidth(text, font);
+      },
+    };
+    lay('가ㆍ나', 1000, { hangulWidths: true }, {}, measurer);
+    expect([...families]).toEqual(['Noto Serif KR']);
+  });
+
+  it('gives a character of two UTF-16 units all the width it lacks', () => {
+    // The syllable lacks 1 px, and two characters share it.
+    const [line] = lay('가\u{1F600}', 1000, { hangulWidths: true }, {}, face(0.9));
+    expect(line.runs[0].inline.style.letterSpacing).toBeCloseTo(0.375);
   });
 
   it('gives the middle dot 1 em and a face of its own', () => {

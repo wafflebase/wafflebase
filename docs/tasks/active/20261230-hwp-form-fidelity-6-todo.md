@@ -16,6 +16,23 @@ Builds on `20261230-hwp-form-fidelity-5`.
 - [x] Lines as high as their font (글꼴에 어울리는 줄 높이) were 1 em (124)
 - [x] Circled numbers from 51 (123), and those stored as U+A289 on (120)
 
+## From the reviews of rounds 11 and 12
+
+- [x] The middle dot was measured by a CSS chain, which the CLI's PDF export does
+      not find: half as wide there as on the canvas
+- [x] An equation after a table in a cell cost the table its line gap
+- [x] Spaces before a table were half an em also with 글꼴에 어울리는 빈칸
+- [x] A line record cut within a line gave the paragraph a wrong end
+- [x] Spread or narrowed text split the digits of a boxed number
+- [x] A line narrowed to its cell started outside it when centred or right-aligned
+- [x] MCP preview: a boxed number's square had no shadow or glow, and its digits
+      were lowered by 장평 instead of only narrowed
+- [x] Two tests that could not fail: the clip of a split row, a click below a table
+
+Not changed: aligning by all letter spacing, with what makes a web face's syllable
+1 em wide. Hangul centres 1 em cells with the glyph in the middle; that keeps ours
+there, and leaving it out would put it half the lack to the left.
+
 ## Measured
 
 | Forms 120-129 | before | after |

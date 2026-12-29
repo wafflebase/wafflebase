@@ -170,9 +170,7 @@ function hangulAdvanceSpacing(
   const spacing = cs.spacings[HANGUL] ?? 0;
   const tracking = (Number.isFinite(spacing) ? spacing : 0) / 100;
   const spaceEm = webSpaceEm(family, bold);
-  const targetEm = cs.useFontSpace
-    ? SOURCE_SPACE_EM.get(ir.fontFaces[LATIN]?.[cs.fontIds[LATIN]]?.name?.trim() ?? '') ?? spaceEm
-    : HALF_EM_SPACE;
+  const targetEm = targetSpaceEm(ir, cs, spaceEm);
   // 장평 scales every glyph, spaces included, but not the 자간 between them.
   const ratio = normalizeCharScale((cs.ratios[HANGUL] ?? 100) / 100) ?? 1;
   const syllable = syllableEm(ir.fontFaces[HANGUL]?.[cs.fontIds[HANGUL]]?.name?.trim() ?? '', cs.bold);
@@ -185,10 +183,18 @@ function hangulAdvanceSpacing(
   return out;
 }
 
-/** How wide Hangul sets a space of `cs`, in points. */
-export function hangulSpacePt(cs: HwpCharShape): number {
+/** Hangul's space in em, given that of the web face. */
+function targetSpaceEm(ir: HwpDocument, cs: HwpCharShape, webEm: number): number {
+  if (!cs.useFontSpace) return HALF_EM_SPACE;
+  return SOURCE_SPACE_EM.get(ir.fontFaces[LATIN]?.[cs.fontIds[LATIN]]?.name?.trim() ?? '') ?? webEm;
+}
+
+/** How wide Hangul sets a space of `cs` and a fixed-width one (고정폭 빈칸), in points. */
+export function hangulSpacePt(ir: HwpDocument, cs: HwpCharShape): { space: number; fixed: number } {
   const percent = (cs.ratios[HANGUL] ?? 100) + (cs.spacings[HANGUL] ?? 0);
-  return (HALF_EM_SPACE * charShapeFontSizePt(cs) * (Number.isFinite(percent) ? percent : 100)) / 100;
+  const em = (charShapeFontSizePt(cs) * (Number.isFinite(percent) ? percent : 100)) / 100;
+  const { style } = mapCharShape(ir, cs);
+  return { space: targetSpaceEm(ir, cs, webSpaceEm(style.fontFamily, !!style.bold)) * em, fixed: (HALF_EM_SPACE / 2) * em };
 }
 
 function mapAlign(align: HwpParaShape['align']): BlockStyle['alignment'] {
@@ -250,11 +256,11 @@ function fontSizePt(font: ParagraphFont): number {
  * How high a font is, in em, for paragraphs with 글꼴에 어울리는 줄 높이; others
  * and the other faces of Korean forms are 1 em (the `LineSeg` records of Hangul).
  */
-const FONT_HEIGHT_EM: Record<string, number> = { '맑은 고딕': 1.332, 'Malgun Gothic': 1.332 };
+const FONT_HEIGHT_EM = new Map([['맑은 고딕', 1.332], ['Malgun Gothic', 1.332]]);
 
 /** Hangul's pitch of a line in points, or `undefined` for none it can have. */
 function linePitchPt(ps: HwpParaShape, font: ParagraphFont): number | undefined {
-  const sizePt = fontSizePt(font) * (ps.fontLineHeight ? FONT_HEIGHT_EM[font.family ?? ''] ?? 1 : 1);
+  const sizePt = fontSizePt(font) * (ps.fontLineHeight ? FONT_HEIGHT_EM.get(font.family ?? '') ?? 1 : 1);
   const valuePt = ps.lineSpacing / 100; // HWPUNIT: 100 per point
   let pitchPt: number;
   switch (ps.lineSpacingType) {

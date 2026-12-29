@@ -449,8 +449,13 @@ function boxMarkup(
   const style = run.inline.style ?? {};
   // The square is no text, so the shift of a script is ours to do, for both.
   const y = lineY - scriptShift(style) * ownFontPx(run);
+  const glyphs = ink.glyphs(run);
+  const middleX = x + width / 2;
+  const scale = charScaleOf(run);
+  // The line of a square is filled where the digits are, also in a glow.
+  const cast = glyphs.fill === 'none' ? glyphs.stroke : glyphs.fill;
   const square =
-    ink.face && ink.glyphs(run) !== NO_INK
+    glyphs !== NO_INK
       ? `<${circled ? 'ellipse' : 'rect'} ${attrs({
           ...(circled
             ? {
@@ -466,16 +471,23 @@ function boxMarkup(
                 height: em * box.side,
               }),
           fill: 'none',
-          stroke: inkOf(run, ink.paint),
-          'stroke-width': em * box.line,
+          stroke: ink.face ? inkOf(run, ink.paint) : cast,
+          'stroke-width':
+            em * box.line +
+            (ink.face ? 0 : Number(glyphs['stroke-width'] ?? 0)),
         })}/>`
       : '';
   const middle = {
-    x: x + width / 2,
+    x: middleX,
     y: y - em * box.rise,
+    // Only as wide as the characters around them, not as low.
+    transform:
+      scale === 1
+        ? undefined
+        : `translate(${middleX * (1 - scale)} 0) scale(${scale} 1)`,
     'text-anchor': 'middle',
   };
-  return `${square}<text ${attrs(middle)}>${pieceTspan(run, digits, box.scale, ink, true, 0, undefined, undefined, false)}</text>`;
+  return `${square}<text ${attrs(middle)}>${pieceTspan(run, digits, box.scale, ink, false, 0, undefined, undefined, false)}</text>`;
 }
 
 /** A run on its own, kept to its laid-out box; see {@link TextPaint.place}. */
@@ -672,10 +684,7 @@ function pieceTspan(
     'word-spacing': spacing('wordSpacing') || undefined,
     textLength: width,
     lengthAdjust: width && 'spacingAndGlyphs',
-    // A face of the engine's own may name its fallbacks; the stack has some.
-    'font-family': fontStack(
-      family?.split(',')[0] ?? style.fontFamily ?? paint.defaultFont,
-    ),
+    'font-family': fontStack(family ?? style.fontFamily ?? paint.defaultFont),
     'font-weight': style.bold ? 700 : undefined,
     'font-style': style.italic ? 'italic' : undefined,
     'text-decoration': decoration || undefined,

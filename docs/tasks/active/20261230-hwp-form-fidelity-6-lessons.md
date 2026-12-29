@@ -10,3 +10,6 @@
 
 ## Self-review
 
+Round 1 blocked on the face of the middle dot. A CSS chain in a stored-looking
+style field works on the canvas only; hosts that look a font up by name miss it
+without a word. Round 11's bot comments were fixed in the same pass.
