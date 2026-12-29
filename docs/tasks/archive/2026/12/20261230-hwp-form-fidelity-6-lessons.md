@@ -18,3 +18,5 @@ Round 2 blocked on two. A spread of a whole text into a call (`push(...text)`)
 throws from about 100,000 characters on, and a stored document can have that. And
 a line could start with a fixed-width space; the review argued from our own rule
 for spaces, the forms settled it: of 1,536 line starts Hangul recorded none is one.
+
+Round 3 approved in all six lenses.

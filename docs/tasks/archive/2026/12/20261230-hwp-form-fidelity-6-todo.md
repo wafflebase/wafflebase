@@ -44,6 +44,12 @@ All 129: every page count equal; 791 of 31,824 words (2.5 %) more than 4 px off.
 Lines that end where Hangul's do: 98.5 % on average. Form 123 reads as 48.6 %
 because the PDF has its circled numbers as symbols without text.
 
+Forms 130-139, measured last and used for no fix: 10 of 10 page counts equal, 18 of
+1,708 words off. That leaves out 135, whose official PDF is printed at 83 %.
+
+The series ends here. A next step would be text beside floating tables, or
+documents of other institutions, rather than more forms of law.go.kr.
+
 ## Left
 
 - The last line of a cell and the baseline of 글꼴에 어울리는 줄 높이 (124: 6 px).
@@ -52,4 +58,4 @@ because the PDF has its circled numbers as symbols without text.
 
 ## Ship
 
-- [ ] Self-review, PR
+- [x] Self-review, PR
