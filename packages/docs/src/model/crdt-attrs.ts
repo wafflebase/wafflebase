@@ -24,7 +24,7 @@ import { defaultColorResolver } from './color.js';
 import { normalizeListLevel } from './list-level.js';
 import { isListNumbering, normalizeListStart } from './list-numbering.js';
 import { parseTabStops, readDefaultTab, serializeTabStops } from './tab-stops.js';
-import { normalizeFontSize, normalizeLineHeight, normalizeLineHeightPt } from './numeric-attrs.js';
+import { normalizeFontSize, normalizeLineHeight, normalizeLineHeightPt, normalizeSpaceSqueeze } from './numeric-attrs.js';
 
 /** The alignments a block style may carry. Mirrors `BlockStyle['alignment']`. */
 export const BLOCK_ALIGNMENTS: ReadonlyArray<NonNullable<BlockStyle['alignment']>> =
@@ -58,6 +58,7 @@ export const BLOCK_STYLE_NUMERIC_FIELDS = [
   'defaultTab',
   'pageTop',
   'pageBottom',
+  'spaceSqueeze',
 ] as const;
 
 /** A stored or pasted `TableData.cellLayout`; `undefined` for one not known here. */
@@ -67,7 +68,7 @@ export function parseCellLayout(raw: unknown): CellLayout | undefined {
 
 /** The on/off block-style fields persisted as Tree attributes; absent is off. */
 export const BLOCK_STYLE_FLAGS = [
-  'breakCjk', 'keepWords', 'hangPunct', 'namedFontLines', 'halfEmSpaces', 'shrinkSpaces', 'wordTabs', 'spacingOverflow', 'widowControl', 'keepNext', 'keepLines',
+  'breakCjk', 'keepWords', 'hangPunct', 'namedFontLines', 'halfEmSpaces', 'shrinkSpaces', 'hangulWidths', 'wordTabs', 'spacingOverflow', 'widowControl', 'keepNext', 'keepLines',
 ] as const;
 
 /** The on/off fields of a table row, on its `row` node; absent is off. */
@@ -216,7 +217,7 @@ export function parseBlockStyleAttrs(
     if (banded === undefined) delete partial.lineHeight;
     else partial.lineHeight = banded;
   }
-  for (const [field, read] of [['markFontSize', normalizeFontSize], ['defaultTab', readDefaultTab]] as const) {
+  for (const [field, read] of [['markFontSize', normalizeFontSize], ['defaultTab', readDefaultTab], ['spaceSqueeze', normalizeSpaceSqueeze]] as const) {
     if (partial[field] === undefined) continue;
     const banded = read(partial[field]);
     if (banded === undefined) delete partial[field];

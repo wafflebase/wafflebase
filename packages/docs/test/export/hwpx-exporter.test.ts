@@ -5,7 +5,7 @@ import { setLocale } from '@wafflebase/core/i18n';
 import { HwpxExporter } from '../../src/export/hwpx/index.js';
 import { HwpImporter } from '../../src/import/hwp/index.js';
 import { regionKeyAt } from '../../src/model/page-regions.js';
-import { blockTextIndents } from '../../src/model/list-geometry.js';
+import { blockTextIndents, listMarkerX } from '../../src/model/list-geometry.js';
 import type { Block, BlockStyle, Document, ImageData, Inline, InlineStyle, TableCell } from '../../src/model/types.js';
 
 // jsdom's Blob shim lacks arrayBuffer(); polyfill via FileReader.
@@ -195,6 +195,12 @@ describe('HWPX package', () => {
     expect(document.blocks.map((b) => b.style.breakCjk)).toEqual([true, undefined]);
   });
 
+  it('keeps the minimum space and the right margin', async () => {
+    const { document } = await reimport([para('가', {}, { spaceSqueeze: 25, marginRight: 20 }), para('가')]);
+    expect(document.blocks.map((b) => b.style.spaceSqueeze)).toEqual([25, undefined]);
+    expect(document.blocks.map((b) => b.style.marginRight)).toEqual([20, undefined]);
+  });
+
   it('shares equal shapes', async () => {
     const one = await open([para('a')]);
     const many = await open(Array.from({ length: 20 }, () => para('a')));
@@ -233,7 +239,12 @@ describe('HWPX round trip', () => {
   it('keeps list items where they were', async () => {
     const blocks = [item('a', 'ordered'), item('b', 'unordered', 2)];
     const { document } = await reimport(blocks);
-    expect(document.blocks.map((b) => blockTextIndents(b))).toEqual(blocks.map((b) => blockTextIndents(b)));
+    document.blocks.forEach((b, i) => {
+      expect(listMarkerX(b)).toBeCloseTo(listMarkerX(blocks[i]), 1);
+      // The file only says where the marker is; Hangul puts the text after it.
+      const moved = blockTextIndents(b).marginLeft - blockTextIndents(blocks[i]).marginLeft;
+      expect(Math.abs(moved)).toBeLessThan(2);
+    });
   });
 });
 

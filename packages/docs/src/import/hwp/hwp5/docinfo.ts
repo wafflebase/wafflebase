@@ -264,6 +264,8 @@ export function parseParaShape(data: Uint8Array): HwpParaShape {
   const bf = oneBased(borderFillId);
   if (bf !== undefined) ps.borderFillId = bf;
   if (attr1 & (1 << 7)) ps.breakHangul = true;
+  const condense = (attr1 >>> 9) & 0x7f;
+  if (condense > 0) ps.condense = condense;
   if (attr1 & (1 << 17)) ps.keepWithNext = true;
   if (attr1 & (1 << 19)) ps.pageBreakBefore = true;
   return ps;

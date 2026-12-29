@@ -18,10 +18,13 @@ import { MAX_TABLE_COLUMNS, normalizeCellPadding } from '../../model/numeric-att
 import { normalizeRowHeight } from '../../model/row-height.js';
 import { hwpUnitToPx } from '../units.js';
 import type { HwpImportReport } from './report.js';
-import type { HwpBorder, HwpBorderFill, HwpLineType, HwpParagraph, HwpTable, HwpTableCell } from './ir.js';
+import type { HwpBorder, HwpBorderFill, HwpCellZone, HwpLineType, HwpParagraph, HwpTable, HwpTableCell } from './ir.js';
 
 /** Largest row count materialized for one table (columns use MAX_TABLE_COLUMNS). */
 const MAX_TABLE_ROWS = 10_000;
+
+/** Zones applied to one table: each looks at every cell. */
+const MAX_CELL_ZONES = 200;
 
 function round2(v: number): number {
   return Math.round(v * 100) / 100;
@@ -97,6 +100,46 @@ export function mapBorderFill(bf: HwpBorderFill | undefined): Partial<CellStyle>
   if (bf.diagonal?.backSlash) out.borderDiagonalDown = mapBorder(bf.diagonal.line);
   if (bf.fillColor) out.backgroundColor = bf.fillColor;
   return out;
+}
+
+interface PlacedCell { style: CellStyle; row: number; col: number; endRow: number; endCol: number }
+
+/**
+ * Lay a cell zone over the cells it covers. Its lines go around the zone and
+ * replace theirs, on both sides since either neighbour may be drawn last; a
+ * side without a line changes nothing (rhwp (MIT) `apply_cellzone_border_fill`).
+ */
+function applyZone(zone: HwpCellZone, fill: HwpBorderFill, cells: PlacedCell[]): void {
+  const { startRow, startCol } = zone;
+  // The last address names a cell, which may span more than itself.
+  const last = cells.find((c) => c.row === zone.endRow && c.col === zone.endCol);
+  const endRow = last?.endRow ?? zone.endRow + 1;
+  const endCol = last?.endCol ?? zone.endCol + 1;
+  if (endRow <= startRow || endCol <= startCol) return;
+  const { borderTop, borderBottom, borderLeft, borderRight } = mapBorderFill(fill);
+  const drawn = (b: BorderStyle | undefined) => b !== undefined && b.style !== 'none';
+  for (const { style, ...c } of cells) {
+    const inRows = c.row >= startRow && c.endRow <= endRow;
+    const inCols = c.col >= startCol && c.endCol <= endCol;
+    if (inCols && drawn(borderTop)) {
+      if (c.row === startRow) style.borderTop = borderTop;
+      if (c.endRow === startRow) style.borderBottom = borderTop;
+    }
+    if (inCols && drawn(borderBottom)) {
+      if (c.endRow === endRow) style.borderBottom = borderBottom;
+      if (c.row === endRow) style.borderTop = borderBottom;
+    }
+    if (inRows && drawn(borderLeft)) {
+      if (c.col === startCol) style.borderLeft = borderLeft;
+      if (c.endCol === startCol) style.borderRight = borderLeft;
+    }
+    if (inRows && drawn(borderRight)) {
+      if (c.endCol === endCol) style.borderRight = borderRight;
+      if (c.col === endCol) style.borderLeft = borderRight;
+    }
+    // The zone's fill lies under the cells' own.
+    if (inRows && inCols && fill.fillColor) style.backgroundColor ??= fill.fillColor;
+  }
 }
 
 export interface TableMapContext {
@@ -202,6 +245,7 @@ export function mapTable(table: HwpTable, ctx: TableMapContext, depth: number): 
   );
   const rowHeights: (number | undefined)[] = new Array(rowCount).fill(undefined);
   let hasRowHeight = false;
+  const placed: PlacedCell[] = [];
 
   const tableFill = table.borderFillId !== undefined ? ctx.borderFills[table.borderFillId] : undefined;
   for (const cell of table.cells) {
@@ -232,6 +276,7 @@ export function mapTable(table: HwpTable, ctx: TableMapContext, depth: number): 
       colSpan: colSpan > 1 ? colSpan : undefined,
       rowSpan: rowSpan > 1 ? rowSpan : undefined,
     };
+    placed.push({ style, row: r, col: c, endRow: r + rowSpan, endCol: c + colSpan });
     for (let dr = 0; dr < rowSpan; dr++) {
       for (let dc = 0; dc < colSpan; dc++) {
         if (dr === 0 && dc === 0) continue;
@@ -245,6 +290,11 @@ export function mapTable(table: HwpTable, ctx: TableMapContext, depth: number): 
         hasRowHeight = true;
       }
     }
+  }
+
+  for (const zone of table.zones?.slice(0, MAX_CELL_ZONES) ?? []) {
+    const fill = ctx.borderFills[zone.borderFillId];
+    if (fill) applyZone(zone, fill, placed);
   }
 
   // Holes (a malformed file left a grid position unowned) become plain cells

@@ -343,9 +343,9 @@ export function paginateLayout(
         const splitHeight = availableForRow > 0
           ? findRowSplitHeight(tl, ri, availableForRow, td ?? undefined)
           : 0;
-        // Word splits a row between its lines only, not in the blank rest of
-        // the least height the row asks for.
-        const blankSplit = td?.cellLayout === 'word' && splitHeight === availableForRow;
+        // Word and Hangul split a row between its lines only, not in the blank
+        // rest of the least height the row asks for.
+        const blankSplit = td?.cellLayout !== undefined && splitHeight === availableForRow;
 
         // Can't-split row that fits on an empty page — move it there whole.
         if ((staysWhole(td, ri) || blankSplit) && !isPageTop && rowHeight <= nextHeight) {

@@ -514,6 +514,9 @@ hangs: it counts neither for wrapping nor for centre / right / justify
 alignment. Pieces of a word that stay on one line are rejoined into one run.
 Only slides (`LayoutOptions.breakCjkBySyllable`) and paragraphs with
 `BlockStyle.breakCjk` (imported from Word or Hangul) break between CJK characters.
+Paragraphs from Hangul also have its character widths and squeeze their spaces for
+text that nearly fits (`hangulWidths`, `spaceSqueeze`; see
+[docs-hwp-import.md](docs-hwp-import.md#where-a-line-is-full)).
 
 `LayoutRun.text` is always the stored text. Where another text is drawn
 (`InlineStyle.caps`, upright glyphs in vertical slides text), measuring and

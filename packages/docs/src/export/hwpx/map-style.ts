@@ -2,14 +2,15 @@
 import type { Block, BlockStyle, BorderStyle, CellStyle, InlineStyle } from '../../model/types.js';
 import { DEFAULT_BORDER_STYLE, DEFAULT_INLINE_STYLE, LIST_INDENT_PX } from '../../model/types.js';
 import { automaticColor, defaultColorResolver, resolveStoredColor, toRgbHexColor, type StoredColor } from '../../model/color.js';
-import { normalizeCharScale, normalizeFontSize, normalizeLineHeightPt } from '../../model/numeric-attrs.js';
+import { normalizeCharScale, normalizeFontSize, normalizeLineHeightPt, normalizeSpaceSqueeze } from '../../model/numeric-attrs.js';
 import { authoredMarginLeft, blockTextIndents } from '../../model/list-geometry.js';
 import { normalizeListLevel } from '../../model/list-level.js';
 import { readTabStops, type TabLeader } from '../../model/tab-stops.js';
 import type { BlockSpacing } from '../../model/named-styles.js';
 import { docsSingleLineMetrics } from '../../view/font-metrics.js';
 import { pointsToHwpUnit, pxToHwpUnit } from '../../import/units.js';
-import { HALF_EM_SPACE, webSpaceEm } from '../../import/hwp/map-style.js';
+import { HALF_EM_SPACE } from '../../import/hwp/map-style.js';
+import { webSpaceEm } from '../../view/word-widths.js';
 import { NO_EDGE, TEXT_BORDER_ID, type BorderFill, type CharShape, type Edge, type ParaShape, type TabStopEntry } from './tables.js';
 
 const LINK_COLOR = '#1155CC';
@@ -160,6 +161,7 @@ export function paraShape(
     align: style.alignment === 'justify' && style.justifyKind === 'distribute' ? 'DISTRIBUTE' : ALIGN[style.alignment] ?? 'LEFT',
     heading,
     breakSyllables: style.breakCjk === true,
+    condense: Math.round(normalizeSpaceSqueeze(style.spaceSqueeze) ?? 0),
     widowOrphan: style.widowControl === true,
     keepWithNext: style.keepNext === true,
     keepLines: style.keepLines === true,

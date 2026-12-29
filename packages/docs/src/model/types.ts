@@ -203,6 +203,18 @@ export interface BlockStyle {
    * then breaks a Korean word instead.
    */
   shrinkSpaces?: boolean;
+  /**
+   * How much of its spaces a line gives up, in percent, to hold text that
+   * nearly fits: Hangul's 최소 공백 (the HWP5 field and HWPX `condense`). Only
+   * the HWP import writes it. `0` means none, as absence does.
+   */
+  spaceSqueeze?: number;
+  /**
+   * Korean syllables and brackets are 1 em wide whatever face is painted, as
+   * in the faces of Hangul (`view/word-widths.ts`). Only the HWP import writes
+   * it; its spaces already have Hangul's width.
+   */
+  hangulWidths?: boolean;
   marginTop: number;
   marginBottom: number;
   textIndent: number;

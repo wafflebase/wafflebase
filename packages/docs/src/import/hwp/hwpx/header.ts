@@ -586,6 +586,9 @@ function parseParaShape(
   const plainMargin: MarginConverter = (value, unit) => convert(opts.physicalUnits && unit !== undefined)(value, unit);
   const plainLineScale = opts.physicalUnits ? 1 : 0.5;
 
+  const condense = intAttr(el, 'condense', 0);
+  if (condense > 0) ps.condense = condense;
+
   const visit = (c: Element, branchScale: number | undefined) => {
     switch (localName(c)) {
       case 'align':

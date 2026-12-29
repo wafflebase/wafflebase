@@ -166,7 +166,7 @@ describe('merged cell line placement (cellLayout hwp)', () => {
     },
   );
 
-  it('keeps a top-aligned merged cell on the row-by-row flow', () => {
+  it('runs the lines of a top-aligned merged cell on from its top', () => {
     const b = build('top');
     const tl = b.layout.blocks[0].layoutTable!;
     const cell = b.layout.blocks[0].block.tableData!.rows[0].cells[0];

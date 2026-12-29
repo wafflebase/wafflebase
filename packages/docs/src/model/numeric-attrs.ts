@@ -240,6 +240,15 @@ export function normalizeLineHeightPt(
   return Math.min(MAX_LINE_HEIGHT_PT, raw);
 }
 
+/** Hangul's limit for `BlockStyle.spaceSqueeze`. */
+const MAX_SPACE_SQUEEZE = 75;
+
+/** A `spaceSqueeze` in (0, 75], or `undefined` for none. */
+export function normalizeSpaceSqueeze(raw: number | undefined): number | undefined {
+  if (raw === undefined || !Number.isFinite(raw) || raw <= 0) return undefined;
+  return Math.min(MAX_SPACE_SQUEEZE, raw);
+}
+
 /**
  * One cell `padding` attribute as a number every reader can trust: a finite
  * padding inside `[0, MAX_CELL_PADDING]`, or `undefined` for the default.

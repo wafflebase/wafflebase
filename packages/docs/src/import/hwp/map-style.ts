@@ -9,8 +9,9 @@
  */
 import type { BlockStyle, InlineStyle } from '../../model/types.js';
 import { DEFAULT_BLOCK_STYLE } from '../../model/types.js';
-import { normalizeCharScale, normalizeFontSize, normalizeLineHeight } from '../../model/numeric-attrs.js';
+import { normalizeCharScale, normalizeFontSize, normalizeLineHeight, normalizeSpaceSqueeze } from '../../model/numeric-attrs.js';
 import { docsSingleLineMetrics } from '../../view/font-metrics.js';
+import { webSpaceEm } from '../../view/word-widths.js';
 import { hwpHeightToPt, hwpUnitToPx } from '../units.js';
 import { isHeavyHwpFont, mapHwpFontName } from './fonts.js';
 import type { HwpCharShape, HwpDocument, HwpLineType, HwpParaShape } from './ir.js';
@@ -112,32 +113,8 @@ export function mapCharShape(ir: HwpDocument, cs: HwpCharShape): MappedCharShape
   return { style };
 }
 
-/**
- * Space advance in em of the faces the importer maps Hancom faces to
- * (Chromium canvas with the Google Fonts files; see the design doc's Font
- * substitution section). `[regular, bold]`.
- */
-const WEB_FACE_SPACE_EM: Record<string, [number, number]> = {
-  'Noto Serif KR': [0.256, 0.25],
-  'Gothic A1': [0.244, 0.244],
-  'Noto Sans KR': [0.224, 0.227],
-  'Nanum Gothic': [0.28, 0.28],
-  'Nanum Myeongjo': [0.273, 0.273],
-  'Gowun Dodum': [0.31, 0.31],
-  'Gowun Batang': [0.31, 0.31],
-};
-
-/** Space advance assumed for a face outside the table (web faces: 0.22–0.31). */
-const DEFAULT_SPACE_EM = 0.25;
-
 /** Space advance Hangul uses for every face unless 글꼴에 어울리는 빈칸 is on. */
 export const HALF_EM_SPACE = 0.5;
-
-/** Space advance in em of the face `family` is drawn with. */
-export function webSpaceEm(family: string | undefined, bold: boolean): number {
-  const known = family !== undefined && Object.prototype.hasOwnProperty.call(WEB_FACE_SPACE_EM, family);
-  return known ? WEB_FACE_SPACE_EM[family][bold ? 1 : 0] : DEFAULT_SPACE_EM;
-}
 
 /**
  * Own space, in em, of source faces a `useFontSpace` run names in its Latin
@@ -267,28 +244,21 @@ export function hwpLineHeight(ps: HwpParaShape, font: ParagraphFont): number | u
   return normalizeLineHeight(round2(pitchPt / single));
 }
 
-export interface ParaStyleOptions {
-  /** List items: the renderer already indents by `LIST_INDENT_PX × (level+1)`. */
-  listIndentPx?: number;
-}
-
 /** Map one para shape onto a block style. */
 export function mapParaShape(
   ps: HwpParaShape,
   font: ParagraphFont,
-  options: ParaStyleOptions = {},
 ): BlockStyle {
   const style: BlockStyle = { ...DEFAULT_BLOCK_STYLE };
   style.alignment = mapAlign(ps.align);
   if (ps.breakHangul) style.breakCjk = true;
+  style.hangulWidths = true;
+  const squeeze = normalizeSpaceSqueeze(ps.condense);
+  if (squeeze !== undefined) style.spaceSqueeze = squeeze;
 
   const marginLeft = finitePx(ps.marginLeft);
   const indent = finitePx(ps.indent);
-  if (options.listIndentPx !== undefined) {
-    // The marker owns the hanging part of a numbered/bulleted paragraph.
-    style.marginLeft = Math.max(0, round2(marginLeft - options.listIndentPx));
-    style.textIndent = 0;
-  } else if (indent < 0) {
+  if (indent < 0) {
     // 내어쓰기: HWP keeps the first line at the left margin and pushes the
     // following lines in by |indent|. In CSS terms that is a wider left
     // margin with a negative first-line indent.
@@ -298,6 +268,9 @@ export function mapParaShape(
     style.marginLeft = Math.max(0, round2(marginLeft));
     style.textIndent = round2(indent);
   }
+
+  const marginRight = round2(finitePx(ps.marginRight));
+  if (marginRight > 0) style.marginRight = marginRight;
 
   style.marginTop = Math.max(0, round2(finitePx(ps.spacingBefore)));
   style.authoredMarginTop = true;

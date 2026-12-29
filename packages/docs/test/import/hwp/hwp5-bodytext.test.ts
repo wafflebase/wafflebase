@@ -350,10 +350,14 @@ function cellHeader(o: {
   return listHeader(1, (o.vAlign ?? 0) << 21, extra, o.ownMargin === false ? 0 : 1);
 }
 
-function tableRecord(rows: number, cols: number, borderFill: number, attr = 0): RecSpec {
+function tableRecord(rows: number, cols: number, borderFill: number, attr = 0, zones?: number[][]): RecSpec {
   const w = new W().u32(attr).u16(rows).u16(cols).i16(0).i16(10).i16(20).i16(30).i16(40);
   for (let i = 0; i < rows; i++) w.u16(cols);
   w.u16(borderFill);
+  if (zones) {
+    w.u16(zones.length);
+    for (const zone of zones) for (const v of zone) w.u16(v);
+  }
   return rec(TAG.TABLE, w.done());
 }
 
@@ -373,6 +377,29 @@ describe('parseSection table grid bounds', () => {
     expect(() => decode([para([EXT(11, 'tbl ')], { controls: [tbl] })])).toThrow(
       expect.objectContaining({ code: 'limit' }),
     );
+  });
+});
+
+describe('parseSection cell zones', () => {
+  const zonesOf = (zones?: number[][], record = (r: RecSpec) => r) => {
+    const tbl = ctrl('tbl ', commonAttr({ width: 2000, height: 1000 }).done(), [
+      record(tableRecord(1, 1, 0, 0, zones)), cellHeader({ col: 0, row: 0 }), para(['x']),
+    ]);
+    const { section } = decode([para([EXT(11, 'tbl ')], { controls: [tbl] })]);
+    return (onlyControl(section.paragraphs[0].inlines) as HwpTable).zones;
+  };
+
+  it('reads the range and border fill of each', () => {
+    expect(zonesOf([[1, 2, 3, 4, 5], [0, 0, 1, 1, 0]])).toEqual([
+      { startRow: 1, startCol: 2, endRow: 3, endCol: 4, borderFillId: 4 },
+    ]);
+    expect(zonesOf()).toBeUndefined();
+    expect(zonesOf([])).toBeUndefined();
+  });
+
+  it('stops where the record ends', () => {
+    const cut = zonesOf([[1, 2, 3, 4, 5], [1, 2, 3, 4, 5]], (r) => ({ ...r, data: r.data.slice(0, -4) }));
+    expect(cut).toHaveLength(1);
   });
 });
 

@@ -11,6 +11,8 @@
  * - a known Hancom/Windows Korean face maps to the closest-width face the
  *   editor loads eagerly: Noto Serif KR (명조/바탕 family) or Gothic A1
  *   (돋움/고딕/굴림 family);
+ * - the fixed-pitch 돋움체 and 굴림체 are kept too: their chain has a web face
+ *   with the same half-em digits and marks (`Nanum Gothic Coding`);
  * - an unknown Hangul-named face is classified by its name (명조/바탕/궁서
  *   → serif, anything else → sans).
  *
@@ -49,9 +51,7 @@ const HANGUL_FONT_MAP: Record<string, string> = {
   한컴돋움: KOREAN_SANS_FAMILY,
   '한컴 돋움': KOREAN_SANS_FAMILY,
   돋움: KOREAN_SANS_FAMILY,
-  돋움체: KOREAN_SANS_FAMILY,
   굴림: KOREAN_SANS_FAMILY,
-  굴림체: KOREAN_SANS_FAMILY,
   중고딕: KOREAN_SANS_FAMILY,
   견고딕: KOREAN_SANS_FAMILY,
   HY견고딕: KOREAN_SANS_FAMILY,

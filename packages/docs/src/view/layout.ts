@@ -19,7 +19,7 @@ import {
 import { listMarkerFont } from './list-marker.js';
 import { formatListNumber, isListNumbering, normalizeListStart, toRoman } from '../model/list-numbering.js';
 import { normalizeListLevel } from '../model/list-level.js';
-import { laidOutLineHeight, normalizeFontSize, normalizeLineHeightPt } from '../model/numeric-attrs.js';
+import { laidOutLineHeight, normalizeFontSize, normalizeLineHeightPt, normalizeSpaceSqueeze } from '../model/numeric-attrs.js';
 import { kerningOf } from '../model/run-extras.js';
 import { tabRuler, type TabRuler, type TabStop } from '../model/tab-stops.js';
 import { Theme, lineContentBottom, ptToPx } from './theme.js';
@@ -31,7 +31,7 @@ import { decimalLead, hasRtlText, lineLevels, orderLine } from './bidi-line.js';
 import { centerLines, columnWidth, flowColumns, type FlowedColumns, type TextColumns } from './flow-lines.js';
 import { canBreakBefore, HANGING, type CjkBreaks } from './line-break.js';
 import { measureDrawnText, type VerticalGlyphs } from './drawn-text.js';
-import { withWordWidths } from './word-widths.js';
+import { hangulPieces, withHangulWidth, withWordWidths } from './word-widths.js';
 
 const scriptFaces = ({ eaFontFamily: ea, csFontFamily: cs }: ResolvedFont): string =>
   ea || cs ? `|${ea ?? ''}|${cs ?? ''}` : '';
@@ -334,7 +334,7 @@ export interface LayoutLine {
    */
   spaceBefore?: number;
   spaceAfter?: number;
-  /** Set in a merged cell of a Word table: its lines ignore where its rows end. */
+  /** Set in a merged cell of a Word or Hangul table: its lines ignore where its rows end. */
   acrossRows?: true;
   nestedTable?: LayoutTable;
 }
@@ -500,7 +500,8 @@ function composingStyleFrom(style: InlineStyle): InlineStyle {
  */
 interface MeasuredSegment {
   text: string;
-  style: InlineStyle;
+  /** The inline as this piece of it is painted, see `withHangulWidth`. */
+  inline: Inline;
   width: number;
   inlineIndex: number;
   charStart: number;
@@ -922,6 +923,14 @@ function cjkBreaks({ style }: Block, bySyllable: boolean): CjkBreaks {
 }
 
 /**
+ * Share of a line by which a word may pass it before it is broken inside, in a
+ * paragraph with `hangulWidths`: punctuation of the substitute face can be a
+ * little wider than the author's, and a cell sized to its one word would lose
+ * the last character to a second line.
+ */
+const FACE_SLACK = 0.02;
+
+/**
  * Layout a single block into wrapped lines.
  */
 export function layoutBlock(
@@ -934,15 +943,18 @@ export function layoutBlock(
   breakCjkBySyllable = false,
   vertical?: VerticalGlyphs,
   hyphenDigits = false,
+  /** The fewest characters of a word too long for its line that go on one, fitting or not. */
+  minSlice = 2,
 ): LayoutLine[] {
   // Resolve named-style inline defaults into inlines before measurement
-  const resolved = withWordWidths(
-    resolveBlockInlines(block, docStyles, surface), block.style,
-    (text, { letterSpacing: _l, wordSpacing: _w, charScale: _c, ...style }) => {
-      const font = resolveInlineFont(style);
-      return cachedMeasureText(measurer, text, font) / font.size;
-    },
-  );
+  const advance = (text: string, { letterSpacing: _l, wordSpacing: _w, charScale: _c, ...style }: InlineStyle) => {
+    const font = resolveInlineFont(style);
+    return cachedMeasureText(measurer, text, font) / font.size;
+  };
+  const resolved = withWordWidths(resolveBlockInlines(block, docStyles, surface), block.style, advance);
+  const fit = block.style.hangulWidths
+    ? (inline: Inline, text: string) => withHangulWidth(inline, text, advance)
+    : undefined;
   // Splice in view-local IME composing text for this block, if any, so it
   // reflows like real text without being written to the document model.
   // `composingIndex` is the index of the injected inline within `inlines`;
@@ -959,7 +971,7 @@ export function layoutBlock(
   // Measure all segments (word-level)
   const ruler = tabRuler(block);
   const segments = measureSegments(
-    inlines, measurer, cjkBreaks(block, breakCjkBySyllable), vertical, ruler !== undefined, hyphenDigits,
+    inlines, measurer, cjkBreaks(block, breakCjkBySyllable), vertical, ruler !== undefined, hyphenDigits, fit,
   );
 
   if (segments.length === 0) {
@@ -991,6 +1003,20 @@ export function layoutBlock(
     return over <= gap && over <= spaceWidth * MAX_SPACE_SHRINK;
   };
 
+  // Hangul squeezes the spaces of a line by up to this share for text that
+  // nearly fits. It counts from their width before letter spacing.
+  const squeeze = (normalizeSpaceSqueeze(block.style.spaceSqueeze) ?? 0) / 100;
+  let squeezable = 0;
+  let squeezed = false;
+  /** Whether the line holds text of `visibleWidth` with its spaces squeezed. */
+  const fitsSqueezed = (visibleWidth: number) => {
+    const over = lineWidth + visibleWidth - effectiveWidth;
+    if (over > squeezable) return false;
+    // A line that is full by itself, or squeezed already, takes no new word.
+    const gap = trailingSpaceWidth({ runs: currentRuns });
+    return gap === 0 || lineWidth - gap < effectiveWidth;
+  };
+
   const hangs = breakCjkBySyllable && block.style.hangPunct === true;
   const hangingWidth = ({ text, font }: MeasuredSegment): number => {
     const ink = text.slice(0, trimmedLength(text));
@@ -999,8 +1025,17 @@ export function layoutBlock(
       : 0;
   };
 
+  // Hangul leaves the letter spacing after a line's last character out. That
+  // takes room when the spacing is negative, except where the paragraph ends.
+  const tracking = ({ inlineIndex }: MeasuredSegment, ends: boolean) => {
+    const { letterSpacing = 0, superscript, subscript } = inlines[inlineIndex].style;
+    const width = ptToPx(letterSpacing) * (superscript || subscript ? 0.6 : 1);
+    return ends ? Math.max(0, width) : width;
+  };
+
   const pushLine = () => {
-    let width = joinSplitWords(currentRuns, lineStartX, measurer) ?? lineWidth;
+    let width = joinSplitWords(currentRuns, lineStartX, measurer, fit && ((run) => fit(inlines[run.inlineIndex], run.text))) ?? lineWidth;
+    if (squeezed) width = squeezeRuns(currentRuns, inlines, width, effectiveWidth, lineStartX);
     if (ruler) width = settleTabs(currentRuns, lineStartX, effectiveWidth, ruler);
     lines.push({ runs: currentRuns, y: 0, height: 0, width, ...(shrunk && { shrunk: true as const }) });
   };
@@ -1010,6 +1045,8 @@ export function layoutBlock(
     currentRuns = [];
     spaceWidth = 0;
     shrunk = false;
+    squeezable = 0;
+    squeezed = false;
     lineWidth = 0;
     lineStartX = marginLeft;
     effectiveWidth = textEnd - marginLeft;
@@ -1017,12 +1054,16 @@ export function layoutBlock(
 
   // A floating picture is on the line but leaves it empty.
   const lineHasContent = () => currentRuns.some((run) => !run.floating);
+  const lineHasInk = () => currentRuns.some((run) => !run.floating && trimmedLength(run.text) > 0);
+
+  /** How far the end of a word may pass the line. */
+  const slack = () => (fit ? effectiveWidth * FACE_SLACK : 0);
 
   const pushText = (seg: MeasuredSegment, breakAnywhere: boolean) => {
     const pushSlice = (from: number, to: number, width: number) => {
       const text = seg.text.slice(from, to);
       currentRuns.push({
-        inline: inlines[seg.inlineIndex],
+        inline: seg.inline,
         text,
         x: lineStartX + lineWidth,
         width,
@@ -1047,18 +1088,21 @@ export function layoutBlock(
       to > from ? measureDrawnText(measurer, seg.text.slice(from, to), seg.font) : 0;
     // Trailing whitespace hangs: it neither ends a slice nor starts a line.
     const inkEnd = trimmedLength(seg.text);
+    const room = (to: number) => effectiveWidth + (to === inkEnd ? slack() : 0);
     let charIdx = 0;
     while (charIdx < length) {
       let endIdx = charIdx + 1;
       let inkWidth = charIdx < inkEnd ? measure(charIdx, endIdx) : 0;
       while (endIdx < inkEnd) {
         const nextWidth = measure(charIdx, endIdx + 1);
-        if (lineWidth + nextWidth > effectiveWidth && endIdx > charIdx + 1) break;
+        // Never between the two halves of a surrogate pair.
+        if (lineWidth + nextWidth > room(endIdx + 1) && endIdx >= charIdx + minSlice
+          && !/[\udc00-\udfff]/.test(seg.text[endIdx])) break;
         inkWidth = nextWidth;
         endIdx++;
       }
       // If even a single char exceeds effectiveWidth and line is not empty, flush first
-      if (inkWidth > 0 && lineWidth + inkWidth > effectiveWidth && lineHasContent()) {
+      if (inkWidth > 0 && lineWidth + inkWidth > room(endIdx) && lineHasContent()) {
         flushLine();
         continue; // Re-measure from charIdx on fresh line
       }
@@ -1103,6 +1147,8 @@ export function layoutBlock(
     }
     lastWasSoftBreak = false;
     if (seg.tab) {
+      // What the spaces before a tab give up, the tab takes.
+      squeezable = 0;
       if (ruler!.word) {
         // Where text ends at a stop, the right indent does not hold it, and
         // one past the edge puts it against the edge.
@@ -1190,14 +1236,20 @@ export function layoutBlock(
       unitWidth += segments[end].width;
     }
     const visibleWidth = unitWidth - segments[end].trailingWidth;
-    const heldWidth = visibleWidth - (hangs ? hangingWidth(segments[end]) : 0);
+    const heldWidth = visibleWidth - (hangs ? hangingWidth(segments[end]) : 0)
+      - (fit ? tracking(segments[end], end === segments.length - 1) : 0);
     if (lineWidth + heldWidth > effectiveWidth && lineHasContent()) {
       if (fitsShrunk(heldWidth)) shrunk = true;
+      else if (squeezable > 0 && fitsSqueezed(heldWidth)) squeezed = true;
       else flushLine();
     }
     for (let i = si; i <= end; i++) spaceWidth += segments[i].trailingWidth;
+    // The spaces a line starts with keep their width.
+    if (squeeze > 0 && (visibleWidth > 0 || lineHasInk())) {
+      squeezable += squeeze * untrackedSpaces(segments[end].text, segments[end].trailingWidth, inlines[segments[end].inlineIndex].style);
+    }
     // A unit wider than a whole line falls back to breaking anywhere.
-    const breakAnywhere = heldWidth > effectiveWidth;
+    const breakAnywhere = heldWidth > effectiveWidth + slack();
     for (; si < end; si++) pushText(segments[si], breakAnywhere);
     pushText(segments[end], breakAnywhere);
   }
@@ -1498,6 +1550,7 @@ function measureSegments(
   vertical: VerticalGlyphs | undefined,
   tabs: boolean,
   hyphenDigits: boolean,
+  fit?: (inline: Inline, text: string) => Inline,
 ): MeasuredSegment[] {
   const segments: MeasuredSegment[] = [];
   // Breaks are found in the block's whole text, so a run boundary inside a
@@ -1521,7 +1574,7 @@ function measureSegments(
       const image = inline.style.image;
       segments.push({
         text: inline.text,
-        style: inline.style,
+        inline,
         width: image.width,
         inlineIndex: i,
         charStart: 0,
@@ -1539,6 +1592,7 @@ function measureSegments(
     // word) and around `\n` (each newline becomes its own zero-width word).
     let words = splitWords(text, inlineStart, inlineStart + inline.text.length, breakCjk, hyphenDigits);
     if (tabs) words = words.flatMap((word) => word.split(/(\t)/).filter((part) => part !== ''));
+    if (fit) words = words.flatMap((word) => hangulPieces(word, inline.style));
     let charPos = 0;
 
     for (const word of words) {
@@ -1549,7 +1603,7 @@ function measureSegments(
         // run carrying the `\n` for cursor / offset continuity.
         segments.push({
           text: '\n',
-          style: inline.style,
+          inline,
           width: 0,
           inlineIndex: i,
           charStart: charPos,
@@ -1562,7 +1616,7 @@ function measureSegments(
       } else if (tabs && word === '\t') {
         segments.push({
           text: word,
-          style: inline.style,
+          inline,
           width: 0,
           inlineIndex: i,
           charStart: charPos,
@@ -1573,16 +1627,18 @@ function measureSegments(
           tab: true,
         });
       } else {
-        const width = cachedMeasureText(measurer, word, font);
+        const fitted = fit ? fit(inline, word) : inline;
+        const own = fitted === inline ? font : resolveInlineFont(fitted.style, vertical);
+        const width = cachedMeasureText(measurer, word, own);
         segments.push({
           text: word,
-          style: inline.style,
+          inline: fitted,
           width,
           inlineIndex: i,
           charStart: charPos,
           charEnd: charPos + word.length,
-          font,
-          trailingWidth: width - cachedMeasureText(measurer, word.slice(0, trimmedLength(word)), font),
+          font: own,
+          trailingWidth: width - cachedMeasureText(measurer, word.slice(0, trimmedLength(word)), own),
           breakAfter: canBreakBefore(text, inlineStart + charPos + word.length, breakCjk, hyphenDigits)
             || (tabs && text[inlineStart + charPos + word.length] === '\t'),
         });
@@ -1648,6 +1704,7 @@ function joinSplitWords(
   runs: LayoutRun[],
   startX: number,
   measurer: TextMeasurer,
+  refit?: (run: LayoutRun) => Inline,
 ): number | undefined {
   const isText = (run: LayoutRun) => run.imageHeight === undefined && !run.floating && run.text !== '\n' && !run.tab;
   const joined: LayoutRun[] = [];
@@ -1661,6 +1718,7 @@ function joinSplitWords(
       && isText(prev)
       && isText(run)
       && trimmedLength(prev.text) === prev.text.length
+      && prev.inline.style.eaFontFamily === run.inline.style.eaFontFamily
     ) {
       prev.text += run.text;
       prev.charEnd = run.charEnd;
@@ -1673,6 +1731,7 @@ function joinSplitWords(
   let x = startX;
   for (const run of joined) {
     if (grown.has(run)) {
+      if (refit) run.inline = refit(run);
       const font = resolveInlineFont(run.inline.style, run.vertical);
       run.width = cachedMeasureText(measurer, run.text, font);
       run.charOffsets = computeCharOffsets(measurer, run.text, font);
@@ -1867,6 +1926,52 @@ function squeezeSpaces(line: LayoutLine, over: number): void {
     if (i < lastInk) shift += (over * spaces[i]) / total;
   });
   line.width -= over;
+}
+
+/**
+ * The part of `width` that the spaces at the end of `text` take, without the
+ * letter spacing of `style`, which Hangul squeezes them by. None beside a tab.
+ */
+function untrackedSpaces(text: string, width: number, style: InlineStyle): number {
+  if (text.endsWith('\t') || text[trimmedLength(text)] !== ' ') return 0;
+  const em = (style.fontSize ?? Theme.defaultFontSize) * (style.charScale ?? 1);
+  return width / Math.max(0.5, 1 + (style.letterSpacing ?? 0) / em);
+}
+
+/**
+ * Narrow the spaces of a line of `width` until its text ends at `room`
+ * (`BlockStyle.spaceSqueeze`), each by its own width. The change is word
+ * spacing, so every painter, the caret and the PDF agree on it. Edits `runs`
+ * in place and returns the line's width.
+ */
+function squeezeRuns(
+  runs: LayoutRun[], inlines: readonly Inline[], width: number, room: number, startX: number,
+): number {
+  const hasInk = (run: LayoutRun) => !run.tab && trimmedLength(run.text) > 0;
+  const lastInk = runs.reduce((last, run, i) => (hasInk(run) ? i : last), -1);
+  const first = Math.max(runs.findIndex(hasInk), runs.reduce((last, run, i) => (run.tab ? i + 1 : last), 0));
+  const spaces = runs.map((run, i) => (i >= first && i < lastInk
+    ? untrackedSpaces(run.text, trailingSpaceWidth({ runs: [run] }), inlines[run.inlineIndex].style)
+    : 0));
+  const total = spaces.reduce((sum, space) => sum + space, 0);
+  const over = width - trailingSpaceWidth({ runs }) - room;
+  if (over <= 0 || total <= 0) return width;
+  let x = startX;
+  runs.forEach((run, i) => {
+    run.x = x;
+    if (spaces[i] > 0) {
+      const { style } = run.inline;
+      const ink = trimmedLength(run.text);
+      const each = (over * spaces[i]) / total / (run.text.length - ink);
+      const scale = style.superscript || style.subscript ? 0.6 : 1;
+      // The measurer caches the array and hands it out again.
+      run.charOffsets = run.charOffsets.map((at, c) => at - Math.max(0, c + 1 - ink) * each);
+      run.width -= each * (run.text.length - ink);
+      run.inline = { ...run.inline, style: { ...style, wordSpacing: (style.wordSpacing ?? 0) - each / scale / ptToPx(1) } };
+    }
+    x += run.width;
+  });
+  return x - startX;
 }
 
 /**

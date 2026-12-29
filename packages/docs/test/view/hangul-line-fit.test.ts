@@ -1,0 +1,152 @@
+import { describe, it, expect } from 'vitest';
+import { applyAlignment, layoutBlock } from '../../src/view/layout.js';
+import { advanceWidth, type ResolvedFont, type TextMeasurer } from '../../src/view/measurer.js';
+import { createBlock, type Block, type BlockStyle, type InlineStyle } from '../../src/model/types.js';
+import { parseBlockStyleAttrs, serializeBlockStyleAttrs } from '../../src/model/crdt-attrs.js';
+
+/** Syllables of `syllable` em, brackets 0.5 em (1 em in the Noto faces), the rest as given. */
+const face = (syllable = 1, space = 0.5): TextMeasurer => ({
+  measureWidth: (text: string, font: ResolvedFont) => {
+    let em = 0;
+    for (const c of text) {
+      if (c === ' ') em += space;
+      else if ('「」'.includes(c)) em += font.family.includes('Noto') ? 1 : 0.5;
+      else em += /[가-힣]/.test(c) ? syllable : 0.5;
+    }
+    return advanceWidth(em * font.size, text, font);
+  },
+});
+
+/** 7.5 pt is 10 px, so a syllable is 10 px and a space 5 px. */
+const block = (texts: string[], style: Partial<BlockStyle>, inline: InlineStyle = {}): Block => ({
+  ...createBlock('paragraph'),
+  inlines: texts.map((text) => ({ text, style: { fontSize: 7.5, fontFamily: 'Test Face', ...inline } })),
+  style: { ...createBlock('paragraph').style, ...style },
+});
+const lay = (text: string | string[], room: number, style: Partial<BlockStyle>, inline?: InlineStyle, measurer = face()) =>
+  layoutBlock(block([text].flat(), style, inline), measurer, room);
+const wrap = (...args: Parameters<typeof lay>) => lay(...args).map((l) => l.runs.map((r) => r.text).join(''));
+
+describe('BlockStyle.spaceSqueeze', () => {
+  const text = '가나 다라마';
+
+  it('takes a word that fits once the spaces give up their share', () => {
+    expect(wrap(text, 54, { spaceSqueeze: 25 })).toEqual([text]);
+    // 1.25 px is all the one space has to give.
+    expect(wrap(text, 53, { spaceSqueeze: 25 })).toEqual(['가나 ', '다라마']);
+    expect(wrap(text, 54, {})).toEqual(['가나 ', '다라마']);
+  });
+
+  it('narrows the spaces by no more than it needs, in widths, offsets and spacing alike', () => {
+    const [line] = lay(text, 54, { spaceSqueeze: 25 });
+    expect(line.width).toBeCloseTo(54);
+    const [first, second] = line.runs;
+    expect(first.width).toBeCloseTo(24);
+    expect(first.charOffsets.map((x) => Math.round(x * 100) / 100)).toEqual([10, 20, 24]);
+    expect(second.x).toBeCloseTo(24);
+    // -1 px is -0.75 pt: what the painters add to the space.
+    expect(first.inline.style.wordSpacing).toBeCloseTo(-0.75);
+    expect(second.inline.style.wordSpacing).toBeUndefined();
+  });
+
+  it('measures the same text again from fresh widths', () => {
+    const measurer = face();
+    const once = lay(text, 54, { spaceSqueeze: 25 }, {}, measurer);
+    expect(lay(text, 54, { spaceSqueeze: 25 }, {}, measurer)).toEqual(once);
+    expect(lay(text, 100, {}, {}, measurer)[0].width).toBeCloseTo(55);
+  });
+
+  it('starts no new word on a line that is full by itself', () => {
+    const words = '가 나 다 라 마';
+    // 70 px natural; four spaces give 15 px. The text before the last word is 55 px.
+    expect(wrap(words, 56, { spaceSqueeze: 75 })).toEqual([words]);
+    expect(wrap(words, 55, { spaceSqueeze: 75 })).toEqual(['가 나 다 라 ', '마']);
+  });
+
+  it('leaves the spaces a line starts with alone', () => {
+    // 40 px, of which only the space between the words can give 3.75 px.
+    expect(wrap('   가 나', 36.5, { spaceSqueeze: 75 })).toEqual(['   가 나']);
+    expect(wrap('   가 나', 36, { spaceSqueeze: 75 })).toEqual(['   가 ', '나']);
+  });
+
+  it('leaves a squeezed line as it is when it is justified', () => {
+    const style: Partial<BlockStyle> = { spaceSqueeze: 25, alignment: 'justify' };
+    const lines = lay('가나 다라마 바사', 54, style);
+    applyAlignment(lines[0], 54, 'justify', false);
+    const end = lines[0].runs.at(-1)!;
+    expect(end.text.trimEnd()).toBe('다라마');
+    expect(end.x + end.charOffsets[2]).toBeCloseTo(54);
+  });
+
+  it('survives the document tree within the limit of Hangul', () => {
+    const style = { ...createBlock('paragraph').style, spaceSqueeze: 25, hangulWidths: true };
+    expect(parseBlockStyleAttrs(serializeBlockStyleAttrs(style))).toMatchObject({ spaceSqueeze: 25, hangulWidths: true });
+    expect(parseBlockStyleAttrs({ spaceSqueeze: '900' }).spaceSqueeze).toBe(75);
+    for (const junk of ['x', '-1', '0']) expect(parseBlockStyleAttrs({ spaceSqueeze: junk })).not.toHaveProperty('spaceSqueeze');
+  });
+});
+
+describe('BlockStyle.hangulWidths', () => {
+  const narrow = face(0.9, 0.25);
+  const width = (text: string | string[], style: Partial<BlockStyle>, inline?: InlineStyle) =>
+    lay(text, 1000, style, inline, narrow)[0].width;
+
+  it('gives a syllable 1 em in a narrower face, and leaves digits and spaces', () => {
+    expect(width('가나 12', {})).toBeCloseTo(18 + 2.5 + 10);
+    expect(width('가나 12', { hangulWidths: true })).toBeCloseTo(20 + 2.5 + 10);
+    expect(width(['가', '나'], { hangulWidths: true })).toBeCloseTo(20);
+    expect(width('가나', { hangulWidths: true }, { charScale: 0.8 })).toBeCloseTo(16);
+  });
+
+  it('gives a bracket 1 em from a face that has it so', () => {
+    const [line] = lay('「가나」 다', 1000, { hangulWidths: true }, {}, narrow);
+    expect(line.width).toBeCloseTo(10 + 20 + 10 + 2.5 + 10);
+    expect(line.runs.filter((r) => r.inline.style.eaFontFamily).map((r) => r.text)).toEqual(['「', '」 ']);
+    // Malgun Gothic itself has narrow ones.
+    const malgun = lay('「가나」', 1000, { hangulWidths: true }, { fontFamily: '맑은 고딕' }, narrow);
+    expect(malgun[0].runs.some((r) => r.inline.style.eaFontFamily)).toBe(false);
+  });
+
+  it('keeps every character at its place in the inline', () => {
+    const text = '제1조「가나」 다라';
+    const runs = lay(text, 1000, { hangulWidths: true }, {}, narrow)[0].runs;
+    expect(runs.map((r) => text.slice(r.charStart, r.charEnd))).toEqual(runs.map((r) => r.text));
+    expect(runs.map((r) => r.text).join('')).toBe(text);
+    for (const r of runs) expect(r.charOffsets.at(-1)).toBeCloseTo(r.width);
+  });
+
+  it('gives a space the width the import solved whatever the face of the reader', () => {
+    // The import takes 맑은 고딕 to have a space of 0.352 em; this face has 0.25.
+    const wordSpacing = 7.5 * (0.5 - 0.352);
+    expect(width('가 나', { hangulWidths: true }, { fontFamily: '맑은 고딕', wordSpacing })).toBeCloseTo(25);
+  });
+
+  it('leaves the letter spacing after the last character out of the fit', () => {
+    // 1 px after each character: 22 + 6 + 22, and Hangul asks for 49.
+    const spaced = { letterSpacing: 0.75 };
+    expect(wrap('가나 다라 마', 49, { hangulWidths: true }, spaced)).toEqual(['가나 다라 ', '마']);
+    expect(wrap('가나 다라 마', 49, {}, spaced)).toEqual(['가나 ', '다라 마']);
+  });
+
+  it('leaves it out where the paragraph ends too, but never makes that line wider', () => {
+    // 22 + 6 + 22, one less without the last pixel.
+    expect(wrap('가나 다라', 49, { hangulWidths: true }, { letterSpacing: 0.75 })).toEqual(['가나 다라']);
+    expect(wrap('가나 다라', 48, { hangulWidths: true }, { letterSpacing: 0.75 })).toEqual(['가나 ', '다라']);
+    // 18 + 4 + 18.
+    expect(wrap('가나 다라', 40, { hangulWidths: true }, { letterSpacing: -0.75 })).toEqual(['가나 다라']);
+  });
+
+  it('does not break inside a lone word that passes the line by a hair', () => {
+    expect(wrap('(가나)', 29.6, { hangulWidths: true })).toEqual(['(가나)']);
+    expect(wrap('(가나)', 29.6, {}).length).toBe(2);
+    expect(wrap('(가나)', 28, { hangulWidths: true }).length).toBe(2);
+  });
+
+  it('changes nothing without the flag, or where the face has the widths', () => {
+    const plain = block(['가나 「다」'], {});
+    const runs = layoutBlock(plain, narrow, 1000)[0].runs;
+    for (const r of runs) expect(r.inline).toBe(plain.inlines[0]);
+    const native = block(['가나 다'], { hangulWidths: true });
+    for (const r of layoutBlock(native, face(), 1000)[0].runs) expect(r.inline).toBe(native.inlines[0]);
+  });
+});

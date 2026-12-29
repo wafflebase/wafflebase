@@ -399,3 +399,50 @@ describe('cell metrics', () => {
     expect(block.tableData!.rowHeights).toEqual([8.87]);
   });
 });
+
+describe('cell zones', () => {
+  const none = { type: 'none' as const, widthMm: 0.1, color: '#000000' };
+  const thin = { type: 'solid' as const, widthMm: 0.12, color: '#999999' };
+  const thick = { type: 'solid' as const, widthMm: 0.4, color: '#bbbbbb' };
+  const borderFills = [
+    { left: thin, right: thin, top: thin, bottom: thin },
+    { left: thick, right: thick, top: thick, bottom: none, fillColor: '#eeeeee' },
+  ];
+  const at = (row: number, col: number, extra = {}) => cell(row, col, '', { borderFillId: 0, ...extra });
+  /** Sides of a cell the zone's thick line is on. */
+  const sides = (block: Block, r: number, c: number) => {
+    const { style } = block.tableData!.rows[r].cells[c];
+    return (['Top', 'Right', 'Bottom', 'Left'] as const).filter((s) => style[`border${s}`]?.color === '#bbbbbb').join();
+  };
+
+  it('puts its lines around the zone, on the cells at both sides of them', async () => {
+    const cells = [0, 1, 2].flatMap((r) => [0, 1, 2].map((c) => at(r, c)));
+    const zones = [{ startRow: 1, startCol: 1, endRow: 2, endCol: 2, borderFillId: 1 }];
+    const { block } = await mapOne(table(cells, { zones }), { borderFills });
+    expect([0, 1, 2].map((r) => [0, 1, 2].map((c) => sides(block, r, c)))).toEqual([
+      ['', 'Bottom', 'Bottom'],
+      ['Right', 'Top,Left', 'Top,Right'],
+      ['Right', 'Left', 'Right'],
+    ]);
+    // A side without a line leaves the cells their own.
+    expect(block.tableData!.rows[2].cells[1].style.borderBottom?.color).toBe('#999999');
+    const fill = (r: number, c: number) => block.tableData!.rows[r].cells[c].style.backgroundColor;
+    expect([fill(1, 1), fill(2, 2), fill(0, 1)]).toEqual(['#eeeeee', '#eeeeee', undefined]);
+  });
+
+  it('ends with the merged cell its last address names', async () => {
+    const cells = [at(0, 0), at(0, 1), at(1, 0, { colSpan: 2, width: 14400 })];
+    const zones = [{ startRow: 0, startCol: 0, endRow: 1, endCol: 0, borderFillId: 1 }];
+    const { block } = await mapOne(table(cells, { zones }), { borderFills });
+    expect([sides(block, 0, 0), sides(block, 0, 1), sides(block, 1, 0)]).toEqual(['Top,Left', 'Top,Right', 'Right,Left']);
+  });
+
+  it('ignores a turned range and an unknown border fill', async () => {
+    const zones = [
+      { startRow: 1, startCol: 1, endRow: 0, endCol: 0, borderFillId: 1 },
+      { startRow: 0, startCol: 0, endRow: 0, endCol: 0, borderFillId: 9 },
+    ];
+    const { block } = await mapOne(table([at(0, 0), at(0, 1)], { zones }), { borderFills });
+    expect(sides(block, 0, 0) + sides(block, 0, 1)).toBe('');
+  });
+});

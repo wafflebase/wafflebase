@@ -127,6 +127,13 @@ still renders. DOCX maps `w:val` both ways (`single`/`dotted`/`dashed`/
 `double`/`nil`; dash variants import as `dashed`, thin-thick stacks as
 `double`) and the exporter writes explicit edges as `<w:tcBorders>`.
 
+In a `cellLayout: 'hwp'` table the canvas draws borders as whole device pixels,
+at least one, and ends fills on pixel boundaries (`view/device-pixels.ts`), as
+PDF viewers do. Hangul's usual line is 0.12 mm, 0.45 px: antialiased over two
+rows of pixels, a black one looked pale gray. The clips of the page body and of
+a split row grow to the pixels of a line on their edge. Other tables keep plain
+strokes. Both cells at a shared edge draw their line, as in Hangul's own PDFs.
+
 **Diagonals.** `borderDiagonalDown` and `borderDiagonalUp` cross a cell out,
 as Korean forms do with cells that stay empty. They are optional and absent
 means no line (an absent edge is drawn). Both painters take them from
@@ -332,7 +339,7 @@ interface LayoutTableCell {
 stacks the resulting lines vertically. Row height is the max content
 height across cells in the row.
 
-`cellLayout: 'hwp'` (set only by the HWP importer) switches four rules to
+`cellLayout: 'hwp'` (set only by the HWP importer) switches these rules to
 Hangul's, whose stored row heights are its own layout results:
 
 - A row with a stored height is not raised to `MIN_ROW_HEIGHT` (20 px);
@@ -353,8 +360,18 @@ Hangul's, whose stored row heights are its own layout results:
   down and the trimmed last line at 1.0 em, 3–4 px below Hangul in the
   sample's title cell. A line whose inline image is taller than its text
   keeps the image rule.
-- A merged cell that is not top-aligned is painted centred across its
-  span, so step 5c no longer grows its spanned rows line by line.
+- A merged cell runs through its rows as one text, as in a Word table below
+  (`LayoutLine.acrossRows`), so step 5c does not grow its rows line by line.
+- The space after a cell's last paragraph is left out, like that line's gap.
+  All other paragraph spacing counts.
+- A column too narrow for two characters takes one per line; elsewhere a line
+  keeps at least two.
+- Lines are centred or right-aligned by their ink, without the letter spacing
+  after the last character.
+- A justified line that ends in a manual break is not stretched. Word stretches
+  it, so other tables and the body do.
+- A row whose lines all fit on the page, but whose height does not, moves to the
+  next page whole, as in Word: only its blank rest would be split off.
 
 `cellLayout: 'word'` (set only by the DOCX importer) makes rows as low as their
 content, and counts stored heights before merged cells spread theirs. All other
@@ -389,8 +406,8 @@ hit-tested is what is painted, under both cell layouts.
   cell's first paragraph and after its last are part of the row height. A
   block's first line carries `spaceBefore` and its last `spaceAfter`
   (`LayoutLine`), and `cellLinesHeight` adds them up. Only docs hosts set
-  them (`namedStyleSpacing`); slides, boards and `cellLayout: 'hwp'` tables
-  do not.
+  them (`namedStyleSpacing`); slides and boards do not. A `cellLayout: 'hwp'`
+  table leaves out the space after a cell's last paragraph.
 - **Middle- and bottom-aligned** cells are aligned once across the whole
   span (the sum of the spanned row heights); each line is owned by the
   spanned row its top falls in. A painter skips lines whose owner row is

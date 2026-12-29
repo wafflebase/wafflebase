@@ -13,6 +13,7 @@ import { Theme, lineContentBottom } from './theme.js';
 import { drawPeerCaret, drawPeerLabel } from './peer-cursor.js';
 import { docsViewMessages } from './messages.js';
 import { renderTableBackgrounds, renderTableContent } from './table-renderer.js';
+import { coverPixels, devicePixels } from './device-pixels.js';
 import { automaticColor } from '../model/color.js';
 import { computeTableRangeForPageLine, tableBandsBefore, tableExtentOnPage, type TableBand } from './table-geometry.js';
 import type { LineRect } from './selection.js';
@@ -472,7 +473,12 @@ export class DocCanvas {
         this.ctx.globalAlpha = Theme.headerFooterDimAlpha;
       }
       this.ctx.beginPath();
-      this.ctx.rect(pageX, contentY, bodyWidth, contentHeight);
+      // A Hangul table draws its borders as whole pixels: keep those of a line
+      // on the edge of the content.
+      const hangul = tableRanges.some((tr) => tr.layoutBlock.block.tableData!.cellLayout === 'hwp');
+      const pixels = hangul ? devicePixels(this.ctx) : undefined;
+      const content = [pageX, contentY, bodyWidth, contentHeight] as const;
+      this.ctx.rect(...(pixels ? coverPixels(pixels, ...content) : content));
       this.ctx.clip();
 
       // Draw table cell backgrounds FIRST, before any highlight layer.

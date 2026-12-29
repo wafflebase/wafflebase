@@ -24,7 +24,6 @@ import type {
 } from '../../model/types.js';
 import {
   DEFAULT_BLOCK_STYLE,
-  LIST_INDENT_PX,
   PAPER_SIZES,
   clampImageToWidth,
   generateBlockId,
@@ -105,6 +104,8 @@ export { equationPlaceholder } from './equation.js';
 const OBJECT_REPLACEMENT = '\uFFFC';
 const PAGE_NUMBER_TEXT = '#';
 const PAPER_TOLERANCE_PX = 2;
+/** From the left edge of a marker like "1." to its text, in Hangul: the marker and a half-em gap. */
+const LIST_MARKER_ROOM_EM = 1.4;
 
 function round2(v: number): number {
   return Math.round(v * 100) / 100;
@@ -582,10 +583,14 @@ class HwpMapper {
   mapParagraph(p: HwpParagraph, ctx: ParaContext): Block[] {
     const ps = this.ir.paraShapes[p.paraShapeId] ?? defaultParaShape();
     const kind = this.blockKind(p, ps);
-    const listIndentPx =
-      kind.type === 'list-item' ? LIST_INDENT_PX * ((kind.listLevel ?? 0) + 1) : undefined;
     const font = this.paragraphFont(p);
-    const blockStyle = mapParaShape(ps, font, { listIndentPx });
+    const blockStyle = mapParaShape(ps, font);
+    if (kind.type === 'list-item' && blockStyle.textIndent >= 0) {
+      // Hangul hangs the text after the marker by itself.
+      const room = Math.round(LIST_MARKER_ROOM_EM * font.sizePt * (96 / 72) * 100) / 100;
+      blockStyle.marginLeft += blockStyle.textIndent + room;
+      blockStyle.textIndent = -room;
+    }
     const hasText = p.inlines.some((i) => i.kind === 'text' && i.text.trim() !== '');
 
     const out: Block[] = [];
@@ -613,6 +618,8 @@ class HwpMapper {
       if (kind.listKind) {
         block.listKind = kind.listKind;
         block.listLevel = kind.listLevel;
+        // Hangul indents a list by its own margins only, whatever the level.
+        block.marker = { marginLevel: kind.listLevel };
       }
       out.push(block);
       emittedText = true;
@@ -629,7 +636,7 @@ class HwpMapper {
         case 'table': {
           if (control.placement === 'floating') this.report.floatingObjectsInlined++;
           const blocks = this.mapTableOrFlatten(control, ctx, (width) =>
-            this.tableLeft(control, width, ctx, blockStyle, ps, listIndentPx));
+            this.tableLeft(control, width, ctx, blockStyle, ps));
           if (control.caption) blocks.push(...this.mapParagraphs(control.caption, nested(ctx)));
           if (hasText && hangsBelowFirstLine(control, font)) after.push(...blocks);
           else placeBlocks(blocks);
@@ -745,12 +752,11 @@ class HwpMapper {
     ctx: ParaContext,
     style: BlockStyle,
     ps: HwpParaShape,
-    listIndent = 0,
   ): number {
     // Hangul places the table with its outer margins around it.
     const [before, after] = (table.outerMargin ?? [0, 0]).map(hwpUnitToPx);
     width += before + after;
-    const paraLeft = style.marginLeft + listIndent;
+    const paraLeft = style.marginLeft;
     const paraRight = ctx.width - hwpUnitToPx(ps.marginRight);
     const pos = table.placement === 'floating' ? table.position : undefined;
     if (!pos) {

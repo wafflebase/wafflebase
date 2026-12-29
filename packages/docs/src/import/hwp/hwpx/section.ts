@@ -9,6 +9,7 @@
  * prefixes such as `ns1:`). Unknown elements are skipped, never fatal.
  */
 import {
+  type HwpCellZone,
   type HwpControl,
   type HwpHeaderFooter,
   type HwpInline,
@@ -569,6 +570,15 @@ export class SectionReader {
     if (pageBreak) table.pageBreak = pageBreak;
     const bf = resolveId(this.header.maps.borderFill, attr(el, 'borderFillIDRef'));
     if (bf !== undefined) table.borderFillId = bf;
+    const zoneList = child(el, 'cellzoneList');
+    const zones = (zoneList ? children(zoneList, 'cellzone') : []).flatMap((zone): HwpCellZone[] => {
+      const borderFillId = resolveId(this.header.maps.borderFill, attr(zone, 'borderFillIDRef'));
+      const at = (name: string) => intAttr(zone, name, 0);
+      return borderFillId === undefined ? [] : [{
+        startRow: at('startRowAddr'), startCol: at('startColAddr'), endRow: at('endRowAddr'), endCol: at('endColAddr'), borderFillId,
+      }];
+    });
+    if (zones.length > 0) table.zones = zones;
     if (sz) {
       table.width = intAttr(sz, 'width', 0);
       table.height = intAttr(sz, 'height', 0);
