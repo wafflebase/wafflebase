@@ -178,6 +178,10 @@ describe('HWP5 DocInfo decoding', () => {
     expect(parseParaShape(paraShapePayload({ attr1: 1 << 7 })).breakHangul).toBe(true);
     expect(parseParaShape(paraShapePayload({ attr1: 0b11 << 5 })).breakHangul).toBeUndefined();
 
+    // Bits 9-15 are the minimum space, between bit 8 and the ones from 16.
+    expect(parseParaShape(paraShapePayload({ attr1: (25 << 9) | (1 << 8) | (1 << 16) })).condense).toBe(25);
+    expect(parseParaShape(paraShapePayload({ attr1: (1 << 8) | (1 << 16) })).condense).toBeUndefined();
+
     // 5.0.2.5+ line spacing field wins; tail outline level beyond attr1's 3 bits.
     const newer = parseParaShape(paraShapePayload({ attr1: (1 << 23) | (6 << 25), lineSpacing: 100, v2: [3, 2000], tail: 8 }));
     expect(newer).toMatchObject({ lineSpacingType: 'atLeast', lineSpacing: 2000, headingType: 'outline', headingLevel: 8 });

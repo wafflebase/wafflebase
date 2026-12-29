@@ -1,3 +1,4 @@
+import { blockTextIndents, listMarkerX } from '../../../src/model/list-geometry.js';
 import { describe, it, expect, vi } from 'vitest';
 import type { HwpMasterPage, HwpPageDef, HwpShape } from '../../../src/import/hwp/ir.js';
 import { mapPageSetup } from '../../../src/import/hwp/hwp-to-document.js';
@@ -62,6 +63,33 @@ describe('block kinds', () => {
     const { doc } = await run(ir);
     expect(doc.blocks[0]).toMatchObject({ type: 'list-item', listKind: 'ordered', listLevel: 0 });
     expect(doc.blocks[1]).toMatchObject({ type: 'list-item', listKind: 'unordered', listLevel: 2 });
+    // The margins are Hangul's own, not those the editor gives a level.
+    expect(doc.blocks.map((b) => b.marker)).toEqual([{ marginLevel: 0 }, { marginLevel: 2 }]);
+  });
+
+  it('puts the text of a list item at its own indent, not at the built-in one', async () => {
+    const ir = makeDoc({
+      paraShapes: [paraShape({ headingType: 'number', headingLevel: 1, marginLeft: 750, indent: -1125 })],
+      sections: [section([para([text('one')])])],
+    });
+    const { doc } = await run(ir);
+    // Number at 10 px, text of every line at 25 px.
+    expect(blockTextIndents(doc.blocks[0])).toEqual({ marginLeft: 25, textIndent: 0 });
+    expect(listMarkerX(doc.blocks[0])).toBe(10);
+  });
+
+  it('hangs the text of a list item after its marker when the file sets no indent', async () => {
+    const ir = makeDoc({
+      paraShapes: [paraShape({ headingType: 'number', marginLeft: 750, indent: 0 })],
+      sections: [section([para([text('one')])])],
+    });
+    const { doc } = await run(ir);
+    const { marginLeft, textIndent } = blockTextIndents(doc.blocks[0]);
+    const em = doc.blocks[0].inlines[0].style.fontSize! * 96 / 72;
+    expect(listMarkerX(doc.blocks[0])).toBeCloseTo(10, 1);
+    // Every line, not only the first, starts after the marker.
+    expect(marginLeft).toBeCloseTo(10 + 1.4 * em, 1);
+    expect(textIndent).toBe(0);
   });
 
   it('inserts a page break before a breakBefore paragraph', async () => {

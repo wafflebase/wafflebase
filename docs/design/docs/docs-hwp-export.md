@@ -72,6 +72,7 @@ The section is written first, because writing it fills the header's tables.
   swapped, as in the importer.
 - **Break rule.** `breakNonLatinWord` is named the wrong way round too:
   `KEEP_WORD` breaks between syllables.
+- **Minimum space.** `BlockStyle.spaceSqueeze` is `condense`, in whole percents.
 - **Cell diagonals.** `/` and `\` share one line in Hangul.
 - **Headings.** Hangul numbers its outline. The section's outline numbering has
   no text, so that headings stay unnumbered.
@@ -98,7 +99,7 @@ Hangul's widths, letter spacing to whole percents within ±50, and headings lose
 no text but take Hangul's style names. On the way back through our importer a
 title or subtitle
 becomes a styled paragraph, a horizontal rule an empty one, a floating image stands in the
-line, and right margins, tab stops and alternative text are not read.
+line, and tab stops and alternative text are not read.
 
 ### Sources and licences
 

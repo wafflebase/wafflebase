@@ -219,7 +219,10 @@ function layoutCellBlocks(
 
     const blockLines = layoutBlock(
       effectiveBlock, measurer, maxWidth, composingContext, docStyles, surface,
-      spacingCtx?.breakCjkBySyllable,
+      spacingCtx?.breakCjkBySyllable, undefined, undefined,
+      // Hangul stacks a label one character per line in a column too narrow
+      // for two; two would be painted over the borders on both sides.
+      trimLastLineGap ? 1 : undefined,
     );
     // A cell paragraph resolves its leading the same way a body paragraph
     // does. Without the context it would decline `normal`'s catalog spacing
@@ -228,12 +231,17 @@ function layoutCellBlocks(
 
     const alignment = effectiveBlock.style.alignment ?? 'left';
     for (let li = 0; li < blockLines.length; li++) {
-      applyAlignment(
-        blockLines[li],
-        lineAlignWidth(maxWidth, effectiveBlock.style, li),
-        alignment,
-        li === blockLines.length - 1,
-      );
+      const line = blockLines[li];
+      const width = lineAlignWidth(maxWidth, effectiveBlock.style, li);
+      const isLast = li === blockLines.length - 1;
+      if (trimLastLineGap) {
+        // Hangul spreads only the lines that wrap by themselves; Word also
+        // spreads one that ends in a manual break.
+        const ends = isLast || line.runs[line.runs.length - 1]?.text === '\n';
+        applyAlignment(line, alignment === 'justify' ? width : width + lastLetterSpacing(line), alignment, ends);
+      } else {
+        applyAlignment(line, width, alignment, isLast);
+      }
     }
 
     allLines.push(...blockLines);
@@ -245,10 +253,10 @@ function layoutCellBlocks(
   }
 
   // Paragraph spacing counts in a cell as it does in the body, above the first
-  // paragraph and below the last too, as in Word and Google Docs. Not in a
-  // Hangul table (`trimLastLineGap`), whose cells are measured against Hangul,
-  // nor for a host that declines the docs spacing.
-  if (spacingCtx?.namedStyleSpacing && !trimLastLineGap) {
+  // paragraph and below the last too, as in Word and Google Docs. Hangul leaves
+  // it out below the last (`trimLastLineGap`), like that line's own gap. Not
+  // for a host that declines the docs spacing.
+  if (spacingCtx?.namedStyleSpacing) {
     blocks.forEach((block, i) => {
       const spacing = effectiveBlockSpacing(block, docStyles, {
         ...spacingCtx, prev: blocks[i - 1], next: blocks[i + 1],
@@ -256,7 +264,9 @@ function layoutCellBlocks(
       const first = allLines[blockBoundaries[i]];
       const last = allLines[(blockBoundaries[i + 1] ?? allLines.length) - 1];
       if (first) first.spaceBefore = boundedSpacing(spacing.marginTop);
-      if (last) last.spaceAfter = boundedSpacing(spacing.marginBottom);
+      if (last && !(trimLastLineGap && i === blocks.length - 1)) {
+        last.spaceAfter = boundedSpacing(spacing.marginBottom);
+      }
     });
   }
 
@@ -266,20 +276,37 @@ function layoutCellBlocks(
 }
 
 /**
+ * The letter spacing after a line's last character, in px. Hangul aligns the
+ * characters without it; a wide 자간 otherwise puts a centred label visibly
+ * left of its cell's middle.
+ */
+function lastLetterSpacing(line: LayoutLine): number {
+  for (let i = line.runs.length - 1; i >= 0; i--) {
+    const { text, inline: { style }, imageHeight, floating } = line.runs[i];
+    if (imageHeight !== undefined) return 0;
+    if (floating || text.trim() === '') continue;
+    return ptToPx(style.letterSpacing ?? 0) * (style.superscript || style.subscript ? 0.6 : 1);
+  }
+  return 0;
+}
+
+/**
  * Forms set hanging indents wider than the narrow cell they are in, which only
  * shows once the text wraps: the next line then starts outside the cell. A line
- * left without room for two characters (the least `layoutBlock` puts on one)
- * starts where the first one does, or as far right as leaves that room.
+ * left without room for two characters starts where the first one does, or as
+ * far right as leaves that room.
  */
 function fitIndents(block: Block, width: number): Block {
-  const { marginLeft = 0, textIndent = 0, marginRight = 0 } = block.style;
+  const { marginLeft = 0, textIndent = 0 } = block.style;
   // Not a spread: a file may hold more inlines than a call takes arguments.
   const fontSize = block.inlines.reduce((max, { style }) => Math.max(max, style.fontSize ?? Theme.defaultFontSize), 0);
-  const limit = Math.max(0, width - marginRight - 2 * ptToPx(fontSize));
+  const spare = Math.max(0, width - 2 * ptToPx(fontSize));
+  const marginRight = Math.min(block.style.marginRight ?? 0, spare);
+  const limit = spare - marginRight;
   const first = Math.min(marginLeft + textIndent, limit);
   const rest = marginLeft > limit ? Math.max(0, first) : marginLeft;
-  if (rest === marginLeft && first === marginLeft + textIndent) return block;
-  return { ...block, style: { ...block.style, marginLeft: rest, textIndent: first - rest } };
+  if (rest === marginLeft && first === marginLeft + textIndent && marginRight === (block.style.marginRight ?? 0)) return block;
+  return { ...block, style: { ...block.style, marginLeft: rest, textIndent: first - rest, marginRight } };
 }
 
 /**
@@ -424,7 +451,7 @@ export function computeTableLayout(
       );
       pushContentDown(lines, borderRoom);
       const cellHeight = cellLinesHeight(lines) + cellPaddingY(cell) * 2;
-      if (wordRows && (cell?.rowSpan ?? 1) > 1) for (const line of lines) line.acrossRows = true;
+      if ((wordRows || hwpCells) && (cell?.rowSpan ?? 1) > 1) for (const line of lines) line.acrossRows = true;
 
       cellRow.push({ lines, blockBoundaries, width: cellWidth, height: cellHeight, merged: false });
     }
@@ -504,17 +531,14 @@ export function computeTableLayout(
   // intermediate row short, all content may pile into the last spanned
   // row whose height was calculated without that extra load. Simulate
   // the redistribution here and grow the receiving row as needed.
-  // Word's merged cells run through their rows, so step 4 made them fit.
-  for (let r = 0; r < numRows && !wordRows; r++) {
+  // Word's and Hangul's merged cells run through their rows, so step 4 made
+  // them fit.
+  for (let r = 0; r < numRows && !wordRows && !hwpCells; r++) {
     for (let c = 0; c < numCols; c++) {
       const cell = cells[r][c];
       if (cell.merged) continue;
       const rowSpan = rows[r].cells[c]?.rowSpan ?? 1;
       if (rowSpan <= 1) continue;
-      // computeCellLineLayouts flows only top-aligned merged cells row by
-      // row; a centred or bottom-aligned one is placed across its span
-      // (painted and hit-tested alike), which step 4 already made fit.
-      if (hwpCells && (rows[r].cells[c]?.style?.verticalAlign ?? 'top') !== 'top') continue;
 
       const padding = cellPaddingY(rows[r].cells[c]);
       const spanEnd = Math.min(r + rowSpan, numRows);

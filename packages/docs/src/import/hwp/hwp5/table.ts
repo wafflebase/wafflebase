@@ -7,7 +7,7 @@
  *
  * Ported from rhwp (MIT) `src/parser/control.rs` `parse_table_control`.
  */
-import type { HwpParagraph, HwpTable, HwpTableCell } from '../ir.js';
+import type { HwpCellZone, HwpParagraph, HwpTable, HwpTableCell } from '../ir.js';
 import { HwpImportError } from '../limits.js';
 import { readCommonObjAttr, splitLists, type BodyEnv, type SubList } from './body-common.js';
 import { ByteReader, TAG, type HwpRecordNode } from './records.js';
@@ -45,6 +45,13 @@ export function parseTable(node: HwpRecordNode, env: BodyEnv, depth: number): Hw
     t.skip(table.rowCount * 2); // cells per row
     const borderFill = t.u16();
     if (borderFill > 0) table.borderFillId = borderFill - 1;
+    // Cell zones, in rhwp's (MIT) field order: rows before columns.
+    const zones: HwpCellZone[] = [];
+    for (let left = t.remaining >= 2 ? t.u16() : 0; left > 0 && t.remaining >= 10; left--) {
+      const [startRow, startCol, endRow, endCol, fill] = [t.u16(), t.u16(), t.u16(), t.u16(), t.u16()];
+      if (fill > 0) zones.push({ startRow, startCol, endRow, endCol, borderFillId: fill - 1 });
+    }
+    if (zones.length > 0) table.zones = zones;
   }
 
   const lists = splitLists(children);

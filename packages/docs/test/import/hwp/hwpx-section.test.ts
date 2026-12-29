@@ -240,6 +240,15 @@ describe('readHwpx section: tables', () => {
     expect(table.cells.map((c) => text(c.paragraphs))).toEqual(['A', 'B', 'C']);
   });
 
+  it('reads cell zones', async () => {
+    const zone = (attrs: string) => `<hp:cellzone startRowAddr="0" startColAddr="1" endRowAddr="2" endColAddr="3" ${attrs}/>`;
+    const tbl = `<hp:tbl rowCnt="1" colCnt="1">${POS_INLINE}<hp:cellzoneList>${zone('borderFillIDRef="1"')}${zone('')}</hp:cellzoneList><hp:tr>${cell(0, 0, para('A'))}</hp:tr></hp:tbl>`;
+    const { doc } = await readSections([run(tbl)]);
+    expect((controls(doc.sections[0].paragraphs[0])[0] as HwpTable).zones).toEqual([
+      { startRow: 0, startCol: 1, endRow: 2, endCol: 3, borderFillId: 0 },
+    ]);
+  });
+
   it('reads nested tables and captions', async () => {
     const inner = `<hp:tbl rowCnt="1" colCnt="1"><hp:sz width="500" height="500"/>${POS_INLINE}<hp:tr>${cell(0, 0, para('inner'))}</hp:tr></hp:tbl>`;
     const outer = `<hp:tbl rowCnt="1" colCnt="1"><hp:sz width="1000" height="1000"/>${POS_INLINE}<hp:caption side="BOTTOM">${subList(para('표 1'))}</hp:caption><hp:tr>${cell(0, 0, run(inner))}</hp:tr></hp:tbl>`;

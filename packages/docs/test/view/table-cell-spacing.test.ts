@@ -117,11 +117,8 @@ describe('paragraph spacing in table cells', () => {
     expect([a.spaceBefore, a.spaceAfter, b.spaceBefore, b.spaceAfter]).toEqual([6, undefined, undefined, 6]);
   });
 
-  it('leaves slides and Hangul tables as they were', () => {
+  it('leaves slides tables as they were', () => {
     expect(lay(table([para('a', 12, 5)]), SLIDES_LAYOUT_OPTIONS).rowHeights[0]).toBe(28);
-    const hwp = table([para('a', 12, 5)]);
-    hwp.cellLayout = 'hwp';
-    expect(lay(hwp).rowHeights[0]).toBeLessThanOrEqual(28);
   });
 });
 

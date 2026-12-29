@@ -671,7 +671,7 @@ describe('ApiV1DocsContentController', () => {
           /blocks\[0\].*'style\.breakCjk'/,
         );
       });
-      it.each([['widowControl', 'yes', 'a boolean'], ['marginRight', 'x', 'a finite number'],
+      it.each([['widowControl', 'yes', 'a boolean'], ['hangulWidths', 1, 'a boolean'], ['spaceSqueeze', 'x', 'a finite number'], ['marginRight', 'x', 'a finite number'],
         ['wordTabs', 1, 'a boolean'], ['defaultTab', 'x', 'a finite number'], ['markFontSize', 'x', 'a finite number'],
         ['tabStops', 'x', 'a list'], ['tabStops', [{ pos: -1, align: 'left' }], 'a list'], ['tabStops', [{ pos: 1, align: 'x' }], 'a list'],
         ['tabStops', Array(33).fill({ pos: 1, align: 'left' }), 'a list']])(

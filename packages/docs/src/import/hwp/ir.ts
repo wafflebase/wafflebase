@@ -117,6 +117,8 @@ export interface HwpParaShape {
   borderFillId?: number;
   /** Lines may break between Hangul syllables (글자), not only words (어절). */
   breakHangul?: boolean;
+  /** 최소 공백, the percent of its spaces (0–75) a line may give up for text that nearly fits. */
+  condense?: number;
   keepWithNext?: boolean;
   pageBreakBefore?: boolean;
 }
@@ -326,6 +328,15 @@ export interface HwpTableCell {
   paragraphs: HwpParagraph[];
 }
 
+/** "셀 구역": first and last cell address, both inside. */
+export interface HwpCellZone {
+  startRow: number;
+  startCol: number;
+  endRow: number;
+  endCol: number;
+  borderFillId: number;
+}
+
 export interface HwpTable {
   kind: 'table';
   rowCount: number;
@@ -334,6 +345,8 @@ export interface HwpTable {
   cells: HwpTableCell[];
   borderFillId?: number;
   placement: HwpPlacement;
+  /** Borders and fill laid over ranges of cells, the later ones on top. */
+  zones?: HwpCellZone[];
   /** Placement of a floating table. */
   position?: HwpObjectPosition;
   /** Space kept clear left/right of the table (HWPUNIT). */

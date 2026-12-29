@@ -135,7 +135,7 @@ describe('exportPdf', () => {
     expect(looksLikePdf(bytes)).toBe(true);
   }, 20000);
 
-  it('measures Gothic A1 (imported Hancom sans) with the face it draws', async () => {
+  it('measures the sans faces of a Hangul import with the face it draws', async () => {
     const register = vi.spyOn(FontkitMeasurer.prototype, 'register');
     try {
       const doc: Document = {
@@ -148,6 +148,7 @@ describe('exportPdf', () => {
       const faces = register.mock.calls.map(([family, weight]) => `${family} ${weight}`);
       expect(faces).toContain('Gothic A1 normal');
       expect(faces).toContain('Gothic A1 bold');
+      expect(faces).toContain('돋움체 normal');
     } finally {
       register.mockRestore();
     }

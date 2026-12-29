@@ -70,6 +70,8 @@ export interface ParaShape {
   heading: { type: 'NONE' | 'OUTLINE' | 'NUMBER' | 'BULLET'; idRef: number; level: number };
   /** Lines may break between any two Korean syllables. */
   breakSyllables: boolean;
+  /** Percent of its spaces a line may give up to hold more text. */
+  condense: number;
   widowOrphan: boolean;
   keepWithNext: boolean;
   keepLines: boolean;
@@ -192,7 +194,7 @@ export class HeaderTables {
 
   paraPr(shape: ParaShape): number {
     return this.paraPrs.id((id) => el('hh:paraPr', {
-      id, tabPrIDRef: shape.tabPrId, condense: 0, fontLineHeight: 0, snapToGrid: 1, suppressLineNumbers: 0, checked: 0,
+      id, tabPrIDRef: shape.tabPrId, condense: shape.condense, fontLineHeight: 0, snapToGrid: 1, suppressLineNumbers: 0, checked: 0,
     }, el('hh:align', { horizontal: shape.align, vertical: 'BASELINE' })
       + headingXml(shape.heading)
       + el('hh:breakSetting', {

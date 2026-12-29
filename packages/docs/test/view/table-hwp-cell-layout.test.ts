@@ -1,9 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import { computeTableLayout } from '../../src/view/table-layout.js';
 import { DOCS_LAYOUT_OPTIONS } from '../../src/view/layout.js';
+import { computeCellLineLayouts } from '../../src/view/table-geometry.js';
 import { createTableBlock, DEFAULT_BLOCK_STYLE } from '../../src/model/types.js';
 import type { Block, TableData } from '../../src/model/types.js';
 import { stubMeasurer } from './_stub-measurer.js';
+import { advanceWidth, type TextMeasurer } from '../../src/view/measurer.js';
 import { ptToPx, Theme } from '../../src/view/theme.js';
 
 /**
@@ -127,10 +129,9 @@ describe("cellLayout 'hwp'", () => {
     expect(plain.lines[0].baseline!).toBeGreaterThan(ptToPx(16));
   });
 
-  it('lets a centred merged cell span short rows without growing them', () => {
+  it('lets a merged cell span short rows without growing them', () => {
     // Two text lines merged over a tall row and a short spacer row: painted
-    // centred across both, so the spacer row must not be grown to hold the
-    // second line.
+    // across both, so the spacer row must not be grown to hold the second.
     const build = (verticalAlign: 'top' | 'middle'): TableData => {
       const block = createTableBlock(2, 2);
       const td = block.tableData!;
@@ -147,14 +148,13 @@ describe("cellLayout 'hwp'", () => {
       return td;
     };
 
-    const middle = layout(withFlag(build('middle'), true));
-    expect(middle.rowHeights).toEqual([40, 8]);
-    // The span (48 px) holds the content, so nothing grows.
-    expect(middle.cells[0][0].height).toBeLessThanOrEqual(48);
-
-    // Top-aligned merged cells are painted row by row, so they still grow.
-    expect(layout(withFlag(build('top'), true)).rowHeights[1]).toBeGreaterThan(8);
-    // And without the flag the editor's rules apply unchanged.
+    for (const align of ['top', 'middle'] as const) {
+      const table = layout(withFlag(build(align), true));
+      expect(table.rowHeights).toEqual([40, 8]);
+      // The span (48 px) holds the content, so nothing grows.
+      expect(table.cells[0][0].height).toBeLessThanOrEqual(48);
+    }
+    // Without the flag the editor's rules apply unchanged.
     expect(layout(withFlag(build('middle'), false)).rowHeights[1]).toBeGreaterThan(8);
   });
 
@@ -184,5 +184,112 @@ describe("cellLayout 'hwp'", () => {
     expect(plain.lines[0].height).toBeCloseTo(size * 1.5, 5);
     expect(plain.lines[0].maxFontSizePx).toBeUndefined();
     expect(plain.height).toBeCloseTo(size * 1.5 + PAD * 2, 5);
+  });
+
+  describe('text of a narrow or aligned cell', () => {
+    /** The visible runs of a cell with `inner` px of text room; characters are 7 px wide. */
+    const lines = (block: Block, inner: number, hwp = true, measurer: TextMeasurer = stubMeasurer(7)) => {
+      const td = createTableBlock(1, 1).tableData!;
+      Object.assign(td.rows[0].cells[0].style, MARGINS);
+      td.rows[0].cells[0].blocks = [block];
+      const cell = computeTableLayout(withFlag(td, hwp), 'tbl', measurer, inner + 2 * MARGINS.padding,
+        undefined, undefined, undefined, DOCS_LAYOUT_OPTIONS).cells[0][0];
+      return cell.lines.map((line) => line.runs.filter((run) => run.text !== '\n'));
+    };
+    const texts = (block: Block, inner: number, hwp = true) =>
+      lines(block, inner, hwp).map((runs) => runs.map((run) => run.text).join(''));
+
+    it('stacks one character per line when no two fit', () => {
+      for (const breakCjk of [undefined, true]) {
+        const block = para('가나다', 10);
+        block.style.breakCjk = breakCjk;
+        expect(texts(block, 10)).toEqual(['가', '나', '다']);
+        // Not even one fits, and the text still ends.
+        expect(texts(block, 3)).toEqual(['가', '나', '다']);
+      }
+      // Two fit.
+      expect(texts(para('가나다', 10), 14)).toEqual(['가나', '다']);
+      expect(texts(para('가나다', 10), 10, false)).toEqual(['가나', '다']);
+    });
+
+    it('keeps a surrogate pair in one piece', () => {
+      expect(texts(para('\u{20000}\u{20001}가', 10), 10)).toEqual(['\u{20000}', '\u{20001}', '가']);
+    });
+
+    it('lets the spaces of a stacked word hang instead of taking lines', () => {
+      expect(texts(para('가 나  다', 10), 10)).toEqual(['가 ', '나  ', '다']);
+    });
+
+    it('aligns the ink, without the letter spacing after the last character', () => {
+      const spaced = (alignment: Block['style']['alignment'], letterSpacing: number, hwp = true) => {
+        const block = para('가나', 10);
+        block.style.alignment = alignment;
+        block.inlines[0].style.letterSpacing = letterSpacing;
+        return lines(block, 100, hwp, {
+          measureWidth: (text, font) => advanceWidth(text.length * 7, text, font),
+        })[0][0].x;
+      };
+      // 7 + 4 + 7 px of ink; 3 pt are 4 px.
+      expect(spaced('center', 3)).toBeCloseTo((100 - 18) / 2, 5);
+      expect(spaced('right', 3)).toBeCloseTo(100 - 18, 5);
+      expect(spaced('left', 3)).toBe(0);
+      expect(spaced('center', 3, false)).toBeCloseTo((100 - 22) / 2, 5);
+    });
+
+    it('does not justify a line that ends in a manual break', () => {
+      const block = para('가 나\n다 라 마 바 사 아', 10);
+      block.style.alignment = 'justify';
+      const [broken, wrapped] = lines(block, 60);
+      expect(broken.map((run) => run.x)).toEqual([0, 14]);
+      // A line that wraps by itself still fills the cell.
+      expect(wrapped.at(-1)!.x + 7).toBeCloseTo(60, 5);
+      expect(lines(block, 60, false)[0][1].x).toBeGreaterThan(14);
+    });
+
+    it('keeps a right margin wider than the cell from leaving no room', () => {
+      const block = para('가나다', 10);
+      block.style.marginRight = 500;
+      expect(texts(block, 60)).toEqual(['가나다']);
+    });
+  });
+
+  it('counts paragraph spacing, but not below the last paragraph', () => {
+    const td = createTableBlock(1, 1).tableData!;
+    Object.assign(td.rows[0].cells[0].style, MARGINS);
+    const spaced = (text: string) => {
+      const block = para(text, 12, 1.5);
+      Object.assign(block.style, {
+        marginTop: 4, marginBottom: 3, authoredMarginTop: true, authoredMarginBottom: true,
+      });
+      return block;
+    };
+    td.rows[0].cells[0].blocks = [spaced('one'), spaced('two')];
+    const { lines, height } = layout(withFlag(td, true)).cells[0][0];
+    expect(lines[0].y).toBe(4);
+    expect(lines[1].y).toBeCloseTo(4 + lines[0].height + 3 + 4, 5);
+    expect(height).toBeCloseTo(lines[1].y + ptToPx(12) + PAD * 2, 5);
+  });
+
+  it('runs the lines of a top-aligned merged cell on through its rows', () => {
+    const td = createTableBlock(2, 2).tableData!;
+    for (const row of td.rows) for (const cell of row.cells) Object.assign(cell.style, MARGINS);
+    td.rows[0].cells[0].rowSpan = 2;
+    td.rows[0].cells[0].blocks = [para('one', 12), para('two', 12)];
+    td.rows[1].cells[0].colSpan = 0;
+    td.rowHeights = [24, 40];
+    const place = (on: boolean) => {
+      const flagged = withFlag(td, on);
+      const table = layout(flagged);
+      const { lines } = table.cells[0][0];
+      const placed = computeCellLineLayouts(
+        lines, flagged.rows[0].cells[0], 0, table.rowYOffsets, table.rowHeights);
+      return { pitch: placed[1].runLineY - placed[0].runLineY, height: lines[0].height, rows: table.rowHeights };
+    };
+    const hwp = place(true);
+    // The second line crosses the row border instead of waiting for the next row.
+    expect(hwp.pitch).toBeCloseTo(hwp.height, 5);
+    expect(hwp.rows).toEqual([24, 40]);
+    const plain = place(false);
+    expect(plain.pitch).toBeGreaterThan(plain.height);
   });
 });

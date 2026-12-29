@@ -36,6 +36,9 @@ describe('mapHwpFontName', () => {
   it('keeps faces the editor already resolves, and Latin faces', () => {
     expect(mapHwpFontName('맑은 고딕')).toBe('맑은 고딕');
     expect(mapHwpFontName('바탕')).toBe('바탕');
+    // Fixed pitch: digits and marks are half an em, as in the web face behind them.
+    expect(mapHwpFontName('돋움체')).toBe('돋움체');
+    expect(mapHwpFontName('굴림체')).toBe('굴림체');
     expect(mapHwpFontName('Arial')).toBe('Arial');
   });
 
@@ -177,10 +180,16 @@ describe('mapParaShape', () => {
     expect(mapParaShape(paraShape({}), font)).not.toHaveProperty('breakCjk');
   });
 
-  it('subtracts the list indent the renderer adds', () => {
-    const s = mapParaShape(paraShape({ marginLeft: 7200, indent: -1000 }), font, { listIndentPx: 36 });
-    expect(s.marginLeft).toBe(60);
-    expect(s.textIndent).toBe(0);
+  it('keeps the right margin, which right-aligned dates in forms stand off by', () => {
+    expect(mapParaShape(paraShape({ marginRight: 1500 }), font).marginRight).toBe(20);
+    expect(mapParaShape(paraShape({ marginRight: 0 }), font)).not.toHaveProperty('marginRight');
+    expect(mapParaShape(paraShape({ marginRight: -1500 }), font)).not.toHaveProperty('marginRight');
+  });
+
+  it('lays text out in the widths of Hangul, with its minimum space', () => {
+    expect(mapParaShape(paraShape({ condense: 25 }), font)).toMatchObject({ hangulWidths: true, spaceSqueeze: 25 });
+    expect(mapParaShape(paraShape({ condense: 127 }), font).spaceSqueeze).toBe(75);
+    expect(mapParaShape(paraShape({}), font)).not.toHaveProperty('spaceSqueeze');
   });
 
   it('solves percent spacing for the same pitch as HWP (size × percent)', () => {

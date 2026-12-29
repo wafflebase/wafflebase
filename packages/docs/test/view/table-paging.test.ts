@@ -334,6 +334,29 @@ describe('the caret line after a Hangul table', () => {
   });
 });
 
+describe('a Hangul row at the end of a page', () => {
+  const hangul = (heights: number[], change: (data: TableData) => void = () => {}) =>
+    table(heights, (data) => { data.cellLayout = 'hwp'; change(data); });
+
+  it('moves whole when all that is left to split is blank', () => {
+    // Its line ends 10 px above the page's end; the row itself does not fit.
+    expect(rows(paginate(hangul([ROOM - 30, 40, 40])))).toEqual([[0], [1, 2]]);
+  });
+
+  it('takes the heading above it along', () => {
+    const [heading] = paras(1);
+    heading.style.keepNext = true;
+    // The heading and the text of the row fit, the row does not.
+    const result = paginate(table([ROOM - 50]), heading, hangul([40, 40]));
+    expect(result.pages.map(({ lines }) => lines.map((line) => line.blockIndex))).toEqual([[0], [1, 2, 2]]);
+  });
+
+  it('is split between its lines', () => {
+    const { pages } = paginate(hangul([ROOM - 50, 80], (data) => { data.rows[1].cells[0].blocks = paras(4); }));
+    expect(pages.map(({ lines }) => lines.map((line) => line.rowSplitHeight))).toEqual([[undefined, 40], [40]]);
+  });
+});
+
 describe('a Hangul table a little taller than the page', () => {
   const hangul = (heights: number[], keepTogether = true) =>
     table(heights, (data) => { data.cellLayout = 'hwp'; if (keepTogether) data.keepTogether = true; });

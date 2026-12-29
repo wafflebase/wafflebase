@@ -90,6 +90,12 @@ describe('readHwpx header: para shapes', () => {
     expect(doc.paraShapes.map((ps) => ps.breakHangul)).toEqual([true, undefined]);
   });
 
+  it('reads the minimum space', async () => {
+    const paraPrs = '<hh:paraPr id="0" condense="25"/><hh:paraPr id="1" condense="0"/><hh:paraPr id="2"/>';
+    const doc = await read({ header: { paraPrs } });
+    expect(doc.paraShapes.map((ps) => ps.condense)).toEqual([25, undefined, undefined]);
+  });
+
   it('prefers the HwpUnitChar case (physical HWPUNIT) over default (2× scale)', async () => {
     const paraPrs = `${DEFAULT_PARA_PR}
       <hh:paraPr id="1">

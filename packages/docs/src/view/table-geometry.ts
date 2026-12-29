@@ -73,8 +73,8 @@ export interface MergedCellLineLayout {
  * For `rowSpan <= 1` the result matches the old `cellY + padding + line.y`
  * formula so non-merged cells render unchanged.
  *
- * Lines marked `acrossRows` (Word's tables) follow each other from the cell's
- * top instead, wherever its rows end.
+ * Lines marked `acrossRows` (Word's and Hangul's tables) follow each other from
+ * the cell's top instead, wherever its rows end.
  *
  * This is the top-aligned case only: placement consumers call
  * `computeCellLineLayouts`, which also honors vertical alignment.
@@ -128,9 +128,7 @@ export function computeMergedCellLineLayouts(
  *   `padding + line.y`.
  * - A middle- or bottom-aligned cell is aligned once across its whole span
  *   (`cellHeight` is the sum of the spanned rows), and each line is owned by
- *   the spanned row its top falls in. Under `cellLayout: 'hwp'` such a merged
- *   cell's rows are not grown to fit a row-by-row flow (table-layout step
- *   5c), so flowing it would put lines below the span.
+ *   the spanned row its top falls in.
  *
  * `cell` may be undefined (missing data): the cell is then a top-aligned,
  * single-row cell with the default padding.
@@ -256,7 +254,8 @@ export function tableBandsBefore(
  * Whether a table pass over rows `[pageStart, rowEnd)` paints this line: the
  * rows own it, or it straddles into them from a row above and no `earlier`
  * pass had room to show it to its end. Only a middle/bottom-aligned merged
- * cell, or one of Word's, can straddle; others flow their lines row by row. Every
+ * cell, or one of Word's or Hangul's, can straddle; others flow their lines row
+ * by row. Every
  * layer of a line (run background, text, nested table, list marker) must ask
  * this, so a slice is never half painted.
  */

@@ -9,6 +9,7 @@ import {
   getEffectiveDimensions,
   resolvePageSetup,
   type Block,
+  type BlockStyle,
   type Document,
   type HeaderFooter,
   type ImageData,
@@ -233,8 +234,8 @@ export class SectionWriter {
       const heading = this.heading(block) ?? this.listHeading(block, numbering?.id, at);
       const shape = paraShape(block, spacing, font, this.tables.tabPr(tabStops(block.style)), heading);
       if (block.type === 'horizontal-rule') shape.borderFillId = this.tables.borderFill(RULE_BORDER);
-      const runs = this.runs(inlines, at, block.style.halfEmSpaces === true)
-        || this.run(this.charPr(font, at, block.style.halfEmSpaces === true), el('hp:t'));
+      const runs = this.runs(inlines, at, block.style)
+        || this.run(this.charPr(font, at, block.style), el('hp:t'));
       emit(this.tables.paraPr(shape), this.styleIds.get(blockStyleId(block)) ?? 0, runs);
     });
     if (breakBefore || out === '') emitEmpty();
@@ -259,7 +260,7 @@ export class SectionWriter {
     const text = { ...resolveStyleInline('normal', this.doc.styles), ...block.inlines[0]?.style };
     return this.charPr({
       fontFamily: text.fontFamily, fontSize: markerFontSize(block), color: marker.color ?? text.color,
-    }, at, false);
+    }, at);
   }
 
   // ── Runs ────────────────────────────────────────────────────────────────
@@ -268,8 +269,8 @@ export class SectionWriter {
     return el('hp:run', { charPrIDRef: charPrId }, content);
   }
 
-  private charPr(style: InlineStyle, at: Container, halfEmSpaces: boolean): number {
-    const shape = charShape(style, at.fills);
+  private charPr(style: InlineStyle, at: Container, { halfEmSpaces, hangulWidths }: Partial<BlockStyle> = {}): number {
+    const shape = charShape(style, at.fills, hangulWidths);
     if (halfEmSpaces) shape.fontSpaces = false;
     return this.tables.charPr(shape);
   }
@@ -292,7 +293,7 @@ export class SectionWriter {
     return this.tables.paraPr({ ...shape, lineSpacing: { type: 'PERCENT', value: 100 } });
   }
 
-  private runs(inlines: readonly Inline[], at: Container, halfEmSpaces: boolean): string {
+  private runs(inlines: readonly Inline[], at: Container, spaces: Partial<BlockStyle>): string {
     let out = '';
     let open: { href: string; end: string } | undefined;
     const close = () => {
@@ -305,7 +306,7 @@ export class SectionWriter {
       if (raw.href && !href) this.report.linksDropped++;
       const style: InlineStyle = { ...raw, href };
       if (losesTextEffects(style)) this.report.textEffects++;
-      const charPrId = this.charPr(style, at, halfEmSpaces);
+      const charPrId = this.charPr(style, at, spaces);
       if (open?.href !== href) {
         close();
         if (href) {

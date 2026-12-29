@@ -256,7 +256,7 @@ describe('YorkieDocStore', () => {
 
   it('stores a right indent and the flags that keep a paragraph together', () => {
     const style = {
-      marginRight: 12, breakCjk: true, halfEmSpaces: true, shrinkSpaces: true, spacingOverflow: true, widowControl: true, keepNext: true, keepLines: true,
+      marginRight: 12, breakCjk: true, hangulWidths: true, spaceSqueeze: 25, halfEmSpaces: true, shrinkSpaces: true, spacingOverflow: true, widowControl: true, keepNext: true, keepLines: true,
     };
     store.setDocument({ blocks: [makeBlock('Hello', style)] });
     expect(new YorkieDocStore(doc).getDocument().blocks[0].style).toMatchObject(style);

@@ -2,14 +2,15 @@
 import type { Block, BlockStyle, BorderStyle, CellStyle, InlineStyle } from '../../model/types.js';
 import { DEFAULT_BORDER_STYLE, DEFAULT_INLINE_STYLE, LIST_INDENT_PX } from '../../model/types.js';
 import { automaticColor, defaultColorResolver, resolveStoredColor, toRgbHexColor, type StoredColor } from '../../model/color.js';
-import { normalizeCharScale, normalizeFontSize, normalizeLineHeightPt } from '../../model/numeric-attrs.js';
+import { normalizeCharScale, normalizeFontSize, normalizeLineHeightPt, normalizeSpaceSqueeze } from '../../model/numeric-attrs.js';
 import { authoredMarginLeft, blockTextIndents } from '../../model/list-geometry.js';
 import { normalizeListLevel } from '../../model/list-level.js';
 import { readTabStops, type TabLeader } from '../../model/tab-stops.js';
 import type { BlockSpacing } from '../../model/named-styles.js';
 import { docsSingleLineMetrics } from '../../view/font-metrics.js';
 import { pointsToHwpUnit, pxToHwpUnit } from '../../import/units.js';
-import { HALF_EM_SPACE, webSpaceEm } from '../../import/hwp/map-style.js';
+import { HALF_EM_SPACE } from '../../import/hwp/map-style.js';
+import { webSpaceEm } from '../../view/word-widths.js';
 import { NO_EDGE, TEXT_BORDER_ID, type BorderFill, type CharShape, type Edge, type ParaShape, type TabStopEntry } from './tables.js';
 
 const LINK_COLOR = '#1155CC';
@@ -67,16 +68,23 @@ export function fontSizeOf(style: InlineStyle): number {
  * also sets `wordSpacing` to undo letter spacing on a font's own space, so its
  * presence alone says nothing.
  */
-function hasHalfEmSpaces(style: InlineStyle, size: number, ratio: number, spacing: number): boolean {
+function hasHalfEmSpaces(
+  style: InlineStyle, size: number, ratio: number, spacing: number, hangulWidths: boolean,
+): boolean {
   if (!style.wordSpacing) return false;
-  const own = webSpaceEm(faceOf(style), style.bold === true);
+  const own = webSpaceEm(faceOf(style), style.bold === true, hangulWidths);
   const added = (style.wordSpacing + (style.letterSpacing || 0)) / (size * ratio);
   const space = (own + added) / (1 + spacing);
   return Math.abs(space - HALF_EM_SPACE) < Math.abs(space - own);
 }
 
-/** `style` with its named style's defaults under it, over `fills` (nearest first). */
-export function charShape(style: InlineStyle, fills: readonly (StoredColor | undefined)[]): CharShape {
+/**
+ * `style` with its named style's defaults under it, over `fills` (nearest
+ * first), in a paragraph with or without `hangulWidths`.
+ */
+export function charShape(
+  style: InlineStyle, fills: readonly (StoredColor | undefined)[], hangulWidths = false,
+): CharShape {
   const size = fontSizeOf(style);
   const ratio = clamp(Math.round((normalizeCharScale(style.charScale) ?? 1) * 100), 50, 200);
   const spacing = Number.isFinite(style.letterSpacing)
@@ -92,7 +100,7 @@ export function charShape(style: InlineStyle, fills: readonly (StoredColor | und
     shade: hex(style.backgroundColor) ?? 'none',
     ratio,
     spacing,
-    fontSpaces: !hasHalfEmSpaces(style, size, ratio / 100, spacing / 100),
+    fontSpaces: !hasHalfEmSpaces(style, size, ratio / 100, spacing / 100, hangulWidths),
     bold: style.bold === true,
     italic: style.italic === true,
   };
@@ -160,6 +168,7 @@ export function paraShape(
     align: style.alignment === 'justify' && style.justifyKind === 'distribute' ? 'DISTRIBUTE' : ALIGN[style.alignment] ?? 'LEFT',
     heading,
     breakSyllables: style.breakCjk === true,
+    condense: Math.round(normalizeSpaceSqueeze(style.spaceSqueeze) ?? 0),
     widowOrphan: style.widowControl === true,
     keepWithNext: style.keepNext === true,
     keepLines: style.keepLines === true,

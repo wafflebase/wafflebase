@@ -17,6 +17,7 @@ import {
   isLineInBand,
 } from './table-geometry.js';
 import { drawInlineRunBackgroundsForLine, fillSpacedText } from './paint-layout.js';
+import { coverPixels, devicePixels, pixelStrokes, snapBox, type DevicePixels } from './device-pixels.js';
 
 // Re-export the shared geometry helpers and types so existing call
 // sites that import them from `./table-renderer` keep working without
@@ -148,6 +149,8 @@ export function renderTableBackgrounds(
     ctx.clip();
   }
 
+  // Fills that share part of a pixel leave a pale seam between them.
+  const pixels = tableData.cellLayout === 'hwp' ? devicePixels(ctx) : undefined;
   for (let r = startRow; r < rowEnd; r++) {
     for (let c = 0; c < numCols; c++) {
       const layoutCell = cells[r][c];
@@ -184,12 +187,10 @@ export function renderTableBackgrounds(
       const cellBg = defaultColorResolver(cell.style?.backgroundColor);
       if (cellBg) {
         ctx.fillStyle = cellBg;
-        ctx.fillRect(
-          tableX + columnXOffsets[c],
-          tableY + rowYOffsets[visibleStart],
-          cellWidth,
-          visibleHeight,
-        );
+        const box = [
+          tableX + columnXOffsets[c], tableY + rowYOffsets[visibleStart], cellWidth, visibleHeight,
+        ] as const;
+        ctx.fillRect(...(pixels ? snapBox(pixels, ...box) : box));
       }
 
       // Walk the cell's lines once for two background-pass duties:
@@ -565,6 +566,18 @@ export function renderTableContent(
   // page (`extent`, which can take several passes) so a merged cell split
   // by a page break draws a full 4-sided rectangle on each page instead of
   // one half-open shape per page.
+  const pixels = tableData.cellLayout === 'hwp' ? devicePixels(ctx) : undefined;
+  if (isSplit && pixels) {
+    // The text's clip would take part of the pixels of a line at the cut.
+    ctx.restore();
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(...coverPixels(
+      pixels, tableX - SIDE_ROOM, tableY + rowYOffsets[pageStart] + rowSplitOffset,
+      tableLayout.totalWidth + 2 * SIDE_ROOM, rowSplitHeight,
+    ));
+    ctx.clip();
+  }
   for (let r = startRow; r < rowEnd; r++) {
     for (let c = 0; c < numCols; c++) {
       const layoutCell = cells[r][c];
@@ -602,10 +615,10 @@ export function renderTableContent(
 
       // Use theme-aware default border color so borders adapt to dark mode
       const themeBorder: BorderStyle = { ...DEFAULT_BORDER_STYLE, color: Theme.defaultColor };
-      drawBorder(ctx, cell.style?.borderTop ?? themeBorder, x, y, x + cellWidth, y);
-      drawBorder(ctx, cell.style?.borderBottom ?? themeBorder, x, y + visibleHeight, x + cellWidth, y + visibleHeight);
-      drawBorder(ctx, cell.style?.borderLeft ?? themeBorder, x, y, x, y + visibleHeight);
-      drawBorder(ctx, cell.style?.borderRight ?? themeBorder, x + cellWidth, y, x + cellWidth, y + visibleHeight);
+      drawBorder(ctx, cell.style?.borderTop ?? themeBorder, x, y, x + cellWidth, y, pixels);
+      drawBorder(ctx, cell.style?.borderBottom ?? themeBorder, x, y + visibleHeight, x + cellWidth, y + visibleHeight, pixels);
+      drawBorder(ctx, cell.style?.borderLeft ?? themeBorder, x, y, x, y + visibleHeight, pixels);
+      drawBorder(ctx, cell.style?.borderRight ?? themeBorder, x + cellWidth, y, x + cellWidth, y + visibleHeight, pixels);
 
       // Like the PDF: across the part of the cell on this page, a split row's too.
       const boxTop = Math.max(top, extent?.top ?? top);
@@ -616,7 +629,7 @@ export function renderTableContent(
         ctx.beginPath();
         ctx.rect(x, tableY + boxTop, cellWidth, boxHeight);
         ctx.clip();
-        for (const { border, from, to } of diagonals) drawBorder(ctx, border, ...from, ...to);
+        for (const { border, from, to } of diagonals) drawBorder(ctx, border, ...from, ...to, pixels);
         ctx.restore();
       }
     }
@@ -638,6 +651,8 @@ export function drawBorder(
   y1: number,
   x2: number,
   y2: number,
+  /** Draw it as whole pixels of this canvas. */
+  pixels?: DevicePixels,
 ): void {
   if (border.style === 'none') return;
 
@@ -650,9 +665,16 @@ export function drawBorder(
   ctx.lineWidth = border.width;
   ctx.setLineDash(dash);
   ctx.beginPath();
-  for (const o of borderStrokeOffsets(border)) {
-    ctx.moveTo(x1 + nx * o, y1 + ny * o);
-    ctx.lineTo(x2 + nx * o, y2 + ny * o);
+  const offsets = borderStrokeOffsets(border);
+  let lines = offsets.map((o): [number, number, number, number] => (
+    [x1 + nx * o, y1 + ny * o, x2 + nx * o, y2 + ny * o]));
+  if (pixels) {
+    const gap = offsets.length > 1 ? offsets[1] - offsets[0] - border.width : undefined;
+    ({ width: ctx.lineWidth, lines } = pixelStrokes(pixels, border.width, gap, [x1, y1, x2, y2]));
+  }
+  for (const [fromX, fromY, toX, toY] of lines) {
+    ctx.moveTo(fromX, fromY);
+    ctx.lineTo(toX, toY);
   }
   ctx.stroke();
   ctx.restore();

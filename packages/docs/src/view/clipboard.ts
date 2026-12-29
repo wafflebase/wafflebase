@@ -24,6 +24,7 @@ import {
   normalizeCharScale,
   normalizeLineHeight,
   normalizeLineHeightPt,
+  normalizeSpaceSqueeze,
 } from '../model/numeric-attrs.js';
 import { normalizeRowHeight } from '../model/row-height.js';
 import { MAX_TABLE_NESTING_DEPTH } from '../model/table-nesting.js';
@@ -247,6 +248,8 @@ function sanitizeBlockStyle(value: unknown): BlockStyle {
   if (markFontSize !== undefined) style.markFontSize = markFontSize;
   const minLineHeightPt = normalizeLineHeightPt(asNumber(value.minLineHeightPt));
   if (minLineHeightPt !== undefined) style.minLineHeightPt = minLineHeightPt;
+  const spaceSqueeze = normalizeSpaceSqueeze(asNumber(value.spaceSqueeze));
+  if (spaceSqueeze !== undefined) style.spaceSqueeze = spaceSqueeze;
   if (value.tightLines === true) style.tightLines = true;
   for (const flag of BLOCK_STYLE_FLAGS) {
     if (value[flag] === true) style[flag] = true;
