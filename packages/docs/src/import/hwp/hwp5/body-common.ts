@@ -61,8 +61,8 @@ export interface CommonObjAttr {
   width: number;
   height: number;
   description: string;
-  /** Outer margins left/right. */
-  outerMargin: [number, number];
+  /** Outer margins left/right/above/below. */
+  outerMargin: [number, number, number, number];
   /** Placement of a floating object (undefined when inline). */
   position?: HwpObjectPosition;
 }
@@ -85,8 +85,7 @@ export function readCommonObjAttr(r: ByteReader): CommonObjAttr {
   const width = r.u32();
   const height = r.u32();
   r.i32(); // z-order
-  const outerMargin: [number, number] = [r.i16(), r.i16()];
-  r.skip(4); // outer margins above and below
+  const outerMargin: CommonObjAttr['outerMargin'] = [r.i16(), r.i16(), r.i16(), r.i16()];
   r.u32(); // instance id
   let description = '';
   if (r.remaining >= 4) r.i32(); // prevent page break

@@ -182,20 +182,21 @@ type HwpControl = HwpTable | HwpPicture | HwpEquation | HwpHeaderFooter | HwpUns
 | Style 개요 N / paraShape outline level N (N ≤ 6) | `heading`, `headingLevel` N |
 | Bullet / numbering paraShape | `list-item` (`listKind`, `listLevel`) with its own margins (see "List indents" below) |
 | charShape height (1/100 pt) | `fontSize` pt |
-| fontRef (Hangul slot first, then Latin) | `fontFamily` (Hancom 명조/바탕 faces → Noto Serif KR, 고딕/돋움/굴림 faces → Gothic A1; see [Font substitution](#font-substitution)) |
+| fontRef (Hangul slot first, then Latin) | `fontFamily` (Hancom 명조/바탕 faces → Noto Serif KR, 고딕/굴림 faces → Gothic A1, 돋움 and the fixed-pitch faces kept by name; see [Font substitution](#font-substitution)) |
 | bold / italic / underline / strike / color / shade / super / sub | matching `InlineStyle` fields (heavy display faces also set `bold`; see [Font substitution](#font-substitution)) |
 | Symbol-font private-use text (`U+F020–U+F0FF`, Hancom plane-15 symbols) | Unicode equivalents (`symbol-chars.ts`; see below) |
 | Page-number position (쪽 번호 매기기) with side/prefix/suffix chars | synthesized header/footer paragraph `"- " + [page] + " -"` (see below) |
 | char spacing (%) | `letterSpacing` (pt, percent × size) + `wordSpacing` (pt) for Hangul's half-em space (see [Character and space advance](#character-and-space-advance)) |
 | char ratio (장평) | `charScale` (1 = normal) |
 | align, left/right margin, indent, spacing before/after | `BlockStyle` (HWPUNIT → px: `v / 7200 * 96`) |
-| line spacing percent / fixed | `lineHeight` |
-| Hangul break unit (글자 / 어절) | `breakCjk` for 글자: HWP 5.0 `PARA_SHAPE` attribute 1 bit 7; HWPX `breakNonLatinWord="KEEP_WORD"` (Hangul uses the names the wrong way round, and the HWPX export follows it); HWP 3.x has no field, so justified paragraphs, as in Hangul's own conversion. The Latin unit (bits 5–6) is not kept |
+| line spacing percent / fixed | `lineHeight`; below the font size also `lineHeightPt` (see [Line pitch](#fidelity-rules-learned-against-rhwp)) |
+| Hangul break unit (글자 / 어절) | `breakCjk` for 글자: HWP 5.0 `PARA_SHAPE` attribute 1 bit 7; HWPX `breakNonLatinWord="KEEP_WORD"` (Hangul uses the names the wrong way round, and the HWPX export follows it); HWP 3.x has no field, so justified paragraphs, as in Hangul's own conversion. The Latin unit (bits 5–6, `breakLatinWord`) is `breakLatin` for 글자; hyphenation is not kept |
 | minimum space (최소 공백) | `spaceSqueeze`: HWP 5.0 `PARA_SHAPE` attribute 1 bits 9–15, HWPX `condense`; HWP 3.x has no verified field (see [Where a line is full](#where-a-line-is-full)) |
 | Table, cellSpan, cellSz, borderFill | `TableData` (`colSpan`/`rowSpan`, covered cells `colSpan:0`, then `normalizeTableMerges`), `columnWidths`, `CellStyle` borders + background; line type → `dotted` (dot, circle), `dashed` (dash, long dash, dash-dot, dash-dot-dot), `double` (double and thin/thick stacks, width split in three), wave → `solid`; colour kept verbatim |
 | Table page-break policy / treat-as-char | `TableData.keepTogether` / `TableRow.cantSplit` (see [Table page breaks](#table-page-breaks)) |
 | Table width and place | shares of the text width (body or cell inside), so they add up to less than 1 for a narrow table; `marginLeft` from the paragraph's alignment (treat-as-char) or the object position (floating), with the outer margins. Clamped into the text. A floating table that starts below its paragraph's first line follows the paragraph |
-| Column grid | boundaries solved from cell widths left to right (`deriveColumnWidths`); where rows disagree most of them win |
+| Table outer margin above / below | `marginTop` / `marginBottom` of the table block, with the line's own spacing (see "Room around a table" below) |
+| Column grid | boundaries solved from cell widths left to right (`deriveColumnWidths`); where rows disagree most of them win, but the right edge is the widest row's, to which Hangul stretches the others |
 | Nested table | same depth cap as DOCX (`MAX_TABLE_NESTING_DEPTH`), deeper → flattened |
 | Inline picture | `'\uFFFC'` inline with `style.image`, size from object extent |
 | Line / rect / ellipse / arc / polygon / curve, or a group of only these | `'\uFFFC'` inline image rasterized from the shape (see [Drawing objects](#drawing-objects)) |
@@ -204,7 +205,8 @@ type HwpControl = HwpTable | HwpPicture | HwpEquation | HwpHeaderFooter | HwpUns
 | Header/footer (both/odd page) | `Document.header`/`footer`; the last control of a kind wins (see below) |
 | Master page (바탕쪽) text boxes | header, when the section has no header with content, placed where the box sits (see below); otherwise reported |
 | Column/page break | `page-break` block |
-| Multiple sections with different page setups | first section wins; report |
+| Later section with other top or bottom margins on the same paper | `pageTop` / `pageBottom` of its first block, header and footer areas included, as in the DOCX import (`import/section-margins.ts`) |
+| Later section with other paper, orientation or side margins, or a header or footer at another height | the first section's; report (`sectionsMerged`) |
 
 Shared unit helpers go in `units.ts` (`hwpUnitToPx`, `hwpHeightToPt`).
 
@@ -267,6 +269,30 @@ Checked by rendering samples side by side with rhwp's SVG export:
   sample this took the 12×9 table from 346 px to 226.6 px (Hangul 226.5)
   and the 1×1 title from 80.2 px to 70.4 px (Hangul 70.4), and the table
   is back on page 1.
+
+- **Rows without a height of their own.** A stored height of 0 means "as low as
+  the content", so such a row has none in the model and no floor. A row may also
+  be lower in its own cells than a merged cell asks for: `map-table.ts` gives the
+  last row of the merged cell what the others leave of its height
+  (`growRowsToMergedCells`). Some of these heights are out of date and far too
+  great, and what tells them apart is how high the rows had grown when Hangul
+  laid the file out. That is read from the line records (HWP5 `PARA_LINE_SEG`,
+  HWPX `hp:linesegarray`) as `HwpParagraph.laidOutBottom`, which serves this
+  only. Without the records, as in HWP 3.x and files of other writers, the rows
+  stay as stored. With this rule the records give the stored height of the table
+  within 1 px for 64 of the 67 tables of the 30 forms measured.
+- **Line pitch.** Hangul's pitch is a share of the text's size, whatever the
+  face. `lineHeight` is solved for the first of the paragraph's tallest runs, so
+  the layout measures every line of a `hangulWidths` paragraph with that run's
+  face (`tallestStyle`, `view/layout.ts`); a second face with a higher single
+  line used to spread its lines. A multiple is never laid out below the font
+  size, so a pitch below it (90 %) is also stored as `lineHeightPt`.
+- **Room around a table.** A treat-as-char table is a character of its
+  paragraph: its line is as high as the table with its outer margins, and has
+  the paragraph's line gap below, except at the end of a cell. The importer
+  writes that to the table block's `marginTop` and `marginBottom` (`tableRoom`),
+  with the paragraph's spacing when it holds no text. A floating table has its
+  outer margins only. The layout keeps the room above at the top of a page too.
 
 - **Trailing table.** In Hangul a table is a character of its host
   paragraph, so nothing follows one that ends the document. The importer
@@ -335,6 +361,16 @@ Checked by rendering samples side by side with rhwp's SVG export:
   (`U+F0854` 『, `U+F080F` ─ …) are decoded for every face. Codes not in a
   table are kept as stored, not guessed, and not reported.
   U+F012B, the seal mark of forms ("인" in a circle), becomes ㊞.
+  U+F02B0–U+F02C4 are the numbers 0–20 in a box (rhwp `boxed_pua_number`).
+  Unicode has them only as digits with U+20DE, which no font of ours joins, so
+  `drawnPieces` marks them and the canvas and PDF painters draw the box and
+  the smaller digits in 1 em, as Hangul does. The digits stay text.
+  Circled numbers of two digits (글자 겹침) are stored as a tens and a units
+  character, U+F0289–U+F0291 and U+F0292–U+F029B, and become ⑩–㊿.
+- **Dingbat arrows** (`➔` and its like, typed or decoded). No Korean face has
+  them. Hangul takes them from a symbol font, 1 em wide, and our chains found
+  them in a fixed-pitch one, half as large. They get a run of their own in
+  `Noto Sans Symbols 2`.
 - **Cell diagonals.** A border fill keeps the *shape* of its diagonals (HWP5
   attribute bits 2–4 for `/`, 5–7 for `\`; HWPX `hh:slash`/`hh:backSlash`
   `type`) apart from their *line* (type, width, colour; `hh:diagonal`), and
@@ -359,8 +395,8 @@ Checked by rendering samples side by side with rhwp's SVG export:
   format (roman, circled, Hangul) is dropped: the model's page-number
   field paints decimal only.
 
-Known gaps: a table's outer margin above it (0.5 mm by default) is not kept, so
-tables sit 1.6–1.8 px higher than in Hangul; a floating table takes room of its
+Known gaps: an empty paragraph mark larger than its text does not raise the
+line; a floating table takes room of its
 own where Hangul sets text beside it, since only pictures float in the model;
 per-page header/footer hiding (감추기) and different first
 page headers have no model equivalent; multi-column sections, floating
@@ -482,7 +518,8 @@ Pagination behaviour, and how `keepTogether` survives a DOCX export
 
 `import/hwp/fonts.ts` maps each Hancom face to one face the editor loads
 eagerly (Noto Sans/Serif KR, Nanum Gothic/Myeongjo, Gothic A1, Gowun
-Dodum/Batang). The fixed-pitch 돋움체 and 굴림체 keep their names: `view/fonts.ts`
+Dodum/Batang). 돋움 keeps its name, by which layout knows its widths (see
+[Where a line is full](#where-a-line-is-full)); it is painted in Gothic A1. The fixed-pitch 돋움체 and 굴림체 keep their names: `view/fonts.ts`
 draws them in Nanum Gothic Coding, whose digits, marks and spaces are the same
 0.5 em, where those of Gothic A1 are 0.34–0.56 em. Hangul lays Hancom faces out with **1 em syllables and a
 half-em space** (rhwp's metric DB and `measure-width`; Hangul's re-layout
@@ -611,9 +648,19 @@ below is laid out exactly as before.
 - **Widths** (`withHangulWidth` in `view/word-widths.ts`). A syllable is 1 em
   whatever the face: what it lacks is measured and becomes letter spacing. The
   brackets `「」` and their like are 1 em in Hangul and half that in web faces,
-  so they are drawn in Noto Sans/Serif KR. 맑은 고딕 has narrow ones itself. A
+  so they are drawn in Noto Sans/Serif KR. 맑은 고딕 has narrow ones itself.
+  Units such as `㎡` follow the brackets. The middle dot `ㆍ` (U+318D) is 1 em
+  too, but a speck in web faces, so `・` of Noto Serif KR is drawn for it.
+  Digits and marks of 돋움, 돋움체/굴림체 and regular 맑은 고딕 take the
+  widths those faces have in PDF files written by Hangul (`namedEm`); `√` of
+  돋움 is 0.5 em and 0.77 in Gothic A1. Digits of other faces keep their own. A
   space comes out at the width the import solved, also where the reader's own
   face has another one. All of it is zero where the reader has the font.
+- **Edges.** A line takes 0.05 px too much, for rounding. The letter spacing after
+  its last character is left out, whatever the spaces behind that have. With
+  `breakLatin` a word longer than its line is cut before an opening bracket.
+- **Blanks.** With `breakCjk` a line may also end between `____` and an opening
+  bracket (`CjkBreaks` `'hangul'`), which Word's rules keep together.
 - **Minimum space** (`BlockStyle.spaceSqueeze`, percent). Text that does not
   fit goes on the line if it does with the spaces narrowed by up to this share
   of their width before 자간. The spaces a line starts with do not count, and a
@@ -623,6 +670,13 @@ below is laid out exactly as before.
   only what follows the tab.
 - **자간 of the last character** is left out of the fit. A negative one makes
   the line wider that way, except on the last line of a paragraph.
+- **Fixed-width space** (고정폭 빈칸: control 31, `hp:fwSpace`). It is U+2007 in
+  the model, 0.25 em wide, and justifying does not stretch it.
+- **Trailing spaces** all hang, also where their formatting changes between two
+  of them.
+- **Latin break unit** (`BlockStyle.breakLatin`). With 글자 a line may break
+  between and beside Latin letters and digits, also inside a Korean word that
+  itself stays whole: `제12조제3|항`.
 - **A lone word** may pass the line by 2 % (`FACE_SLACK`) before it is broken
   inside: marks of the web face can be a little wider than the author's.
 
@@ -633,8 +687,9 @@ List paragraphs carry `marker.marginLevel`, so their margins are Hangul's own:
 the marker at the left margin and the text 1.4 em after it, not the editor's
 36 px a level. The right margin of a paragraph is `marginRight`.
 
-Not covered: the Latin break unit, and the fixed-width space (control 31), which
-Hangul draws 0.25 em wide and we draw as an ordinary space.
+Not covered: Hangul rounds each advance and so accepts lines that are up to
+0.3 px longer than their characters add up to. Allowing every line that much
+was tried: it fixed a line in one form and moved lines in four others.
 
 ### Equations
 

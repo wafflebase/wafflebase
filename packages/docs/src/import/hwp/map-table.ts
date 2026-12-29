@@ -102,7 +102,7 @@ export function mapBorderFill(bf: HwpBorderFill | undefined): Partial<CellStyle>
   return out;
 }
 
-interface PlacedCell { style: CellStyle; filled: boolean; row: number; col: number; endRow: number; endCol: number }
+interface PlacedCell { source: HwpTableCell; style: CellStyle; filled: boolean; row: number; col: number; endRow: number; endCol: number }
 
 /**
  * Lay a cell zone over the cells it covers. Its lines go around the zone and
@@ -171,7 +171,7 @@ function mostCommon(values: number[]): number {
  * two column boundaries at its sides are, so boundaries are solved, not
  * columns: a column that is never a cell of its own still has both. They go
  * left to right, as Hangul adds up a row; where rows disagree most of them
- * win. A boundary no cell reaches splits its surroundings evenly, and one past
+ * win, but the right edge is the widest row's: Hangul stretches the others to it. A boundary no cell reaches splits its surroundings evenly, and one past
  * the last known takes the mean known width.
  */
 export function deriveColumnWidths(table: HwpTable, colCount: number): number[] {
@@ -201,7 +201,7 @@ export function deriveColumnWidths(table: HwpTable, colCount: number): number[] 
         if (end !== undefined) places.push(end - cell.width);
       }
       if (places.length === 0) continue;
-      edges[e] = mostCommon(places);
+      edges[e] = e === colCount ? Math.max(...places) : mostCommon(places);
       solved = true;
     }
   }
@@ -220,6 +220,45 @@ export function deriveColumnWidths(table: HwpTable, colCount: number): number[] 
   const mean = last > 0 ? edges[last]! / last : 1;
   for (let e = last + 1; e <= colCount; e++) edges[e] = edges[e - 1]! + mean;
   return Array.from({ length: colCount }, (_, c) => edges[c + 1]! - edges[c]!);
+}
+
+/** Height (px) a cell needed when Hangul laid it out; NaN when the file does not say. */
+function laidOutHeight({ paragraphs, padding }: HwpTableCell): number {
+  let bottom = -Infinity;
+  for (const { laidOutBottom } of paragraphs) {
+    // As in `laidOutBottom`: a cell cut by a page starts over.
+    if (laidOutBottom === undefined || laidOutBottom < bottom) return NaN;
+    bottom = laidOutBottom;
+  }
+  return paragraphs.length ? hwpUnitToPx(bottom + (padding?.[2] ?? 0) + (padding?.[3] ?? 0)) : NaN;
+}
+
+/**
+ * A merged cell's height counts too: what its rows, grown to their content,
+ * leave of it goes to the last one. Only the file's own layout tells how far
+ * they had grown, as some of these heights are out of date and far too great.
+ */
+function growRowsToMergedCells(rowHeights: (number | undefined)[], cells: PlacedCell[]): void {
+  const laid = rowHeights.map((h) => h ?? 0);
+  // NaN, for a row with a cell that is not known, takes no part below.
+  for (const { source, row, endRow } of cells) {
+    if (endRow - row === 1) laid[row] = Math.max(laid[row], laidOutHeight(source));
+  }
+  // Cells that end higher up settle their rows first, the shorter ones before.
+  const merged = cells.filter((c) => c.endRow - c.row > 1).sort((a, b) => a.endRow - b.endRow || b.row - a.row);
+  for (const { source, row, endRow } of merged) {
+    const last = endRow - 1;
+    let sum = 0;
+    for (let r = row; r < endRow; r++) sum += laid[r];
+    const stored = hwpUnitToPx(source.height);
+    const content = laidOutHeight(source);
+    const rest = Math.max(stored, content) - sum;
+    // Less is the rounding of the heights.
+    if (!(rest >= 0.1)) continue;
+    laid[last] += rest;
+    // The layout itself grows rows to the content.
+    if (stored > content) rowHeights[last] = normalizeRowHeight(round2(laid[last]));
+  }
 }
 
 /** Map an HWP table at nesting `depth` (0 = not inside another table). */
@@ -245,7 +284,6 @@ export function mapTable(table: HwpTable, ctx: TableMapContext, depth: number): 
     new Array<TableCell | undefined>(colCount).fill(undefined),
   );
   const rowHeights: (number | undefined)[] = new Array(rowCount).fill(undefined);
-  let hasRowHeight = false;
   const placed: PlacedCell[] = [];
 
   const tableFill = table.borderFillId !== undefined ? ctx.borderFills[table.borderFillId] : undefined;
@@ -277,7 +315,7 @@ export function mapTable(table: HwpTable, ctx: TableMapContext, depth: number): 
       colSpan: colSpan > 1 ? colSpan : undefined,
       rowSpan: rowSpan > 1 ? rowSpan : undefined,
     };
-    placed.push({ style, filled: style.backgroundColor !== undefined, row: r, col: c, endRow: r + rowSpan, endCol: c + colSpan });
+    placed.push({ source: cell, style, filled: style.backgroundColor !== undefined, row: r, col: c, endRow: r + rowSpan, endCol: c + colSpan });
     for (let dr = 0; dr < rowSpan; dr++) {
       for (let dc = 0; dc < colSpan; dc++) {
         if (dr === 0 && dc === 0) continue;
@@ -286,12 +324,10 @@ export function mapTable(table: HwpTable, ctx: TableMapContext, depth: number): 
     }
     if (rowSpan === 1 && cell.height > 0) {
       const px = normalizeRowHeight(round2(hwpUnitToPx(cell.height)));
-      if (px !== undefined) {
-        rowHeights[r] = Math.max(rowHeights[r] ?? 0, px);
-        hasRowHeight = true;
-      }
+      if (px !== undefined) rowHeights[r] = Math.max(rowHeights[r] ?? 0, px);
     }
   }
+  growRowsToMergedCells(rowHeights, placed);
 
   for (const zone of table.zones?.slice(0, MAX_CELL_ZONES) ?? []) {
     const fill = ctx.borderFills[zone.borderFillId];
@@ -317,7 +353,7 @@ export function mapTable(table: HwpTable, ctx: TableMapContext, depth: number): 
     columnWidths,
     cellLayout: 'hwp',
   };
-  if (hasRowHeight) tableData.rowHeights = rowHeights;
+  if (rowHeights.some((h) => h !== undefined)) tableData.rowHeights = rowHeights;
   // Hangul never splits a treat-as-char table (it is one character on one
   // line) nor a "나누지 않음" one: it moves the whole table to the next page,
   // splitting only when it is taller than a page. See

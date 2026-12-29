@@ -68,7 +68,7 @@ export function parseCellLayout(raw: unknown): CellLayout | undefined {
 
 /** The on/off block-style fields persisted as Tree attributes; absent is off. */
 export const BLOCK_STYLE_FLAGS = [
-  'breakCjk', 'keepWords', 'hangPunct', 'namedFontLines', 'halfEmSpaces', 'shrinkSpaces', 'hangulWidths', 'wordTabs', 'spacingOverflow', 'widowControl', 'keepNext', 'keepLines',
+  'breakCjk', 'breakLatin', 'keepWords', 'hangPunct', 'namedFontLines', 'halfEmSpaces', 'shrinkSpaces', 'hangulWidths', 'wordTabs', 'spacingOverflow', 'widowControl', 'keepNext', 'keepLines',
 ] as const;
 
 /** The on/off fields of a table row, on its `row` node; absent is off. */

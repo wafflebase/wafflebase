@@ -343,8 +343,9 @@ height across cells in the row.
 Hangul's, whose stored row heights are its own layout results:
 
 - A row with a stored height is not raised to `MIN_ROW_HEIGHT` (20 px);
-  Hangul forms use spacer rows of 8–10 px. Stored heights are applied
-  before merged cells spread their excess, as Hangul does.
+  Hangul forms use spacer rows of 8–10 px. Nor is one without: it is as low as
+  its content. Stored heights are applied before merged cells spread their
+  excess, as Hangul does.
 - A cell's last line keeps only its tallest font size (or inline image):
   Hangul's line is font height plus the gap to the next line, and the
   last line has none. Not the font-relative glyph box: the imported
@@ -352,7 +353,8 @@ Hangul's, whose stored row heights are its own layout results:
   ~188 % that box is the whole pitch, gap included. A cell with no blocks
   follows the same rule: its placeholder line is the default font size
   tall, not `defaultLineHeight()` (1.5×), exactly as a cell holding one
-  empty default-size paragraph trims.
+  empty default-size paragraph trims. Lines closer than their font is high
+  (`lineHeightPt`) overlap, but the last is as high as its text.
 - Every text line's baseline sits 0.85 × its tallest font size below the
   line top, Hangul's rule (rhwp `baseline_distance_hwp`), whatever the
   face; line heights are unchanged. The font-relative baseline (`above`
@@ -362,7 +364,8 @@ Hangul's, whose stored row heights are its own layout results:
   keeps the image rule.
 - A merged cell runs through its rows as one text, as in a Word table below
   (`LayoutLine.acrossRows`), so step 5c does not grow its rows line by line.
-- The space after a cell's last paragraph is left out, like that line's gap.
+- The space after a cell's last paragraph is left out, like that line's gap. Not
+  so after a nested table, where it is the table's outer margin.
   All other paragraph spacing counts.
 - A column too narrow for two characters takes one per line; elsewhere a line
   keeps at least two.
@@ -451,8 +454,10 @@ the editor today:
   not at the top of a page, does not fit in what is left of it, but is no
   taller than an empty page, pagination starts a new page so the whole
   table lands there. A `cellLayout: 'hwp'` table that is taller than a page
-  by at most half the bottom margin, and clear of the footer, is not split either: Hangul never splits
-  it, and our fonts make its rows a few px off. HWP treat-as-char ("글자처럼 취급") and "나누지 않음"
+  by no more than the bottom margin, and clear of the footer, is not split either: Hangul never splits
+  it, and our fonts make its rows a few px off. The margin above a
+  `cellLayout: 'hwp'` table is part of its line in Hangul: it is kept at the top
+  of a page, and counts in these checks. HWP treat-as-char ("글자처럼 취급") and "나누지 않음"
   tables set it. Word has no table-level flag; it keeps a table on one
   page when every row is `w:cantSplit` and every paragraph of every row
   but the last is `w:keepNext`. The DOCX exporter writes exactly that for

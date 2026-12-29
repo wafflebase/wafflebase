@@ -5,7 +5,7 @@ import { describe, it, expect, vi } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PDFArray, PDFDocument, PDFName, PDFDict } from 'pdf-lib';
+import { PDFArray, PDFDocument, PDFName, PDFDict, PDFPage, rgb } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import { PdfPainter } from '../../src/export/pdf-painter.js';
 import { PdfExporter } from '../../src/export/pdf-exporter.js';
@@ -267,6 +267,29 @@ describe('PdfPainter inline styles', () => {
     const plain = await renderWithStyle({});
     const styled = await renderWithStyle({ underline: true });
     expect(styled.byteLength).toBeGreaterThan(plain.byteLength);
+  });
+
+  it('draws an underline in its own colour, else in that of the text', async () => {
+    const drawn = vi.spyOn(PDFPage.prototype, 'drawLine');
+    const colours = async (style: InlineStyle) => {
+      drawn.mockClear();
+      await renderWithStyle({ underline: true, color: '#0000FF', ...style });
+      return drawn.mock.calls.map(([o]) => o.color);
+    };
+    expect(await colours({ underlineColor: '#00FF00' })).toEqual([rgb(0, 1, 0)]);
+    expect(await colours({})).toEqual([rgb(0, 0, 1)]);
+    drawn.mockRestore();
+  });
+
+  it('draws a boxed number as a square with smaller digits', async () => {
+    const square = vi.spyOn(PDFPage.prototype, 'drawRectangle');
+    const drawText = vi.spyOn(PDFPage.prototype, 'drawText');
+    await renderWithStyle({ fontSize: 20 }, 'a3\u20DEb');
+    expect(square.mock.calls.map(([o]) => [o!.width, o!.height])).toEqual([[expect.closeTo(15.6), expect.closeTo(15.6)]]);
+    const texts = drawText.mock.calls.map(([t, o]) => [t, o!.size]);
+    expect(texts).toEqual([['a', 20], ['3', expect.closeTo(14)], ['b', 20]]);
+    square.mockRestore();
+    drawText.mockRestore();
   });
 
   it('draws background rectangle for backgroundColor runs', async () => {

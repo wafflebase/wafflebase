@@ -14,7 +14,8 @@
  *
  * The Wingdings and plane-15 entries are ported from rhwp (MIT)
  * `src/renderer/layout/paragraph_layout.rs` (`map_pua_bullet_char`),
- * whose mappings were checked against Hancom's own PDF output. Unknown
+ * whose mappings were checked against Hancom's own PDF output, the boxed
+ * numbers from its `boxed_pua_number`. Unknown
  * codes are kept as-is rather than guessed.
  */
 import type { HwpCharShape, HwpDocument } from './ir.js';
@@ -140,6 +141,28 @@ const HANCOM_PLANE15: Record<number, string> = {
   0xf0855: '\u300F', // 』
 };
 
+// Numbers 0–20 in a square, U+F02B0 on (rhwp `boxed_pua_number`). Unicode has
+// them only as digits with an enclosing square, which the painters draw.
+for (let i = 0; i <= 20; i++) HANCOM_PLANE15[0xf02b0 + i] = `${i}\u20DE`;
+
+// Numbers in a circle: 0–9 alone (rhwp `hancom_pua.rs`).
+for (let i = 0; i <= 9; i++) HANCOM_PLANE15[0xf0288 + i] = circled(i)!;
+
+/**
+ * Two digits of a number in a circle, which Hangul's character overlap stores
+ * as a tens character (U+F0289–U+F0291) and a units one (U+F0292–U+F029B)
+ * (rhwp `pua_overlap_digit`).
+ */
+const CIRCLED_PAIR = /([\u{f0289}-\u{f0291}])([\u{f0292}-\u{f029b}])/gu;
+
+/** `n` in a circle; Unicode has 0–50. */
+function circled(n: number): string | undefined {
+  if (n === 0) return '\u24EA';
+  if (n <= 20) return String.fromCodePoint(0x2460 + n - 1);
+  if (n <= 35) return String.fromCodePoint(0x3251 + n - 21);
+  return n <= 50 ? String.fromCodePoint(0x32b1 + n - 36) : undefined;
+}
+
 export type SymbolTable = 'wingdings' | 'symbol' | 'none';
 
 const SYMBOL_FACES: Record<string, SymbolTable> = {
@@ -175,11 +198,24 @@ const PUA_GLOBAL_RE = /[\uf020-\uf0ff\u{f0000}-\u{fffff}]/gu;
 /** Replace symbol-font private-use characters in `text` with Unicode. */
 export function mapSymbolChars(text: string, table: SymbolTable): string {
   if (!PUA_RE.test(text)) return text;
-  return text.replace(PUA_GLOBAL_RE, (ch) => {
+  const joined = text.replace(CIRCLED_PAIR, (pair, tens: string, units: string) =>
+    circled((tens.codePointAt(0)! - 0xf0288) * 10 + units.codePointAt(0)! - 0xf0292) ?? pair);
+  return joined.replace(PUA_GLOBAL_RE, (ch) => {
     const cp = ch.codePointAt(0)!;
     if (cp >= 0xf0000) return HANCOM_PLANE15[cp] ?? ch;
     const code = cp - 0xf000;
     const mapped = table === 'symbol' ? SYMBOL[code] : table === 'wingdings' ? WINGDINGS[code] : undefined;
     return mapped ?? ch;
   });
+}
+
+/**
+ * Dingbat and supplemental arrows. No Korean face has them, so Hangul draws
+ * them from a symbol font, 1 em wide; web faces have none or half as wide.
+ */
+const SYMBOL_ARROWS = /([\u2794\u2798-\u27AF\u27B1-\u27BE\u{1F800}-\u{1F8FF}]+)/u;
+
+/** `text` cut into what the run's own face draws and what the symbol font does. */
+export function symbolRuns(text: string): Array<{ text: string; symbol: boolean }> {
+  return text.split(SYMBOL_ARROWS).map((part, i) => ({ text: part, symbol: i % 2 === 1 })).filter((run) => run.text !== '');
 }

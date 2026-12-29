@@ -13,7 +13,7 @@ import { bulletPictureBox } from './bullet-picture.js';
 import { listMarkerFont, type ListMarkerFont } from './list-marker.js';
 import { getOrLoadImage } from './image-cache.js';
 import { floatsInRegion, type PlacedFloat } from './floats.js';
-import { drawnPieces, uprightAdvance, uprightPlacement, type VerticalGlyphs } from './drawn-text.js';
+import { boxedNumber, drawnPieces, uprightAdvance, uprightPlacement, type VerticalGlyphs } from './drawn-text.js';
 import { advanceWidth, setKerning } from './measurer.js';
 import { kerningOf, type TextEffects } from '../model/run-extras.js';
 import {
@@ -725,6 +725,18 @@ export function fillSpacedText(
     const sizePx = ptToPx(fontPt * piece.scale);
     if (piece.upright) {
       fillUpright(ctx, piece.text, penX, y, sizePx, charScale, mode);
+      penX += uprightAdvance(sizePx, spacing);
+    } else if (piece.boxed) {
+      const box = boxedNumber(piece.boxed);
+      const emX = sizePx * charScale;
+      ctx.save();
+      ctx.strokeStyle = ctx.fillStyle;
+      ctx.lineWidth = sizePx * box.line;
+      ctx.strokeRect(penX + emX * box.left, y - sizePx * (box.bottom + box.side), emX * box.side, sizePx * box.side);
+      setFont(box.scale);
+      const width = ctx.measureText(piece.boxed).width;
+      fillTextSpaced(ctx, piece.boxed, penX + (emX - width * charScale) / 2, y - sizePx * box.rise, 0, 0, charScale, mode, kerning);
+      ctx.restore();
       penX += uprightAdvance(sizePx, spacing);
     } else {
       // Measured before drawing: the spacings are not on the context here.

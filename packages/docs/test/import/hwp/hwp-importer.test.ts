@@ -2,6 +2,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import { HwpImporter, HwpImportError } from '../../../src/import/hwp/index.js';
 import { safeHref } from '../../../src/import/hwp/hwp-to-document.js';
+import { buildHwp5, minimalDocInfo } from './helpers/hwp5-builder.js';
+import { ctrl, encodeTree, para as hwp5Para, rec, TAG, W } from './helpers/hwp5-body-builder.js';
 import { createHwpx, para } from './helpers/hwpx-builder.js';
 
 /**
@@ -37,6 +39,36 @@ function pic(binId: string): string {
 
 type Inline = { text: string; style: { href?: string; image?: { src: string } } };
 const inlinesOf = (blocks: { inlines: Inline[] }[]) => blocks.flatMap((b) => b.inlines);
+
+describe('page margins of a later section', () => {
+  const margins = (doc: { blocks: { type: string; style: { pageTop?: number; pageBottom?: number } }[] }) =>
+    doc.blocks.filter(({ type }) => type !== 'page-break').map(({ style }) => [style.pageTop, style.pageBottom]);
+  const expected = [[undefined, undefined], [60, 40]];
+
+  it('come from the section definition of HWPX', async () => {
+    const body = (text: string, top: number, header: number) => run(
+      `<hp:secPr><hp:pagePr landscape="WIDELY" width="59528" height="84188"><hp:margin left="7500" right="7500" gutter="0" top="${top}" header="${header}" bottom="2000" footer="1000"/></hp:pagePr></hp:secPr><hp:t>${text}</hp:t>`,
+    );
+    const { document, report } = await HwpImporter.import(await createHwpx({ sections: [body('a', 1500, 0), body('b', 3000, 1500)] }));
+    expect(margins(document)).toEqual(expected);
+    expect(report.sectionsMerged).toBe(0);
+  });
+
+  it('come from the section definition of HWP 5', async () => {
+    const body = (text: string, top: number, header: number) => {
+      const pageDef = new W();
+      for (const v of [59528, 84188, 7500, 7500, top, 2000, header, 1000, 0, 0]) pageDef.u32(v);
+      return encodeTree([hwp5Para([{ ctrl: 2, id: 'secd' }, text], {
+        controls: [ctrl('secd', new W().zeros(24).done(), [rec(TAG.PAGE_DEF, pageDef.done())])],
+      })]);
+    };
+    const { document, report } = await HwpImporter.import(buildHwp5({
+      docInfo: minimalDocInfo(), sections: [body('a', 1500, 0), body('b', 3000, 1500)],
+    }));
+    expect(margins(document)).toEqual(expected);
+    expect(report.sectionsMerged).toBe(0);
+  });
+});
 
 describe('HwpImporter.import', () => {
   it('imports an HWPX package into a Document with images and safe links', async () => {

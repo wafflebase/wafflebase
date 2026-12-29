@@ -195,6 +195,18 @@ describe('HWPX package', () => {
     expect(document.blocks.map((b) => b.style.breakCjk)).toEqual([true, undefined]);
   });
 
+  it('keeps the Latin break unit, fixed-width spaces and boxed numbers', async () => {
+    const boxed = '1.\u2007가 3\u20DE 20\u20DE 21\u20DE';
+    const blocks = [para(boxed, {}, { breakLatin: true }), para('나')];
+    const { section } = await open(blocks);
+    expect(all(section, 'hp:fwSpace')).toHaveLength(1);
+    // Hangul has its own characters for 0 to 20.
+    expect(section.documentElement.textContent).toContain('\u{F02B3} \u{F02C4} 21\u20DE');
+    const { document } = await reimport(blocks);
+    expect(document.blocks.map((b) => b.style.breakLatin)).toEqual([true, undefined]);
+    expect(text(document.blocks[0])).toBe(boxed);
+  });
+
   it('keeps the minimum space and the right margin', async () => {
     const { document } = await reimport([para('가', {}, { spaceSqueeze: 25, marginRight: 20 }), para('가')]);
     expect(document.blocks.map((b) => b.style.spaceSqueeze)).toEqual([25, undefined]);
@@ -583,6 +595,25 @@ describe('HWPX tables', () => {
     expect(data.rows[0].cells[0].style.verticalAlign).toBe('middle');
     expect(data.rows[1].cells[0].style.borderTop).toMatchObject({ style: 'dashed' });
     expect(data.rows[1].cells[1].blocks.map((b) => b.type)).toEqual(['table', 'paragraph']);
+  });
+
+  it('round-trips the room around an imported table, and rows as low as their text', async () => {
+    for (const keepTogether of [true, undefined]) {
+      const source = table({ keepTogether, cellLayout: 'hwp', rowHeights: [40, undefined] });
+      Object.assign(source.style, { marginTop: 4, marginBottom: 12, authoredMarginTop: true, authoredMarginBottom: true });
+      const { document } = await reimport([source, para('after')]);
+      const again = document.blocks.find((b) => b.type === 'table')!;
+      expect(again.style).toMatchObject({ marginTop: 4, marginBottom: 12 });
+      expect(again.tableData!.rowHeights).toEqual([40, undefined]);
+    }
+    // The editor's own tables have none, whatever their unused default says.
+    const { section } = await open([table()]);
+    expect(num(all(section, 'hp:outMargin')[0], 'bottom')).toBe(0);
+  });
+
+  it('round-trips lines closer than their font is high', async () => {
+    const { document } = await reimport([para('가', { fontSize: 10 }, { lineHeightPt: 9 })]);
+    expect(document.blocks[0].style.lineHeightPt).toBe(9);
   });
 
   it('keeps the width and place of a narrow table in a cell', async () => {

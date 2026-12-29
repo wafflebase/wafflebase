@@ -52,7 +52,7 @@ export function pushBodyMargins(
 export type OwnMargins = Pick<PageMargins, 'top' | 'bottom'>;
 
 /** The page margins that start with `block`; `undefined` for none, or none a page could have. */
-export function ownMargins({ style: { pageTop: top, pageBottom: bottom } }: Block, pageHeight: number): OwnMargins | undefined {
+export function ownMargins({ style: { pageTop: top, pageBottom: bottom } }: { style: Pick<Block['style'], 'pageTop' | 'pageBottom'> }, pageHeight: number): OwnMargins | undefined {
   const usable = (px: number | undefined): px is number => px !== undefined && Number.isFinite(px) && px >= 0;
   if (!usable(top) || !usable(bottom)) return undefined;
   return top + bottom <= pageHeight * (1 - MIN_BODY_SHARE) ? { top, bottom } : undefined;

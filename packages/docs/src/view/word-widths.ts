@@ -1,4 +1,5 @@
 import type { BlockStyle, Inline, InlineStyle } from '../model/types.js';
+import { HANGUL_DOT_FACE } from './drawn-text.js';
 import { hangulWidth, isSerifFamily } from './fonts.js';
 import { Theme } from './theme.js';
 
@@ -76,6 +77,7 @@ const FACE_SPACE_EM = new Map<string, readonly [number, number]>([
 
 /** The same of faces kept by name: they themselves and those that stand in for them. */
 const NAMED_SPACE_EM = new Map<string, number>([
+  ...['돋움', 'Dotum'].map((face) => [face, 0.333] as const),
   ...['돋움체', 'DotumChe', '굴림체', 'GulimChe'].map((face) => [face, 0.5] as const),
   ...['맑은 고딕', 'Malgun Gothic'].map((face) => [face, 0.352] as const),
 ]);
@@ -96,31 +98,84 @@ export function webSpaceEm(family: string | undefined, bold: boolean, named = tr
 }
 
 /**
- * Brackets of Korean text: 1 em in Hangul's faces, about half that in web
- * ones. With the spaces after one, as justifying stretches between runs.
+ * Advances in em that Hangul gives the marks and digits of two proportional
+ * faces, read from the glyph widths of PDF files it wrote. Web faces differ by
+ * up to half an em (`√` of 돋움: 0.5, of Gothic A1: 0.77), which moves the end
+ * of a line by a syllable or more. A character left out keeps its own advance.
  */
-const WIDE_BRACKET = /([\u3008-\u3011\u3014-\u301B] *)/;
-/** The one family the import keeps by name whose own brackets are that narrow too. */
+const widths = (groups: Record<string, number>) =>
+  new Map(Object.entries(groups).flatMap(([chars, em]) => Array.from(chars, (c) => [c, em] as const)));
+const DOTUM_EM = widths({
+  '0123456789*+a': 0.583, '(),.': 0.375, '"/': 0.416, '%m': 0.916, '-': 0.589, ':': 0.339, '<>': 0.625,
+  '[]√': 0.5, '_': 0.502, '~': 0.791, '·': 0.332, '×': 0.833, '‘’': 0.291, '“”': 0.458, '•': 0.353, '■□': 0.889,
+  'bo': 0.599, 'ce': 0.558, 'g': 0.597, 'h': 0.56, 'k': 0.509, 'l': 0.23, 'n': 0.568, 'p': 0.601, 'r': 0.32,
+  's': 0.515, 't': 0.312, 'w': 0.724,
+});
+const MALGUN_EM = widths({
+  '0123456789': 0.55, '()[]': 0.304, ',.:·': 0.218, '/': 0.395, '<>=×√': 0.7, '“”': 0.378, '※': 0.8,
+  '「」': 0.57, 'g': 0.602, 'm': 0.879,
+});
+
+/** The advance of `char` in em in the face `family` names, where it is known. */
+function namedEm(char: string, family: string | undefined, bold: boolean): number | undefined {
+  switch (family) {
+    case '돋움':
+    case 'Dotum':
+      return DOTUM_EM.get(char);
+    case '맑은 고딕':
+    case 'Malgun Gothic':
+      // Its bold is another font.
+      return bold ? undefined : MALGUN_EM.get(char);
+    case '돋움체':
+    case 'DotumChe':
+    case '굴림체':
+    case 'GulimChe':
+      return char > ' ' && char <= '~' ? 0.5 : undefined;
+    default:
+      return undefined;
+  }
+}
+
+const BRACKET = '\\u3008-\\u3011\\u3014-\\u301B';
+/** The middle dot of Korean text. */
+const DOT = '\u318D';
+/**
+ * What takes 1 em in Hangul's faces and less or more in web ones: brackets,
+ * the middle dot and squared units (`㎡`, up to 1.7 em).
+ */
+const WIDE = new RegExp(`[${BRACKET}${DOT}\\u3380-\\u33DF]`);
+/** Hangul's fixed-width space (고정폭 빈칸, control 31), and its width in em. */
+const FIXED_SPACE = '\u2007';
+const FIXED_SPACE_EM = 0.25;
+/** With the spaces after a wide one, as justifying stretches between runs. */
+const PIECE = new RegExp(`(${WIDE.source} *|${FIXED_SPACE}+)`);
+/** The one family the import keeps by name whose own brackets are half an em too. */
 const NARROW_BRACKETS = /^(?:맑은|malgun)/i;
 /** What a syllable lacks of 1 em in a real face; more means there were no metrics. */
 const MAX_LACK = 0.2;
 
-/** `word` cut around the brackets that `withHangulWidth` gives a face of their own. */
-export function hangulPieces(word: string, { fontFamily }: InlineStyle): string[] {
-  if (!WIDE_BRACKET.test(word) || NARROW_BRACKETS.test(fontFamily ?? '')) return [word];
-  return word.split(WIDE_BRACKET).filter((piece) => piece !== '');
+/** `word` cut around what `withHangulWidth` gives a face or a spacing of its own. */
+export function hangulPieces(word: string): string[] {
+  return PIECE.test(word) ? word.split(PIECE).filter((piece) => piece !== '') : [word];
 }
+
+/** Whether `text` is a piece that must keep its own spacing. */
+export const isFixedSpace = (text: string) => text.startsWith(FIXED_SPACE);
 
 /**
  * `inline` as a piece of it (`hangulPieces`) is painted in a paragraph with
  * `BlockStyle.hangulWidths`:
- * - Syllables take 1 em whatever the face. What they lack is spread over the
- *   characters of the piece, since a run has one letter spacing, and kept off
- *   its spaces.
+ * - Syllables take 1 em whatever the face, and marks and digits what they have
+ *   in the face the text names (`namedEm`). What the painted face lacks is
+ *   spread over the characters of the piece, since a run has one letter
+ *   spacing, and kept off its spaces.
+ * - Letter spacing is a percent of each glyph's own advance in Hangul, and the
+ *   import solved it for syllables; narrower characters give the rest back.
  * - Spaces take the width the import solved, also where the reader's face has
  *   another one than it assumed.
- * - Brackets come from a face that has them 1 em wide: the room beside an
- *   opening one is before it, where no spacing could put it.
+ * - Brackets, middle dots and units come from a face that has them 1 em wide:
+ *   the room beside an opening bracket is before it, where no spacing could
+ *   put it.
  *
  * `advance` is as in `withWordWidths`, so all of it comes to nothing where the
  * reader has the font. Returns `inline` itself when nothing changes.
@@ -131,24 +186,41 @@ export function withHangulWidth(
   advance: (text: string, style: InlineStyle) => number,
 ): Inline {
   const { style } = inline;
-  const bracket = WIDE_BRACKET.test(text) && !NARROW_BRACKETS.test(style.fontFamily ?? '');
-  const face = isSerifFamily(style.fontFamily ?? '') ? 'Noto Serif KR' : 'Noto Sans KR';
+  const { fontFamily } = style;
   const em = (style.fontSize ?? Theme.defaultFontSize) * (style.charScale ?? 1);
-  const syllables = count(text, SYLLABLE);
-  const lack = syllables > 0 ? 1 - advance('가', style) : 0;
-  // Spaces alone have no characters to spread it over.
-  const letter = syllables > 0 && Math.abs(lack) < MAX_LACK ? (lack * syllables * em) / text.trim().length : 0;
+  const wide = WIDE.exec(text)?.[0];
+  let face: string | undefined;
+  if (wide === DOT) face = HANGUL_DOT_FACE;
+  // Units also not where the painted face has them 1 em wide.
+  else if (wide && (wide >= '\u3380' ? Math.abs(advance(wide, style) - 1) > 0.01 : !NARROW_BRACKETS.test(fontFamily ?? ''))) {
+    face = isSerifFamily(fontFamily ?? '') ? 'Noto Serif KR' : 'Noto Sans KR';
+  }
+
+  let lack = 0;
+  if (Math.abs(1 - advance('가', style)) < MAX_LACK) {
+    const spacing = (style.letterSpacing ?? 0) / em;
+    for (const char of text) {
+      const isSyllable = char >= '\uAC00' && char <= '\uD7A3';
+      const target = isSyllable || (face && WIDE.test(char)) ? 1
+        : char === FIXED_SPACE ? FIXED_SPACE_EM : namedEm(char, fontFamily, style.bold === true);
+      if (target === undefined) continue;
+      const own = isSyllable ? advance('가', style) : advance(char, face ? { ...style, eaFontFamily: face } : style);
+      lack += target - own - (1 - target) * spacing;
+    }
+  }
+  const spaces = count(text, SPACE);
+  const letter = (lack * em) / Math.max(1, text.length - spaces);
   // An unknown face keeps its own space unless the import gave it another.
-  const solved = !!style.wordSpacing || knowsSpace(style.fontFamily);
-  const space = solved && count(text, SPACE) > 0
-    ? (webSpaceEm(style.fontFamily, style.bold === true) - advance(' ', style)) * em
+  const solved = !!style.wordSpacing || knowsSpace(fontFamily);
+  const space = solved && spaces > 0
+    ? (webSpaceEm(fontFamily, style.bold === true) - advance(' ', style)) * em
     : 0;
-  if (!bracket && Math.abs(letter) < 0.001 && Math.abs(space) < 0.001) return inline;
+  if (!face && Math.abs(letter) < 0.001 && Math.abs(space) < 0.001) return inline;
   return {
     ...inline,
     style: {
       ...style,
-      ...(bracket && { eaFontFamily: face }),
+      ...(face && { eaFontFamily: face }),
       letterSpacing: (style.letterSpacing ?? 0) + letter,
       wordSpacing: (style.wordSpacing ?? 0) + space - letter,
     },

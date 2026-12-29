@@ -65,7 +65,19 @@ describe('readHwpx section: paragraphs and text', () => {
       ),
     ]);
     const kinds = doc.sections[0].paragraphs[0].inlines.map((i: HwpInline) => (i.kind === 'text' ? i.text : i.kind));
-    expect(kinds).toEqual(['a', 'tab', 'b', 'lineBreak', 'c\u00a0d e-fgx', 'tab', 'y', 'lineBreak']);
+    expect(kinds).toEqual(['a', 'tab', 'b', 'lineBreak', 'c\u00a0d\u2007e-fgx', 'tab', 'y', 'lineBreak']);
+  });
+
+  it('reads where the last line of a paragraph ended', async () => {
+    const lined = (lines: string) =>
+      `<hp:p paraPrIDRef="0" styleIDRef="0"><hp:run charPrIDRef="0"><hp:t>x</hp:t></hp:run><hp:linesegarray>${lines}</hp:linesegarray></hp:p>`;
+    const { doc } = await readSections([
+      lined('<hp:lineseg vertpos="100" vertsize="1000"/><hp:lineseg vertpos="1700" vertsize="1200"/>')
+      + lined('<hp:lineseg vertpos="90000" vertsize="1000"/><hp:lineseg vertpos="0" vertsize="1000"/>'),
+    ]);
+    const [whole, cut] = doc.sections[0].paragraphs;
+    expect(whole.laidOutBottom).toBe(2900);
+    expect(cut).not.toHaveProperty('laidOutBottom');
   });
 
   it('matches elements by local name regardless of prefix', async () => {
@@ -224,7 +236,7 @@ describe('readHwpx section: tables', () => {
   });
 
   it('reads cells with address, span, size, margins, and placement', async () => {
-    const tbl = `<hp:tbl rowCnt="2" colCnt="2" borderFillIDRef="1"><hp:sz width="2000" height="1000"/>${POS_FLOAT.replace('/>', ' horzOffset="700"/>')}<hp:outMargin left="140" right="283" top="0" bottom="0"/><hp:inMargin left="141" right="141" top="141" bottom="141"/>
+    const tbl = `<hp:tbl rowCnt="2" colCnt="2" borderFillIDRef="1"><hp:sz width="2000" height="1000"/>${POS_FLOAT.replace('/>', ' horzOffset="700"/>')}<hp:outMargin left="140" right="283" top="150" bottom="300"/><hp:inMargin left="141" right="141" top="141" bottom="141"/>
       <hp:tr>${cell(0, 0, para('A'), '', [2, 1])}</hp:tr>
       <hp:tr>${cell(1, 0, para('B'), ' hasMargin="1"')}${cell(1, 1, para('C'))}</hp:tr>
       </hp:tbl>`;
@@ -232,7 +244,7 @@ describe('readHwpx section: tables', () => {
     const table = controls(doc.sections[0].paragraphs[0])[0] as HwpTable;
     expect(table).toMatchObject({ kind: 'table', rowCount: 2, colCount: 2, width: 2000, height: 1000, placement: 'floating', borderFillId: 0 });
     expect(table.position).toMatchObject({ horzRelTo: 'para', horzAlign: 'left', horzOffset: 700 });
-    expect(table.outerMargin).toEqual([140, 283]);
+    expect(table.outerMargin).toEqual([140, 283, 150, 300]);
     expect(table.cells).toHaveLength(3);
     expect(table.cells[0]).toMatchObject({ row: 0, col: 0, colSpan: 2, rowSpan: 1, width: 2000, height: 500, verticalAlign: 'middle', borderFillId: 0 });
     expect(table.cells[0].padding).toEqual([141, 141, 141, 141]);

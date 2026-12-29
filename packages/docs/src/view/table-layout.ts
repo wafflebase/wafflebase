@@ -148,14 +148,14 @@ function layoutCellBlocks(
   surface?: StyleSurface,
   spacingCtx?: BlockSpacingContext,
   nestingDepth = 0,
-  trimLastLineGap = false,
+  hwpCells = false,
 ): { lines: LayoutLine[]; blockBoundaries: number[] } {
   if (blocks.length === 0) {
     const line: LayoutLine = { runs: [], y: 0, height: defaultLineHeight(), width: 0 };
     // The placeholder is the cell's last line too, so Hangul's rule applies
     // to it as it does to an empty paragraph: it keeps its (default) font
     // height and drops the spacing gap below it.
-    if (trimLastLineGap) {
+    if (hwpCells) {
       line.maxFontSizePx = ptToPx(Theme.defaultFontSize);
       trimTrailingLineGap(line);
     }
@@ -213,7 +213,7 @@ function layoutCellBlocks(
       continue;
     }
 
-    const effectiveBlock = trimLastLineGap
+    const effectiveBlock = hwpCells
       ? fitIndents(withTextIndents(block), maxWidth)
       : withTextIndents(block);
 
@@ -222,7 +222,7 @@ function layoutCellBlocks(
       spacingCtx?.breakCjkBySyllable, undefined, undefined,
       // Hangul stacks a label one character per line in a column too narrow
       // for two; two would be painted over the borders on both sides.
-      trimLastLineGap ? 1 : undefined,
+      hwpCells ? 1 : undefined,
     );
     // A cell paragraph resolves its leading the same way a body paragraph
     // does. Without the context it would decline `normal`'s catalog spacing
@@ -234,7 +234,7 @@ function layoutCellBlocks(
       const line = blockLines[li];
       const width = lineAlignWidth(maxWidth, effectiveBlock.style, li);
       const isLast = li === blockLines.length - 1;
-      if (trimLastLineGap) {
+      if (hwpCells) {
         // Hangul spreads only the lines that wrap by themselves; Word also
         // spreads one that ends in a manual break.
         const ends = isLast || line.runs[line.runs.length - 1]?.text === '\n';
@@ -247,14 +247,14 @@ function layoutCellBlocks(
     allLines.push(...blockLines);
   }
 
-  if (trimLastLineGap) {
+  if (hwpCells) {
     trimTrailingLineGap(allLines[allLines.length - 1]);
     for (const line of allLines) placeHangulBaseline(line);
   }
 
   // Paragraph spacing counts in a cell as it does in the body, above the first
   // paragraph and below the last too, as in Word and Google Docs. Hangul leaves
-  // it out below the last (`trimLastLineGap`), like that line's own gap. Not
+  // it out below the last (`hwpCells`), like that line's own gap. Not
   // for a host that declines the docs spacing.
   if (spacingCtx?.namedStyleSpacing) {
     blocks.forEach((block, i) => {
@@ -264,7 +264,8 @@ function layoutCellBlocks(
       const first = allLines[blockBoundaries[i]];
       const last = allLines[(blockBoundaries[i + 1] ?? allLines.length) - 1];
       if (first) first.spaceBefore = boundedSpacing(spacing.marginTop);
-      if (last && !(trimLastLineGap && i === blocks.length - 1)) {
+      // What is below a table there is its own outer margin, which stays.
+      if (last && !(hwpCells && i === blocks.length - 1 && block.type !== 'table')) {
         last.spaceAfter = boundedSpacing(spacing.marginBottom);
       }
     });
@@ -314,7 +315,8 @@ function fitIndents(block: Block, width: number): Block {
  * plus the line-spacing gap to the next line, and the last line has no next
  * line (rhwp: "셀 마지막 줄의 높이는 유지하고, 뒤에 줄이 없으면 줄간격은
  * 제외한다"). The line keeps its tallest font size (or inline image) and
- * loses the rest.
+ * loses the rest. Lines set closer than that (90 %) overlap the one above; the
+ * last is as high as its text all the same.
  *
  * Not the font-relative glyph box (`textHeight`): the importer sets the
  * multiplier to Hangul's pitch over the font's single line
@@ -328,7 +330,7 @@ function fitIndents(block: Block, width: number): Block {
 function trimTrailingLineGap(line: LayoutLine | undefined): void {
   if (!line || line.nestedTable) return;
   const content = lineContentHeight(line);
-  if (!(Number.isFinite(content) && content > 0 && content < line.height)) return;
+  if (!(Number.isFinite(content) && content > 0)) return;
   line.height = content;
   if (line.textHeight !== undefined && line.textHeight > content) line.textHeight = content;
   if (line.baseline !== undefined && line.baseline > content) line.baseline = content;
@@ -364,9 +366,7 @@ function placeHangulBaseline(line: LayoutLine): void {
   const size = line.maxFontSizePx;
   if (size === undefined || !(Number.isFinite(size) && size > 0)) return;
   if (lineContentHeight(line) > size) return;
-  const baseline = size * HANGUL_BASELINE_RATIO;
-  if (baseline > line.height) return;
-  line.baseline = baseline;
+  line.baseline = Math.min(size * HANGUL_BASELINE_RATIO, line.height);
 }
 
 /** Raise rows to their stored (user, DOCX or HWP) heights, as minimums. */
@@ -502,13 +502,11 @@ export function computeTableLayout(
     }
   }
 
-  // 5. Ensure MIN_ROW_HEIGHT for each row (a Hangul table's stored height
-  // replaces the floor: spacer rows a few pixels tall are common there). A
-  // Word row only needs it with nothing to measure.
+  // 5. Ensure MIN_ROW_HEIGHT for each row. A Word or Hangul row only needs it
+  // with nothing to measure: spacer rows a few pixels tall are common there.
   for (let r = 0; r < numRows; r++) {
-    if (wordRows && rowHeights[r] > 0) continue;
+    if ((wordRows || hwpCells) && rowHeights[r] > 0) continue;
     if (exactHeights[r] !== undefined) continue;
-    if (hwpCells && normalizeRowHeight(tableData.rowHeights?.[r]) !== undefined) continue;
     if (rowHeights[r] < MIN_ROW_HEIGHT) {
       rowHeights[r] = MIN_ROW_HEIGHT;
     }

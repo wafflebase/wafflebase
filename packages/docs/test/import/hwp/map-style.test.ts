@@ -21,7 +21,6 @@ describe('mapHwpFontName', () => {
     expect(mapHwpFontName('굴림')).toBe('Gothic A1');
     expect(mapHwpFontName('HY견고딕')).toBe('Gothic A1');
     expect(mapHwpFontName('HY헤드라인M')).toBe('Gothic A1');
-    expect(mapHwpFontName('Dotum')).toBe('Gothic A1');
   });
 
   it('substitutes only faces whose chain carries Korean glyphs', () => {
@@ -38,6 +37,10 @@ describe('mapHwpFontName', () => {
     expect(mapHwpFontName('바탕')).toBe('바탕');
     // Fixed pitch: digits and marks are half an em, as in the web face behind them.
     expect(mapHwpFontName('돋움체')).toBe('돋움체');
+    // Layout knows the widths of 돋움 by its name.
+    expect(mapHwpFontName('돋움')).toBe('돋움');
+    expect(mapHwpFontName('Dotum')).toBe('Dotum');
+    expect(isKoreanCapableFamily('Dotum')).toBe(true);
     expect(mapHwpFontName('굴림체')).toBe('굴림체');
     expect(mapHwpFontName('Arial')).toBe('Arial');
   });
@@ -169,6 +172,14 @@ describe('mapParaShape', () => {
     expect(s).toMatchObject({ authoredMarginTop: true, authoredMarginBottom: true, authoredLineHeight: true });
   });
 
+  it('keeps a pitch below the font size, which a multiple cannot say', () => {
+    expect(mapParaShape(paraShape({ lineSpacing: 90 }), font).lineHeightPt).toBe(9);
+    expect(mapParaShape(paraShape({ lineSpacingType: 'fixed', lineSpacing: 800 }), font).lineHeightPt).toBe(8);
+    for (const shape of [{ lineSpacing: 100 }, { lineSpacing: 0 }, { lineSpacingType: 'atLeast' as const, lineSpacing: 800 }]) {
+      expect(mapParaShape(paraShape(shape), font)).not.toHaveProperty('lineHeightPt');
+    }
+  });
+
   it('maps a hanging indent (내어쓰기) to a wider margin and negative first line', () => {
     const s = mapParaShape(paraShape({ marginLeft: 0, indent: -1440 }), font);
     expect(s.marginLeft).toBe(19.2);
@@ -178,6 +189,8 @@ describe('mapParaShape', () => {
   it('breaks Hangul between syllables only where the paragraph says so', () => {
     expect(mapParaShape(paraShape({ breakHangul: true }), font).breakCjk).toBe(true);
     expect(mapParaShape(paraShape({}), font)).not.toHaveProperty('breakCjk');
+    expect(mapParaShape(paraShape({ breakLatin: true }), font).breakLatin).toBe(true);
+    expect(mapParaShape(paraShape({}), font)).not.toHaveProperty('breakLatin');
   });
 
   it('keeps the right margin, which right-aligned dates in forms stand off by', () => {

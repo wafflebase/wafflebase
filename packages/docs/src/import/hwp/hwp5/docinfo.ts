@@ -263,6 +263,7 @@ export function parseParaShape(data: Uint8Array): HwpParaShape {
   if (ref !== undefined && headingType !== 'none') ps.headingRefId = ref;
   const bf = oneBased(borderFillId);
   if (bf !== undefined) ps.borderFillId = bf;
+  if (((attr1 >>> 5) & 3) === 2) ps.breakLatin = true;
   if (attr1 & (1 << 7)) ps.breakHangul = true;
   const condense = (attr1 >>> 9) & 0x7f;
   if (condense > 0) ps.condense = condense;

@@ -35,7 +35,7 @@ const INLINE = new Set([4, 5, 6, 7, 8, 9, 19, 20]);
 const CHAR_TEXT: Record<number, string> = {
   24: '-',
   30: '\u00a0',
-  31: ' ',
+  31: '\u2007',
 };
 
 export function isExtendedControlChar(code: number): boolean {

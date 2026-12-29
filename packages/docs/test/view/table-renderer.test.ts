@@ -140,6 +140,23 @@ function makeTable(): { tableData: TableData; layout: LayoutTable } {
   return { tableData, layout };
 }
 
+describe('underline colour in a cell', () => {
+  it('is the one of the run, else that of its text', () => {
+    const { ctx, stroke } = makeRecordingCtx();
+    const { tableData, layout } = makeTable();
+    const colours: unknown[] = [];
+    stroke.mockImplementation(() => colours.push(ctx.strokeStyle));
+    const underline = (style: object) => {
+      layout.cells[0][0].lines[0].runs[0].inline.style = { underline: true, color: '#0000ff', ...style };
+      colours.length = 0;
+      renderTableContent(ctx, tableData, layout, 0, 0);
+      return colours[0];
+    };
+    expect(underline({ underlineColor: '#00ff00' })).toBe('#00ff00');
+    expect(underline({})).toBe('#0000ff');
+  });
+});
+
 describe('renderTableBackgrounds', () => {
   it('fills only cells with a backgroundColor and never draws text or borders', () => {
     const { ctx, fillRect, fillText, stroke } = makeRecordingCtx();

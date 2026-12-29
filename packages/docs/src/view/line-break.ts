@@ -29,14 +29,19 @@ const NO_LINE_START_WORD = /[!%,.:;?¢°]/;
 /** Characters that never end a line: opening punctuation and joiners. */
 const NO_LINE_END = /[([{‘“（〔［｛〈《「『【〝\u200D\u2060\u00A0]/u;
 
+const OPENING = /[([{〔［｛〈《「『【]/;
+
 const HANGUL = /[\u1100-\u11FF\u3130-\u318F\uA960-\uA97F\uAC00-\uD7FF]/;
 
 /**
  * Where CJK text breaks besides spaces: nowhere, between any characters as
- * PowerPoint does, the same but for Hangul words (`'hanja'`), or by Word's
- * rules (`'word'`).
+ * PowerPoint does, the same but for Hangul words (`'hanja'`), by Word's rules
+ * (`'word'`), or by those and Hangul's own (`'hangul'`).
  */
-export type CjkBreaks = boolean | 'hanja' | 'word';
+export type CjkBreaks = boolean | 'hanja' | 'word' | 'hangul';
+
+/** A letter or digit that is no East-Asian one. */
+const isLatin = (char: string) => LETTER_OR_DIGIT.test(char) && !CJK.test(char) && !HANGUL.test(char);
 
 const LETTER = /\p{L}/u;
 const LETTER_OR_DIGIT = /[\p{L}\p{Nd}]/u;
@@ -46,6 +51,12 @@ const LETTER_OR_DIGIT = /[\p{L}\p{Nd}]/u;
  * PowerPoint `)`, `.`, `,` and `;` do and `%` does not.
  */
 export const HANGING = /[).,;）．，；。、]$/;
+
+/** Where the last opening bracket of `text[from, to]` is, or -1. */
+export function lastOpening(text: string, from: number, to: number): number {
+  for (let i = to; i >= from; i--) if (OPENING.test(text[i])) return i;
+  return -1;
+}
 
 function codePointBefore(text: string, index: number): string {
   if (index <= 0) return '';
@@ -65,13 +76,15 @@ function codePointAt(text: string, index: number): string {
  * a digit, as PowerPoint does), around a `\n`, and — with
  * `breakCjk` — between CJK characters (see
  * `LayoutOptions.breakCjkBySyllable`); `'word'` does so by Word's rules
- * (`BlockStyle.breakCjk`).
+ * (`BlockStyle.breakCjk`), `'hangul'` also between a blank to fill in (`____`)
+ * and an opening bracket. `breakLatin` is `BlockStyle.breakLatin`.
  */
 export function canBreakBefore(
   text: string,
   index: number,
   breakCjk: CjkBreaks = false,
   hyphenDigits = false,
+  breakLatin = false,
 ): boolean {
   const prev = text[index - 1];
   const next = text[index];
@@ -90,10 +103,15 @@ export function canBreakBefore(
       return true;
     }
   }
-  if (!breakCjk) return false;
+  if (!breakCjk && !breakLatin) return false;
   const a = codePointBefore(text, index);
   const b = codePointAt(text, index);
-  if (breakCjk === 'word' && NO_LINE_START_WORD.test(b)) return false;
+  if (breakLatin && (isLatin(a) || isLatin(b))) {
+    return !NO_LINE_END.test(a) && !NO_LINE_START.test(b) && !NO_LINE_START_WORD.test(b);
+  }
+  if (!breakCjk) return false;
+  if ((breakCjk === 'word' || breakCjk === 'hangul') && NO_LINE_START_WORD.test(b)) return false;
+  if (breakCjk === 'hangul' && a === '_' && OPENING.test(b)) return true;
   const cjk = (char: string) => CJK.test(char) && !(breakCjk === 'hanja' && HANGUL.test(char));
   return (cjk(a) || cjk(b)) && !NO_LINE_END.test(a) && !NO_LINE_START.test(b);
 }

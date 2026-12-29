@@ -174,6 +174,12 @@ export interface BlockStyle {
    */
   breakCjk?: boolean;
   /**
+   * Lines may break beside and between Latin letters and digits, whatever word
+   * they are in: Hangul's 글자 break unit for Latin (`breakLatinWord`). Only
+   * the HWP import writes it.
+   */
+  breakLatin?: boolean;
+  /**
    * Korean words stay whole where the host breaks lines between syllables
    * (`LayoutOptions.breakCjkBySyllable`; PPTX `latinLnBrk="0"`). Only the PPTX
    * importer writes it, and only slides and boards read it.
@@ -210,8 +216,8 @@ export interface BlockStyle {
    */
   spaceSqueeze?: number;
   /**
-   * Korean syllables and brackets are 1 em wide whatever face is painted, as
-   * in the faces of Hangul (`view/word-widths.ts`). Only the HWP import writes
+   * Characters are as wide as in the faces of Hangul whatever face is painted:
+   * a Korean syllable or bracket 1 em (`view/word-widths.ts`). Only the HWP import writes
    * it; its spaces already have Hangul's width.
    */
   hangulWidths?: boolean;
@@ -255,8 +261,8 @@ export interface BlockStyle {
   /**
    * Top and bottom page margin, in px, from the page this block starts on, or
    * from the next one when it starts further down. They hold until a later
-   * block has its own: a Word section whose margins differ. Blocks of the body
-   * only; see `BodyPageSetup.marginsAt`.
+   * block has its own: a Word or Hangul section whose margins differ. Blocks of
+   * the body only; see `BodyPageSetup.marginsAt`.
    */
   pageTop?: number;
   pageBottom?: number;

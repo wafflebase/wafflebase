@@ -360,7 +360,7 @@ describe('a Hangul row at the end of a page', () => {
 describe('a Hangul table a little taller than the page', () => {
   const hangul = (heights: number[], keepTogether = true) =>
     table(heights, (data) => { data.cellLayout = 'hwp'; if (keepTogether) data.keepTogether = true; });
-  const slack = margins.bottom / 2;
+  const slack = margins.bottom;
 
   it('stays on one page, its end in the bottom margin', () => {
     expect(rows(paginate(hangul([ROOM - 40, 40 + slack])))).toEqual([[0, 1]]);
@@ -388,5 +388,36 @@ describe('a Hangul table a little taller than the page', () => {
     expect(paginate(hangul([ROOM - 40, 41 + slack])).pages).toHaveLength(2);
     expect(paginate(hangul([ROOM - 40, 45], false)).pages).toHaveLength(2);
     expect(paginate(table([ROOM - 40, 45], (data) => { data.keepTogether = true; })).pages).toHaveLength(2);
+  });
+});
+
+describe('the room above a Hangul table', () => {
+  const spaced = (heights: number[], change: (data: TableData) => void = () => {}) => {
+    const block = table(heights, (data) => { data.cellLayout = 'hwp'; change(data); });
+    Object.assign(block.style, { marginTop: 5, authoredMarginTop: true });
+    return block;
+  };
+  const together = (data: TableData) => { data.keepTogether = true; };
+  const tops = ({ pages }: PaginatedLayout) => pages.map(({ lines }) => lines[0].y - margins.top);
+
+  it('is kept at the top of a page, where a paragraph loses its own', () => {
+    expect(tops(paginate(spaced([40])))).toEqual([5]);
+    const word = spaced([40]);
+    word.tableData!.cellLayout = 'word';
+    expect(tops(paginate(word))).toEqual([0]);
+  });
+
+  it('goes to the next page with the table, and not to those it continues on', () => {
+    expect(tops(paginate(...paras(1), spaced([ROOM - 20], together)))).toEqual([0, 5]);
+    expect(tops(paginate(...paras(1), spaced([ROOM - 20])))).toEqual([0, 5]);
+    expect(tops(paginate(spaced([ROOM - 20, 40])))).toEqual([5, 0]);
+  });
+
+  it('counts when the table is taller than the page with it only', () => {
+    const { pages } = paginate(spaced([ROOM - 42, 40], together));
+    expect(pages).toHaveLength(1);
+    expect(pages[0].lines.map((line) => line.hangs)).toEqual([undefined, true]);
+    // A row as high as the page stays on it.
+    expect(tops(paginate(...paras(1), spaced([ROOM])))).toEqual([0, 0]);
   });
 });

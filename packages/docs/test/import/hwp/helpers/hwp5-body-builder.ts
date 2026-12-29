@@ -127,7 +127,8 @@ export function ctrl(id: string, payload: Uint8Array = new Uint8Array(), childre
 }
 
 export interface CommonOpts {
-  outerMargin?: [number, number];
+  /** Left, right, above, below. */
+  outerMargin?: [number, number, number?, number?];
   treatAsChar?: boolean;
   width?: number;
   height?: number;
@@ -149,7 +150,8 @@ export function commonAttr(o: CommonOpts = {}): W {
     .i32(0)
     .i16(o.outerMargin?.[0] ?? 0)
     .i16(o.outerMargin?.[1] ?? 0)
-    .zeros(4)
+    .i16(o.outerMargin?.[2] ?? 0)
+    .i16(o.outerMargin?.[3] ?? 0)
     .u32(0)
     .i32(0);
   w.str(o.description ?? '');

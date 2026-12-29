@@ -117,6 +117,8 @@ export interface HwpParaShape {
   borderFillId?: number;
   /** Lines may break between Hangul syllables (글자), not only words (어절). */
   breakHangul?: boolean;
+  /** Lines may break between Latin letters and digits (글자), not only words or hyphens. */
+  breakLatin?: boolean;
   /** 최소 공백, the percent of its spaces (0–75) a line may give up for text that nearly fits. */
   condense?: number;
   keepWithNext?: boolean;
@@ -300,6 +302,25 @@ export interface HwpParagraph {
   charShapeId?: number;
   /** Page/column break recorded on the paragraph itself. */
   breakBefore?: 'page' | 'column';
+  /**
+   * Where the text of its last line ended in its list when Hangul last laid the
+   * file out (HWPUNIT). Only for telling Hangul's row heights apart; the
+   * document is laid out anew. Absent when not recorded, or cut by a page.
+   */
+  laidOutBottom?: number;
+}
+
+/** `HwpParagraph.laidOutBottom` of the lines a file records, as [top, text height]. */
+export function laidOutBottom(lines: readonly (readonly [number, number])[]): number | undefined {
+  let bottom: number | undefined;
+  let above = -Infinity;
+  for (const [top, height] of lines) {
+    // Back at the top: the list went on to the next page.
+    if (top < above || height <= 0) return undefined;
+    above = top;
+    bottom = top + height;
+  }
+  return bottom;
 }
 
 export type HwpControl =
@@ -349,8 +370,8 @@ export interface HwpTable {
   zones?: HwpCellZone[];
   /** Placement of a floating table. */
   position?: HwpObjectPosition;
-  /** Space kept clear left/right of the table (HWPUNIT). */
-  outerMargin?: [number, number];
+  /** Space kept clear left/right/above/below the table (HWPUNIT). */
+  outerMargin?: [number, number, number, number];
   /**
    * "쪽 경계에서" — how the table may break at a page boundary (HWP5
    * `HWPTAG_TABLE` attribute bits 0–1, HWPX `hp:tbl/@pageBreak`):

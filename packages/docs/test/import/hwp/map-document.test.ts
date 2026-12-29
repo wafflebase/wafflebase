@@ -5,7 +5,9 @@ import { mapPageSetup } from '../../../src/import/hwp/hwp-to-document.js';
 import { docsFirstBaseline } from '../../../src/import/hwp/master-page.js';
 import { resolvePageSetup } from '../../../src/model/types.js';
 import { computeLayout } from '../../../src/view/layout.js';
+import { bodyPageSetup } from '../../../src/view/header-footer-layout.js';
 import { paginateLayout } from '../../../src/view/pagination.js';
+import { docsSingleLineMetrics } from '../../../src/view/font-metrics.js';
 import { stubMeasurer } from '../../view/_stub-measurer.js';
 import {
   makeDoc,
@@ -165,6 +167,73 @@ describe('sections and page setup', () => {
     expect(report.sectionsMerged).toBe(1);
     expect(report.multiColumnFlattened).toBe(1);
     expect(doc.pageSetup?.paperSize.name).toBe('A4');
+  });
+
+  describe('a later section on the same paper', () => {
+    const px = (hwpUnit: number) => Math.round(hwpUnit / 0.75) / 100;
+    const low: HwpPageDef = { ...A4, marginTop: 1417, marginHeader: 1000, marginBottom: 2000, marginFooter: 500 };
+    const LOW = [px(2417), px(2500)];
+    const FIRST = [px(9920), px(8504)];
+    const marks = (doc: Awaited<ReturnType<typeof run>>['doc']) => doc.blocks
+      .filter(({ type }) => type !== 'page-break').map(({ style }) => [style.pageTop, style.pageBottom]);
+    const sections = (...defs: (HwpPageDef | undefined)[]) =>
+      defs.map((pageDef) => section([para([text('a')]), para([text('b')])], { pageDef }));
+
+    it('keeps its top and bottom margins, header and footer areas included', async () => {
+      const { doc, report } = await run(makeDoc({ sections: sections(A4, low, low, A4) }));
+      const none = [undefined, undefined];
+      expect(marks(doc)).toEqual([none, none, LOW, none, none, none, FIRST, none]);
+      expect(report.sectionsMerged).toBe(0);
+    });
+
+    it('keeps them on a table too, for the pages from there on', async () => {
+      const table = control({ kind: 'table', rowCount: 1, colCount: 1, placement: 'inline', cells: [cell(0, 0, 'a')] });
+      const { doc } = await run(makeDoc({
+        sections: [
+          section([para([text('a')])], { pageDef: A4 }),
+          section([para([table])], { pageDef: low }),
+          section([para([text('b')])], { pageDef: A4 }),
+        ],
+      }));
+      expect(doc.blocks[2]).toMatchObject({ type: 'table', style: { pageTop: LOW[0], pageBottom: LOW[1] } });
+      const setup = bodyPageSetup(doc, resolvePageSetup(doc.pageSetup), stubMeasurer(), {});
+      const { layout } = computeLayout(doc.blocks, stubMeasurer(), 500);
+      expect(paginateLayout(layout, setup).pages.map(({ lines }) => lines[0].y)).toEqual([FIRST[0], LOW[0], FIRST[0]]);
+    });
+
+    it('is still reported for what the model does not keep', async () => {
+      const other: [string, HwpPageDef | undefined, unknown[]][] = [
+        ['side margins', { ...low, marginLeft: 1000 }, LOW],
+        ['paper', { ...low, height: 70000 }, [undefined, undefined]],
+        ['orientation', { ...low, landscape: true }, [undefined, undefined]],
+        ['no page', undefined, [undefined, undefined]],
+        ['margins that leave no page', { ...low, marginTop: 80000 }, [undefined, undefined]],
+      ];
+      for (const [name, pageDef, mark] of other) {
+        const { doc, report } = await run(makeDoc({ sections: sections(A4, pageDef) }));
+        expect(marks(doc)[2], name).toEqual(mark);
+        expect(report.sectionsMerged, name).toBe(1);
+      }
+      // After one on other paper the document's own margins hold again.
+      const { doc } = await run(makeDoc({ sections: sections(A4, low, { ...low, height: 70000 }) }));
+      expect(marks(doc)[4]).toEqual(FIRST);
+    });
+
+    it('is not reported for the rounding of its lengths', async () => {
+      const { doc, report } = await run(makeDoc({
+        sections: sections(A4, { ...A4, marginLeft: A4.marginLeft + 1, marginRight: A4.marginRight - 1, marginTop: A4.marginTop + 1 }),
+      }));
+      expect(marks(doc)[2]).toEqual([undefined, undefined]);
+      expect(report.sectionsMerged).toBe(0);
+    });
+
+    it('is reported when it moves a header the document has', async () => {
+      const ir = makeDoc({ sections: sections(A4, low) });
+      ir.sections[0].headers = [{ kind: 'header', apply: 'both', paragraphs: [para([text('h')])] }];
+      const { doc, report } = await run(ir);
+      expect(marks(doc)[2]).toEqual(LOW);
+      expect(report.sectionsMerged).toBe(1);
+    });
   });
 
   it('prefers the both-pages header, drops even/odd, and places it from the edge', async () => {
@@ -455,6 +524,30 @@ describe('symbol characters', () => {
     const { doc } = await run(ir);
     // The second run names no symbol face: Wingdings has no 0x61, so it stays.
     expect(blockText(doc.blocks[0])).toBe('α≠β\uf061');
+  });
+
+  it('decodes the boxed numbers of Hangul', async () => {
+    const { doc } = await run(makeDoc({ sections: [section([para([text('\u{F02B1} \u{F02C4} \u{F02C5}')])])] }));
+    expect(blockText(doc.blocks[0])).toBe('1\u20DE 20\u20DE \u{F02C5}');
+  });
+
+  it('decodes the circled numbers Hangul builds from digits', async () => {
+    const numbers = '\u{F0288}\u{F0291} \u{F0289}\u{F0292} \u{F028A}\u{F0293} \u{F028D}\u{F0292} \u{F028D}\u{F0293}';
+    const { doc } = await run(makeDoc({ sections: [section([para([text(numbers)])])] }));
+    // 0 and 9 alone, then 10, 21 and 50; Unicode has no circled 51.
+    expect(blockText(doc.blocks[0])).toBe('\u24EA\u2468 \u2469 \u3251 \u32BF \u2464\u{F0293}');
+  });
+
+  it('gives dingbat arrows, typed or decoded, to the symbol font', async () => {
+    const { doc } = await run(makeDoc({ sections: [section([
+      para([text('가\uF0E8나→\u279C')]), para([text('\uF0E8')]), para([text('가')]),
+    ])] }));
+    expect(doc.blocks[0].inlines.map((i) => [i.text, i.style.fontFamily === 'Noto Sans Symbols 2'])).toEqual([
+      ['가', false], ['\u2794', true], ['나→', false], ['\u279C', true],
+    ]);
+    // The line height counts from the metrics of the face the line is in.
+    const px = (b: (typeof doc.blocks)[number]) => b.style.lineHeight * ((m) => m.above + m.below)(docsSingleLineMetrics(b.inlines[0].style.fontFamily));
+    expect(px(doc.blocks[1])).toBeCloseTo(px(doc.blocks[2]), 1);
   });
 
   it('keeps Wingdings 2 and unmapped codes as stored', async () => {

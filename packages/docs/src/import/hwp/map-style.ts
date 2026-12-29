@@ -220,8 +220,18 @@ function singleLineEm(family: string | undefined): number {
  * - `betweenLines`: pitch = size + value (the gap only).
  */
 export function hwpLineHeight(ps: HwpParaShape, font: ParagraphFont): number | undefined {
-  const sizePt = font.sizePt > 0 ? font.sizePt : 10;
-  const single = sizePt * singleLineEm(font.family);
+  const pitchPt = linePitchPt(ps, font);
+  if (pitchPt === undefined) return undefined;
+  return normalizeLineHeight(round2(pitchPt / (fontSizePt(font) * singleLineEm(font.family))));
+}
+
+function fontSizePt(font: ParagraphFont): number {
+  return font.sizePt > 0 ? font.sizePt : 10;
+}
+
+/** Hangul's pitch of a line in points, or `undefined` for none it can have. */
+function linePitchPt(ps: HwpParaShape, font: ParagraphFont): number | undefined {
+  const sizePt = fontSizePt(font);
   const valuePt = ps.lineSpacing / 100; // HWPUNIT: 100 per point
   let pitchPt: number;
   switch (ps.lineSpacingType) {
@@ -240,8 +250,7 @@ export function hwpLineHeight(ps: HwpParaShape, font: ParagraphFont): number | u
     default:
       return undefined;
   }
-  if (!Number.isFinite(pitchPt) || pitchPt <= 0) return undefined;
-  return normalizeLineHeight(round2(pitchPt / single));
+  return Number.isFinite(pitchPt) && pitchPt > 0 ? pitchPt : undefined;
 }
 
 /** Map one para shape onto a block style. */
@@ -252,6 +261,7 @@ export function mapParaShape(
   const style: BlockStyle = { ...DEFAULT_BLOCK_STYLE };
   style.alignment = mapAlign(ps.align);
   if (ps.breakHangul) style.breakCjk = true;
+  if (ps.breakLatin) style.breakLatin = true;
   style.hangulWidths = true;
   const squeeze = normalizeSpaceSqueeze(ps.condense);
   if (squeeze !== undefined) style.spaceSqueeze = squeeze;
@@ -282,6 +292,9 @@ export function mapParaShape(
     style.lineHeight = lineHeight;
     style.authoredLineHeight = true;
   }
+  // By a multiple the layout never sets lines closer than their font is high.
+  const pitchPt = linePitchPt(ps, font);
+  if (pitchPt !== undefined && pitchPt < fontSizePt(font)) style.lineHeightPt = round2(pitchPt);
   return style;
 }
 

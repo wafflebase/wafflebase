@@ -88,6 +88,17 @@ describe('table grid', () => {
     expect(deriveColumnWidths(t, 2)).toEqual([3000, 7000]);
   });
 
+  it('stretches every row to the widest one', () => {
+    // Most rows end at 9000; Hangul draws them all to the edge of the table.
+    const t = table([
+      cell(0, 0, 'a', { colSpan: 2, width: 9000 }),
+      cell(1, 0, 'b', { width: 3000 }),
+      cell(1, 1, 'c', { width: 6000 }),
+      cell(2, 0, 'd', { colSpan: 2, width: 9600 }),
+    ]);
+    expect(deriveColumnWidths(t, 2)).toEqual([3000, 6600]);
+  });
+
   it('splits a boundary no cell reaches evenly', () => {
     const t = table([cell(0, 0, 'a', { colSpan: 2, width: 6000 }), cell(0, 2, 'b', { width: 1000 })]);
     expect(deriveColumnWidths(t, 3)).toEqual([3000, 3000, 1000]);
@@ -286,8 +297,22 @@ describe('table width and place', () => {
     expect(await place(small(), { marginLeft: 1500, indent: -750 })).toEqual({ width: 100, left: 20 });
   });
 
+  it('leaves the first-line indent to the text a table comes after', async () => {
+    const inlines = [text('1. words'), control(small())];
+    const { doc } = await run(
+      makeDoc({ paraShapes: [paraShape({ marginLeft: 1500, indent: -750 })], sections: [section([para(inlines)])] }),
+    );
+    expect(Math.round(doc.blocks[1].style.marginLeft)).toBe(30);
+    const spaces = [text('  '), control(small())];
+    const { doc: first } = await run(
+      makeDoc({ paraShapes: [paraShape({ marginLeft: 1500, indent: 750 })], sections: [section([para(spaces)])] }),
+    );
+    const block = first.blocks.find((b) => b.type === 'table')!;
+    expect(Math.round(block.style.marginLeft)).toBe(30);
+  });
+
   it('keeps the outer margins clear', async () => {
-    const outerMargin: [number, number] = [300, 150];
+    const outerMargin: HwpTable['outerMargin'] = [300, 150, 0, 0];
     expect(await place(small({ outerMargin }))).toEqual({ width: 100, left: 4 });
     expect(await place(small({ outerMargin }), { align: 'center' })).toEqual({ width: 100, left: 263 });
     expect(await place(small({ outerMargin }), { align: 'right' })).toEqual({ width: 100, left: 522 });
@@ -347,6 +372,37 @@ describe('table width and place', () => {
   });
 });
 
+describe('room above and below a table', () => {
+  const boxed = (extra: Partial<HwpTable> = {}) => table([cell(0, 0, 'x')], { outerMargin: [0, 0, 150, 300], ...extra });
+  const shapes = { paraShapes: [paraShape({ lineSpacing: 160, spacingBefore: 75, spacingAfter: 225 })] };
+  const room = ({ style }: Block) => [style.marginTop, style.marginBottom, style.authoredMarginTop, style.authoredMarginBottom];
+
+  it('is its outer margins and the spacing of the paragraph it is a line of', async () => {
+    const { block } = await mapOne(boxed(), shapes);
+    // 2 + 1 px above; 4 px, 60 % of a 10 pt line and 3 px below.
+    expect(room(block)).toEqual([3, 15, true, true]);
+  });
+
+  it('is its outer margins only for a floating table, or one in a line of text', async () => {
+    const floating = await mapOne(boxed({ placement: 'floating' }), shapes);
+    expect(room(floating.block)).toEqual([2, 4, true, true]);
+    const { doc } = await run(makeDoc({ sections: [section([para([control(boxed()), text('text')])])], ...shapes }));
+    expect(room(doc.blocks[0])).toEqual([2, 12, true, true]);
+  });
+
+  it('has no line gap at the end of a cell', async () => {
+    const outer = table([{ ...cell(0, 0, ''), paragraphs: [para([control(boxed())]), para([control(boxed())])] }]);
+    const { block } = await mapOne(outer, shapes);
+    const { blocks } = block.tableData!.rows[0].cells[0];
+    expect(blocks.map(room)).toEqual([[3, 15, true, true], [3, 4, true, true]]);
+  });
+
+  it('is nothing without outer margins, or with a gap below zero', async () => {
+    const { block } = await mapOne(table([cell(0, 0, 'x')]), { paraShapes: [paraShape({ lineSpacing: 50 })] });
+    expect(room(block)).toEqual([0, 0, true, true]);
+  });
+});
+
 describe('table page breaks', () => {
   const cells = () => [cell(0, 0, 'a'), cell(1, 0, 'b')];
 
@@ -373,6 +429,41 @@ describe('table page breaks', () => {
       expect(block.tableData!.keepTogether).toBeUndefined();
       expect(block.tableData!.rows.some((r) => r.cantSplit)).toBe(false);
     }
+  });
+});
+
+describe('row heights only merged cells know', () => {
+  /** A cell `height` high whose text ended at `bottom` in Hangul. */
+  const laid = (row: number, col: number, height: number, bottom: number | undefined, rowSpan = 1) => cell(row, col, '', {
+    height, rowSpan, padding: [0, 0, 75, 75], paragraphs: [{ ...para([]), laidOutBottom: bottom }],
+  });
+  const heights = async (cells: HwpTable['cells']) => (await mapOne(table(cells))).block.tableData!.rowHeights;
+
+  it('gives the last row of a merged cell what the others leave of its height', async () => {
+    // Row 1 has no height of its own, row 2 less than the merged cell asks for.
+    expect(await heights([
+      laid(0, 0, 1500, 600), laid(0, 1, 2250, 600, 2),
+      laid(1, 0, 1350, 600, 2),
+      laid(2, 1, 450, 150),
+      laid(3, 0, 750, 600), laid(3, 1, 3000, 600, 2),
+      laid(4, 0, 1500, 600),
+    ])).toEqual([20, 10, 8, 10, 30]);
+  });
+
+  it('counts the rows as high as their content had made them', async () => {
+    // 30 px of the 40 are the first row's text and margins.
+    expect(await heights([laid(0, 0, 750, 2100), laid(0, 1, 3000, 600, 2), laid(1, 0, 600, 300)])).toEqual([10, 10]);
+    expect(await heights([laid(0, 0, 750, 2400), laid(0, 1, 3000, 600, 2), laid(1, 0, 600, 300)])).toEqual([10, 8]);
+  });
+
+  it('leaves the rows alone where the file does not say, or their content decides', async () => {
+    const second = laid(1, 0, 600, 300);
+    expect(await heights([laid(0, 0, 750, undefined), laid(0, 1, 3000, 600, 2), second])).toEqual([10, 8]);
+    expect(await heights([laid(0, 0, 750, 300), laid(0, 1, 3000, undefined, 2), second])).toEqual([10, 8]);
+    expect(await heights([laid(0, 0, 750, 300), laid(0, 1, 3000, 3000, 2), second])).toEqual([10, 8]);
+    // Two paragraphs, the second back at the top: a page ended between them.
+    const cut = { ...laid(0, 0, 750, 300), paragraphs: [900, 300].map((laidOutBottom) => ({ ...para([]), laidOutBottom })) };
+    expect(await heights([cut, laid(0, 1, 3000, 600, 2), second])).toEqual([10, 8]);
   });
 });
 

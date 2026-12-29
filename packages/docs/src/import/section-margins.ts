@@ -1,4 +1,4 @@
-/** Word sections whose top or bottom page margin differs from the document's. */
+/** Word and Hangul sections whose top or bottom page margin differs from the document's. */
 import { getEffectiveDimensions, type Block, type PageSetup } from '../model/types.js';
 
 const holds = (block: Block, wanted: Block): boolean =>
@@ -13,15 +13,14 @@ export class SectionMargins {
   private readonly marks: { block: Block; pageTop: number; pageBottom: number }[] = [];
   private current: { top: number; bottom: number } | undefined;
 
-  constructor(private readonly setup: PageSetup | undefined, private readonly read: (sectPr: Element) => PageSetup) {
+  constructor(private readonly setup: PageSetup | undefined) {
     this.current = setup?.margins;
   }
 
-  /** The blocks of the next section, in order. */
-  section(sectPr: Element, blocks: Block[]): void {
+  /** The page setup and the blocks of the next section, in order. */
+  section(own: PageSetup, blocks: Block[]): void {
     const first = blocks.find((block) => block.type !== 'page-break');
     if (!this.setup || !this.current || !first) return;
-    const own = this.read(sectPr);
     const [page, document] = [getEffectiveDimensions(own), getEffectiveDimensions(this.setup)];
     const { top, bottom } = page.width === document.width && page.height === document.height ? own.margins : this.setup.margins;
     if (Math.abs(top - this.current.top) < 0.5 && Math.abs(bottom - this.current.bottom) < 0.5) return;

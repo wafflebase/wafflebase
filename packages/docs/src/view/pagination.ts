@@ -172,14 +172,14 @@ function isCaretLineAfterTable(blocks: LayoutBlock[], index: number): boolean {
 /**
  * How far past the text area a table may run rather than be split. Hangul
  * never splits a table that is a character of its line, and the heights of
- * its forms are a few px off in our fonts. It keeps to the half of the bottom
- * margin next to the text, and off the footer, which reaches `footer` px up.
+ * its forms are a few px off in our fonts. It keeps to the paper, and off the
+ * footer, which reaches `footer` px up.
  */
 function tableOverhang(
   td: TableData | undefined, tableHeight: number, pageHeight: number, bottom: number, footer = 0,
 ): number {
   const over = tableHeight - pageHeight;
-  return td?.keepTogether && td.cellLayout === 'hwp' && over > 0 && over <= Math.min(bottom / 2, bottom - footer) ? over : 0;
+  return td?.keepTogether && td.cellLayout === 'hwp' && over > 0 && over <= bottom - footer ? over : 0;
 }
 
 export function paginateLayout(
@@ -286,17 +286,23 @@ export function paginateLayout(
     if (lb.block.type === 'table' && lb.layoutTable) {
       const tl = lb.layoutTable;
       const td = lb.block.tableData;
+      // Hangul's outer margin is part of the line the table is on, so it is
+      // kept at the top of a page, unless the first row needs the room.
+      const topRoom = td?.cellLayout === 'hwp'
+        ? Math.max(0, Math.min(marginTop, nextHeight - (tl.rowHeights[0] ?? 0))) : 0;
+      if (isPageTop) currentY += topRoom;
       // Keep-together: a table that does not fit in what is left of this page
       // but fits on an empty one starts on the next page, so the row loop
       // below then places every row whole. A table taller than a page falls
       // through to ordinary row splitting.
-      let tableHeight = 0;
+      let tableHeight = topRoom;
       if (td?.keepTogether) for (const h of tl.rowHeights) tableHeight += h;
       if (td?.keepTogether && !isPageTop) {
         const overhang = tableOverhang(
           td, tableHeight, nextHeight, marginsOf(pages.length + 1).bottom, pageSetup.footerAt?.(pages.length + 1));
-        if (currentY + tableHeight > contentHeight && tableHeight <= nextHeight + overhang) {
+        if (currentY + tableHeight - topRoom > contentHeight && tableHeight <= nextHeight + overhang) {
           startNewPage();
+          currentY += topRoom;
         }
       }
       const overhang = isPageTop
@@ -308,6 +314,7 @@ export function paginateLayout(
       // fit below them.
       const continueOnNewPage = (row: number, consumed: number) => {
         startNewPage();
+        if (row === 0 && consumed === 0) currentY += topRoom;
         if (headerRows === 0 || row < headerRows) return;
         if (!fitsBelowHeader(tl, td, row, consumed, contentHeight - headerHeight)) return;
         repeatedRows.push({ blockIndex: bi, count: headerRows, y: margins.top, height: headerHeight });

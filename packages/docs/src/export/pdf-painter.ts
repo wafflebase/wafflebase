@@ -24,7 +24,7 @@ import {
 } from '../view/table-geometry.js';
 import { advanceWidth } from '../view/measurer.js';
 import { hangulWidth } from '../view/fonts.js';
-import { drawnPieces } from '../view/drawn-text.js';
+import { boxedNumber, drawnPieces } from '../view/drawn-text.js';
 import { Theme, ptToPx, lineBaselineY, lineContentBottom } from '../view/theme.js';
 import { PdfFonts, customFontKey, type PdfFontKey, type FontUsage } from './pdf-fonts.js';
 import {
@@ -918,8 +918,10 @@ export class PdfPainter {
       : run.text;
     // Capitals change the drawn text, and small ones its size (`drawnPieces`).
     // A tab has no glyph, but what is drawn along it spans all of its width.
-    const segments = run.tab ? [{ text: ' ', needsCustomFont: false, scale: 1 }] : (drawnPieces(runText, { caps: style.caps }) ?? [{ text: runText, scale: 1 }])
-      .flatMap((piece) => splitMixedScript(piece.text).map((s) => ({ ...s, scale: piece.scale })));
+    const segments: Array<{ text: string; needsCustomFont: boolean; scale: number; boxed?: string }> = run.tab
+      ? [{ text: ' ', needsCustomFont: false, scale: 1 }]
+      : (drawnPieces(runText, { caps: style.caps }) ?? [{ text: runText, scale: 1, boxed: undefined }]).flatMap((piece) =>
+        splitMixedScript(piece.boxed ?? piece.text).map((s) => ({ ...s, scale: piece.scale, boxed: piece.boxed })));
     let xpx = lineXpx + run.x;
 
     // Superscript/subscript scale text to ~70% of the run's font size and
@@ -971,8 +973,8 @@ export class PdfPainter {
       // underline, and strikethrough draws below. Width must be measured
       // at the effective draw size so sup/sub advance matches the glyphs.
       const segWidthPt = run.tab ? px2pt(run.width) : advanceWidth(
-        font.widthOfTextAtSize(seg.text, segSizePt),
-        seg.text,
+        seg.boxed ? segSizePt : font.widthOfTextAtSize(seg.text, segSizePt),
+        seg.boxed ? 'x' : seg.text,
         { letterSpacing: letterPt, wordSpacing: wordPt, charScale },
       );
 
@@ -1003,6 +1005,19 @@ export class PdfPainter {
             x: px2pt(lineXpx + leader.x), y: pageHeightPt - px2pt(drawBaselineYpx), size: segSizePt, font, color: rgb(c.r, c.g, c.b),
           });
         }
+      } else if (seg.boxed) {
+        const box = boxedNumber(seg.boxed);
+        const x = px2pt(xpx);
+        const y = pageHeightPt - px2pt(drawBaselineYpx);
+        const size = segSizePt * box.scale;
+        const color = rgb(c.r, c.g, c.b);
+        const emX = segSizePt * charScale;
+        page.drawRectangle({
+          x: x + emX * box.left, y: y + segSizePt * box.bottom, width: emX * box.side, height: segSizePt * box.side,
+          borderColor: color, borderWidth: segSizePt * box.line,
+        });
+        const digitsX = x + (emX - font.widthOfTextAtSize(seg.text, size) * charScale) / 2;
+        drawSpacedText(page, seg.text, { x: digitsX, y: y + segSizePt * box.rise, size, font, color }, 0, 0, charScale);
       } else if (isItalicShim(style, seg.needsCustomFont, ctx.embeddableFamilies)) {
         const tx = px2pt(xpx);
         const ty = pageHeightPt - px2pt(drawBaselineYpx);
@@ -1032,12 +1047,13 @@ export class PdfPainter {
       // renderer's `baselineY + 2` approximation, scaled down to keep
       // the line tight against the glyphs in PDF output).
       if (style.underline) {
+        const u = style.underlineColor ? styleColor(style.underlineColor) : c;
         const underlineYpx = drawBaselineYpx + 1;
         page.drawLine({
           start: { x: px2pt(xpx), y: pageHeightPt - px2pt(underlineYpx) },
           end: { x: px2pt(xpx) + segWidthPt, y: pageHeightPt - px2pt(underlineYpx) },
           thickness: Math.max(0.5, drawSizePt / 16),
-          color: rgb(c.r, c.g, c.b),
+          color: rgb(u.r, u.g, u.b),
         });
       }
 

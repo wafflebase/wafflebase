@@ -29,9 +29,9 @@ import { docsSingleLineMetrics, namedDescentShare } from './font-metrics.js';
 import type { SingleLineMetricsFn } from '../model/line-metrics.js';
 import { decimalLead, hasRtlText, lineLevels, orderLine } from './bidi-line.js';
 import { centerLines, columnWidth, flowColumns, type FlowedColumns, type TextColumns } from './flow-lines.js';
-import { canBreakBefore, HANGING, type CjkBreaks } from './line-break.js';
+import { canBreakBefore, lastOpening, HANGING, type CjkBreaks } from './line-break.js';
 import { measureDrawnText, type VerticalGlyphs } from './drawn-text.js';
-import { hangulPieces, withHangulWidth, withWordWidths } from './word-widths.js';
+import { hangulPieces, isFixedSpace, withHangulWidth, withWordWidths } from './word-widths.js';
 
 const scriptFaces = ({ eaFontFamily: ea, csFontFamily: cs }: ResolvedFont): string =>
   ea || cs ? `|${ea ?? ''}|${cs ?? ''}` : '';
@@ -919,7 +919,8 @@ export function caretOffsetX(
 /** The CJK breaks of a block, for `canBreakBefore`. */
 function cjkBreaks({ style }: Block, bySyllable: boolean): CjkBreaks {
   if (bySyllable) return style.keepWords ? 'hanja' : true;
-  return style.breakCjk ? 'word' : false;
+  if (!style.breakCjk) return false;
+  return style.hangulWidths ? 'hangul' : 'word';
 }
 
 /**
@@ -929,6 +930,12 @@ function cjkBreaks({ style }: Block, bySyllable: boolean): CjkBreaks {
  * the last character to a second line.
  */
 const FACE_SLACK = 0.02;
+
+/**
+ * What rounding may add to a line of such a paragraph, in px: some 4 HWP units.
+ * Hangul itself wraps a word that is 0.08 px too wide.
+ */
+const ROUNDING_SLACK = 0.05;
 
 /**
  * Layout a single block into wrapped lines.
@@ -972,6 +979,7 @@ export function layoutBlock(
   const ruler = tabRuler(block);
   const segments = measureSegments(
     inlines, measurer, cjkBreaks(block, breakCjkBySyllable), vertical, ruler !== undefined, hyphenDigits, fit,
+    block.style.breakLatin,
   );
 
   if (segments.length === 0) {
@@ -1106,6 +1114,15 @@ export function layoutBlock(
         flushLine();
         continue; // Re-measure from charIdx on fresh line
       }
+      // Where Latin text breaks anywhere, Hangul cuts such a word before an
+      // opening bracket rather than fill the line.
+      const cut = fit && block.style.breakLatin && endIdx < inkEnd ? lastOpening(seg.text, charIdx + 1, endIdx) : -1;
+      if (cut > 0) {
+        pushSlice(charIdx, cut, measure(charIdx, cut));
+        charIdx = cut;
+        flushLine();
+        continue;
+      }
       if (endIdx >= inkEnd) endIdx = length;
       pushSlice(charIdx, endIdx, endIdx > inkEnd ? measure(charIdx, endIdx) : inkWidth);
       charIdx = endIdx;
@@ -1235,10 +1252,15 @@ export function layoutBlock(
       end++;
       unitWidth += segments[end].width;
     }
-    const visibleWidth = unitWidth - segments[end].trailingWidth;
+    // Hangul lets all of its spaces hang, also where their formatting changes.
+    let hanging = segments[end].trailingWidth;
+    let inked = end;
+    while (fit && inked > si && trimmedLength(segments[inked].text) === 0) hanging += segments[--inked].trailingWidth;
+    const visibleWidth = unitWidth - hanging;
     const heldWidth = visibleWidth - (hangs ? hangingWidth(segments[end]) : 0)
-      - (fit ? tracking(segments[end], end === segments.length - 1) : 0);
-    if (lineWidth + heldWidth > effectiveWidth && lineHasContent()) {
+      - (fit ? tracking(segments[inked], end === segments.length - 1) : 0);
+    const edge = fit ? effectiveWidth + ROUNDING_SLACK : effectiveWidth;
+    if (lineWidth + heldWidth > edge && lineHasContent()) {
       if (fitsShrunk(heldWidth)) shrunk = true;
       else if (squeezable > 0 && fitsSqueezed(heldWidth)) squeezed = true;
       else flushLine();
@@ -1464,6 +1486,20 @@ function assignExactLineHeights(
 }
 
 /**
+ * The style of a paragraph's tallest text, the first of several. Hangul's line
+ * pitch goes by the size of the text and not by its face, so the importer gives
+ * the multiplier for this one's single line, and every line is measured by it.
+ */
+function tallestStyle(block: Block): InlineStyle | undefined {
+  const size = (style: InlineStyle) => style.fontSize ?? Theme.defaultFontSize;
+  let tallest: InlineStyle | undefined;
+  for (const { text, style } of block.inlines) {
+    if (text && !style.image && (!tallest || size(style) > size(tallest))) tallest = style;
+  }
+  return tallest;
+}
+
+/**
  * Line spacing as Word and Google Docs read it: a multiple of the font's
  * single line, not of its size. Measured in Google Docs (2026-11-21): a
  * line's single height is the tallest `above` plus the tallest `below` among
@@ -1487,6 +1523,7 @@ function assignFontRelativeLineHeights(
 ): void {
   let blockY = 0;
   const mark = normalizeFontSize(block.style.markFontSize);
+  const hangul = block.style.hangulWidths ? tallestStyle(block) : undefined;
   for (const line of lines) {
     let above = 0;
     let below = 0;
@@ -1494,7 +1531,8 @@ function assignFontRelativeLineHeights(
     for (const run of line.runs) {
       if (run.imageHeight !== undefined || run.floating) continue;
       const size = ptToPx(run.inline.style.fontSize ?? Theme.defaultFontSize);
-      const m = metricsFor(run.inline.style.fontFamily ?? Theme.defaultFontFamily, block.style.namedFontLines);
+      const { fontFamily } = hangul ?? run.inline.style;
+      const m = metricsFor(fontFamily ?? Theme.defaultFontFamily, block.style.namedFontLines);
       above = Math.max(above, m.above * size);
       below = Math.max(below, m.below * size);
       maxFontSize = Math.max(maxFontSize, size);
@@ -1551,6 +1589,7 @@ function measureSegments(
   tabs: boolean,
   hyphenDigits: boolean,
   fit?: (inline: Inline, text: string) => Inline,
+  breakLatin?: boolean,
 ): MeasuredSegment[] {
   const segments: MeasuredSegment[] = [];
   // Breaks are found in the block's whole text, so a run boundary inside a
@@ -1590,9 +1629,9 @@ function measureSegments(
 
     // Split where the text may break (spaces stay attached to the preceding
     // word) and around `\n` (each newline becomes its own zero-width word).
-    let words = splitWords(text, inlineStart, inlineStart + inline.text.length, breakCjk, hyphenDigits);
+    let words = splitWords(text, inlineStart, inlineStart + inline.text.length, breakCjk, hyphenDigits, breakLatin);
     if (tabs) words = words.flatMap((word) => word.split(/(\t)/).filter((part) => part !== ''));
-    if (fit) words = words.flatMap((word) => hangulPieces(word, inline.style));
+    if (fit) words = words.flatMap(hangulPieces);
     let charPos = 0;
 
     for (const word of words) {
@@ -1639,7 +1678,7 @@ function measureSegments(
           charEnd: charPos + word.length,
           font: own,
           trailingWidth: width - cachedMeasureText(measurer, word.slice(0, trimmedLength(word)), own),
-          breakAfter: canBreakBefore(text, inlineStart + charPos + word.length, breakCjk, hyphenDigits)
+          breakAfter: canBreakBefore(text, inlineStart + charPos + word.length, breakCjk, hyphenDigits, breakLatin)
             || (tabs && text[inlineStart + charPos + word.length] === '\t'),
         });
       }
@@ -1663,11 +1702,13 @@ function trimmedLength(text: string): number {
  * (`canBreakBefore`). Trailing spaces stay with their word, and each `\n` is
  * its own piece so `measureSegments` can tag it as a soft line break.
  */
-function splitWords(text: string, from: number, to: number, breakCjk: CjkBreaks, hyphenDigits: boolean): string[] {
+function splitWords(
+  text: string, from: number, to: number, breakCjk: CjkBreaks, hyphenDigits: boolean, breakLatin?: boolean,
+): string[] {
   const words: string[] = [];
   let start = from;
   for (let i = from + 1; i <= to; i++) {
-    if (i === to || canBreakBefore(text, i, breakCjk, hyphenDigits)) {
+    if (i === to || canBreakBefore(text, i, breakCjk, hyphenDigits, breakLatin)) {
       if (i > start) words.push(text.slice(start, i));
       start = i;
     }
@@ -1719,6 +1760,7 @@ function joinSplitWords(
       && isText(run)
       && trimmedLength(prev.text) === prev.text.length
       && prev.inline.style.eaFontFamily === run.inline.style.eaFontFamily
+      && !(refit && (isFixedSpace(prev.text) || isFixedSpace(run.text)))
     ) {
       prev.text += run.text;
       prev.charEnd = run.charEnd;
@@ -1999,9 +2041,10 @@ export function applyAlignment(
     // Stretch only at word boundaries (whitespace on either side). Runs
     // also split where the style changes mid-word — e.g. "달러" + "로" —
     // and padding those boundaries tears words apart. Fall back to every
-    // run boundary when the line has no word gap at all.
+    // run boundary when the line has no word gap at all. A figure space (U+2007)
+    // has a fixed width.
     const runs = line.runs;
-    const isWordGap = (i: number) => /\s$/.test(runs[i - 1].text) || /^\s/.test(runs[i].text);
+    const isWordGap = (i: number) => /[^\S\u2007]$/.test(runs[i - 1].text) || /^[^\S\u2007]/.test(runs[i].text);
     // Text up to a tab stop stays where the stop put it.
     const first = runs.reduce((from, run, i) => (run.tab ? i + 2 : from), 1);
     // The spaces that hang past the end take no share of the room.

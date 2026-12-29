@@ -25,6 +25,7 @@ import {
   type HwpTableCell,
   type HwpTablePageBreak,
   type HwpTextBoxFrame,
+  laidOutBottom,
 } from '../ir.js';
 import { checkDepth, HwpImportError, type HwpReadContext } from '../limits.js';
 import { shapeDrawing, shapeOutline } from './drawing.js';
@@ -207,6 +208,10 @@ export class SectionReader {
       const runShape = resolveId(this.header.maps.charPr, attr(firstRun, 'charPrIDRef'));
       if (runShape !== undefined) para.charShapeId = runShape;
     }
+    const lines = child(p, 'linesegarray');
+    const bottom = lines && laidOutBottom(
+      children(lines, 'lineseg').map((line) => [intAttr(line, 'vertpos', 0), intAttr(line, 'vertsize', 0)] as const));
+    if (bottom !== undefined) para.laidOutBottom = bottom;
     return para;
   }
 
@@ -331,7 +336,7 @@ export class SectionReader {
           b.text('\u00a0', cs);
           break;
         case 'fwSpace':
-          b.text(' ', cs);
+          b.text('\u2007', cs);
           break;
         case 'hyphen':
           b.text('-', cs);
@@ -565,7 +570,14 @@ export class SectionReader {
     const position = positionOf(el);
     if (position) table.position = position;
     const outMargin = child(el, 'outMargin');
-    if (outMargin) table.outerMargin = [intAttr(outMargin, 'left', 0), intAttr(outMargin, 'right', 0)];
+    if (outMargin) {
+      table.outerMargin = [
+        intAttr(outMargin, 'left', 0),
+        intAttr(outMargin, 'right', 0),
+        intAttr(outMargin, 'top', 0),
+        intAttr(outMargin, 'bottom', 0),
+      ];
+    }
     const pageBreak = pageBreakOf(attr(el, 'pageBreak'));
     if (pageBreak) table.pageBreak = pageBreak;
     const bf = resolveId(this.header.maps.borderFill, attr(el, 'borderFillIDRef'));

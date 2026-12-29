@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
-import { drawnPieces, uprightPlacement } from '../../src/view/drawn-text.js';
+import { drawnPieces, HANGUL_DOT_FACE, uprightPlacement } from '../../src/view/drawn-text.js';
 import { computeLayout, SLIDES_LAYOUT_OPTIONS, type LayoutOptions } from '../../src/view/layout.js';
 import { fillSpacedText } from '../../src/view/paint-layout.js';
 import { ptToPx } from '../../src/view/theme.js';
@@ -101,13 +101,14 @@ describe('painting drawn text', () => {
   function spyCtx() {
     const drawn: Array<{ text: string; x: number; y: number; font: string; turned: boolean }> = [];
     let turned = false;
+    let font = '';
     const ctx = {
       font: '',
       measureText: (t: string) => ({ width: t.length * parseFloat(/([\d.]+)px/.exec(ctx.font)![1]) }),
       fillText: (text: string, x: number, y: number) =>
         drawn.push({ text, x, y, font: /[\d.]+px/.exec(ctx.font)![0], turned }),
-      save: vi.fn(), restore: () => { turned = false; },
-      translate: vi.fn(), scale: vi.fn(),
+      save: () => { font = ctx.font; }, restore: () => { turned = false; ctx.font = font; },
+      translate: vi.fn(), scale: vi.fn(), strokeRect: vi.fn(),
       rotate: (a: number) => { turned = a === -Math.PI / 2; },
     };
     ctx.font = `${EM}px Arial`;
@@ -131,5 +132,25 @@ describe('painting drawn text', () => {
     fillSpacedText(asCtx, '한ab', 0, 50, { fontSize: PT }, 'mixed');
     expect(drawn.map((d) => [d.text, d.turned])).toEqual([['한', true], ['ab', false]]);
     expect(drawn[1].x).toBe(ptToPx(PT));
+  });
+
+  it('draws a boxed number in one em, digits at 70 % in the square', () => {
+    const { ctx, drawn, asCtx } = spyCtx();
+    fillSpacedText(asCtx, 'a1\u20DEb', 0, 50, { fontSize: PT });
+    expect(drawn.map((d) => [d.text, d.font])).toEqual([['a', '40px'], ['1', '28px'], ['b', '40px']]);
+    expect(drawn[2].x).toBe(2 * EM);
+    const [x, y, w, h] = ctx.strokeRect.mock.calls[0];
+    expect(x + w / 2).toBeCloseTo(1.5 * EM);
+    expect(y + h).toBeCloseTo(50 + 0.03 * EM);
+    const [run] = lines('a1\u20DEb', {})[0].runs;
+    expect(run.text).toBe('a1\u20DEb');
+    expect(run.width).toBe(3 * EM);
+  });
+
+  it('draws the middle dot of a Hangul import as the one of its size', () => {
+    const { drawn, asCtx } = spyCtx();
+    fillSpacedText(asCtx, 'ㆍ', 0, 50, { fontSize: PT, eaFontFamily: HANGUL_DOT_FACE });
+    fillSpacedText(asCtx, 'ㆍ', 0, 50, { fontSize: PT, eaFontFamily: 'Noto Serif KR' });
+    expect(drawn.map((d) => d.text)).toEqual(['・', 'ㆍ']);
   });
 });

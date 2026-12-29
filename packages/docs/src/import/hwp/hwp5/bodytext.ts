@@ -1,4 +1,4 @@
-import type { HwpInline, HwpParagraph, HwpSection } from '../ir.js';
+import { laidOutBottom, type HwpInline, type HwpParagraph, type HwpSection } from '../ir.js';
 import { checkDepth, type HwpReadContext } from '../limits.js';
 import type { BodyEnv } from './body-common.js';
 import { decodeControl, readCtrlId } from './controls.js';
@@ -57,6 +57,18 @@ function readCharShapes(data: Uint8Array | undefined): Array<[number, number]> {
   return out;
 }
 
+/** PARA_LINE_SEG: 36 bytes a line, of which the top and height of each. */
+function readLines(data: Uint8Array): Array<[number, number]> {
+  const r = new ByteReader(data);
+  const out: Array<[number, number]> = [];
+  while (r.remaining >= 36) {
+    r.u32(); // text position
+    out.push([r.i32(), r.i32()]);
+    r.skip(24);
+  }
+  return out;
+}
+
 function parseParagraph(
   node: HwpRecordNode,
   env: BodyEnv,
@@ -72,10 +84,12 @@ function parseParagraph(
 
   let textData: Uint8Array | undefined;
   let shapeData: Uint8Array | undefined;
+  let lineData: Uint8Array | undefined;
   const ctrls: HwpRecordNode[] = [];
   for (const c of node.children) {
     if (c.tag === TAG.PARA_TEXT) textData ??= c.data;
     else if (c.tag === TAG.PARA_CHAR_SHAPE) shapeData ??= c.data;
+    else if (c.tag === TAG.PARA_LINE_SEG) lineData ??= c.data;
     else if (c.tag === TAG.CTRL_HEADER) ctrls.push(c);
   }
 
@@ -161,6 +175,8 @@ function parseParagraph(
   if (shapes.length > 0 && !para.inlines.some((i) => i.kind === 'text')) {
     para.charShapeId = shapes[0][1];
   }
+  const bottom = lineData && laidOutBottom(readLines(lineData));
+  if (bottom !== undefined) para.laidOutBottom = bottom;
   // 표 61 break type: 0x01 section, 0x02 multi-column, 0x04 page, 0x08 column.
   // A section break (0x01) is implied by the section boundary itself.
   if (breakType & 0x04) para.breakBefore = 'page';

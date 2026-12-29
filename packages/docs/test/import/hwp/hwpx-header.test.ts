@@ -90,6 +90,13 @@ describe('readHwpx header: para shapes', () => {
     expect(doc.paraShapes.map((ps) => ps.breakHangul)).toEqual([true, undefined]);
   });
 
+  it('reads the Latin break unit, whose names are the right way round', async () => {
+    const paraPrs = ['BREAK_WORD', 'KEEP_WORD', 'HYPHENATION'].map((unit, i) =>
+      `<hh:paraPr id="${i}"><hh:breakSetting breakLatinWord="${unit}" breakNonLatinWord="BREAK_WORD"/></hh:paraPr>`).join('');
+    const doc = await read({ header: { paraPrs } });
+    expect(doc.paraShapes.map((ps) => ps.breakLatin)).toEqual([true, undefined, undefined]);
+  });
+
   it('reads the minimum space', async () => {
     const paraPrs = '<hh:paraPr id="0" condense="25"/><hh:paraPr id="1" condense="0"/><hh:paraPr id="2"/>';
     const doc = await read({ header: { paraPrs } });

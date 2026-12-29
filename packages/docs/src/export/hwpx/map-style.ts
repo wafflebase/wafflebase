@@ -168,6 +168,7 @@ export function paraShape(
     align: style.alignment === 'justify' && style.justifyKind === 'distribute' ? 'DISTRIBUTE' : ALIGN[style.alignment] ?? 'LEFT',
     heading,
     breakSyllables: style.breakCjk === true,
+    breakLatin: style.breakLatin === true,
     condense: Math.round(normalizeSpaceSqueeze(style.spaceSqueeze) ?? 0),
     widowOrphan: style.widowControl === true,
     keepWithNext: style.keepNext === true,
