@@ -29,11 +29,15 @@ import {
   generateBlockId,
   inlineStylesEqual,
   isStructuralInline,
+  getEffectiveDimensions,
   resolvePageSetup,
   DEFAULT_HEADER_MARGIN_FROM_EDGE,
   DEFAULT_PAGE_SETUP,
 } from '../../model/types.js';
+import { ownMargins } from '../../view/header-footer-layout.js';
+import { SectionMargins } from '../section-margins.js';
 import { MAX_TABLE_NESTING_DEPTH } from '../../model/table-nesting.js';
+import { SYMBOL_FONT } from '../../model/symbol-font.js';
 import { MAX_LIST_LEVEL } from '../../model/list-level.js';
 import { MAX_IMAGE_SIZE } from '../../model/numeric-attrs.js';
 import type { ImageUploader } from '../docx-importer.js';
@@ -61,7 +65,7 @@ import type { HwpImportReport } from './report.js';
 import { cropKey, resolveImages, type CropInsets, type PictureCrop } from './images.js';
 import { charShapeFontSizePt, mapCharShape, mapParaShape, type ParagraphFont } from './map-style.js';
 import { mapTable } from './map-table.js';
-import { mapSymbolChars, symbolTableFor } from './symbol-chars.js';
+import { mapSymbolChars, symbolRuns, symbolTableFor } from './symbol-chars.js';
 import { equationToRuns } from './equation.js';
 import { countPoints } from './drawing.js';
 import { drawingToEmf, type DrawingEmf } from './shape-emf.js';
@@ -355,14 +359,15 @@ class HwpMapper {
     }
 
     const blocks: Block[] = [];
+    const margins = new SectionMargins(pageSetup);
     ir.sections.forEach((section, i) => {
-      if (i > 0) {
-        blocks.push(ruleBlock('page-break'));
-        if (!pageDefsEqual(section.pageDef, first?.pageDef)) this.report.sectionsMerged++;
-      }
+      if (i > 0) blocks.push(ruleBlock('page-break'));
       if ((section.columnCount ?? 1) > 1) this.report.multiColumnFlattened++;
-      blocks.push(...this.mapParagraphs(section.paragraphs, { tableDepth: 0, width: this.contentWidth, body: true }));
+      const mapped = this.mapParagraphs(section.paragraphs, { tableDepth: 0, width: this.contentWidth, body: true });
+      if (pageSetup) margins.section(sectionSetup(section.pageDef, pageSetup), mapped);
+      blocks.push(...mapped);
     });
+    margins.mark(blocks);
 
     const doc: Document = { blocks };
     if (pageSetup) doc.pageSetup = pageSetup;
@@ -371,6 +376,9 @@ class HwpMapper {
       const footer = this.mapHeaderFooter(first, 'footer');
       if (header) doc.header = header;
       if (footer) doc.footer = footer;
+      for (const { pageDef } of ir.sections.slice(1)) {
+        if (!keepsPageDef(pageDef, first.pageDef, doc)) this.report.sectionsMerged++;
+      }
       this.countDroppedMasterPages();
       // The model has one header and one footer: a later section that
       // redefines them with different content loses it — say so.
@@ -510,7 +518,9 @@ class HwpMapper {
 
   mapParagraphs(paras: HwpParagraph[], ctx: ParaContext): Block[] {
     const out: Block[] = [];
-    for (const p of paras) out.push(...this.mapParagraph(p, ctx));
+    paras.forEach((p, i) => {
+      out.push(...this.mapParagraph(p, ctx, ctx.tableDepth > 0 && i === paras.length - 1));
+    });
     return out;
   }
 
@@ -546,7 +556,8 @@ class HwpMapper {
       const cs = this.charShape(inline.charShapeId);
       const sizePt = charShapeFontSizePt(cs);
       if (!best || sizePt > best.sizePt) {
-        best = { sizePt, family: mapCharShape(this.ir, cs).style.fontFamily };
+        const symbols = symbolRuns(this.inlineText(inline.text, inline.charShapeId)).every((run) => run.symbol);
+        best = { sizePt, family: symbols ? SYMBOL_FONT : mapCharShape(this.ir, cs).style.fontFamily };
       }
     }
     if (best) return best;
@@ -580,7 +591,8 @@ class HwpMapper {
     return { type: 'paragraph' };
   }
 
-  mapParagraph(p: HwpParagraph, ctx: ParaContext): Block[] {
+  /** `endsCell`: nothing follows the paragraph in its table cell. */
+  mapParagraph(p: HwpParagraph, ctx: ParaContext, endsCell = false): Block[] {
     const ps = this.ir.paraShapes[p.paraShapeId] ?? defaultParaShape();
     const kind = this.blockKind(p, ps);
     const font = this.paragraphFont(p);
@@ -601,9 +613,12 @@ class HwpMapper {
     const after: Block[] = [];
     let current: Inline[] = [];
     let emittedText = false;
+    /** Whether a table is a character of this paragraph: spaces beside it are on its line. */
+    let tableInLine = false;
     let lastStyle: InlineStyle = this.inlineStyle(this.startCharShapeId(p));
 
     const flush = (force: boolean): void => {
+      if (tableInLine && !hasText && current.every((i) => /^ *$/.test(i.text))) current = [];
       const merged = mergeInlines(current.filter((i) => i.text.length > 0));
       if (merged.length === 0 && !force) {
         current = [];
@@ -635,8 +650,12 @@ class HwpMapper {
       switch (control.kind) {
         case 'table': {
           if (control.placement === 'floating') this.report.floatingObjectsInlined++;
+          else tableInLine = true;
           const blocks = this.mapTableOrFlatten(control, ctx, (width) =>
-            this.tableLeft(control, width, ctx, blockStyle, ps));
+            this.tableLeft(control, width, ctx, blockStyle, ps, emittedText || current.some((i) => i.text.trim() !== '')));
+          if (blocks[0]?.type === 'table') {
+            Object.assign(blocks[0].style, tableRoom(control, ps, font, hasText, endsCell));
+          }
           if (control.caption) blocks.push(...this.mapParagraphs(control.caption, nested(ctx)));
           if (hasText && hangsBelowFirstLine(control, font)) after.push(...blocks);
           else placeBlocks(blocks);
@@ -713,7 +732,9 @@ class HwpMapper {
           const href = safeHref(inline.href);
           if (href) style.href = href;
           lastStyle = style;
-          if (inline.text) current.push({ text: this.inlineText(inline.text, inline.charShapeId), style });
+          for (const run of symbolRuns(this.inlineText(inline.text, inline.charShapeId))) {
+            current.push({ text: run.text, style: run.symbol ? { ...style, fontFamily: SYMBOL_FONT } : style });
+          }
           break;
         }
         case 'tab':
@@ -752,6 +773,7 @@ class HwpMapper {
     ctx: ParaContext,
     style: BlockStyle,
     ps: HwpParaShape,
+    afterText: boolean,
   ): number {
     // Hangul places the table with its outer margins around it.
     const [before, after] = (table.outerMargin ?? [0, 0]).map(hwpUnitToPx);
@@ -760,8 +782,8 @@ class HwpMapper {
     const paraRight = ctx.width - hwpUnitToPx(ps.marginRight);
     const pos = table.placement === 'floating' ? table.position : undefined;
     if (!pos) {
-      // One character on the paragraph's first line.
-      const left = paraLeft + style.textIndent + before;
+      // One character of the paragraph: on its first line, or on one below the text before it.
+      const left = paraLeft + (afterText ? 0 : style.textIndent) + before;
       const spare = paraRight + before - left - width;
       return style.alignment === 'center' ? left + spare / 2 : style.alignment === 'right' ? left + spare : left;
     }
@@ -784,6 +806,7 @@ class HwpMapper {
             borderFills: this.ir.borderFills,
             report: this.report,
             width: ctx.width,
+            maxWidth: ctx.width + (ctx.tableDepth === 0 ? this.pageRight : 0),
             placeTable,
             mapCellParagraphs: (paras, depth, width) =>
               this.mapParagraphs(paras, { tableDepth: depth, width, body: false, headerFooter: ctx.headerFooter }),
@@ -944,13 +967,68 @@ function hangsBelowFirstLine(table: HwpTable, font: ParagraphFont): boolean {
   return pos?.vertRelTo === 'para' && pos.vertAlign === 'top' && pos.vertOffset >= font.sizePt * 100;
 }
 
+/**
+ * The room above and below a table. A treat-as-char one is a character of its
+ * paragraph's line: the line is as high as the table with its outer margins,
+ * and like any line has its gap below, unless it ends a cell. The paragraph's
+ * own spacing goes with the text when there is some.
+ */
+function tableRoom(
+  table: HwpTable,
+  ps: HwpParaShape,
+  font: ParagraphFont,
+  hasText: boolean,
+  endsCell: boolean,
+): Pick<BlockStyle, 'marginTop' | 'marginBottom' | 'authoredMarginTop' | 'authoredMarginBottom'> {
+  const [, , above, below] = (table.outerMargin ?? [0, 0, 0, 0]).map(hwpUnitToPx);
+  let [top, bottom] = [above, below];
+  if (table.placement === 'inline') {
+    if (!hasText) top += hwpUnitToPx(ps.spacingBefore);
+    if (!endsCell) {
+      if (!hasText) bottom += hwpUnitToPx(ps.spacingAfter);
+      // A fixed or least pitch is met by the table itself.
+      if (ps.lineSpacingType === 'percent' || ps.lineSpacingType === 'betweenLines') {
+        const size = font.sizePt * (96 / 72);
+        bottom += Math.max(0, hangulLinePitch(ps, size) - size);
+      }
+    }
+  }
+  const px = (v: number) => (Number.isFinite(v) ? Math.max(0, round2(v)) : 0);
+  return { marginTop: px(top), marginBottom: px(bottom), authoredMarginTop: true, authoredMarginBottom: true };
+}
+
 function clampHeading(level: number): HeadingLevel {
   return Math.max(1, Math.min(6, Number.isFinite(level) ? Math.trunc(level) : 1)) as HeadingLevel;
 }
 
-function pageDefsEqual(a: HwpPageDef | undefined, b: HwpPageDef | undefined): boolean {
-  if (!a || !b) return a === b;
-  return (Object.keys(a) as (keyof HwpPageDef)[]).every((k) => a[k] === b[k]);
+/** Whether pages set up as `a` and `b` are of one size, and `a` has margins such a page can hold. */
+function sharesPage(a: PageSetup, b: PageSetup): boolean {
+  const [page, other] = [getEffectiveDimensions(a), getEffectiveDimensions(b)];
+  const { top, bottom } = a.margins;
+  return page.width === other.width && page.height === other.height
+    && ownMargins({ style: { pageTop: top, pageBottom: bottom } }, page.height) !== undefined;
+}
+
+/** The page setup of a later section: the document's where its own cannot be kept. */
+function sectionSetup(pageDef: HwpPageDef | undefined, document: PageSetup): PageSetup {
+  const own = pageDef && mapPageSetup(pageDef);
+  return own && sharesPage(own, document) ? own : document;
+}
+
+/**
+ * Whether a later section's pages come out as its page definition has them.
+ * The document has one width of text, and one place for each header and footer.
+ */
+function keepsPageDef(
+  own: HwpPageDef | undefined, first: HwpPageDef | undefined, { header, footer }: Pick<Document, 'header' | 'footer'>,
+): boolean {
+  if (!own || !first) return own === first;
+  // Sections of one file differ by a unit or so where they are meant to be alike.
+  const same = (...keys: Exclude<keyof HwpPageDef, 'landscape'>[]) =>
+    keys.every((k) => Math.abs(hwpUnitToPx(own[k] - first[k])) < 0.5);
+  if (own.landscape !== first.landscape || !same('width', 'height', 'marginLeft', 'marginRight', 'marginGutter')) return false;
+  if ((header && !same('marginTop')) || (footer && !same('marginBottom'))) return false;
+  return same('marginTop', 'marginHeader', 'marginBottom', 'marginFooter') || sharesPage(mapPageSetup(own), mapPageSetup(first));
 }
 
 /**

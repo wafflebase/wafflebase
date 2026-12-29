@@ -470,7 +470,7 @@ Only one page setup is kept: the last section's, or, when that is just a line or
 two (a page number) under a continuous break, that of the section its page began
 with. A section on the same paper with other top or bottom margins stores them
 on its first block (`BlockStyle.pageTop`, `pageBottom`;
-`import/docx-section-margins.ts`), and pagination applies them from the page the
+`import/section-margins.ts`), and pagination applies them from the page the
 block starts, or the next one when it starts further down. Side margins, and
 those of a section on other paper, are lost: the text has one width. Export
 writes a section for each such block that follows a page break.

@@ -137,10 +137,10 @@ async function preloadKoreanFonts(
   measurer: FontkitMeasurer,
   usage: FontUsage,
 ): Promise<void> {
-  // The HWP importer maps Hancom sans faces to Gothic A1 and keeps the
+  // The HWP importer maps Hancom sans faces to Gothic A1 and keeps 돋움 and the
   // fixed-pitch ones; the PDF draws their Hangul with Noto Sans KR, so measure
   // those runs with the same face.
-  const KR_SANS_FAMILIES = ['Noto Sans KR', 'Gothic A1', '돋움체', 'DotumChe', '굴림체', 'GulimChe'];
+  const KR_SANS_FAMILIES = ['Noto Sans KR', 'Gothic A1', '돋움', 'Dotum', '돋움체', 'DotumChe', '굴림체', 'GulimChe'];
   const variants: Array<{
     key: PdfFontKey;
     weight: ResolvedFont['weight'];

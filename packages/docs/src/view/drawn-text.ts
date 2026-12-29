@@ -10,6 +10,14 @@ import { isUprightInVertical, verticalPunctuationShift } from './vertical-orient
  */
 export type VerticalGlyphs = 'mixed' | 'upright';
 
+/**
+ * `eaFontFamily` of the middle dot (`ㆍ`, U+318D) of a Hangul import. Web faces
+ * draw it as a speck or a slanted drop; `・` of Noto Serif KR has the size and
+ * place of the dot in Hangul's faces, so that is drawn instead. A chain, so
+ * that no font a document can name is mistaken for it.
+ */
+export const HANGUL_DOT_FACE = "'Noto Serif KR', serif";
+
 /** Small capitals are drawn at this share of the font size, as in Office. */
 export const SMALL_CAPS_SCALE = 0.8;
 
@@ -27,6 +35,21 @@ export interface DrawnPiece {
   upright: boolean;
   /** Face to draw it in where that is not the run's own. */
   family?: string;
+  /** The number to draw in a square of one em (`boxedNumber`) in place of `text`. */
+  boxed?: string;
+}
+
+/** A number of up to two digits in a combining enclosing square. */
+const BOXED = /([0-9]{1,2})\u20DE/;
+
+/**
+ * How Hangul puts together a number in a box, in em: the square (`left` and
+ * `bottom` from the pen on the baseline), its line, and the digits' size and
+ * rise. No font we serve joins U+20DE to a digit.
+ */
+export function boxedNumber(digits: string) {
+  const scale = digits.length > 1 ? 0.55 : 0.7;
+  return { left: 0.11, bottom: -0.03, side: 0.78, line: 0.05, scale, rise: 0.36 - scale * 0.36 };
 }
 
 /** What makes a run draw differently from how it is stored. */
@@ -60,6 +83,7 @@ function scriptFace(cluster: string, style: DrawnTextStyle): string | undefined 
  */
 const CLUSTER =
   /\p{RI}{2}|.(?:[\p{M}\u200C\u1160-\u11FF\u{1F3FB}-\u{1F3FF}]|\u200D.)*/gsu;
+const BOXED_OR_CLUSTER = new RegExp(`${BOXED.source}|${CLUSTER.source}`, CLUSTER.flags);
 
 /**
  * How a run's stored text is drawn, or `undefined` when it is drawn as stored
@@ -72,20 +96,26 @@ export function drawnPieces(
 ): DrawnPiece[] | undefined {
   const { caps } = style;
   const scripts = hasScriptFace(text, style);
-  if (!caps && !vertical && !scripts) return undefined;
-  if (caps === 'all' && !vertical && !scripts) {
+  const boxes = BOXED.test(text);
+  if (!caps && !vertical && !scripts && !boxes) return undefined;
+  if (caps === 'all' && !vertical && !scripts && !boxes) {
     return [{ text: text.toUpperCase(), start: 0, scale: 1, upright: false }];
   }
   const pieces: DrawnPiece[] = [];
-  for (const match of text.matchAll(CLUSTER)) {
+  for (const match of text.matchAll(boxes ? BOXED_OR_CLUSTER : CLUSTER)) {
     const cluster = match[0];
-    const drawn = caps ? cluster.toUpperCase() : cluster;
-    const scale = caps === 'small' && drawn !== cluster ? SMALL_CAPS_SCALE : 1;
+    if (boxes && match[1]) {
+      pieces.push({ text: cluster, start: match.index!, scale: 1, upright: false, boxed: match[1] });
+      continue;
+    }
+    const dot = cluster === '\u318D' && style.eaFontFamily === HANGUL_DOT_FACE;
+    const drawn = dot ? '\u30FB' : caps ? cluster.toUpperCase() : cluster;
+    const scale = caps === 'small' && !dot && drawn !== cluster ? SMALL_CAPS_SCALE : 1;
     const upright =
       vertical === 'upright' ? /\S/.test(cluster) : vertical === 'mixed' && isUprightInVertical(cluster);
     const family = scripts ? scriptFace(cluster, style) : undefined;
     const last = pieces[pieces.length - 1];
-    if (last && !upright && !last.upright && last.scale === scale && last.family === family) {
+    if (last && !upright && !last.upright && !last.boxed && last.scale === scale && last.family === family) {
       last.text += drawn;
     } else {
       pieces.push({ text: drawn, start: match.index!, scale, upright, ...(family && { family }) });
@@ -99,12 +129,12 @@ function pieceAdvance(piece: DrawnPiece, font: ResolvedFont, measurer: TextMeasu
   const { caps: _caps, vertical: _vertical, eaFontFamily: _ea, csFontFamily: _cs, ...own } = font;
   const plain = piece.family ? { ...own, family: piece.family } : own;
   const size = font.size * piece.scale;
-  return piece.upright
+  return piece.upright || piece.boxed
     ? uprightAdvance(size, font)
     : measurer.measureWidth(piece.text, piece.scale === 1 ? plain : { ...plain, size });
 }
 
-/** An upright glyph takes one em of the line, whatever its own width. */
+/** An upright glyph or a boxed number takes one em of the line, whatever its own width. */
 export function uprightAdvance(
   size: number,
   font: Pick<ResolvedFont, 'letterSpacing' | 'charScale'>,

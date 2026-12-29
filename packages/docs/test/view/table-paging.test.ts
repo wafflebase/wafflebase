@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  createTableBlock, DEFAULT_BLOCK_STYLE, DEFAULT_PAGE_SETUP, getEffectiveDimensions, type Block, type TableData,
+  createTableBlock, DEFAULT_BLOCK_STYLE, DEFAULT_CELL_STYLE, DEFAULT_PAGE_SETUP, getEffectiveDimensions, type Block, type TableData,
 } from '../../src/model/types.js';
 import { computeLayout } from '../../src/view/layout.js';
 import { bodyHeight, getPageYOffset, paginatedPixelToPosition, paginateLayout, type PaginatedLayout } from '../../src/view/pagination.js';
@@ -270,20 +270,21 @@ describe('the caret line after a Hangul table', () => {
     expect(line.y).toBeLessThan(page.height);
   });
 
-  it('opens a page when the margin has no room to show it', () => {
+  it('comes up over the end of the table when the margin has no room for it', () => {
     const line = after();
     Object.assign(line.style, { marginTop: 0, marginBottom: 0 });
-    const pages = (bottom: number) => {
+    for (const bottom of [0, 5]) {
       const setup = { ...DEFAULT_PAGE_SETUP, margins: { ...margins, bottom } };
       const { layout } = computeLayout(
         [hangul(page.height - margins.top - bottom), line], stubMeasurer(7), page.width - margins.left - margins.right);
-      return paginateLayout(layout, setup).pages.length;
-    };
-    const { layout } = computeLayout([line], stubMeasurer(7), 600);
-    const { height } = layout.blocks[0].lines[0];
-    expect(pages(0)).toBe(2);
-    expect(pages(height - 1)).toBe(2);
-    expect(pages(height)).toBe(1);
+      const result = paginateLayout(layout, setup);
+      expect(result.pages).toHaveLength(1);
+      const [, caret] = result.pages[0].lines;
+      expect(caret.y + caret.line.height).toBeCloseTo(page.height);
+      // A click there is still one in the table.
+      const click = paginatedPixelToPosition(result, layout, margins.left + 5, getPageYOffset(result, 0) + caret.y + 2, page.width);
+      expect(click?.blockId).not.toBe('after');
+    }
   });
 
   it('stays on the paper below a table that ends in the margin', () => {
@@ -351,6 +352,17 @@ describe('a Hangul row at the end of a page', () => {
     expect(result.pages.map(({ lines }) => lines.map((line) => line.blockIndex))).toEqual([[0], [1, 2, 2]]);
   });
 
+  it('takes it along when only blank would be left below its lines', () => {
+    const [heading] = paras(1);
+    heading.style.keepNext = true;
+    const row = hangul([100], (data) => { data.rows[0].cells[0].blocks = paras(2); });
+    const pages = (above: number) => paginate(table([above]), heading, row).pages
+      .map(({ lines }) => lines.map((line) => line.blockIndex));
+    expect(pages(ROOM - 80)).toEqual([[0], [1, 2]]);
+    // Its second line does not fit: the row is split, as without a heading.
+    expect(pages(ROOM - 50)).toEqual([[0, 1, 2], [2]]);
+  });
+
   it('is split between its lines', () => {
     const { pages } = paginate(hangul([ROOM - 50, 80], (data) => { data.rows[1].cells[0].blocks = paras(4); }));
     expect(pages.map(({ lines }) => lines.map((line) => line.rowSplitHeight))).toEqual([[undefined, 40], [40]]);
@@ -360,7 +372,7 @@ describe('a Hangul row at the end of a page', () => {
 describe('a Hangul table a little taller than the page', () => {
   const hangul = (heights: number[], keepTogether = true) =>
     table(heights, (data) => { data.cellLayout = 'hwp'; if (keepTogether) data.keepTogether = true; });
-  const slack = margins.bottom / 2;
+  const slack = margins.bottom;
 
   it('stays on one page, its end in the bottom margin', () => {
     expect(rows(paginate(hangul([ROOM - 40, 40 + slack])))).toEqual([[0, 1]]);
@@ -384,9 +396,50 @@ describe('a Hangul table a little taller than the page', () => {
     expect(pages(margins.bottom - 4)).toBe(2);
   });
 
+  it('may lose the blank end of its last row past the paper', () => {
+    const padded = (over: number) => {
+      const block = hangul([ROOM - 40, 40 + slack + over]);
+      block.tableData!.rows[1].cells[0].style.paddingY = 2;
+      return paginate(block).pages.length;
+    };
+    expect(padded(2)).toBe(1);
+    expect(padded(2.5)).toBe(2);
+  });
+
   it('is split when it would run further, or may be', () => {
-    expect(paginate(hangul([ROOM - 40, 41 + slack])).pages).toHaveLength(2);
+    expect(paginate(hangul([ROOM - 40, 40 + slack + DEFAULT_CELL_STYLE.padding! + 1])).pages).toHaveLength(2);
     expect(paginate(hangul([ROOM - 40, 45], false)).pages).toHaveLength(2);
     expect(paginate(table([ROOM - 40, 45], (data) => { data.keepTogether = true; })).pages).toHaveLength(2);
+  });
+});
+
+describe('the room above a Hangul table', () => {
+  const spaced = (heights: number[], change: (data: TableData) => void = () => {}) => {
+    const block = table(heights, (data) => { data.cellLayout = 'hwp'; change(data); });
+    Object.assign(block.style, { marginTop: 5, authoredMarginTop: true });
+    return block;
+  };
+  const together = (data: TableData) => { data.keepTogether = true; };
+  const tops = ({ pages }: PaginatedLayout) => pages.map(({ lines }) => lines[0].y - margins.top);
+
+  it('is kept at the top of a page, where a paragraph loses its own', () => {
+    expect(tops(paginate(spaced([40])))).toEqual([5]);
+    const word = spaced([40]);
+    word.tableData!.cellLayout = 'word';
+    expect(tops(paginate(word))).toEqual([0]);
+  });
+
+  it('goes to the next page with the table, and not to those it continues on', () => {
+    expect(tops(paginate(...paras(1), spaced([ROOM - 20], together)))).toEqual([0, 5]);
+    expect(tops(paginate(...paras(1), spaced([ROOM - 20])))).toEqual([0, 5]);
+    expect(tops(paginate(spaced([ROOM - 20, 40])))).toEqual([5, 0]);
+  });
+
+  it('counts when the table is taller than the page with it only', () => {
+    const { pages } = paginate(spaced([ROOM - 42, 40], together));
+    expect(pages).toHaveLength(1);
+    expect(pages[0].lines.map((line) => line.hangs)).toEqual([undefined, true]);
+    // A row as high as the page stays on it.
+    expect(tops(paginate(...paras(1), spaced([ROOM])))).toEqual([0, 0]);
   });
 });

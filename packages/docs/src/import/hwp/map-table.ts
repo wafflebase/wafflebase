@@ -23,7 +23,7 @@ import type { HwpBorder, HwpBorderFill, HwpCellZone, HwpLineType, HwpParagraph, 
 /** Largest row count materialized for one table (columns use MAX_TABLE_COLUMNS). */
 const MAX_TABLE_ROWS = 10_000;
 
-/** Zones applied to one table: each looks at every cell. */
+/** Zones applied to one table, the last ones: each looks at every cell. */
 const MAX_CELL_ZONES = 200;
 
 function round2(v: number): number {
@@ -102,7 +102,13 @@ export function mapBorderFill(bf: HwpBorderFill | undefined): Partial<CellStyle>
   return out;
 }
 
-interface PlacedCell { style: CellStyle; filled: boolean; row: number; col: number; endRow: number; endCol: number }
+/** Of a cell that names no border fill: left out, the editor would draw its own lines. */
+const NO_LINES: HwpBorderFill = {
+  left: { type: 'none', widthMm: 0 }, right: { type: 'none', widthMm: 0 },
+  top: { type: 'none', widthMm: 0 }, bottom: { type: 'none', widthMm: 0 },
+};
+
+interface PlacedCell { source: HwpTableCell; style: CellStyle; filled: boolean; row: number; col: number; endRow: number; endCol: number }
 
 /**
  * Lay a cell zone over the cells it covers. Its lines go around the zone and
@@ -148,6 +154,8 @@ export interface TableMapContext {
   report: Pick<HwpImportReport, 'cellCenterLinesDropped'>;
   /** Width (px) of the text the table stands in. */
   width: number;
+  /** Width (px) a table may take: more than `width` where it may run into the margin. */
+  maxWidth: number;
   /** Left edge (px) in that text of a table `tableWidth` px wide. */
   placeTable: (tableWidth: number) => number;
   /** Map a cell's paragraphs at the given table depth, in text `width` px wide (never empty). */
@@ -171,7 +179,7 @@ function mostCommon(values: number[]): number {
  * two column boundaries at its sides are, so boundaries are solved, not
  * columns: a column that is never a cell of its own still has both. They go
  * left to right, as Hangul adds up a row; where rows disagree most of them
- * win. A boundary no cell reaches splits its surroundings evenly, and one past
+ * win, but the right edge is the widest row's: Hangul stretches the others to it. A boundary no cell reaches splits its surroundings evenly, and one past
  * the last known takes the mean known width.
  */
 export function deriveColumnWidths(table: HwpTable, colCount: number): number[] {
@@ -201,7 +209,7 @@ export function deriveColumnWidths(table: HwpTable, colCount: number): number[] 
         if (end !== undefined) places.push(end - cell.width);
       }
       if (places.length === 0) continue;
-      edges[e] = mostCommon(places);
+      edges[e] = e === colCount ? places.reduce((a, b) => Math.max(a, b)) : mostCommon(places);
       solved = true;
     }
   }
@@ -222,6 +230,52 @@ export function deriveColumnWidths(table: HwpTable, colCount: number): number[] 
   return Array.from({ length: colCount }, (_, c) => edges[c + 1]! - edges[c]!);
 }
 
+/** Height (px) a cell needed when Hangul laid it out; NaN when the file does not say. */
+function laidOutHeight({ paragraphs, padding }: HwpTableCell): number {
+  let bottom = -Infinity;
+  for (const { laidOutBottom } of paragraphs) {
+    // As in `laidOutBottom`: a cell cut by a page starts over.
+    if (laidOutBottom === undefined || laidOutBottom < bottom) return NaN;
+    bottom = laidOutBottom;
+  }
+  return paragraphs.length ? hwpUnitToPx(bottom + (padding?.[2] ?? 0) + (padding?.[3] ?? 0)) : NaN;
+}
+
+/** Of a row that takes no room (px): zero would leave its height to the layout. */
+const NO_ROW_HEIGHT = 0.01;
+
+/**
+ * A merged cell's height counts too: what its rows, grown to their content,
+ * leave of it goes to the last one. Only the file's own layout tells how far
+ * they had grown, as some of these heights are out of date and far too great.
+ * A row left with nothing is none in Hangul, not one of the editor's least height.
+ */
+function growRowsToMergedCells(rowHeights: (number | undefined)[], cells: PlacedCell[]): void {
+  const laid = rowHeights.map((h) => h ?? 0);
+  // NaN, for a row with a cell that is not known, takes no part below.
+  for (const { source, row, endRow } of cells) {
+    if (endRow - row === 1) laid[row] = Math.max(laid[row], laidOutHeight(source));
+  }
+  // Cells that end higher up settle their rows first, the shorter ones before.
+  const merged = cells.filter((c) => c.endRow - c.row > 1).sort((a, b) => a.endRow - b.endRow || b.row - a.row);
+  for (const { source, row, endRow } of merged) {
+    const last = endRow - 1;
+    let sum = 0;
+    for (let r = row; r < endRow; r++) sum += laid[r];
+    const stored = hwpUnitToPx(source.height);
+    const content = laidOutHeight(source);
+    const rest = Math.max(stored, content) - sum;
+    if (Number.isNaN(rest)) continue;
+    // Less is the rounding of the heights.
+    if (rest >= 0.1) {
+      laid[last] += rest;
+      // The layout itself grows rows to the content.
+      if (stored > content) rowHeights[last] = normalizeRowHeight(round2(laid[last]));
+    }
+    for (let r = row; r < endRow; r++) if (laid[r] === 0) rowHeights[r] ??= NO_ROW_HEIGHT;
+  }
+}
+
 /** Map an HWP table at nesting `depth` (0 = not inside another table). */
 export function mapTable(table: HwpTable, ctx: TableMapContext, depth: number): Block {
   // Grid extents: the declared counts, grown to cover every cell's span.
@@ -238,25 +292,23 @@ export function mapTable(table: HwpTable, ctx: TableMapContext, depth: number): 
   const total = rawWidths.reduce((a, b) => a + b, 0) || 1;
   // Hangul's own width, unless it does not fit or no column has one: each is
   // then 1 wide.
-  const tableWidth = total > colCount ? Math.min(ctx.width, hwpUnitToPx(total)) : ctx.width;
+  const tableWidth = total > colCount ? Math.min(ctx.maxWidth, hwpUnitToPx(total)) : ctx.width;
   const columnWidths = rawWidths.map((w) => (w / total) * (tableWidth / ctx.width));
 
   const grid: (TableCell | undefined)[][] = Array.from({ length: rowCount }, () =>
     new Array<TableCell | undefined>(colCount).fill(undefined),
   );
   const rowHeights: (number | undefined)[] = new Array(rowCount).fill(undefined);
-  let hasRowHeight = false;
   const placed: PlacedCell[] = [];
 
-  const tableFill = table.borderFillId !== undefined ? ctx.borderFills[table.borderFillId] : undefined;
   for (const cell of table.cells) {
     const r = cell.row;
     const c = cell.col;
     if (r < 0 || c < 0 || r >= rowCount || c >= colCount || grid[r][c]) continue;
     const colSpan = Math.max(1, Math.min(cell.colSpan || 1, colCount - c));
     const rowSpan = Math.max(1, Math.min(cell.rowSpan || 1, rowCount - r));
-    const fill =
-      (cell.borderFillId !== undefined ? ctx.borderFills[cell.borderFillId] : undefined) ?? tableFill;
+    // Not the table's own, which Hangul does not draw in a cell that has none.
+    const fill = (cell.borderFillId !== undefined ? ctx.borderFills[cell.borderFillId] : undefined) ?? NO_LINES;
     if (fill?.centerLine) ctx.report.cellCenterLinesDropped++;
     // Per axis the mean of the two sides, which keeps their sum: HWP's row
     // heights are exactly line height + top + bottom margin.
@@ -277,7 +329,7 @@ export function mapTable(table: HwpTable, ctx: TableMapContext, depth: number): 
       colSpan: colSpan > 1 ? colSpan : undefined,
       rowSpan: rowSpan > 1 ? rowSpan : undefined,
     };
-    placed.push({ style, filled: style.backgroundColor !== undefined, row: r, col: c, endRow: r + rowSpan, endCol: c + colSpan });
+    placed.push({ source: cell, style, filled: style.backgroundColor !== undefined, row: r, col: c, endRow: r + rowSpan, endCol: c + colSpan });
     for (let dr = 0; dr < rowSpan; dr++) {
       for (let dc = 0; dc < colSpan; dc++) {
         if (dr === 0 && dc === 0) continue;
@@ -286,14 +338,12 @@ export function mapTable(table: HwpTable, ctx: TableMapContext, depth: number): 
     }
     if (rowSpan === 1 && cell.height > 0) {
       const px = normalizeRowHeight(round2(hwpUnitToPx(cell.height)));
-      if (px !== undefined) {
-        rowHeights[r] = Math.max(rowHeights[r] ?? 0, px);
-        hasRowHeight = true;
-      }
+      if (px !== undefined) rowHeights[r] = Math.max(rowHeights[r] ?? 0, px);
     }
   }
+  growRowsToMergedCells(rowHeights, placed);
 
-  for (const zone of table.zones?.slice(0, MAX_CELL_ZONES) ?? []) {
+  for (const zone of table.zones?.slice(-MAX_CELL_ZONES) ?? []) {
     const fill = ctx.borderFills[zone.borderFillId];
     if (fill) applyZone(zone, fill, placed);
   }
@@ -317,7 +367,7 @@ export function mapTable(table: HwpTable, ctx: TableMapContext, depth: number): 
     columnWidths,
     cellLayout: 'hwp',
   };
-  if (hasRowHeight) tableData.rowHeights = rowHeights;
+  if (rowHeights.some((h) => h !== undefined)) tableData.rowHeights = rowHeights;
   // Hangul never splits a treat-as-char table (it is one character on one
   // line) nor a "나누지 않음" one: it moves the whole table to the next page,
   // splitting only when it is taller than a page. See
@@ -333,7 +383,7 @@ export function mapTable(table: HwpTable, ctx: TableMapContext, depth: number): 
     inlines: [],
     style: {
       ...DEFAULT_BLOCK_STYLE,
-      marginLeft: round2(Math.min(ctx.width - tableWidth, Math.max(0, ctx.placeTable(tableWidth)))),
+      marginLeft: round2(Math.max(0, Math.min(ctx.width - tableWidth, ctx.placeTable(tableWidth)))),
     },
     tableData,
   };

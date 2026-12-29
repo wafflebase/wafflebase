@@ -21,7 +21,6 @@ describe('mapHwpFontName', () => {
     expect(mapHwpFontName('굴림')).toBe('Gothic A1');
     expect(mapHwpFontName('HY견고딕')).toBe('Gothic A1');
     expect(mapHwpFontName('HY헤드라인M')).toBe('Gothic A1');
-    expect(mapHwpFontName('Dotum')).toBe('Gothic A1');
   });
 
   it('substitutes only faces whose chain carries Korean glyphs', () => {
@@ -38,6 +37,10 @@ describe('mapHwpFontName', () => {
     expect(mapHwpFontName('바탕')).toBe('바탕');
     // Fixed pitch: digits and marks are half an em, as in the web face behind them.
     expect(mapHwpFontName('돋움체')).toBe('돋움체');
+    // Layout knows the widths of 돋움 by its name.
+    expect(mapHwpFontName('돋움')).toBe('돋움');
+    expect(mapHwpFontName('Dotum')).toBe('Dotum');
+    expect(isKoreanCapableFamily('Dotum')).toBe(true);
     expect(mapHwpFontName('굴림체')).toBe('굴림체');
     expect(mapHwpFontName('Arial')).toBe('Arial');
   });
@@ -91,12 +94,28 @@ describe('mapCharShape', () => {
 
   it('turns 자간 percent into letterSpacing points and 장평 into charScale', () => {
     const r = mapCharShape(ir, charShape({ height: 1000, spacings: perLang(-10), ratios: perLang(95) }));
-    // Hangul advances base × 장평 × (1 + 자간): the 자간 term shrinks too.
+    // Hangul advances base × (장평 + 자간): 자간 is of the unscaled width.
     expect(r.style.charScale).toBe(0.95);
-    expect(r.style.letterSpacing).toBe(-0.95);
-    // Space: 10 × 0.95 × (0.5 × 0.9 − 0.256) + 0.95.
-    expect(r.style.wordSpacing).toBe(2.79);
+    expect(r.style.letterSpacing).toBe(-1);
+    // Space: 10 × (0.5 × (0.95 − 0.1) − 0.95 × 0.256) + 1.
+    expect(r.style.wordSpacing).toBe(2.82);
     expect(mapCharShape(ir, charShape({})).style.charScale).toBeUndefined();
+  });
+
+  it('gives syllables the width of the faces that do not have 1 em', () => {
+    const of = (name: string, extra: Parameters<typeof charShape>[0] = {}) => {
+      const doc = makeDoc();
+      doc.fontFaces[0] = [{ name }];
+      return mapCharShape(doc, charShape({ height: 1000, ...extra })).style;
+    };
+    expect(of('한양견고딕', { bold: true }).letterSpacing).toBe(0.5);
+    // 1.05 × (0.95 − 0.1) − 0.95, and the space keeps its half em.
+    const tight = of('한양견고딕', { bold: true, spacings: perLang(-10), ratios: perLang(95) });
+    expect(tight.letterSpacing).toBeCloseTo(-0.575, 1);
+    expect(tight.letterSpacing! + tight.wordSpacing!).toBeCloseTo(10 * (0.5 * 0.85 - 0.95 * 0.244), 1);
+    expect(of('한양견고딕').letterSpacing).toBeUndefined();
+    expect(of('HY견고딕', { bold: true }).letterSpacing).toBeUndefined();
+    expect(of('함초롬돋움').letterSpacing).toBe(-0.3);
   });
 
   it('marks heavy display faces bold', () => {
@@ -169,6 +188,14 @@ describe('mapParaShape', () => {
     expect(s).toMatchObject({ authoredMarginTop: true, authoredMarginBottom: true, authoredLineHeight: true });
   });
 
+  it('keeps a pitch below the font size, which a multiple cannot say', () => {
+    expect(mapParaShape(paraShape({ lineSpacing: 90 }), font).lineHeightPt).toBe(9);
+    expect(mapParaShape(paraShape({ lineSpacingType: 'fixed', lineSpacing: 800 }), font).lineHeightPt).toBe(8);
+    for (const shape of [{ lineSpacing: 100 }, { lineSpacing: 0 }, { lineSpacingType: 'atLeast' as const, lineSpacing: 800 }]) {
+      expect(mapParaShape(paraShape(shape), font)).not.toHaveProperty('lineHeightPt');
+    }
+  });
+
   it('maps a hanging indent (내어쓰기) to a wider margin and negative first line', () => {
     const s = mapParaShape(paraShape({ marginLeft: 0, indent: -1440 }), font);
     expect(s.marginLeft).toBe(19.2);
@@ -178,6 +205,8 @@ describe('mapParaShape', () => {
   it('breaks Hangul between syllables only where the paragraph says so', () => {
     expect(mapParaShape(paraShape({ breakHangul: true }), font).breakCjk).toBe(true);
     expect(mapParaShape(paraShape({}), font)).not.toHaveProperty('breakCjk');
+    expect(mapParaShape(paraShape({ breakLatin: true }), font).breakLatin).toBe(true);
+    expect(mapParaShape(paraShape({}), font)).not.toHaveProperty('breakLatin');
   });
 
   it('keeps the right margin, which right-aligned dates in forms stand off by', () => {

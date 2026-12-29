@@ -81,7 +81,9 @@ The section is written first, because writing it fills the header's tables.
   `computeListCounters`.
 - **Tables.** A table hangs on a paragraph. For one that may split between
   pages that paragraph is set in 1 pt, so that it adds no visible line. One
-  that is kept together is placed as a character.
+  that is kept together is placed as a character. The margins an import gave it
+  (`authoredMarginTop`, `authoredMarginBottom`) are its outer margins, and a row
+  of a `cellLayout: 'hwp'` table without a height is written as 0.
 - **Header band.** Hangul's page margin and header height add up to our margin.
 - **Links.** Only targets the importer's `safeHref` accepts become fields.
 
@@ -89,7 +91,8 @@ The section is written first, because writing it fills the header's tables.
 
 Reported: images that cannot be loaded or are not PNG, JPEG, GIF or BMP (the
 app converts what the browser can decode, the CLI cannot), rotation of images,
-first-page headers with content, page margins that change in mid-document,
+first-page headers with content, page margins that change in mid-document (each
+would need a section part of its own),
 other links, capitals and text effects, list markers Hangul lacks, exact row
 heights and rows that differ in splitting.
 

@@ -22,7 +22,7 @@ import { hasOwnLine } from '../view/font-metrics.js';
 import { lineGrid, snapToGrid, type LineGrid } from './docx-line-grid.js';
 import { paragraphGeometry, type ParagraphGeometry } from './docx-geometry.js';
 import { DocxStyles } from './docx-styles.js';
-import { SectionMargins } from './docx-section-margins.js';
+import { SectionMargins } from './section-margins.js';
 import { TableFormats, type CellPlace } from './docx-table-styles.js';
 import { activeHeaderFooterIds, frameAlignment, placeFrames, wordPartPath } from './docx-header-footer.js';
 import { REGION_KEYS, regionSide, type RegionKey } from '../model/page-regions.js';
@@ -372,7 +372,7 @@ export class DocxImporter {
     let sectionAt = 0;
     let sectionStart = 0;
     const spanning = new Set<Block>();
-    const pageMargins = new SectionMargins(pageSetup, parsePageSetup);
+    const pageMargins = new SectionMargins(pageSetup);
     const settled = { count: 0, height: 0 };
     const startsPage = () => {
       let last = blocks.length - 1;
@@ -403,7 +403,7 @@ export class DocxImporter {
       if (current?.columnEnds.has(el)) blocks.push(columnBreakBlock());
       if (current && el === current.elements[current.elements.length - 1]) {
         DocxImporter.layOutSection(blocks, sectionStart, current, part, pageSetup, spanning, settled);
-        pageMargins.section(current.sectPr, blocks.slice(sectionStart).filter((block) => !part.hidden.has(block)));
+        pageMargins.section(parsePageSetup(current.sectPr), blocks.slice(sectionStart).filter((block) => !part.hidden.has(block)));
         sectionAt++;
       }
       if (el.localName === 'p') {

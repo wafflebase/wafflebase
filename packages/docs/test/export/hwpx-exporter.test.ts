@@ -195,6 +195,18 @@ describe('HWPX package', () => {
     expect(document.blocks.map((b) => b.style.breakCjk)).toEqual([true, undefined]);
   });
 
+  it('keeps the Latin break unit, fixed-width spaces and boxed numbers', async () => {
+    const boxed = '1.\u2007가 3\u20DE 20\u20DE 21\u20DE';
+    const blocks = [para(boxed, {}, { breakLatin: true }), para('나')];
+    const { section } = await open(blocks);
+    expect(all(section, 'hp:fwSpace')).toHaveLength(1);
+    // Hangul has its own characters for 0 to 20.
+    expect(section.documentElement.textContent).toContain('\u{F02B3} \u{F02C4} 21\u20DE');
+    const { document } = await reimport(blocks);
+    expect(document.blocks.map((b) => b.style.breakLatin)).toEqual([true, undefined]);
+    expect(text(document.blocks[0])).toBe(boxed);
+  });
+
   it('keeps the minimum space and the right margin', async () => {
     const { document } = await reimport([para('가', {}, { spaceSqueeze: 25, marginRight: 20 }), para('가')]);
     expect(document.blocks.map((b) => b.style.spaceSqueeze)).toEqual([25, undefined]);
@@ -345,7 +357,7 @@ describe('HWPX text', () => {
     expect(num(shape, 'height')).toBe(1050);
     expect([shape.getAttribute('textColor'), shape.getAttribute('shadeColor')]).toEqual(['#FF0000', '#00FF00']);
     expect(num(all(shape, 'hh:ratio')[0], 'latin')).toBe(90);
-    expect(num(all(shape, 'hh:spacing')[0], 'hangul')).toBe(-11);
+    expect(num(all(shape, 'hh:spacing')[0], 'hangul')).toBe(-10);
   });
 
   it('names dotted and dashed lines as Hangul draws them', async () => {
@@ -392,6 +404,25 @@ describe('HWPX text', () => {
     for (const percent of [-50, -40, -10, 0, 10, 40]) {
       expect(await fontSpaces(0.5, percent), `half em at ${percent} %`).toBe(0);
       expect(await fontSpaces(0.25, percent), `own space at ${percent} %`).toBe(1);
+    }
+  });
+
+  it('solves the spaces of a hangulWidths paragraph against the faces kept by name', async () => {
+    const fontSpaces = async (own: number, em: number, percent: number, fontFamily: string) => {
+      const letterSpacing = percent / 10;
+      const wordSpacing = 10 * (em * (1 + percent / 100) - own) - letterSpacing;
+      const { header, section } = await open([
+        para('x', { fontFamily, fontSize: 10, letterSpacing, wordSpacing }, { hangulWidths: true }),
+      ]);
+      const ref = all(section, 'hp:run').at(-1)!.getAttribute('charPrIDRef');
+      return num(all(header, 'hh:charPr').find((e) => e.getAttribute('id') === ref)!, 'useFontSpace');
+    };
+    for (const [face, own] of [['돋움', 0.333], ['맑은 고딕', 0.352]] as const) {
+      // Against 0.25 em the half em at −40 % and below would read as the font's own.
+      for (const percent of [-50, -40, -10, 10, 40]) {
+        expect(await fontSpaces(own, 0.5, percent, face), `${face} half em at ${percent} %`).toBe(0);
+        expect(await fontSpaces(own, own, percent, face), `${face} own space at ${percent} %`).toBe(1);
+      }
     }
   });
 
@@ -583,6 +614,25 @@ describe('HWPX tables', () => {
     expect(data.rows[0].cells[0].style.verticalAlign).toBe('middle');
     expect(data.rows[1].cells[0].style.borderTop).toMatchObject({ style: 'dashed' });
     expect(data.rows[1].cells[1].blocks.map((b) => b.type)).toEqual(['table', 'paragraph']);
+  });
+
+  it('round-trips the room around an imported table, and rows as low as their text', async () => {
+    for (const keepTogether of [true, undefined]) {
+      const source = table({ keepTogether, cellLayout: 'hwp', rowHeights: [40, undefined] });
+      Object.assign(source.style, { marginTop: 4, marginBottom: 12, authoredMarginTop: true, authoredMarginBottom: true });
+      const { document } = await reimport([source, para('after')]);
+      const again = document.blocks.find((b) => b.type === 'table')!;
+      expect(again.style).toMatchObject({ marginTop: 4, marginBottom: 12 });
+      expect(again.tableData!.rowHeights).toEqual([40, undefined]);
+    }
+    // The editor's own tables have none, whatever their unused default says.
+    const { section } = await open([table()]);
+    expect(num(all(section, 'hp:outMargin')[0], 'bottom')).toBe(0);
+  });
+
+  it('round-trips lines closer than their font is high', async () => {
+    const { document } = await reimport([para('가', { fontSize: 10 }, { lineHeightPt: 9 })]);
+    expect(document.blocks[0].style.lineHeightPt).toBe(9);
   });
 
   it('keeps the width and place of a narrow table in a cell', async () => {

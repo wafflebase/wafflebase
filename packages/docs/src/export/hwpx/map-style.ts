@@ -73,8 +73,8 @@ function hasHalfEmSpaces(
 ): boolean {
   if (!style.wordSpacing) return false;
   const own = webSpaceEm(faceOf(style), style.bold === true, hangulWidths);
-  const added = (style.wordSpacing + (style.letterSpacing || 0)) / (size * ratio);
-  const space = (own + added) / (1 + spacing);
+  const added = (style.wordSpacing + (style.letterSpacing || 0)) / size;
+  const space = (own * ratio + added) / (ratio + spacing);
   return Math.abs(space - HALF_EM_SPACE) < Math.abs(space - own);
 }
 
@@ -88,7 +88,7 @@ export function charShape(
   const size = fontSizeOf(style);
   const ratio = clamp(Math.round((normalizeCharScale(style.charScale) ?? 1) * 100), 50, 200);
   const spacing = Number.isFinite(style.letterSpacing)
-    ? clamp(Math.round(style.letterSpacing! / (size * ratio / 100) * 100), -50, 50)
+    ? clamp(Math.round((style.letterSpacing! / size) * 100), -50, 50)
     : 0;
   const color = hex(style.color)
     ?? (style.href ? LINK_COLOR : automaticColor('#000000', style.backgroundColor, ...fills).toUpperCase());
@@ -168,6 +168,7 @@ export function paraShape(
     align: style.alignment === 'justify' && style.justifyKind === 'distribute' ? 'DISTRIBUTE' : ALIGN[style.alignment] ?? 'LEFT',
     heading,
     breakSyllables: style.breakCjk === true,
+    breakLatin: style.breakLatin === true,
     condense: Math.round(normalizeSpaceSqueeze(style.spaceSqueeze) ?? 0),
     widowOrphan: style.widowControl === true,
     keepWithNext: style.keepNext === true,

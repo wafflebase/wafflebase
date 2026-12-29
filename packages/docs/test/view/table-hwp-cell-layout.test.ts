@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { computeTableLayout } from '../../src/view/table-layout.js';
-import { DOCS_LAYOUT_OPTIONS } from '../../src/view/layout.js';
+import { computeLayout, DOCS_LAYOUT_OPTIONS } from '../../src/view/layout.js';
 import { computeCellLineLayouts } from '../../src/view/table-geometry.js';
 import { createTableBlock, DEFAULT_BLOCK_STYLE } from '../../src/model/types.js';
 import type { Block, TableData } from '../../src/model/types.js';
@@ -51,8 +51,9 @@ describe("cellLayout 'hwp'", () => {
 
     const hwp = layout(withFlag(td, true));
     expect(hwp.rowHeights[0]).toBeCloseTo(8.87, 5);
-    // A row without a stored height keeps the editor's floor.
-    expect(hwp.rowHeights[1]).toBe(20);
+    // Hangul also stores 0 ("as low as the content"), which the model keeps as
+    // no height: the 1 pt line and the margins, not the editor's floor.
+    expect(hwp.rowHeights[1]).toBeCloseTo(ptToPx(1) + PAD * 2, 5);
 
     expect(layout(withFlag(td, false)).rowHeights[0]).toBe(20);
   });
@@ -101,6 +102,40 @@ describe("cellLayout 'hwp'", () => {
     expect(plain.baseline!).toBeGreaterThan(size);
     expect(hwp.baseline).toBeCloseTo(size * 0.85, 5);
     expect(hwp.textHeight).toBeCloseTo(size, 5);
+  });
+
+  it('sets lines closer than their font is high, but ends with a whole one', () => {
+    // 90 %: Hangul's lines are a font size high with a negative gap between.
+    const tight = (text: string): Block => {
+      const block = para(text, 10);
+      block.style.lineHeightPt = 9;
+      return block;
+    };
+    const td = createTableBlock(1, 1).tableData!;
+    Object.assign(td.rows[0].cells[0].style, MARGINS);
+    td.rows[0].cells[0].blocks = [tight('one'), tight('two')];
+    const { lines, height } = layout(withFlag(td, true)).cells[0][0];
+    expect(lines[1].y).toBeCloseTo(ptToPx(9), 5);
+    expect(height).toBeCloseTo(ptToPx(9) + ptToPx(10) + PAD * 2, 5);
+    for (const line of lines) expect(line.baseline).toBeCloseTo(ptToPx(10) * 0.85, 5);
+    // Another table's last line is as high as its paragraph asks.
+    expect(layout(withFlag(td, false)).cells[0][0].lines[1].height).toBeCloseTo(ptToPx(9), 5);
+  });
+
+  it('keeps the room around a nested table, below the last one too', () => {
+    const nested = () => {
+      const table = createTableBlock(1, 1);
+      table.tableData!.rowHeights = [30];
+      Object.assign(table.style, { marginTop: 4, marginBottom: 9, authoredMarginTop: true, authoredMarginBottom: true });
+      return table;
+    };
+    const td = createTableBlock(1, 1).tableData!;
+    Object.assign(td.rows[0].cells[0].style, MARGINS);
+    td.rows[0].cells[0].blocks = [para('one', 12), nested(), para('two', 12), nested()];
+    const { lines, height } = layout(withFlag(td, true)).cells[0][0];
+    expect(lines[1].y).toBeCloseTo(lines[0].height + 4, 5);
+    expect(lines[2].y).toBeCloseTo(lines[1].y + 30 + 9, 5);
+    expect(height).toBeCloseTo(lines[3].y + 30 + 9 + PAD * 2, 5);
   });
 
   it("hangs every line's glyphs at Hangul's 0.85 em baseline", () => {
@@ -291,5 +326,37 @@ describe("cellLayout 'hwp'", () => {
     expect(hwp.rows).toEqual([24, 40]);
     const plain = place(false);
     expect(plain.pitch).toBeGreaterThan(plain.height);
+  });
+});
+
+describe('the pitch of Hangul lines in more than one font', () => {
+  /** Two lines, the second in a face with a much higher single line. */
+  const heights = (hangulWidths: boolean, sizes = [10, 10]) => {
+    const block: Block = {
+      ...para('', 10, 1.6 / 1.15),
+      inlines: [
+        { text: 'ab\n', style: { fontSize: sizes[0], fontFamily: 'Arial' } },
+        { text: 'cd', style: { fontSize: sizes[1], fontFamily: 'Noto Sans KR' } },
+      ],
+    };
+    if (hangulWidths) block.style.hangulWidths = true;
+    return computeLayout([block], stubMeasurer(7), 400, undefined, undefined, undefined, undefined,
+      DOCS_LAYOUT_OPTIONS).layout.blocks[0].lines.map((line) => line.height);
+  };
+
+  it('goes by the size alone, whatever face a line is in', () => {
+    const [first, second] = heights(true);
+    expect(second).toBeCloseTo(first, 5);
+    expect(first / ptToPx(10)).toBeCloseTo(1.6, 1);
+  });
+
+  it('goes by the size of each line', () => {
+    const [small, large] = heights(true, [10, 20]);
+    expect(large).toBeCloseTo(small * 2, 5);
+  });
+
+  it('is that of the face for other paragraphs', () => {
+    const [first, second] = heights(false);
+    expect(second).toBeGreaterThan(first * 1.2);
   });
 });

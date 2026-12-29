@@ -149,6 +149,7 @@ describe('exportPdf', () => {
       expect(faces).toContain('Gothic A1 normal');
       expect(faces).toContain('Gothic A1 bold');
       expect(faces).toContain('돋움체 normal');
+      expect(faces).toContain('돋움 normal');
     } finally {
       register.mockRestore();
     }

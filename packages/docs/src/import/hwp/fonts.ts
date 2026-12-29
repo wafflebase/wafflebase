@@ -10,9 +10,11 @@
  *   verbatim — the renderer's fallback chain handles it;
  * - a known Hancom/Windows Korean face maps to the closest-width face the
  *   editor loads eagerly: Noto Serif KR (명조/바탕 family) or Gothic A1
- *   (돋움/고딕/굴림 family);
+ *   (고딕/굴림 family);
  * - the fixed-pitch 돋움체 and 굴림체 are kept too: their chain has a web face
  *   with the same half-em digits and marks (`Nanum Gothic Coding`);
+ * - 돋움 is kept because layout knows its widths by that name
+ *   (`view/word-widths.ts`); it is painted in a Gothic A1 with 1 em syllables;
  * - an unknown Hangul-named face is classified by its name (명조/바탕/궁서
  *   → serif, anything else → sans).
  *
@@ -50,7 +52,6 @@ const HANGUL_FONT_MAP: Record<string, string> = {
   '함초롬돋움 확장': KOREAN_SANS_FAMILY,
   한컴돋움: KOREAN_SANS_FAMILY,
   '한컴 돋움': KOREAN_SANS_FAMILY,
-  돋움: KOREAN_SANS_FAMILY,
   굴림: KOREAN_SANS_FAMILY,
   중고딕: KOREAN_SANS_FAMILY,
   견고딕: KOREAN_SANS_FAMILY,
@@ -61,7 +62,6 @@ const HANGUL_FONT_MAP: Record<string, string> = {
   태고딕: KOREAN_SANS_FAMILY,
   'HCR Dotum': KOREAN_SANS_FAMILY,
   'Hamchorom Dotum': KOREAN_SANS_FAMILY,
-  Dotum: KOREAN_SANS_FAMILY,
   Gulim: KOREAN_SANS_FAMILY,
 };
 

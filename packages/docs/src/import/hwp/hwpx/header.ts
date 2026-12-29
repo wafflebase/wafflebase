@@ -598,7 +598,8 @@ function parseParaShape(
         outlineFromSection = applyHeading(ps, c, maps, bulletMap);
         break;
       case 'breakSetting':
-        // The names are the wrong way round: Hangul saves breaking between
+        if (attr(c, 'breakLatinWord') === 'BREAK_WORD') ps.breakLatin = true;
+        // These names are the wrong way round: Hangul saves breaking between
         // syllables (HWP 5.0 bit 7 set) as KEEP_WORD (rhwp, `hwp_spec_errata`).
         if (attr(c, 'breakNonLatinWord') === 'KEEP_WORD') ps.breakHangul = true;
         if (boolAttr(c, 'keepWithNext')) ps.keepWithNext = true;

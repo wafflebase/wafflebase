@@ -177,6 +177,9 @@ describe('HWP5 DocInfo decoding', () => {
     // Bit 7 is the Hangul break unit; bits 5-6 beside it are the Latin one.
     expect(parseParaShape(paraShapePayload({ attr1: 1 << 7 })).breakHangul).toBe(true);
     expect(parseParaShape(paraShapePayload({ attr1: 0b11 << 5 })).breakHangul).toBeUndefined();
+    // Words, hyphens, characters.
+    expect([0, 1, 2].map((unit) => parseParaShape(paraShapePayload({ attr1: unit << 5 })).breakLatin))
+      .toEqual([undefined, undefined, true]);
 
     // Bits 9-15 are the minimum space, between bit 8 and the ones from 16.
     expect(parseParaShape(paraShapePayload({ attr1: (25 << 9) | (1 << 8) | (1 << 16) })).condense).toBe(25);

@@ -478,7 +478,8 @@ export function renderTableContent(
           if (style.underline) {
             const underlineY = baselineY + 2;
             ctx.beginPath();
-            ctx.strokeStyle = runTextColor;
+            ctx.strokeStyle = (style.underlineColor
+              && resolveStoredColor(defaultColorResolver, style.underlineColor)) || runTextColor;
             ctx.lineWidth = 1;
             ctx.moveTo(runX, underlineY);
             ctx.lineTo(runX + run.width, underlineY);

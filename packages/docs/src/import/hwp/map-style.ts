@@ -128,16 +128,26 @@ const SOURCE_SPACE_EM = new Map<string, number>([
 ]);
 
 /**
+ * Advance of a syllable, in em, in the source faces that do not give it 1:
+ * 함초롬돋움 is narrower, and Hangul widens its own 한양 faces to embolden them
+ * (both measured in the official PDFs of statutory forms).
+ */
+function syllableEm(face: string, bold: boolean): number {
+  if (/^함초롬돋움/.test(face)) return 0.97;
+  return bold && /^한양/.test(face) ? 1.05 : 1;
+}
+
+/**
  * `letterSpacing` / `wordSpacing` (points) and `charScale` that advance the substituted face
  * the way Hangul lays the Hancom face out.
  *
  * Hangul sets a syllable 1 em wide and a space half an em, and applies 자간
- * as a percent of *each glyph's own advance* (rhwp `glyph_letter_spacing`,
- * matched against its SVG export glyph by glyph): at −14 % a 1 em syllable
- * advances 0.86 em and a 0.5 em space 0.43 em. The model's spacing is one
+ * as a percent of *each glyph's own advance* before 장평 (measured in the
+ * official PDFs of statutory forms; rhwp takes it after): at −14 % a 1 em
+ * syllable advances 0.86 em and a 0.5 em space 0.43 em. The model's spacing is one
  * constant per character, so it is solved for the two glyphs that carry a
- * Hangul line: syllables get `letterSpacing` (percent × size, exact for a
- * 1 em syllable), and spaces get `wordSpacing` on top so a space lands on
+ * Hangul line: syllables get `letterSpacing` (percent × size for a 1 em
+ * syllable, see `syllableEm` for others), and spaces get `wordSpacing` on top so a space lands on
  * Hangul's width as well. Without the second term every web space (~0.25
  * em) also lost the full syllable spacing and a −14 % line rendered 11 %
  * short; with it, the sample's lines wrap where Hangul wraps them.
@@ -158,15 +168,16 @@ function hangulAdvanceSpacing(
   bold: boolean,
 ): Pick<InlineStyle, 'letterSpacing' | 'wordSpacing' | 'charScale'> {
   const spacing = cs.spacings[HANGUL] ?? 0;
-  const scale = 1 + (Number.isFinite(spacing) ? spacing : 0) / 100;
+  const tracking = (Number.isFinite(spacing) ? spacing : 0) / 100;
   const spaceEm = webSpaceEm(family, bold);
   const targetEm = cs.useFontSpace
     ? SOURCE_SPACE_EM.get(ir.fontFaces[LATIN]?.[cs.fontIds[LATIN]]?.name?.trim() ?? '') ?? spaceEm
     : HALF_EM_SPACE;
-  // 장평 scales every advance, 자간 and spaces included.
+  // 장평 scales every glyph, spaces included, but not the 자간 between them.
   const ratio = normalizeCharScale((cs.ratios[HANGUL] ?? 100) / 100) ?? 1;
-  const letter = round2(fontSizePt * ratio * (scale - 1));
-  const word = round2(fontSizePt * ratio * (targetEm * scale - spaceEm) - letter);
+  const syllable = syllableEm(ir.fontFaces[HANGUL]?.[cs.fontIds[HANGUL]]?.name?.trim() ?? '', cs.bold);
+  const letter = round2(fontSizePt * (syllable * (ratio + tracking) - ratio));
+  const word = round2(fontSizePt * (targetEm * (ratio + tracking) - ratio * spaceEm) - letter);
   const out: Pick<InlineStyle, 'letterSpacing' | 'wordSpacing' | 'charScale'> = {};
   if (ratio !== 1) out.charScale = ratio;
   if (letter !== 0) out.letterSpacing = letter;
@@ -220,8 +231,18 @@ function singleLineEm(family: string | undefined): number {
  * - `betweenLines`: pitch = size + value (the gap only).
  */
 export function hwpLineHeight(ps: HwpParaShape, font: ParagraphFont): number | undefined {
-  const sizePt = font.sizePt > 0 ? font.sizePt : 10;
-  const single = sizePt * singleLineEm(font.family);
+  const pitchPt = linePitchPt(ps, font);
+  if (pitchPt === undefined) return undefined;
+  return normalizeLineHeight(round2(pitchPt / (fontSizePt(font) * singleLineEm(font.family))));
+}
+
+function fontSizePt(font: ParagraphFont): number {
+  return font.sizePt > 0 ? font.sizePt : 10;
+}
+
+/** Hangul's pitch of a line in points, or `undefined` for none it can have. */
+function linePitchPt(ps: HwpParaShape, font: ParagraphFont): number | undefined {
+  const sizePt = fontSizePt(font);
   const valuePt = ps.lineSpacing / 100; // HWPUNIT: 100 per point
   let pitchPt: number;
   switch (ps.lineSpacingType) {
@@ -240,8 +261,7 @@ export function hwpLineHeight(ps: HwpParaShape, font: ParagraphFont): number | u
     default:
       return undefined;
   }
-  if (!Number.isFinite(pitchPt) || pitchPt <= 0) return undefined;
-  return normalizeLineHeight(round2(pitchPt / single));
+  return Number.isFinite(pitchPt) && pitchPt > 0 ? pitchPt : undefined;
 }
 
 /** Map one para shape onto a block style. */
@@ -252,6 +272,7 @@ export function mapParaShape(
   const style: BlockStyle = { ...DEFAULT_BLOCK_STYLE };
   style.alignment = mapAlign(ps.align);
   if (ps.breakHangul) style.breakCjk = true;
+  if (ps.breakLatin) style.breakLatin = true;
   style.hangulWidths = true;
   const squeeze = normalizeSpaceSqueeze(ps.condense);
   if (squeeze !== undefined) style.spaceSqueeze = squeeze;
@@ -282,6 +303,9 @@ export function mapParaShape(
     style.lineHeight = lineHeight;
     style.authoredLineHeight = true;
   }
+  // By a multiple the layout never sets lines closer than their font is high.
+  const pitchPt = linePitchPt(ps, font);
+  if (pitchPt !== undefined && pitchPt < fontSizePt(font)) style.lineHeightPt = round2(pitchPt);
   return style;
 }
 

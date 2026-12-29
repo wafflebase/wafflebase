@@ -411,9 +411,14 @@ export class SectionWriter {
     const edges = [0];
     let running = 0;
     for (const share of shares) edges.push(Math.round((running += share) * scale));
-    const rows = data.rows.map((row, i) => normalizeRowHeight(data.rowHeights?.[i]) ?? emptyRowHeight(row.cells))
+    // Hangul stores 0 for a row as low as its text.
+    const unsized = (cells: readonly TableCell[]) => (data.cellLayout === 'hwp' ? 0 : emptyRowHeight(cells));
+    const rows = data.rows.map((row, i) => normalizeRowHeight(data.rowHeights?.[i]) ?? unsized(row.cells))
       .map(pxToHwpUnit);
     const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
+    // Only an import gives a table room of its own; it is the outer margin there.
+    const room = (authored: boolean | undefined, px: number) => (authored ? pxToHwpUnit(Math.max(0, px || 0)) : 0);
+    const { authoredMarginTop, authoredMarginBottom, marginTop, marginBottom } = block.style;
 
     // Hangul repeats the first rows only.
     let headerRows = 0;
@@ -441,7 +446,9 @@ export class SectionWriter {
       treatAsChar: 0, flowWithText: 1, allowOverlap: 0, vertRelTo: 'PARA', horzRelTo: 'COLUMN',
       vertOffset: 0, horzOffset: pxToHwpUnit(marginLeft),
     })
-      + el('hp:outMargin', { left: 0, right: 0, top: 0, bottom: 0 })
+      + el('hp:outMargin', {
+        left: 0, right: 0, top: room(authoredMarginTop, marginTop), bottom: room(authoredMarginBottom, marginBottom),
+      })
       + el('hp:inMargin', { left: 300, right: 300, top: 300, bottom: 300 })
       + rowsXml);
   }
@@ -505,5 +512,7 @@ function textXml(text: string): string {
   return escapeXml(text.replace(/\r\n?/g, '\n').replace(/\ufffc/g, ''))
     .replace(/\t/g, el('hp:tab', { width: 4000, leader: 0, type: 1 }))
     .replace(/\n/g, el('hp:lineBreak'))
-    .replace(/\u00a0/g, el('hp:nbSpace'));
+    .replace(/\u00a0/g, el('hp:nbSpace'))
+    .replace(/\u2007/g, el('hp:fwSpace'))
+    .replace(/(?<!\d)(1?\d|20)\u20DE/g, (_, n: string) => String.fromCodePoint(0xf02b0 + Number(n)));
 }

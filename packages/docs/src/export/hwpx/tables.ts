@@ -70,6 +70,7 @@ export interface ParaShape {
   heading: { type: 'NONE' | 'OUTLINE' | 'NUMBER' | 'BULLET'; idRef: number; level: number };
   /** Lines may break between any two Korean syllables. */
   breakSyllables: boolean;
+  breakLatin: boolean;
   /** Percent of its spaces a line may give up to hold more text. */
   condense: number;
   widowOrphan: boolean;
@@ -198,7 +199,7 @@ export class HeaderTables {
     }, el('hh:align', { horizontal: shape.align, vertical: 'BASELINE' })
       + headingXml(shape.heading)
       + el('hh:breakSetting', {
-        breakLatinWord: 'KEEP_WORD',
+        breakLatinWord: shape.breakLatin ? 'BREAK_WORD' : 'KEEP_WORD',
         // Named the wrong way round; see the import (`hwpx/header.ts`).
         breakNonLatinWord: shape.breakSyllables ? 'KEEP_WORD' : 'BREAK_WORD',
         widowOrphan: shape.widowOrphan ? 1 : 0,

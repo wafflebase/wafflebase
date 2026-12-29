@@ -44,7 +44,7 @@ describe('decodeParaText', () => {
       { kind: 'tab', pos: 2 },
       { kind: 'text', pos: 10, text: 'c' },
       { kind: 'lineBreak', pos: 11 },
-      { kind: 'text', pos: 12, text: 'd\u00a0e -' },
+      { kind: 'text', pos: 12, text: 'd\u00a0e\u2007-' },
     ]);
   });
 
@@ -147,6 +147,26 @@ describe('parseSection paragraphs', () => {
       { kind: 'text', charShapeId: 0, text: 'c', href: 'http://x.org' },
       { kind: 'text', charShapeId: 0, text: 'd' },
     ]);
+  });
+});
+
+describe('where Hangul laid a paragraph out', () => {
+  const lined = (...lines: [number, number][]) => {
+    const w = new W();
+    for (const [top, height] of lines) w.u32(0).i32(top).i32(height).zeros(24);
+    const p = para(['x']);
+    p.children!.push(rec(TAG.PARA_LINE_SEG, w.done()));
+    return decode([p]).section.paragraphs[0].laidOutBottom;
+  };
+
+  it('ends with the text of its last line', () => {
+    expect(lined([100, 1000], [1700, 1200])).toBe(2900);
+  });
+
+  it('is not known without lines, or over a page end', () => {
+    expect(lined()).toBeUndefined();
+    expect(lined([90000, 1000], [0, 1000])).toBeUndefined();
+    expect(lined([0, 0])).toBeUndefined();
   });
 });
 
@@ -444,7 +464,7 @@ describe('parseSection tables', () => {
       cellHeader({ col: 0, row: 0 }),
       para(['inner']),
     ]);
-    const outer = ctrl('tbl ', commonAttr({ width: 2000, height: 1000, attr: (2 << 3) | (2 << 8), horzOffset: 700, vertOffset: 300, outerMargin: [140, 283] }).done(), [
+    const outer = ctrl('tbl ', commonAttr({ width: 2000, height: 1000, attr: (2 << 3) | (2 << 8), horzOffset: 700, vertOffset: 300, outerMargin: [140, 283, 150, 300] }).done(), [
       listHeader(1, 0, new W().u32(3).u32(0).i16(0).u32(0).done()),
       para(['Caption']),
       tableRecord(2, 2, 3),
@@ -464,7 +484,7 @@ describe('parseSection tables', () => {
     expect(table.borderFillId).toBe(2);
     expect(table.placement).toBe('floating');
     expect(table.position).toMatchObject({ horzRelTo: 'column', horzAlign: 'left', horzOffset: 700, vertRelTo: 'para', vertOffset: 300 });
-    expect(table.outerMargin).toEqual([140, 283]);
+    expect(table.outerMargin).toEqual([140, 283, 150, 300]);
     expect(table.width).toBe(2000);
     expect(table.caption?.[0].inlines).toEqual([{ kind: 'text', charShapeId: 0, text: 'Caption' }]);
     expect(table.cells).toHaveLength(3);
