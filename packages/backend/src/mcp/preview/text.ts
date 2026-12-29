@@ -429,20 +429,20 @@ function underlineMarkup(
     .join('');
 }
 
-/** Whether a run holds a number to draw in a square (`boxedNumber`). */
+/** Whether a run holds a number to draw in a circle or square (`boxedNumber`). */
 const hasBox = (run: LayoutRun) =>
-  run.text.includes('\u20DE') &&
+  /[\u20DD\u20DE]/.test(run.text) &&
   !!drawnPieces(run.text, run.inline.style ?? {})?.some((p) => p.boxed);
 
-/** A number in a square at `x`, on a line whose baseline is at `lineY`. */
+/** A number in a circle or square at `x`, on a line whose baseline is at `lineY`. */
 function boxMarkup(
   run: LayoutRun,
-  digits: string,
+  { boxed: digits = '', circled }: { boxed?: string; circled?: boolean },
   x: number,
   lineY: number,
   ink: Ink,
 ): string {
-  const box = boxedNumber(digits);
+  const box = boxedNumber(digits, circled);
   const em = runFontPx(run);
   // Letter spacing comes after the square.
   const width = em * charScaleOf(run);
@@ -451,11 +451,20 @@ function boxMarkup(
   const y = lineY - scriptShift(style) * ownFontPx(run);
   const square =
     ink.face && ink.glyphs(run) !== NO_INK
-      ? `<rect ${attrs({
-          x: x + width * box.left,
-          y: y - em * (box.bottom + box.side),
-          width: width * box.side,
-          height: em * box.side,
+      ? `<${circled ? 'ellipse' : 'rect'} ${attrs({
+          ...(circled
+            ? {
+                cx: x + width * (box.left + box.side / 2),
+                cy: y - em * (box.bottom + box.side / 2),
+                rx: (width * box.side) / 2,
+                ry: (em * box.side) / 2,
+              }
+            : {
+                x: x + width * box.left,
+                y: y - em * (box.bottom + box.side),
+                width: width * box.side,
+                height: em * box.side,
+              }),
           fill: 'none',
           stroke: inkOf(run, ink.paint),
           'stroke-width': em * box.line,
@@ -488,6 +497,7 @@ function placedRun(run: LayoutRun, lineX: number, y: number, ink: Ink): string {
       scale: 1,
       family: undefined,
       boxed: undefined,
+      circled: undefined,
     },
   ];
   const from = (i: number) =>
@@ -496,7 +506,7 @@ function placedRun(run: LayoutRun, lineX: number, y: number, ink: Ink): string {
       : run.width;
   const text = pieces.map((p, i) => {
     const width = from(i + 1) - from(i);
-    if (p.boxed) return boxMarkup(run, p.boxed, x + from(i), y, ink);
+    if (p.boxed) return boxMarkup(run, p, x + from(i), y, ink);
     const span = pieceTspan(
       run,
       p.text,
@@ -889,7 +899,7 @@ function verticalRun(
     if (!p.text.trim()) continue;
     const px = x + (p.start > 0 ? run.charOffsets[p.start - 1] : 0);
     if (p.boxed) {
-      out.push(boxMarkup(run, p.boxed, px, y, ink));
+      out.push(boxMarkup(run, p, px, y, ink));
       continue;
     }
     const span = pieceTspan(run, p.text, p.scale, ink, true, 0, p.family);

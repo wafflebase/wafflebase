@@ -38,6 +38,7 @@ import { ownMargins } from '../../view/header-footer-layout.js';
 import { SectionMargins } from '../section-margins.js';
 import { MAX_TABLE_NESTING_DEPTH } from '../../model/table-nesting.js';
 import { SYMBOL_FONT } from '../../model/symbol-font.js';
+import { readTabStops } from '../../model/tab-stops.js';
 import { MAX_LIST_LEVEL } from '../../model/list-level.js';
 import { MAX_IMAGE_SIZE } from '../../model/numeric-attrs.js';
 import type { ImageUploader } from '../docx-importer.js';
@@ -108,6 +109,8 @@ export { equationPlaceholder } from './equation.js';
 const OBJECT_REPLACEMENT = '\uFFFC';
 const PAGE_NUMBER_TEXT = '#';
 const PAPER_TOLERANCE_PX = 2;
+/** Hangul's tab stops where a paragraph has none of its own: every 40 pt, in px. */
+const DEFAULT_TAB = 53.33;
 /** From the left edge of a marker like "1." to its text, in Hangul: the marker and a half-em gap. */
 const LIST_MARKER_ROOM_EM = 1.4;
 
@@ -597,6 +600,11 @@ class HwpMapper {
     const kind = this.blockKind(p, ps);
     const font = this.paragraphFont(p);
     const blockStyle = mapParaShape(ps, font);
+    if (p.inlines.some((i) => i.kind === 'tab')) {
+      blockStyle.defaultTab = DEFAULT_TAB;
+      const stops = readTabStops(ps.tabStops?.map((stop) => ({ ...stop, pos: Math.round(hwpUnitToPx(stop.pos) * 100) / 100 })));
+      if (stops?.length) blockStyle.tabStops = stops;
+    }
     if (kind.type === 'list-item' && blockStyle.textIndent >= 0) {
       // Hangul hangs the text after the marker by itself.
       const room = Math.round(LIST_MARKER_ROOM_EM * font.sizePt * (96 / 72) * 100) / 100;

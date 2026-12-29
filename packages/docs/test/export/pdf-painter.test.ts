@@ -295,6 +295,16 @@ describe('PdfPainter inline styles', () => {
     drawText.mockRestore();
   });
 
+  it('draws a circled number as a circle', async () => {
+    const square = vi.spyOn(PDFPage.prototype, 'drawRectangle');
+    const circle = vi.spyOn(PDFPage.prototype, 'drawEllipse');
+    await renderWithStyle({ fontSize: 20 }, 'a51\u20DDb');
+    expect(square).not.toHaveBeenCalled();
+    expect(circle.mock.calls.map(([o]) => [o!.xScale, o!.yScale])).toEqual([[expect.closeTo(9), expect.closeTo(9)]]);
+    square.mockRestore();
+    circle.mockRestore();
+  });
+
   it('draws the middle dot of a Hangul import as the canvas does', async () => {
     const drawText = vi.spyOn(PDFPage.prototype, 'drawText').mockImplementation(() => {});
     await renderWithStyle({ eaFontFamily: HANGUL_DOT_FACE }, '\u318D');

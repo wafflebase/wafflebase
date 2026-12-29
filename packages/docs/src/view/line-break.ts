@@ -64,9 +64,9 @@ export function canSplitWord(text: string, index: number): boolean {
     && !/[\udc00-\udfff]/.test(text[index]) && !insideBoxedNumber(text, index);
 }
 
-/** Between the two digits of a number in a square (`12` and U+20DE, see `boxedNumber`). */
+/** Between the two digits of a number in a circle or square (`12` and U+20DE, see `boxedNumber`). */
 function insideBoxedNumber(text: string, index: number): boolean {
-  return text[index + 1] === '\u20DE' && /^[0-9]{2}$/.test(text.slice(index - 1, index + 1));
+  return /[\u20DD\u20DE]/.test(text[index + 1] ?? '') && /^[0-9]{2}$/.test(text.slice(index - 1, index + 1));
 }
 
 function codePointBefore(text: string, index: number): string {

@@ -102,7 +102,7 @@ Hangul's widths, letter spacing to whole percents within ±50, and headings lose
 no text but take Hangul's style names. On the way back through our importer a
 title or subtitle
 becomes a styled paragraph, a horizontal rule an empty one, a floating image stands in the
-line, and tab stops and alternative text are not read.
+line, and alternative text is not read.
 
 ### Sources and licences
 

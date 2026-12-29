@@ -21,6 +21,7 @@ import {
   defaultCharShape,
   defaultParaShape,
   emptyFontFaces,
+  hwpTabStop,
   HWP_LANGS,
   type HwpAlign,
   type HwpBorder,
@@ -49,6 +50,23 @@ import {
   signedAttr,
   textOf,
 } from './xml.js';
+import { MAX_TAB_STOPS, type TabStop } from '../../../model/tab-stops.js';
+
+const TAB_TYPES = ['LEFT', 'RIGHT', 'CENTER', 'DECIMAL'];
+
+/** The stops of an `<hh:tabPr>`; which are at twice their place is as for margins, see `parseParaShape`. */
+function parseTabStops(el: Element, physicalUnits: boolean): TabStop[] {
+  const items = (parent: Element, scale: (item: Element) => number) => children(parent, 'tabItem').slice(0, MAX_TAB_STOPS).map((item) =>
+    hwpTabStop(intAttr(item, 'pos', 0) * scale(item), TAB_TYPES.indexOf(attr(item, 'type') ?? 'LEFT'), parseLineType(attr(item, 'leader') ?? 'NONE')));
+  const stops = items(el, (item) => (physicalUnits && attr(item, 'unit') !== undefined ? 1 : 0.5));
+  for (const c of children(el, 'switch')) {
+    const unitCase = children(c, 'case').find((k) => attr(k, 'required-namespace')?.includes('HwpUnitChar'));
+    const def = child(c, 'default');
+    if (unitCase) stops.push(...items(unitCase, () => (physicalUnits ? 1 : 0.5)));
+    else if (def) stops.push(...items(def, () => 0.5));
+  }
+  return stops;
+}
 
 /** Source id attribute → 0-based IR index. */
 export type IdMap = Map<string, number>;
@@ -307,12 +325,16 @@ export function parseHeader(root: Element, opts: HeaderOptions): HwpxHeader {
     : undefined;
   const charUnitHu = (baseCharShape && baseCharShape.height > 0 ? baseCharShape.height : 1000) / 200;
 
+  const tabProps = find('tabProperties');
+  const tabStops = new Map((tabProps ? children(tabProps, 'tabPr') : []).map((el) =>
+    [attr(el, 'id') ?? '', parseTabStops(el, opts.physicalUnits === true)] as const));
+
   const paraProps = find('paraProperties');
   if (paraProps) {
     for (const el of children(paraProps, 'paraPr')) {
       const index = header.paraShapes.length;
       header.maps.paraPr.set(idKey(el, index), index);
-      const { shape, outlineFromSection } = parseParaShape(el, opts, charUnitHu, header.maps, bulletMap);
+      const { shape, outlineFromSection } = parseParaShape(el, opts, charUnitHu, header.maps, bulletMap, tabStops);
       header.paraShapes.push(shape);
       if (outlineFromSection) header.outlineParaShapes.push(index);
     }
@@ -568,6 +590,7 @@ function parseParaShape(
   charUnitHu: number,
   maps: HwpxHeader['maps'],
   bulletMap: IdMap,
+  tabStops: ReadonlyMap<string, TabStop[]>,
 ): { shape: HwpParaShape; outlineFromSection: boolean } {
   const ps = defaultParaShape();
   let outlineFromSection = false;
@@ -588,6 +611,9 @@ function parseParaShape(
 
   const condense = intAttr(el, 'condense', 0);
   if (condense > 0) ps.condense = condense;
+  if (boolAttr(el, 'fontLineHeight')) ps.fontLineHeight = true;
+  const tabs = tabStops.get(attr(el, 'tabPrIDRef') ?? '');
+  if (tabs?.length) ps.tabStops = tabs;
 
   const visit = (c: Element, branchScale: number | undefined) => {
     switch (localName(c)) {

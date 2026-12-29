@@ -468,25 +468,23 @@ export function computeTableLayout(
   }
 
   // Handle rowSpan > 1: distribute extra height to the last spanned row
+  const spans: { r: number; lastRow: number; height: number }[] = [];
   for (let r = 0; r < numRows; r++) {
     for (let c = 0; c < numCols; c++) {
-      const cell = cells[r][c];
-      if (cell.merged) continue;
-
       const rowSpan = rows[r].cells[c]?.rowSpan ?? 1;
-      if (rowSpan > 1) {
-        const lastRow = Math.min(r + rowSpan - 1, numRows - 1);
-        let spannedHeight = 0;
-        for (let sr = r; sr <= lastRow; sr++) {
-          spannedHeight += rowHeights[sr];
-        }
-        let growing = lastRow;
-        while (growing >= r && exactHeights[growing] !== undefined) growing--;
-        if (cell.height > spannedHeight && growing >= r) {
-          rowHeights[growing] += cell.height - spannedHeight;
-        }
-      }
+      if (cells[r][c].merged || rowSpan <= 1) continue;
+      spans.push({ r, lastRow: Math.min(r + rowSpan - 1, numRows - 1), height: cells[r][c].height });
     }
+  }
+  // Hangul settles the rows above first: a cell over many rows takes what the
+  // shorter ones in them have grown. Other tables keep the heights they had.
+  if (hwpCells) spans.sort((a, b) => a.lastRow - b.lastRow || b.r - a.r);
+  for (const { r, lastRow, height } of spans) {
+    let spannedHeight = 0;
+    for (let sr = r; sr <= lastRow; sr++) spannedHeight += rowHeights[sr];
+    let growing = lastRow;
+    while (growing >= r && exactHeights[growing] !== undefined) growing--;
+    if (height > spannedHeight && growing >= r) rowHeights[growing] += height - spannedHeight;
   }
 
   // 5. Ensure MIN_ROW_HEIGHT for each row. A Word or Hangul row only needs it

@@ -927,10 +927,10 @@ export class PdfPainter {
     // The faces of the PDF are its own; this one only names the dot to draw.
     const dotFace = style.eaFontFamily === HANGUL_DOT_FACE ? HANGUL_DOT_FACE : undefined;
     // A tab has no glyph, but what is drawn along it spans all of its width.
-    const segments: Array<{ text: string; needsCustomFont: boolean; scale: number; boxed?: string }> = run.tab
+    const segments: Array<{ text: string; needsCustomFont: boolean; scale: number; boxed?: string; circled?: boolean }> = run.tab
       ? [{ text: ' ', needsCustomFont: false, scale: 1 }]
-      : (drawnPieces(runText, { caps: style.caps, eaFontFamily: dotFace }) ?? [{ text: runText, scale: 1, boxed: undefined }]).flatMap((piece) =>
-        splitMixedScript(piece.boxed ?? piece.text).map((s) => ({ ...s, scale: piece.scale, boxed: piece.boxed })));
+      : (drawnPieces(runText, { caps: style.caps, eaFontFamily: dotFace }) ?? [{ text: runText, scale: 1, boxed: undefined, circled: undefined }]).flatMap((piece) =>
+        splitMixedScript(piece.boxed ?? piece.text).map((s) => ({ ...s, scale: piece.scale, boxed: piece.boxed, circled: piece.circled })));
     let xpx = lineXpx + run.x;
 
     // Superscript/subscript scale text to ~70% of the run's font size and
@@ -1012,16 +1012,17 @@ export class PdfPainter {
           });
         }
       } else if (seg.boxed) {
-        const box = boxedNumber(seg.boxed);
+        const box = boxedNumber(seg.boxed, seg.circled);
         const x = px2pt(xpx);
         const y = pageHeightPt - px2pt(drawBaselineYpx);
         const size = segSizePt * box.scale;
         const color = rgb(c.r, c.g, c.b);
         const emX = segSizePt * charScale;
-        page.drawRectangle({
-          x: x + emX * box.left, y: y + segSizePt * box.bottom, width: emX * box.side, height: segSizePt * box.side,
-          borderColor: color, borderWidth: segSizePt * box.line,
-        });
+        const [left, bottom, width, height] = [x + emX * box.left, y + segSizePt * box.bottom, emX * box.side, segSizePt * box.side];
+        const line = { borderColor: color, borderWidth: segSizePt * box.line };
+        if (seg.circled) {
+          page.drawEllipse({ x: left + width / 2, y: bottom + height / 2, xScale: width / 2, yScale: height / 2, ...line });
+        } else page.drawRectangle({ x: left, y: bottom, width, height, ...line });
         const digitsX = x + (emX - font.widthOfTextAtSize(seg.text, size) * charScale) / 2;
         drawSpacedText(page, seg.text, { x: digitsX, y: y + segSizePt * box.rise, size, font, color }, 0, 0, charScale);
       } else if (isItalicShim(style, seg.needsCustomFont, ctx.embeddableFamilies)) {

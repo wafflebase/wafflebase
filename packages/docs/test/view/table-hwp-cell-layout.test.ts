@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { computeTableLayout } from '../../src/view/table-layout.js';
+import { computeTableLayout, type LayoutTable } from '../../src/view/table-layout.js';
 import { computeLayout, DOCS_LAYOUT_OPTIONS } from '../../src/view/layout.js';
 import { computeCellLineLayouts } from '../../src/view/table-geometry.js';
 import { createTableBlock, DEFAULT_BLOCK_STYLE } from '../../src/model/types.js';
@@ -191,6 +191,30 @@ describe("cellLayout 'hwp'", () => {
     }
     // Without the flag the editor's rules apply unchanged.
     expect(layout(withFlag(build('middle'), false)).rowHeights[1]).toBeGreaterThan(8);
+  });
+
+  it('grows the rows of short merged cells before those of long ones over them', () => {
+    // Two columns of cells two rows high, one row apart, beside a cell over all of them.
+    const block = createTableBlock(7, 3);
+    const td = block.tableData!;
+    const cover = (r: number, c: number, rows: number) => {
+      td.rows[r].cells[c].rowSpan = rows;
+      for (let i = r + 1; i < r + rows; i++) td.rows[i].cells[c].colSpan = 0;
+    };
+    for (const row of td.rows) for (const cell of row.cells) {
+      Object.assign(cell.style, MARGINS);
+      cell.blocks = [para('', 12)];
+    }
+    cover(0, 0, 7);
+    td.rows[0].cells[0].blocks = [1, 2, 3].map((n) => para(`${n}`, 12, 1));
+    for (const r of [0, 2, 4]) cover(r, 1, 2);
+    for (const r of [1, 3, 5]) cover(r, 2, 2);
+    const own = ptToPx(12) + PAD * 2;
+    const total = (table: LayoutTable) => table.rowHeights.reduce((a, b) => a + b, 0);
+    td.rowHeights = td.rows.map(() => 0.01);
+    expect(total(layout(withFlag(td, true)))).toBeCloseTo(own * 4, 0);
+    // Other tables keep the heights they had.
+    expect(total(layout(withFlag(td, false)))).toBeGreaterThan(own * 4 + 1);
   });
 
   it('trims an empty cell the way it trims an empty paragraph', () => {

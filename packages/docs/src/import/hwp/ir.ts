@@ -18,6 +18,8 @@
  */
 
 /** Source format the IR was decoded from. */
+import type { TabAlign, TabStop } from '../../model/tab-stops.js';
+
 export type HwpFormat = 'hwpx' | 'hwp5' | 'hwp3';
 
 /**
@@ -121,6 +123,10 @@ export interface HwpParaShape {
   breakLatin?: boolean;
   /** 최소 공백, the percent of its spaces (0–75) a line may give up for text that nearly fits. */
   condense?: number;
+  /** 글꼴에 어울리는 줄 높이: a line is as high as its font, not one em. */
+  fontLineHeight?: boolean;
+  /** Tab stops, from the left edge of the column in HWPUNIT. Hangul has more every 40 pt. */
+  tabStops?: TabStop[];
   keepWithNext?: boolean;
   pageBreakBefore?: boolean;
 }
@@ -611,4 +617,11 @@ export function colorRefToHex(colorRef: number): string {
   const b = (colorRef >>> 16) & 0xff;
   const hex = (n: number) => n.toString(16).padStart(2, '0');
   return `#${hex(r)}${hex(g)}${hex(b)}`;
+}
+
+/** A tab stop as both formats have it: `type` from 0 (left, right, center, decimal), `leader` a line. */
+export function hwpTabStop(pos: number, type: number, leader: HwpLineType | undefined): TabStop {
+  const align = (['left', 'right', 'center', 'decimal'] satisfies TabAlign[])[type] ?? 'left';
+  const line = leader === 'dot' ? 'dot' : leader === 'dash' ? 'hyphen' : leader === 'solid' ? 'underscore' : undefined;
+  return { pos, align, ...(line && { leader: line }) };
 }

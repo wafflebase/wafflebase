@@ -516,5 +516,8 @@ function textXml(text: string): string {
     .replace(/\n/g, el('hp:lineBreak'))
     .replace(/\u00a0/g, el('hp:nbSpace'))
     .replace(/\u2007/g, el('hp:fwSpace'))
+    .replace(/(?<!\d)([1-9]?)(\d)\u20DD/g, (_, tens: string, units: string) => (tens
+      ? String.fromCodePoint(0xf0288 + Number(tens), 0xf0292 + Number(units))
+      : String.fromCodePoint(0xf0288 + Number(units))))
     .replace(/(?<!\d)(1?\d|20)\u20DE/g, (_, n: string) => String.fromCodePoint(0xf02b0 + Number(n)));
 }

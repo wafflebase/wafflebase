@@ -53,6 +53,7 @@ export interface HeaderParts {
   fontfaces?: string;
   borderFills?: string;
   charPrs?: string;
+  tabPrs?: string;
   paraPrs?: string;
   styles?: string;
   numberings?: string;
@@ -64,6 +65,7 @@ export function headerXml(parts: HeaderParts = {}): string {
 <hh:fontfaces itemCnt="7">${parts.fontfaces ?? DEFAULT_FONTFACES}</hh:fontfaces>
 <hh:borderFills>${parts.borderFills ?? DEFAULT_BORDER_FILL}</hh:borderFills>
 <hh:charProperties>${parts.charPrs ?? DEFAULT_CHAR_PR}</hh:charProperties>
+<hh:tabProperties>${parts.tabPrs ?? ''}</hh:tabProperties>
 <hh:numberings>${parts.numberings ?? ''}</hh:numberings>
 <hh:bullets>${parts.bullets ?? ''}</hh:bullets>
 <hh:paraProperties>${parts.paraPrs ?? DEFAULT_PARA_PR}</hh:paraProperties>

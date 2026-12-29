@@ -246,9 +246,15 @@ function fontSizePt(font: ParagraphFont): number {
   return font.sizePt > 0 ? font.sizePt : 10;
 }
 
+/**
+ * How high a font is, in em, for paragraphs with 글꼴에 어울리는 줄 높이; others
+ * and the other faces of Korean forms are 1 em (the `LineSeg` records of Hangul).
+ */
+const FONT_HEIGHT_EM: Record<string, number> = { '맑은 고딕': 1.332, 'Malgun Gothic': 1.332 };
+
 /** Hangul's pitch of a line in points, or `undefined` for none it can have. */
 function linePitchPt(ps: HwpParaShape, font: ParagraphFont): number | undefined {
-  const sizePt = fontSizePt(font);
+  const sizePt = fontSizePt(font) * (ps.fontLineHeight ? FONT_HEIGHT_EM[font.family ?? ''] ?? 1 : 1);
   const valuePt = ps.lineSpacing / 100; // HWPUNIT: 100 per point
   let pitchPt: number;
   switch (ps.lineSpacingType) {

@@ -212,6 +212,11 @@ describe('mapParaShape', () => {
     expect(mapParaShape(paraShape({ breakHangul: true }), font).breakCjk).toBe(true);
     expect(mapParaShape(paraShape({}), font)).not.toHaveProperty('breakCjk');
     expect(mapParaShape(paraShape({ breakLatin: true }), font).breakLatin).toBe(true);
+    // 맑은 고딕 is the one face of these forms that is not 1 em high.
+    const pitch = (family: string, fontLineHeight?: boolean) =>
+      mapParaShape(paraShape({ lineSpacingType: 'percent', lineSpacing: 150, fontLineHeight }), { family, sizePt: 12 }).lineHeight;
+    expect(pitch('맑은 고딕', true) / pitch('맑은 고딕')).toBeCloseTo(1.332, 1);
+    expect(pitch('돋움체', true)).toBe(pitch('돋움체'));
     expect(mapParaShape(paraShape({}), font)).not.toHaveProperty('breakLatin');
   });
 

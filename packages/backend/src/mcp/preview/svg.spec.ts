@@ -346,6 +346,14 @@ describe('paintLine charScale', () => {
     expect(turned).toContain('<rect x="135.76"');
   });
 
+  it('draws a circled number as a circle', () => {
+    const circled = { ...run('a51\u20DD', 0, 0), charOffsets: [34, 50, 50, 50] };
+    const svg = paint([circled]);
+    expect(svg).not.toContain('\u20DD');
+    expect(svg).not.toContain('<rect x="135.76"');
+    expect(svg).toMatch(/<ellipse cx="142" cy="59.24" rx="7.2" ry="7.2"/);
+  });
+
   it('keeps a fixed-width space at the end of a line, unlike others', () => {
     expect(paint([run('a \u2007', 0, 0)], 'right')).toContain('a \u2007<');
     expect(paint([run('a  ', 0, 0)], 'right')).toContain('a<');

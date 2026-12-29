@@ -43,6 +43,29 @@ function paraShapePayload(o: {
 }
 
 describe('HWP5 DocInfo decoding', () => {
+  it('reads the tab stops of a paragraph shape, stored at twice their place', () => {
+    const tabs = payload().u32(0).u32(3)
+      .u32(20000).u8(1).u8(3).u16(0)
+      .u32(8000).u8(0).u8(0).u16(0)
+      .u32(30000).u8(9).u8(9).u16(0)
+      .build();
+    const shape = paraShapePayload({ attr1: 0 });
+    new DataView(shape.buffer, shape.byteOffset).setUint16(28, 1, true);
+    const info = decodeDocInfo(parseRecords(concatBytes([
+      encodeRecord(TAG.TAB_DEF, 1, payload().u32(0).u32(0).build()),
+      encodeRecord(TAG.TAB_DEF, 1, tabs),
+      encodeRecord(TAG.PARA_SHAPE, 1, paraShapePayload({ attr1: 0 })),
+      encodeRecord(TAG.PARA_SHAPE, 1, shape),
+    ]), createHwpReadContext()));
+    expect(info.paraShapes.map((ps) => ps.tabStops)).toEqual([undefined, [
+      { pos: 10000, align: 'right', leader: 'dot' }, { pos: 4000, align: 'left' }, { pos: 15000, align: 'left' },
+    ]]);
+  });
+
+  it('reads whether lines are as high as their font', () => {
+    expect([1 << 22, 0].map((attr1) => parseParaShape(paraShapePayload({ attr1 })).fontLineHeight)).toEqual([true, undefined]);
+  });
+
   it('distributes FACE_NAME records over languages by ID_MAPPINGS counts', () => {
     const stream = concatBytes([
       encodeRecord(TAG.ID_MAPPINGS, 0, idMappings({ fonts: [2, 1, 0, 1, 1, 1, 1] })),
