@@ -324,6 +324,11 @@ describe('table width and place', () => {
     expect(await left([control(small())])).toBe(0);
     expect(await left([spaces, control(small())])).toBe(67);
     expect(await left([control(small()), spaces])).toBe(0);
+    // Fixed-width ones are half as wide, and leave no line of their own either.
+    const fixed = text('\u2007'.repeat(10));
+    expect(await left([fixed, control(small())])).toBe(33);
+    const { doc } = await run(makeDoc({ sections: [section([para([fixed, control(small())]), para([text('end')])])] }));
+    expect(doc.blocks.map((b) => b.type)).toEqual(['table', 'paragraph']);
     // Centred with the table they push it half as far; the right edge stays.
     expect(await left([spaces, control(small())], 'center') - await left([control(small())], 'center')).toBe(33);
     expect(await left([spaces, control(small())], 'right')).toBe(await left([control(small())], 'right'));

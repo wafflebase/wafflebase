@@ -22,3 +22,7 @@
   the merged-cell heights. That is intended (disputed, comment made plain, test
   added). Fixed from its minor ones: `oneLine` survived a paste onto a slide, and
   four branches had no test.
+- Round 2: the dispute was accepted. Two new ones. The fit leaves out the author's
+  letter spacing only: disputed, as the suggested change made one form of 119
+  worse and none better. A heading was kept with the whole first row of Word
+  tables too: fixed, Hangul tables only.

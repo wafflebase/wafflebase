@@ -126,9 +126,9 @@ function keptTail({ block, lines }: LayoutBlock): number {
   return count;
 }
 
-/** Whether all the text of a table's first row fits in `room`, and only blank would be cut off it. */
+/** Whether all the text of a Hangul table's first row fits in `room`, and only blank would be cut off it. */
 function endsBlank({ block, layoutTable }: LayoutBlock, room: number): boolean {
-  return !!layoutTable && room > 0 && block.tableData?.cellLayout !== undefined
+  return !!layoutTable && room > 0 && block.tableData?.cellLayout === 'hwp'
     && findRowSplitHeight(layoutTable, 0, room, block.tableData) === room;
 }
 

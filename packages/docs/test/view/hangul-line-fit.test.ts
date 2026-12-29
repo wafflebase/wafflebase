@@ -138,6 +138,14 @@ describe('the end of a Hangul line', () => {
     expect(tight(0)).toBe('가나');
   });
 
+  it('counts what a narrower face lacks of its last character', () => {
+    // 1 px a syllable is added to the 9 px of the face; only the author's 1 px goes.
+    const fits = (room: number) =>
+      lay('가나 다', room, { hangulWidths: true }, { letterSpacing: 0.75 }, face(0.9))[0].runs.map((r) => r.text).join('') === '가나 다';
+    expect(fits(38)).toBe(true);
+    expect(fits(37.5)).toBe(false);
+  });
+
   it('starts a word too long for a line where the line is, and cuts it across formatting', () => {
     const latin = { hangulWidths: true, breakLatin: true };
     // `(` is the third run's: the cut is the word's, not a run's.

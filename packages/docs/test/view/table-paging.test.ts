@@ -361,6 +361,9 @@ describe('a Hangul row at the end of a page', () => {
     expect(pages(ROOM - 80)).toEqual([[0], [1, 2]]);
     // Its second line does not fit: the row is split, as without a heading.
     expect(pages(ROOM - 50)).toEqual([[0, 1, 2], [2]]);
+    // A heading before a Word table stays, as it always has.
+    row.tableData!.cellLayout = 'word';
+    expect(pages(ROOM - 80)).toEqual([[0, 1], [2]]);
   });
 
   it('is split between its lines', () => {

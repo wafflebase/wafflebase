@@ -1047,6 +1047,8 @@ export function layoutBlock(
 
   // Hangul leaves the letter spacing after a line's last character out. That
   // takes room when the spacing is negative, except where the paragraph ends.
+  // The author's spacing only: what `withHangulWidth` adds is the width of the
+  // character itself, which the painted face lacks.
   const tracking = ({ inlineIndex }: MeasuredSegment, ends: boolean) => {
     const { letterSpacing = 0, superscript, subscript } = inlines[inlineIndex].style;
     const width = ptToPx(letterSpacing) * (superscript || subscript ? 0.6 : 1);

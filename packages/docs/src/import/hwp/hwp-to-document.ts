@@ -618,7 +618,7 @@ class HwpMapper {
     let lastStyle: InlineStyle = this.inlineStyle(this.startCharShapeId(p));
 
     const flush = (force: boolean): void => {
-      if (tableInLine && !hasText && current.every((i) => /^ *$/.test(i.text))) current = [];
+      if (tableInLine && !hasText && current.every((i) => /^[ \u2007]*$/.test(i.text))) current = [];
       const merged = mergeInlines(current.filter((i) => i.text.length > 0));
       if (merged.length === 0 && !force) {
         current = [];
@@ -774,7 +774,11 @@ class HwpMapper {
     for (const inline of p.inlines) {
       if (inline.kind === 'control' && inline.control === table) return px;
       if (inline.kind !== 'text' || inline.text.trim() !== '') px = 0;
-      else px += inline.text.length * hangulSpacePt(this.charShape(inline.charShapeId)) * (96 / 72);
+      else {
+        // A fixed-width space (U+2007) is half as wide as another.
+        const spaces = inline.text.length - (inline.text.split('\u2007').length - 1) / 2;
+        px += spaces * hangulSpacePt(this.charShape(inline.charShapeId)) * (96 / 72);
+      }
     }
     return 0;
   }
