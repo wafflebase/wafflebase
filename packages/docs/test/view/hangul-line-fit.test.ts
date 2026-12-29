@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { applyAlignment, computeLayout, layoutBlock } from '../../src/view/layout.js';
+import { applyAlignment, computeLayout, distributeLine, layoutBlock } from '../../src/view/layout.js';
 import { advanceWidth, type ResolvedFont, type TextMeasurer } from '../../src/view/measurer.js';
 import { createBlock, type Block, type BlockStyle, type InlineStyle } from '../../src/model/types.js';
 import { deserializeBlocks, serializeBlocks } from '../../src/view/clipboard.js';
@@ -195,6 +195,12 @@ describe('BlockStyle.oneLine', () => {
     expect(line.runs[0].charOffsets.map((x) => Math.round(x * 100) / 100)).toEqual([2, 9, 9, 9, 14]);
   });
 
+  it('takes text of any length before a boxed number', () => {
+    const line = { ...lay('가', 100, {})[0], width: 300_000 };
+    line.runs = [{ ...line.runs[0], text: `${'a'.repeat(300_000)}1\u20DE`, charOffsets: [] }];
+    expect(() => distributeLine(line, 200_000, true)).not.toThrow();
+  });
+
   it('keeps line breaks, and wraps text more than twice as long', () => {
     expect(wrap('가나다\n라', 25, { oneLine: true })).toEqual(['가나다\n', '라']);
     expect(wrap('가나다라마', 24, { oneLine: true })).toEqual(wrap('가나다라마', 24, {}));
@@ -332,6 +338,11 @@ describe('BlockStyle.hangulWidths', () => {
   it('keeps a fixed-width space on the line the paragraph ends with', () => {
     expect(wrap('가\u2007', 11, { hangulWidths: true })).toEqual(['가\u2007']);
     expect(wrap('가\u2007나', 11, { hangulWidths: true }).length).toBeGreaterThan(1);
+  });
+
+  it('starts no line with a fixed-width space', () => {
+    expect(wrap('가나\u2007다라', 21, { hangulWidths: true, breakCjk: true }).some((line) => line.startsWith('\u2007'))).toBe(false);
+    expect(wrap('ab\u2007cd', 11, { hangulWidths: true, breakLatin: true }).some((line) => line.startsWith('\u2007'))).toBe(false);
   });
 
   it('justifies a line of one word between its letters', () => {

@@ -101,8 +101,8 @@ export function canBreakBefore(
   const next = text[index];
   if (prev === undefined || next === undefined) return true;
   if (prev === '\n' || next === '\n') return true;
-  // Spaces stay with the word before them.
-  if (next === ' ') return false;
+  // Spaces stay with the word before them, Hangul's fixed-width one too.
+  if (next === ' ' || next === '\u2007') return false;
   if (prev === ' ' || prev === '\t') return true;
   // Inside a surrogate pair.
   const nextCode = next.charCodeAt(0);

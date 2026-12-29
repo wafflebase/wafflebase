@@ -2051,10 +2051,13 @@ function spacedUnits(text: string): string[] {
   const units: string[] = [];
   let at = 0;
   for (const [from, to] of boxedSpans(text)) {
-    units.push(...text.slice(at, from), text.slice(from, to));
+    // Not spread into the call: a text may be longer than one takes arguments.
+    for (const char of text.slice(at, from)) units.push(char);
+    units.push(text.slice(from, to));
     at = to;
   }
-  return [...units, ...text.slice(at)];
+  for (const char of text.slice(at)) units.push(char);
+  return units;
 }
 
 /** How often `text` takes the letter spacing: marks share their letter's. */
