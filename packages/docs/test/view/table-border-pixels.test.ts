@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
 import { describe, it, expect } from 'vitest';
-import { createTableBlock, DEFAULT_BLOCK_STYLE, type BorderStyle, type TableData } from '../../src/model/types.js';
+import { createTableBlock, DEFAULT_BLOCK_STYLE, DEFAULT_PAGE_SETUP, type BorderStyle, type TableData } from '../../src/model/types.js';
+import { DocCanvas } from '../../src/view/doc-canvas.js';
+import { paginateLayout } from '../../src/view/pagination.js';
+import { coverPixels } from '../../src/view/device-pixels.js';
 import { computeLayout } from '../../src/view/layout.js';
 import { renderTableBackgrounds, renderTableContent } from '../../src/view/table-renderer.js';
 import { stubMeasurer } from './_stub-measurer.js';
@@ -103,5 +106,71 @@ describe('fills of a Hangul table on the device pixels', () => {
   it('meet on a pixel boundary, so that no pale seam shows', () => {
     expect(fills('hwp')).toEqual([[0, 0, 45, 36], [45, 0, 90, 36]]);
     expect(fills('word')).toEqual([[0.2, 0.3, 45.2, 36.3], [45.2, 0.3, 90.2, 36.3]]);
+  });
+});
+
+describe('the clip around a Hangul table on the device pixels', () => {
+  it('covers every pixel the box touches and the one of a line on its lower edge', () => {
+    const pixels = (scale: number, y: number, top: number, height: number) => {
+      const [, from, , h] = coverPixels({ scale, x: 0, y }, 5, top, 50, height);
+      return [from * scale + y, (from + h) * scale + y].map((v) => Math.round(v * 1000) / 1000);
+    };
+    expect(pixels(1, 0, 10, 20)).toEqual([10, 31]);
+    expect(pixels(1, 0.4, 10, 20)).toEqual([10, 31]);
+    expect(pixels(2, 0.5, 10.3, 20)).toEqual([21, 62]);
+    // Sideways it is the box itself.
+    const [x, , width] = coverPixels({ scale: 2, x: 0.5, y: 0 }, 5, 10, 50, 20);
+    expect([x, width]).toEqual([5, 50]);
+  });
+
+  /** Clips set while the second 20 px of a 60 px row are painted, `y` and height. */
+  const clips = (cellLayout: 'hwp' | 'word') => {
+    const table = createTableBlock(1, 1);
+    const data = table.tableData!;
+    data.cellLayout = cellLayout;
+    data.rowHeights = [60];
+    table.style = { ...DEFAULT_BLOCK_STYLE };
+    const { layout } = computeLayout([table], stubMeasurer(7), 100);
+    const out: number[][] = [];
+    const known: Record<string, unknown> = {
+      measureText: () => ({ width: 10 }),
+      getTransform: () => at(1, 0, 0.3),
+      rect: (_x: number, y: number, _w: number, h: number) => out.push([y, h].map((v) => Math.round(v * 1000) / 1000)),
+    };
+    const ctx = new Proxy(known, { get: (target, key: string) => (key in target ? target[key] : () => {}) });
+    renderTableContent(
+      ctx as unknown as CanvasRenderingContext2D, data, layout.blocks[0].layoutTable!, 0, 0, 0, 1, 0,
+      undefined, undefined, undefined, undefined, 20, 20,
+    );
+    return out;
+  };
+
+  it('is widened for the borders of a split row, not for its text', () => {
+    // 20.3 to 40.3 px on the canvas: rows 20 to 40, one more than the text gets.
+    expect(clips('hwp')).toEqual([[20, 20], [19.7, 21]]);
+    expect(clips('word')).toEqual([[20, 20]]);
+  });
+
+  it('is widened for the content of a page only when such a table is on it', () => {
+    const heights = (cellLayout: 'hwp' | 'word') => {
+      const table = createTableBlock(1, 1);
+      table.tableData!.cellLayout = cellLayout;
+      const { layout } = computeLayout([table], stubMeasurer(7), 600);
+      const out: number[] = [];
+      const known: Record<string, unknown> = {
+        measureText: () => ({ width: 10 }),
+        getTransform: () => at(1, 0, 0.3),
+        rect: (_x: number, _y: number, _w: number, h: number) => out.push(Math.round(h * 1000) / 1000),
+      };
+      const canvas = document.createElement('canvas');
+      (canvas as unknown as { getContext: () => unknown }).getContext = () =>
+        new Proxy(known, { get: (target, key: string) => (key in target ? target[key] : () => {}) });
+      new DocCanvas(canvas).render(
+        paginateLayout(layout, DEFAULT_PAGE_SETUP), 0, 1000, 5000,
+        undefined, undefined, true, undefined, undefined, layout,
+      );
+      return Math.max(...out);
+    };
+    expect(heights('hwp')).toBe(heights('word') + 1);
   });
 });

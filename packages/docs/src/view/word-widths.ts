@@ -126,7 +126,8 @@ export function withHangulWidth(
   const em = (style.fontSize ?? Theme.defaultFontSize) * (style.charScale ?? 1);
   const syllables = count(text, SYLLABLE);
   const lack = syllables > 0 ? 1 - advance('가', style) : 0;
-  const letter = Math.abs(lack) < MAX_LACK ? (lack * syllables * em) / text.trim().length : 0;
+  // Spaces alone have no characters to spread it over.
+  const letter = syllables > 0 && Math.abs(lack) < MAX_LACK ? (lack * syllables * em) / text.trim().length : 0;
   // An unknown face keeps its own space unless the import gave it another.
   const solved = !!style.wordSpacing || FACE_SPACE_EM.has(style.fontFamily ?? '');
   const space = solved && count(text, SPACE) > 0

@@ -142,6 +142,16 @@ describe('BlockStyle.hangulWidths', () => {
     expect(wrap('(가나)', 28, { hangulWidths: true }).length).toBe(2);
   });
 
+  it('keeps spaces that stand alone, before a word or after a break, in numbers', () => {
+    const lines = lay('  가나\n  다', 1000, { hangulWidths: true, spaceSqueeze: 25 }, { fontFamily: '맑은 고딕' }, face(0.96, 0.25));
+    for (const { width, runs } of lines) {
+      expect(width).toBeGreaterThan(0);
+      for (const { x, inline: { style } } of runs) {
+        expect([x, style.letterSpacing ?? 0, style.wordSpacing ?? 0].every(Number.isFinite)).toBe(true);
+      }
+    }
+  });
+
   it('changes nothing without the flag, or where the face has the widths', () => {
     const plain = block(['가나 「다」'], {});
     const runs = layoutBlock(plain, narrow, 1000)[0].runs;

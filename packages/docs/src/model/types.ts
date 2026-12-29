@@ -904,9 +904,9 @@ export interface TableData {
    * Size cells the way Hangul does (set by the HWP importer, whose stored
    * row heights are Hangul's own results): a stored row height is not
    * raised to the editor's minimum row height, a cell's last line drops
-   * the line-spacing gap below its text, and a merged cell that is not
-   * top-aligned does not grow its spanned rows one line at a time (it is
-   * painted centred across them). See docs/design/docs/docs-tables.md.
+   * the line-spacing gap below its text, and a merged cell runs through its
+   * rows as one text without growing them line by line. All its rules are in
+   * docs/design/docs/docs-tables.md.
    *
    * `'word'` (set by the DOCX importer) makes rows as low as their content,
    * counts stored row heights before merged cells spread theirs, flows a

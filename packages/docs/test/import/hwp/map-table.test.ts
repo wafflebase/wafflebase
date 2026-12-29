@@ -437,6 +437,13 @@ describe('cell zones', () => {
     expect([sides(block, 0, 0), sides(block, 0, 1), sides(block, 1, 0)]).toEqual(['Top,Left', 'Top,Right', 'Right,Left']);
   });
 
+  it('lays a later zone over an earlier one, and both under the fill of a cell', async () => {
+    const fills = [...borderFills, { ...borderFills[1], fillColor: '#cccccc' }, { ...borderFills[0], fillColor: '#123456' }];
+    const zones = [1, 2].map((borderFillId) => ({ startRow: 0, startCol: 0, endRow: 0, endCol: 1, borderFillId }));
+    const { block } = await mapOne(table([at(0, 0), at(0, 1, { borderFillId: 3 })], { zones }), { borderFills: fills });
+    expect(block.tableData!.rows[0].cells.map((c) => c.style.backgroundColor)).toEqual(['#cccccc', '#123456']);
+  });
+
   it('ignores a turned range and an unknown border fill', async () => {
     const zones = [
       { startRow: 1, startCol: 1, endRow: 0, endCol: 0, borderFillId: 1 },

@@ -36,7 +36,8 @@ Pages equal the official PDF in 8 of 10; form 14 has 4 instead of 3, form 15 has
 - Pages equal the official PDFs in 20 of 20 forms (was 18). Lines that end where
   Hangul's do average 98 % a form. The second number also has the app's own face
   for 돋움체 loaded, which the first measuring page did not.
-- Forms 21-30, not used for any fix: 9 of 10 pages equal, lines average 96 %.
+- Forms 21-30, not used for any fix: 9 of 10 pages equal, lines average 97 %.
+  Form 22 has 6 pages instead of 4; its rows come out too high (round 3).
 - Found while integrating: two agents each left the letter spacing after the
   last character out of the fit, one in the cell and one in `layoutBlock`, so it
   counted twice. It is now only in `layoutBlock`.

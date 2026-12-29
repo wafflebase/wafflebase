@@ -11,3 +11,15 @@
 - "The import is wrong" and "the painting is wrong" look the same on screen.
   Comparing the model's border segments with the PDF's first showed that pale
   lines were a painting problem.
+
+## Self-review
+
+- A new worktree has no `scripts/agent/node_modules`: every lens fails with
+  "Cannot find package" until `npm ci` there. That round reviewed nothing.
+- Round 1 (`d92f2774e`), fixed: `withHangulWidth` divided by zero for a piece of
+  only spaces, so its line had NaN widths. 3831 tests and 20 of 20 page counts
+  had not shown it; lines of five forms got better with the fix. Also a later
+  cell zone's fill lost to an earlier one, and the widened clips had no test.
+- Round 1, rebutted: docs previews draw no letter spacing for any document, by
+  design; the changed space of 맑은 고딕 turns the HWPX space flag only for runs
+  imported before with 자간 of -43 % or less.

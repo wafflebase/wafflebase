@@ -102,7 +102,7 @@ export function mapBorderFill(bf: HwpBorderFill | undefined): Partial<CellStyle>
   return out;
 }
 
-interface PlacedCell { style: CellStyle; row: number; col: number; endRow: number; endCol: number }
+interface PlacedCell { style: CellStyle; filled: boolean; row: number; col: number; endRow: number; endCol: number }
 
 /**
  * Lay a cell zone over the cells it covers. Its lines go around the zone and
@@ -118,7 +118,8 @@ function applyZone(zone: HwpCellZone, fill: HwpBorderFill, cells: PlacedCell[]):
   if (endRow <= startRow || endCol <= startCol) return;
   const { borderTop, borderBottom, borderLeft, borderRight } = mapBorderFill(fill);
   const drawn = (b: BorderStyle | undefined) => b !== undefined && b.style !== 'none';
-  for (const { style, ...c } of cells) {
+  for (const c of cells) {
+    const { style } = c;
     const inRows = c.row >= startRow && c.endRow <= endRow;
     const inCols = c.col >= startCol && c.endCol <= endCol;
     if (inCols && drawn(borderTop)) {
@@ -138,7 +139,7 @@ function applyZone(zone: HwpCellZone, fill: HwpBorderFill, cells: PlacedCell[]):
       if (c.col === endCol) style.borderLeft = borderRight;
     }
     // The zone's fill lies under the cells' own.
-    if (inRows && inCols && fill.fillColor) style.backgroundColor ??= fill.fillColor;
+    if (inRows && inCols && fill.fillColor && !c.filled) style.backgroundColor = fill.fillColor;
   }
 }
 
@@ -276,7 +277,7 @@ export function mapTable(table: HwpTable, ctx: TableMapContext, depth: number): 
       colSpan: colSpan > 1 ? colSpan : undefined,
       rowSpan: rowSpan > 1 ? rowSpan : undefined,
     };
-    placed.push({ style, row: r, col: c, endRow: r + rowSpan, endCol: c + colSpan });
+    placed.push({ style, filled: style.backgroundColor !== undefined, row: r, col: c, endRow: r + rowSpan, endCol: c + colSpan });
     for (let dr = 0; dr < rowSpan; dr++) {
       for (let dc = 0; dc < colSpan; dc++) {
         if (dr === 0 && dc === 0) continue;
