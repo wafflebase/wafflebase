@@ -270,6 +270,32 @@ describe('the caret line after a Hangul table', () => {
     expect(line.y).toBeLessThan(page.height);
   });
 
+  it('opens a page when the margin has no room to show it', () => {
+    const line = after();
+    Object.assign(line.style, { marginTop: 0, marginBottom: 0 });
+    const pages = (bottom: number) => {
+      const setup = { ...DEFAULT_PAGE_SETUP, margins: { ...margins, bottom } };
+      const { layout } = computeLayout(
+        [hangul(page.height - margins.top - bottom), line], stubMeasurer(7), page.width - margins.left - margins.right);
+      return paginateLayout(layout, setup).pages.length;
+    };
+    const { layout } = computeLayout([line], stubMeasurer(7), 600);
+    const { height } = layout.blocks[0].lines[0];
+    expect(pages(0)).toBe(2);
+    expect(pages(height - 1)).toBe(2);
+    expect(pages(height)).toBe(1);
+  });
+
+  it('stays on the paper below a table that ends in the margin', () => {
+    const tall = table([ROOM + margins.bottom / 2], (data) => { data.cellLayout = 'hwp'; data.keepTogether = true; });
+    const line = after();
+    line.style.marginTop = margins.bottom / 2;
+    const result = paginate(tall, line);
+    expect(result.pages).toHaveLength(1);
+    const [, caret] = result.pages[0].lines;
+    expect(caret.y + caret.line.height).toBeCloseTo(page.height);
+  });
+
   it('hangs whatever it is kept with', () => {
     for (const keep of [{ keepLines: true }, { keepNext: true }, { widowControl: true }]) {
       const line = after();

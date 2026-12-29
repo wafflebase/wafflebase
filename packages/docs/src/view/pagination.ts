@@ -244,7 +244,9 @@ export function paginateLayout(
     const marginTop = lb.spacing?.marginTop ?? block.style.marginTop;
     const marginBottom = lb.spacing?.marginBottom ?? block.style.marginBottom;
 
-    const caretLine = isCaretLineAfterTable(layout.blocks, bi);
+    // Only where the paper has room for it; past the edge the caret is not seen.
+    const caretLine = isCaretLineAfterTable(layout.blocks, bi)
+      && Math.min(currentY + marginTop, contentHeight) + lb.lines[0].height <= contentHeight + margins.bottom;
     const kept = isPageTop || caretLine ? 0 : heightKeptWith(layout.blocks, bi, nextHeight);
     const tail = isPageTop || caretLine || bi === 0 || block.type === 'page-break' ? 0 : keptTail(layout.blocks[bi - 1]);
     const needed = tail > 0 ? Math.max(kept, startHeight(lb)) : kept;
@@ -422,6 +424,8 @@ export function paginateLayout(
       // a page: that one would hold nothing but the marker.
       for (let li = 0; li < lb.lines.length; li++) {
         let line = lb.lines[li];
+        // The table may end far down in the margin itself.
+        if (caretLine) currentY = Math.min(currentY, contentHeight + margins.bottom - line.height);
 
         // Check if line fits on current page.
         if (
