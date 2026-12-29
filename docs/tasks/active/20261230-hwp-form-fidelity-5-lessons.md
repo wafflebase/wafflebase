@@ -12,3 +12,6 @@
   stops at half the width and wraps.
 - **A setting of the container travels with the paragraph.** `oneLine` is stored
   on paragraphs but means their cell, so pasting into body text must drop it.
+- **A new test that passes at once proves nothing yet.** The one for a boxed number
+  in PDF export passed with the fix taken out, because its run had no width to
+  fill. Take the fix out once for every test that was never red.

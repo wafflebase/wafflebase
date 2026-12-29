@@ -434,17 +434,21 @@ const hasBox = (run: LayoutRun) =>
   run.text.includes('\u20DE') &&
   !!drawnPieces(run.text, run.inline.style ?? {})?.some((p) => p.boxed);
 
-/** A number in a square, in the `width` its line gives it at `x`. */
+/** A number in a square at `x`, on a line whose baseline is at `lineY`. */
 function boxMarkup(
   run: LayoutRun,
   digits: string,
   x: number,
-  y: number,
-  width: number,
+  lineY: number,
   ink: Ink,
 ): string {
   const box = boxedNumber(digits);
   const em = runFontPx(run);
+  // Letter spacing comes after the square.
+  const width = em * charScaleOf(run);
+  const style = run.inline.style ?? {};
+  // The square is no text, so the shift of a script is ours to do, for both.
+  const y = lineY - scriptShift(style) * ownFontPx(run);
   const square =
     ink.face && ink.glyphs(run) !== NO_INK
       ? `<rect ${attrs({
@@ -462,7 +466,7 @@ function boxMarkup(
     y: y - em * box.rise,
     'text-anchor': 'middle',
   };
-  return `${square}<text ${attrs(middle)}>${pieceTspan(run, digits, box.scale, ink, true)}</text>`;
+  return `${square}<text ${attrs(middle)}>${pieceTspan(run, digits, box.scale, ink, true, 0, undefined, undefined, false)}</text>`;
 }
 
 /** A run on its own, kept to its laid-out box; see {@link TextPaint.place}. */
@@ -492,7 +496,7 @@ function placedRun(run: LayoutRun, lineX: number, y: number, ink: Ink): string {
       : run.width;
   const text = pieces.map((p, i) => {
     const width = from(i + 1) - from(i);
-    if (p.boxed) return boxMarkup(run, p.boxed, x + from(i), y, width, ink);
+    if (p.boxed) return boxMarkup(run, p.boxed, x + from(i), y, ink);
     const span = pieceTspan(
       run,
       p.text,
@@ -634,6 +638,8 @@ function pieceTspan(
   family?: string,
   /** Stretch the piece to this width. */
   width?: number,
+  /** Raise or lower a super- or subscript; not where the caller did. */
+  shifted = true,
 ): string {
   const style = run.inline.style ?? {};
   const scale = approximateScale ? charScaleOf(run) : 1;
@@ -663,8 +669,9 @@ function pieceTspan(
     'font-weight': style.bold ? 700 : undefined,
     'font-style': style.italic ? 'italic' : undefined,
     'text-decoration': decoration || undefined,
-    'baseline-shift':
-      style.baselineShift !== undefined
+    'baseline-shift': !shifted
+      ? undefined
+      : style.baselineShift !== undefined
         ? scriptShift(style) * ownFontPx(run)
         : style.superscript
           ? 'super'
@@ -882,7 +889,7 @@ function verticalRun(
     if (!p.text.trim()) continue;
     const px = x + (p.start > 0 ? run.charOffsets[p.start - 1] : 0);
     if (p.boxed) {
-      out.push(boxMarkup(run, p.boxed, px, y, fontPx * charScaleOf(run), ink));
+      out.push(boxMarkup(run, p.boxed, px, y, ink));
       continue;
     }
     const span = pieceTspan(run, p.text, p.scale, ink, true, 0, p.family);
@@ -934,7 +941,7 @@ function bidiLineRun(
   }
   const kind = underlineOf(run, ink.paint);
   const at = { x, y, 'text-anchor': run.rtl ? 'end' : undefined };
-  if (!kind && ink.paint.place !== 'fit') {
+  if (!kind && ink.paint.place !== 'fit' && !hasBox(run)) {
     return `<text ${attrs(at)} xml:space="preserve">${tspan(run, text, ink, true, 1)}</text>`;
   }
   if (!run.rtl) return placedRun(run, lineX, y, ink);

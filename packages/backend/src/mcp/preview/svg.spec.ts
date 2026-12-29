@@ -295,9 +295,10 @@ describe('paintLine charScale', () => {
   const paint = (
     runs: ReturnType<typeof run>[],
     align?: Parameters<typeof paintLine>[4],
+    bidi?: boolean,
   ) =>
     paintLine(
-      { height: 20, baseline: 15, runs } as unknown as Parameters<
+      { height: 20, baseline: 15, runs, bidi } as unknown as Parameters<
         typeof paintLine
       >[0],
       100,
@@ -343,6 +344,33 @@ describe('paintLine charScale', () => {
     const turned = paint([{ ...boxed, vertical: 'mixed' } as typeof boxed]);
     expect(turned).not.toContain('\u20DE');
     expect(turned).toContain('<rect x="135.76"');
+  });
+
+  it('keeps the square of a boxed number with its digits, and square', () => {
+    const style = { ...run('3\u20DE', 0, 0).inline.style };
+    const of = (extra: object, width = 16, bidi = false) => {
+      const base = run('3\u20DE', 0, 0);
+      const boxed = {
+        ...base, width, charOffsets: [0, width],
+        inline: { ...base.inline, style: { ...style, ...extra } },
+      };
+      const svg = paint([boxed], undefined, bidi);
+      const [, x, y, w, h] = /<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/.exec(svg)!.map(Number);
+      const [, tx, ty] = /<text x="([\d.]+)" y="([\d.]+)"/.exec(svg)!.map(Number);
+      return { svg, x, y, w, h, tx, ty };
+    };
+    // Letter spacing comes after the square.
+    const spaced = of({ letterSpacing: 3 }, 20);
+    expect(spaced.w).toBeCloseTo(12.48);
+    expect(spaced.tx - spaced.x).toBeCloseTo(12.48 / 2);
+    // A superscript moves both, once: 0.4 em of 16 px.
+    const [plain, raised] = [of({}), of({ superscript: true }, 9.6)];
+    expect(raised.svg).not.toMatch(/baseline-shift="(?!0")/);
+    expect(plain.y + plain.h - (raised.y + raised.h)).toBeCloseTo(6.4, 0);
+    expect(raised.ty).toBeGreaterThan(raised.y);
+    expect(raised.ty).toBeLessThan(raised.y + raised.h);
+    // Also on a line with right-to-left text.
+    expect(of({}, 16, true).svg).not.toContain('\u20DE');
   });
 
   it('names the face of a Hangul middle dot without its fallbacks', () => {

@@ -279,6 +279,8 @@ describe('PdfPainter inline styles', () => {
     };
     expect(await colours({ underlineColor: '#00FF00' })).toEqual([rgb(0, 1, 0)]);
     expect(await colours({})).toEqual([rgb(0, 0, 1)]);
+    // A colour taken off, as the clipboard may keep it.
+    expect(await colours({ underlineColor: { kind: 'srgb', value: '' } })).toEqual([rgb(0, 0, 1)]);
     drawn.mockRestore();
   });
 
@@ -609,6 +611,14 @@ describe('PdfPainter letter and word spacing', () => {
     expect(await step('Malgun Gothic', natural + 100)).toBeCloseTo(upToEm, 5);
     expect(await step('Malgun Gothic', natural - 5)).toBeCloseTo(0, 5);
     expect(await step('Nanum Gothic', natural + 0.2)).toBeCloseTo(0, 5);
+  });
+
+  it('counts a boxed number as one em when it fills that width', async () => {
+    const style = { fontSize: 20, fontFamily: 'Malgun Gothic' };
+    const syllable = (await paint(style, '가')).drawn[0].width;
+    const last = async (digits: string) => (await paint(style, `가${digits}\u20DE가`, 2 * syllable + 20 + 0.4)).drawn.at(-1)!.x;
+    // Two digits are wider than one em, but both numbers are drawn in one.
+    expect(await last('10')).toBeCloseTo(await last('3'), 5);
   });
 
   it('draws an unspaced run whole', async () => {

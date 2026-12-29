@@ -31,7 +31,7 @@ import type { SingleLineMetricsFn } from '../model/line-metrics.js';
 import { decimalLead, hasRtlText, lineLevels, orderLine } from './bidi-line.js';
 import { centerLines, columnWidth, flowColumns, type FlowedColumns, type TextColumns } from './flow-lines.js';
 import { canBreakBefore, canSplitWord, lastOpening, HANGING, type CjkBreaks } from './line-break.js';
-import { measureDrawnText, type VerticalGlyphs } from './drawn-text.js';
+import { boxedSpans, measureDrawnText, type VerticalGlyphs } from './drawn-text.js';
 import { hangulPieces, isFixedSpace, withHangulWidth, withWordWidths } from './word-widths.js';
 
 const scriptFaces = ({ eaFontFamily: ea, csFontFamily: cs }: ResolvedFont): string =>
@@ -889,6 +889,8 @@ export function computeCharOffsets(
     for (let i = 0; i < text.length; i++) {
       offsets[i] = measureDrawnText(measurer, text.slice(0, i + 1), font);
     }
+    // A boxed number is one thing: the caret stands before or after it.
+    for (const [from, to] of boxedSpans(text)) offsets.fill(offsets[from - 1] ?? 0, from, to - 1);
     cache.set(key, offsets);
   }
   return offsets;
@@ -1326,7 +1328,9 @@ export function layoutBlock(
     for (let i = si; i <= end; i++) spaceWidth += segments[i].trailingWidth;
     // The spaces a line starts with keep their width.
     if (squeeze > 0 && (visibleWidth > 0 || lineHasInk())) {
-      squeezable += squeeze * untrackedSpaces(segments[end].text, segments[end].trailingWidth, inlines[segments[end].inlineIndex].style);
+      for (const { text, trailingWidth, inlineIndex } of segments.slice(si, end + 1)) {
+        squeezable += squeeze * untrackedSpaces(text, trailingWidth, inlines[inlineIndex].style);
+      }
     }
     if (fit && breakAnywhere) {
       pushLongWord(si, end);

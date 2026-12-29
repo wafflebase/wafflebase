@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { drawnPieces, HANGUL_DOT_FACE, uprightPlacement } from '../../src/view/drawn-text.js';
 import { computeLayout, SLIDES_LAYOUT_OPTIONS, type LayoutOptions } from '../../src/view/layout.js';
+import { canBreakBefore } from '../../src/view/line-break.js';
 import { fillSpacedText } from '../../src/view/paint-layout.js';
 import { ptToPx } from '../../src/view/theme.js';
 import { isUprightInVertical } from '../../src/view/vertical-orientation.js';
@@ -145,6 +146,17 @@ describe('painting drawn text', () => {
     const [run] = lines('a1\u20DEb', {})[0].runs;
     expect(run.text).toBe('a1\u20DEb');
     expect(run.width).toBe(3 * EM);
+  });
+
+  it('has no caret place inside a boxed number', () => {
+    const [run] = lines('a12\u20DEb', {})[0].runs;
+    expect(run.charOffsets).toEqual([EM, EM, EM, 2 * EM, 3 * EM]);
+  });
+
+  it('never breaks a line inside a boxed number', () => {
+    const breaks = (text: string) => [...text].map((_, i) => i).filter((i) => i > 0 && canBreakBefore(text, i, 'hangul', false, true));
+    expect(breaks('12\u20DE')).toEqual([]);
+    expect(breaks('123\u20DE4')).toEqual([1, 4]);
   });
 
   it('outlines a boxed number in the stroke colour', () => {

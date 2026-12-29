@@ -61,7 +61,12 @@ export function lastOpening(text: string, from: number, to: number): number {
 /** Whether a word too long for its line may be cut before `text[index]`. */
 export function canSplitWord(text: string, index: number): boolean {
   return !NO_LINE_START.test(codePointAt(text, index)) && !NO_LINE_END.test(codePointBefore(text, index))
-    && !/[\udc00-\udfff]/.test(text[index]);
+    && !/[\udc00-\udfff]/.test(text[index]) && !insideBoxedNumber(text, index);
+}
+
+/** Between the two digits of a number in a square (`12` and U+20DE, see `boxedNumber`). */
+function insideBoxedNumber(text: string, index: number): boolean {
+  return text[index + 1] === '\u20DE' && /^[0-9]{2}$/.test(text.slice(index - 1, index + 1));
 }
 
 function codePointBefore(text: string, index: number): string {
@@ -102,6 +107,7 @@ export function canBreakBefore(
   // Inside a surrogate pair.
   const nextCode = next.charCodeAt(0);
   if (nextCode >= 0xdc00 && nextCode <= 0xdfff) return false;
+  if (insideBoxedNumber(text, index)) return false;
 
   if (prev === '-') {
     const joined = hyphenDigits ? LETTER_OR_DIGIT : LETTER;

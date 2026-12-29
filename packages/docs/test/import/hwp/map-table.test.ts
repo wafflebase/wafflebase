@@ -434,6 +434,11 @@ describe('room above and below a table', () => {
     const { block } = await mapOne(outer, shapes);
     const { blocks } = block.tableData!.rows[0].cells[0];
     expect(blocks.map(room)).toEqual([[3, 15, true, true], [3, 4, true, true]]);
+    // Text after the table ends the cell instead.
+    const followed = table([{ ...cell(0, 0, ''), paragraphs: [para([control(boxed()), text('text')])] }]);
+    const inner = (await mapOne(followed, shapes)).block.tableData!.rows[0].cells[0].blocks;
+    expect(inner.map((b) => b.type)).toEqual(['table', 'paragraph']);
+    expect(room(inner[0])).toEqual([2, 12, true, true]);
   });
 
   it('is nothing without outer margins, or with a gap below zero', async () => {

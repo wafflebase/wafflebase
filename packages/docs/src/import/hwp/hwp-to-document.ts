@@ -656,7 +656,7 @@ class HwpMapper {
           const blocks = this.mapTableOrFlatten(control, ctx, (width) =>
             this.tableLeft(control, width, ctx, blockStyle, ps, afterText, lead));
           if (blocks[0]?.type === 'table') {
-            Object.assign(blocks[0].style, tableRoom(control, ps, font, hasText, endsCell));
+            Object.assign(blocks[0].style, tableRoom(control, ps, font, hasText, endsCell && !textFollows(p, control)));
           }
           if (control.caption) blocks.push(...this.mapParagraphs(control.caption, nested(ctx)));
           if (hasText && hangsBelowFirstLine(control, font)) after.push(...blocks);
@@ -982,6 +982,12 @@ function nested(ctx: ParaContext): ParaContext {
 function hangsBelowFirstLine(table: HwpTable, font: ParagraphFont): boolean {
   const pos = table.placement === 'floating' ? table.position : undefined;
   return pos?.vertRelTo === 'para' && pos.vertAlign === 'top' && pos.vertOffset >= font.sizePt * 100;
+}
+
+/** Whether `p` has text after `control`, which then gets a block below it. */
+function textFollows({ inlines }: HwpParagraph, control: HwpControl): boolean {
+  const at = inlines.findIndex((i) => i.kind === 'control' && i.control === control);
+  return inlines.slice(at + 1).some((i) => i.kind === 'text' && i.text.trim() !== '');
 }
 
 /**

@@ -407,6 +407,15 @@ describe('HWPX text', () => {
     }
   });
 
+  it('solves the spaces of a hangulWidths paragraph also where they need no spacing of their own', async () => {
+    // 맑은 고딕 at 장평 125 %, 자간 37 %: half an em is the letter spacing over its own space.
+    const { header, section } = await open([
+      para('x', { fontFamily: '맑은 고딕', fontSize: 10, charScale: 1.25, letterSpacing: 3.7 }, { hangulWidths: true }),
+    ]);
+    const ref = all(section, 'hp:run').at(-1)!.getAttribute('charPrIDRef');
+    expect(num(all(header, 'hh:charPr').find((e) => e.getAttribute('id') === ref)!, 'useFontSpace')).toBe(0);
+  });
+
   it('solves the spaces of a hangulWidths paragraph against the faces kept by name', async () => {
     const fontSpaces = async (own: number, em: number, percent: number, fontFamily: string) => {
       const letterSpacing = percent / 10;

@@ -24,6 +24,13 @@ Builds on `20261230-hwp-form-fidelity-4`.
 - [x] Centred body text counted the letter spacing after its last character
 - [x] The box of a boxed number was filled in outline mode
 - [x] DOCX export and import of distributed text
+- [x] A merged cell ending in the last row kept no text off the paper's edge, and
+      the room above a table was that of the next page
+- [x] A boxed number could be broken at a line end, and had a caret place inside;
+      its square left its digits in the MCP preview (script, letter spacing, bidi)
+- [x] Spaces in several runs gave up only the last run's share
+- [x] HWPX export took half-em spaces for the font's own where they need no spacing
+- [x] A table followed by text in a cell lost its line gap
 
 ## Measured
 

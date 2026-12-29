@@ -51,6 +51,12 @@ describe('BlockStyle.spaceSqueeze', () => {
     expect(second.inline.style.wordSpacing).toBeUndefined();
   });
 
+  it('counts spaces whose formatting changes between them', () => {
+    // 9 px over; three spaces give up to 11.25 px, the last run's two 7.5 px.
+    expect(wrap(['가나 ', '  ', '다라마'], 56, { spaceSqueeze: 75, hangulWidths: true })).toEqual(['가나   다라마']);
+    expect(lay(['가나 ', '  ', '다라마'], 56, { spaceSqueeze: 75, hangulWidths: true })[0].width).toBeCloseTo(56);
+  });
+
   it('narrows the spaces before a tab, and no more than the text asked for', () => {
     const [line] = lay('가나 다라마\t바', 54, { spaceSqueeze: 25, defaultTab: 48 });
     expect(line.runs[0].width).toBeCloseTo(24);

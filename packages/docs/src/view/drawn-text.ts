@@ -42,6 +42,12 @@ export interface DrawnPiece {
 /** A number of up to two digits in a combining enclosing square. */
 const BOXED = /([0-9]{1,2})\u20DE/;
 
+/** Where the boxed numbers of `text` start and end. */
+export function boxedSpans(text: string): [number, number][] {
+  if (!text.includes('\u20DE')) return [];
+  return [...text.matchAll(new RegExp(BOXED, 'g'))].map((m) => [m.index, m.index + m[0].length]);
+}
+
 /**
  * How Hangul puts together a number in a box, in em: the square (`left` and
  * `bottom` from the pen on the baseline), its line, and the digits' size and
