@@ -280,6 +280,7 @@ export function mapParaShape(
 ): BlockStyle {
   const style: BlockStyle = { ...DEFAULT_BLOCK_STYLE };
   style.alignment = mapAlign(ps.align);
+  if (ps.breakHangul) style.breakCjk = true;
 
   const marginLeft = finitePx(ps.marginLeft);
   const indent = finitePx(ps.indent);

@@ -190,6 +190,8 @@ describe('DocxExporter', () => {
                 borderBottom: edge('dashed'),
                 borderLeft: edge('double'),
                 borderRight: edge('none'),
+                borderDiagonalDown: edge('solid'),
+                borderDiagonalUp: edge('dotted'),
               },
             }],
           }],
@@ -206,7 +208,9 @@ describe('DocxExporter', () => {
       '<w:tcBorders><w:top w:val="dotted" w:sz="8" w:space="0" w:color="808080"/>' +
       '<w:left w:val="double" w:sz="8" w:space="0" w:color="808080"/>' +
       '<w:bottom w:val="dashed" w:sz="8" w:space="0" w:color="808080"/>' +
-      '<w:right w:val="nil"/></w:tcBorders>',
+      '<w:right w:val="nil"/>' +
+      '<w:tl2br w:val="single" w:sz="8" w:space="0" w:color="808080"/>' +
+      '<w:tr2bl w:val="dotted" w:sz="8" w:space="0" w:color="808080"/></w:tcBorders>',
     );
 
     const reimported = await DocxImporter.import(await blob.arrayBuffer());
@@ -215,6 +219,8 @@ describe('DocxExporter', () => {
     expect(style.borderBottom?.style).toBe('dashed');
     expect(style.borderLeft?.style).toBe('double');
     expect(style.borderRight?.style).toBe('none');
+    expect(style.borderDiagonalDown).toEqual({ width: 1, color: '#808080', style: 'solid' });
+    expect(style.borderDiagonalUp?.style).toBe('dotted');
   });
 
   it('should skip horizontal merge placeholder cells (no extra w:tc with w:vMerge)', async () => {

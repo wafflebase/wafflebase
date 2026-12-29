@@ -191,14 +191,23 @@ function edge(border: BorderStyle | undefined): Edge {
   return { type: BORDER_SHAPES[style] ?? 'SOLID', width: `${nearest} mm`, color: hex(color) ?? '#000000' };
 }
 
+/** Hangul has one line for both diagonals of a cell: the falling one's, when they differ. */
+function diagonal({ borderDiagonalDown: down, borderDiagonalUp: up }: CellStyle): BorderFill['diagonal'] {
+  const [falling, rising] = [down, up].map((border) => (border ? edge(border) : NO_EDGE));
+  const [slash, backSlash] = [rising !== NO_EDGE, falling !== NO_EDGE];
+  return slash || backSlash ? { line: backSlash ? falling : rising, slash, backSlash } : undefined;
+}
+
 /** A cell's lines and fill; an edge it does not name is drawn as the editor does. */
 export function cellBorderFill(style: CellStyle): BorderFill {
   const fill = hex(style.backgroundColor);
+  const crossed = diagonal(style);
   return {
     left: edge(style.borderLeft),
     right: edge(style.borderRight),
     top: edge(style.borderTop),
     bottom: edge(style.borderBottom),
+    ...(crossed && { diagonal: crossed }),
     ...(fill && { fill }),
   };
 }

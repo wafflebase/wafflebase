@@ -144,6 +144,10 @@ function serializeCellStyle(cell: DocsTableCell): Record<string, string> {
     attrs.borderLeft = `${s.borderLeft.width},${s.borderLeft.style},${s.borderLeft.color}`;
   if (s.borderRight)
     attrs.borderRight = `${s.borderRight.width},${s.borderRight.style},${s.borderRight.color}`;
+  if (s.borderDiagonalDown)
+    attrs.borderDiagonalDown = `${s.borderDiagonalDown.width},${s.borderDiagonalDown.style},${s.borderDiagonalDown.color}`;
+  if (s.borderDiagonalUp)
+    attrs.borderDiagonalUp = `${s.borderDiagonalUp.width},${s.borderDiagonalUp.style},${s.borderDiagonalUp.color}`;
   return attrs;
 }
 

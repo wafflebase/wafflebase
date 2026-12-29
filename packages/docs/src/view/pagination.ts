@@ -1,4 +1,4 @@
-import type { PageMargins } from '../model/types.js';
+import type { PageMargins, TableData } from '../model/types.js';
 import { getEffectiveDimensions } from '../model/types.js';
 import type { EditContext } from '../model/document.js';
 import type { DocumentLayout, LayoutBlock, LayoutLine, LayoutRun } from './layout.js';
@@ -34,6 +34,9 @@ export interface PageLine {
   /** For split table rows: height of this fragment on this page.
       When undefined the full row height is used. */
   rowSplitHeight?: number;
+
+  /** Kept on a page that has no room for it: its end is in the bottom margin. */
+  hangs?: true;
 }
 
 export interface LayoutPage {
@@ -153,6 +156,32 @@ function heightKeptWith(blocks: LayoutBlock[], index: number, pageHeight: number
   return own <= pageHeight ? own : 0;
 }
 
+/**
+ * Whether block `index` is only the caret's place after a table that ends a
+ * Hangul document. There the table is a character of its paragraph and nothing
+ * follows it, so the empty paragraph kept for the caret must not cost a page.
+ */
+function isCaretLineAfterTable(blocks: LayoutBlock[], index: number): boolean {
+  const { block, lines } = blocks[index];
+  return index === blocks.length - 1 && block.type === 'paragraph'
+    && blocks[index - 1]?.block.tableData?.cellLayout === 'hwp'
+    // The laid-out text, not the block's: that includes what an IME composes.
+    && lines.length === 1 && lines[0].runs.every((run) => run.text === '');
+}
+
+/**
+ * How far past the text area a table may run rather than be split. Hangul
+ * never splits a table that is a character of its line, and the heights of
+ * its forms are a few px off in our fonts. It keeps to the half of the bottom
+ * margin next to the text, and off the footer, which reaches `footer` px up.
+ */
+function tableOverhang(
+  td: TableData | undefined, tableHeight: number, pageHeight: number, bottom: number, footer = 0,
+): number {
+  const over = tableHeight - pageHeight;
+  return td?.keepTogether && td.cellLayout === 'hwp' && over > 0 && over <= Math.min(bottom / 2, bottom - footer) ? over : 0;
+}
+
 export function paginateLayout(
   layout: DocumentLayout,
   pageSetup: BodyPageSetup,
@@ -215,8 +244,11 @@ export function paginateLayout(
     const marginTop = lb.spacing?.marginTop ?? block.style.marginTop;
     const marginBottom = lb.spacing?.marginBottom ?? block.style.marginBottom;
 
-    const kept = isPageTop ? 0 : heightKeptWith(layout.blocks, bi, nextHeight);
-    const tail = isPageTop || bi === 0 || block.type === 'page-break' ? 0 : keptTail(layout.blocks[bi - 1]);
+    // Only where the paper has room for it; past the edge the caret is not seen.
+    const caretLine = isCaretLineAfterTable(layout.blocks, bi)
+      && Math.min(currentY + marginTop, contentHeight) + lb.lines[0].height <= contentHeight + margins.bottom;
+    const kept = isPageTop || caretLine ? 0 : heightKeptWith(layout.blocks, bi, nextHeight);
+    const tail = isPageTop || caretLine || bi === 0 || block.type === 'page-break' ? 0 : keptTail(layout.blocks[bi - 1]);
     const needed = tail > 0 ? Math.max(kept, startHeight(lb)) : kept;
     if (needed > 0 && currentY + marginTop + needed > contentHeight) {
       const moved = tail > 0 && currentLines.length > tail ? currentLines.slice(-tail) : [];
@@ -258,13 +290,17 @@ export function paginateLayout(
       // but fits on an empty one starts on the next page, so the row loop
       // below then places every row whole. A table taller than a page falls
       // through to ordinary row splitting.
+      let tableHeight = 0;
+      if (td?.keepTogether) for (const h of tl.rowHeights) tableHeight += h;
       if (td?.keepTogether && !isPageTop) {
-        let tableHeight = 0;
-        for (const h of tl.rowHeights) tableHeight += h;
-        if (currentY + tableHeight > contentHeight && tableHeight <= nextHeight) {
+        const overhang = tableOverhang(
+          td, tableHeight, nextHeight, marginsOf(pages.length + 1).bottom, pageSetup.footerAt?.(pages.length + 1));
+        if (currentY + tableHeight > contentHeight && tableHeight <= nextHeight + overhang) {
           startNewPage();
         }
       }
+      const overhang = isPageTop
+        ? tableOverhang(td, tableHeight, contentHeight, margins.bottom, pageSetup.footerAt?.(pages.length)) : 0;
       const headerRows = headerRowCount(td);
       let headerHeight = 0;
       for (let r = 0; r < headerRows; r++) headerHeight += tl.rowHeights[r];
@@ -279,7 +315,7 @@ export function paginateLayout(
       };
       for (let ri = 0; ri < tl.rowHeights.length; ri++) {
         const rowHeight = tl.rowHeights[ri];
-        if (!isPageTop) {
+        if (!isPageTop && overhang === 0) {
           const keptHeight = rowsKeptHeight(lb, ri, () => {
             const next = layout.blocks[bi + 1];
             if (!next || next.block.type === 'page-break') return 0;
@@ -291,11 +327,12 @@ export function paginateLayout(
         const rowLine = { runs: [] as LayoutRun[], y: tl.rowYOffsets[ri], height: rowHeight, width: availableWidth };
 
         // Row fits on current page — place whole row
-        if (currentY + rowHeight <= contentHeight) {
+        if (currentY + rowHeight <= contentHeight || overhang > 0) {
           currentLines.push({
             blockIndex: bi, lineIndex: ri, line: rowLine,
             x: margins.left, y: margins.top + currentY,
             pageIndex: pages.length + 1,
+            ...(currentY + rowHeight > contentHeight && { hangs: true as const }),
           });
           currentY += rowHeight;
           isPageTop = false;
@@ -383,15 +420,17 @@ export function paginateLayout(
         currentY += marginBottom;
       }
     } else {
+      // A page break is a marker with no content of its own, so it never opens
+      // a page: that one would hold nothing but the marker.
       for (let li = 0; li < lb.lines.length; li++) {
         let line = lb.lines[li];
+        // The table may end far down in the margin itself.
+        if (caretLine) currentY = Math.min(currentY, contentHeight + margins.bottom - line.height);
 
-        // Check if line fits on current page. A page break is a marker with
-        // no content of its own, so it never opens a page: that one would
-        // hold nothing but the marker.
+        // Check if line fits on current page.
         if (
           currentY + fitHeight(block, line) > contentHeight && !isPageTop
-          && block.type !== 'page-break'
+          && block.type !== 'page-break' && !caretLine
         ) {
           // Take along the lines this one may not be parted from. The first
           // line of the block never moves: `heightKeptWith` saw to it.
@@ -413,6 +452,7 @@ export function paginateLayout(
           x: margins.left,
           y: margins.top + currentY,
           pageIndex: pages.length + 1,
+          ...(caretLine && currentY + line.height > contentHeight && { hangs: true as const }),
         });
 
         currentY += line.height;
@@ -865,6 +905,20 @@ export function resolveClickTarget(
     return 'body';
   }
   return 'body';
+}
+
+/** Height of what a page's body is painted in: the text area, and what hangs below it. */
+export function bodyHeight(page: LayoutPage, margins: PageMargins): number {
+  const textBottom = page.height - margins.bottom;
+  const bottom = page.lines.reduce(
+    (max, { hangs, y, line }) => (hangs ? Math.max(max, y + line.height) : max), textBottom);
+  return Math.min(bottom, page.height) - margins.top;
+}
+
+/** Whether an absolute y in a page's bottom margin is on what hangs there. */
+export function isOnHangingLine(paginatedLayout: PaginatedLayout, pageIndex: number, py: number): boolean {
+  const last = paginatedLayout.pages[pageIndex]?.lines.at(-1);
+  return !!last?.hangs && py < getPageYOffset(paginatedLayout, pageIndex) + last.y + last.line.height;
 }
 
 /**

@@ -22,6 +22,7 @@ export type HwpNoticeKind =
   | 'unsupportedImages'
   | 'imagesSkipped'
   | 'nestedTablesFlattened'
+  | 'cellCenterLinesDropped'
   | 'sectionsMerged'
   | 'multiColumnFlattened'
   | 'fieldsDropped'
@@ -44,6 +45,7 @@ export const NOTICE_KINDS: readonly HwpNoticeKind[] = [
   'unsupportedImages',
   'imagesSkipped',
   'nestedTablesFlattened',
+  'cellCenterLinesDropped',
   'sectionsMerged',
   'multiColumnFlattened',
   'fieldsDropped',
@@ -82,6 +84,8 @@ export class HwpImportReport {
   imagesSkipped = 0;
   /** Tables nested past the editor's depth cap, flattened to text. */
   nestedTablesFlattened = 0;
+  /** Table cells whose center line (중심선) was dropped; diagonals are kept. */
+  cellCenterLinesDropped = 0;
   /** Extra sections whose page setup was ignored (first section wins). */
   sectionsMerged = 0;
   /** Multi-column sections laid out as a single column. */

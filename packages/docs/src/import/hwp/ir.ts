@@ -115,6 +115,8 @@ export interface HwpParaShape {
   /** Index into `numberings` (headingType number/outline) or `bullets` (bullet). */
   headingRefId?: number;
   borderFillId?: number;
+  /** Lines may break between Hangul syllables (글자), not only words (어절). */
+  breakHangul?: boolean;
   keepWithNext?: boolean;
   pageBreakBefore?: boolean;
 }
@@ -177,6 +179,10 @@ export interface HwpBorderFill {
   right: HwpBorder;
   top: HwpBorder;
   bottom: HwpBorder;
+  /** Lines across the cell, `slash` being `/`; absent when none is drawn. */
+  diagonal?: { line: HwpBorder; slash: boolean; backSlash: boolean };
+  /** A line through the middle of the cell (중심선). */
+  centerLine?: boolean;
   /** Solid fill (face) color; undefined = no fill. */
   fillColor?: string;
 }
@@ -328,6 +334,10 @@ export interface HwpTable {
   cells: HwpTableCell[];
   borderFillId?: number;
   placement: HwpPlacement;
+  /** Placement of a floating table. */
+  position?: HwpObjectPosition;
+  /** Space kept clear left/right of the table (HWPUNIT). */
+  outerMargin?: [number, number];
   /**
    * "쪽 경계에서" — how the table may break at a page boundary (HWP5
    * `HWPTAG_TABLE` attribute bits 0–1, HWPX `hp:tbl/@pageBreak`):

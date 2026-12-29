@@ -513,7 +513,7 @@ whitespace and after a hyphen between letters. Whitespace at the end of a line
 hangs: it counts neither for wrapping nor for centre / right / justify
 alignment. Pieces of a word that stay on one line are rejoined into one run.
 Only slides (`LayoutOptions.breakCjkBySyllable`) and paragraphs with
-`BlockStyle.breakCjk` (imported from Word) break between CJK characters.
+`BlockStyle.breakCjk` (imported from Word or Hangul) break between CJK characters.
 
 `LayoutRun.text` is always the stored text. Where another text is drawn
 (`InlineStyle.caps`, upright glyphs in vertical slides text), measuring and

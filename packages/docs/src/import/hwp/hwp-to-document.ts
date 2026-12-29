@@ -54,6 +54,7 @@ import type {
   HwpParaShape,
   HwpSection,
   HwpShape,
+  HwpTable,
 } from './ir.js';
 import { defaultCharShape, defaultParaShape } from './ir.js';
 import type { HwpLimits } from './limits.js';
@@ -144,6 +145,8 @@ function mergeInlines(inlines: Inline[]): Inline[] {
 interface ParaContext {
   /** Tables already entered (0 = body / header / note). */
   tableDepth: number;
+  /** Width (px) of the text the paragraphs stand in. */
+  width: number;
   /** True for top-level body paragraphs (page breaks allowed). */
   body: boolean;
   /**
@@ -322,6 +325,9 @@ class HwpMapper {
   private masterPageUsed: HwpMasterPage | undefined;
   /** Page content width (px) images are clamped to. */
   contentWidth = DEFAULT_PAGE_SETUP.paperSize.width - 192;
+  /** Page margins (px) beside that content. */
+  private pageLeft = 96;
+  private pageRight = 96;
 
   constructor(
     private readonly ir: HwpDocument,
@@ -343,6 +349,8 @@ class HwpMapper {
       const resolved = resolvePageSetup(pageSetup);
       const w = resolved.orientation === 'landscape' ? resolved.paperSize.height : resolved.paperSize.width;
       this.contentWidth = Math.max(1, w - resolved.margins.left - resolved.margins.right);
+      this.pageLeft = resolved.margins.left;
+      this.pageRight = resolved.margins.right;
     }
 
     const blocks: Block[] = [];
@@ -352,7 +360,7 @@ class HwpMapper {
         if (!pageDefsEqual(section.pageDef, first?.pageDef)) this.report.sectionsMerged++;
       }
       if ((section.columnCount ?? 1) > 1) this.report.multiColumnFlattened++;
-      blocks.push(...this.mapParagraphs(section.paragraphs, { tableDepth: 0, body: true }));
+      blocks.push(...this.mapParagraphs(section.paragraphs, { tableDepth: 0, width: this.contentWidth, body: true }));
     });
 
     const doc: Document = { blocks };
@@ -398,7 +406,7 @@ class HwpMapper {
     let edge = pd
       ? round2(hwpUnitToPx(kind === 'header' ? pd.marginTop : pd.marginBottom))
       : DEFAULT_HEADER_MARGIN_FROM_EDGE;
-    const hfCtx: ParaContext = { tableDepth: 0, body: false, headerFooter: true };
+    const hfCtx: ParaContext = { tableDepth: 0, width: this.contentWidth, body: false, headerFooter: true };
 
     let blocks = chosen && hasContent(chosen.paragraphs) ? this.mapParagraphs(chosen.paragraphs, hfCtx) : [];
     const own = blocks.length > 0;
@@ -576,13 +584,15 @@ class HwpMapper {
     const kind = this.blockKind(p, ps);
     const listIndentPx =
       kind.type === 'list-item' ? LIST_INDENT_PX * ((kind.listLevel ?? 0) + 1) : undefined;
-    const blockStyle = mapParaShape(ps, this.paragraphFont(p), { listIndentPx });
+    const font = this.paragraphFont(p);
+    const blockStyle = mapParaShape(ps, font, { listIndentPx });
+    const hasText = p.inlines.some((i) => i.kind === 'text' && i.text.trim() !== '');
 
     const out: Block[] = [];
     if (ctx.body && (p.breakBefore === 'page' || ps.pageBreakBefore)) {
       out.push(ruleBlock('page-break'));
     }
-    /** Blocks placed after the paragraph (captions, text boxes). */
+    /** Blocks placed after the paragraph (captions, text boxes, hanging tables). */
     const after: Block[] = [];
     let current: Inline[] = [];
     let emittedText = false;
@@ -618,8 +628,11 @@ class HwpMapper {
       switch (control.kind) {
         case 'table': {
           if (control.placement === 'floating') this.report.floatingObjectsInlined++;
-          placeBlocks(this.mapTableOrFlatten(control, ctx));
-          if (control.caption) placeBlocks(this.mapParagraphs(control.caption, nested(ctx)));
+          const blocks = this.mapTableOrFlatten(control, ctx, (width) =>
+            this.tableLeft(control, width, ctx, blockStyle, ps, listIndentPx));
+          if (control.caption) blocks.push(...this.mapParagraphs(control.caption, nested(ctx)));
+          if (hasText && hangsBelowFirstLine(control, font)) after.push(...blocks);
+          else placeBlocks(blocks);
           break;
         }
         case 'picture': {
@@ -725,15 +738,49 @@ class HwpMapper {
     return out;
   }
 
-  private mapTableOrFlatten(table: Extract<HwpControl, { kind: 'table' }>, ctx: ParaContext): Block[] {
+  /** Where the left edge of a table `width` px wide goes in the text around it. */
+  private tableLeft(
+    table: HwpTable,
+    width: number,
+    ctx: ParaContext,
+    style: BlockStyle,
+    ps: HwpParaShape,
+    listIndent = 0,
+  ): number {
+    // Hangul places the table with its outer margins around it.
+    const [before, after] = (table.outerMargin ?? [0, 0]).map(hwpUnitToPx);
+    width += before + after;
+    const paraLeft = style.marginLeft + listIndent;
+    const paraRight = ctx.width - hwpUnitToPx(ps.marginRight);
+    const pos = table.placement === 'floating' ? table.position : undefined;
+    if (!pos) {
+      // One character on the paragraph's first line.
+      const left = paraLeft + style.textIndent + before;
+      const spare = paraRight + before - left - width;
+      return style.alignment === 'center' ? left + spare / 2 : style.alignment === 'right' ? left + spare : left;
+    }
+    let [left, right] = [0, ctx.width];
+    if (pos.horzRelTo === 'para') [left, right] = [paraLeft + Math.min(0, style.textIndent), paraRight];
+    else if (pos.horzRelTo === 'paper' && ctx.tableDepth === 0) [left, right] = [-this.pageLeft, ctx.width + this.pageRight];
+    left += before;
+    right += before;
+    const offset = hwpUnitToPx(pos.horzOffset);
+    if (pos.horzAlign === 'center') return (left + right - width) / 2 + offset;
+    return pos.horzAlign === 'right' || pos.horzAlign === 'outside' ? right - width - offset : left + offset;
+  }
+
+  private mapTableOrFlatten(table: HwpTable, ctx: ParaContext, placeTable: (width: number) => number): Block[] {
     if (ctx.tableDepth < MAX_TABLE_NESTING_DEPTH) {
       return [
         mapTable(
           table,
           {
             borderFills: this.ir.borderFills,
-            mapCellParagraphs: (paras, depth) =>
-              this.mapParagraphs(paras, { tableDepth: depth, body: false, headerFooter: ctx.headerFooter }),
+            report: this.report,
+            width: ctx.width,
+            placeTable,
+            mapCellParagraphs: (paras, depth, width) =>
+              this.mapParagraphs(paras, { tableDepth: depth, width, body: false, headerFooter: ctx.headerFooter }),
           },
           ctx.tableDepth,
         ),
@@ -748,7 +795,7 @@ class HwpMapper {
   }
 
   private appendNote(n: number, paragraphs: HwpParagraph[]): void {
-    const blocks = this.mapParagraphs(paragraphs, { tableDepth: 0, body: false });
+    const blocks = this.mapParagraphs(paragraphs, { tableDepth: 0, width: this.contentWidth, body: false });
     const firstText = blocks.find((b) => b.type !== 'table' && b.type !== 'page-break');
     const { image: _image, pageNumber: _pageNumber, ...base } = firstText?.inlines[0]?.style ?? {};
     const marker: Inline = { text: `${n} `, style: { ...base, superscript: true, subscript: undefined } };
@@ -879,7 +926,16 @@ function headerFooterText(hf: HwpHeaderFooter | undefined): string | undefined {
 }
 
 function nested(ctx: ParaContext): ParaContext {
-  return { tableDepth: ctx.tableDepth, body: false, headerFooter: ctx.headerFooter };
+  return { tableDepth: ctx.tableDepth, width: ctx.width, body: false, headerFooter: ctx.headerFooter };
+}
+
+/**
+ * Whether a floating table starts below its paragraph's first line. Text goes
+ * around it there; here it stands after the paragraph.
+ */
+function hangsBelowFirstLine(table: HwpTable, font: ParagraphFont): boolean {
+  const pos = table.placement === 'floating' ? table.position : undefined;
+  return pos?.vertRelTo === 'para' && pos.vertAlign === 'top' && pos.vertOffset >= font.sizePt * 100;
 }
 
 function clampHeading(level: number): HeadingLevel {

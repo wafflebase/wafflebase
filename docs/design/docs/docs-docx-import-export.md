@@ -625,7 +625,7 @@ not know, a picture or a table in the diagram leaves the paragraph as it was.
 | `<w:vMerge/>` (continue) | `colSpan: 0` (covered cell); the export writes one per row, as wide as the merged cell |
 | `<w:shd w:fill="E7E6E6"/>` | `style.backgroundColor: '#E7E6E6'` |
 | `<w:vAlign w:val="center"/>` | `style.verticalAlign: 'middle'`, both ways |
-| `<w:tcBorders>` | `style.borderTop/Right/Bottom/Left` |
+| `<w:tcBorders>` | `style.borderTop/Right/Bottom/Left`; `w:tl2br`/`w:tr2bl` → `borderDiagonalDown`/`Up`, both ways |
 | `<w:tcMar>`, `<w:tblCellMar>`, table style: left/right | `style.padding` (the larger; 108 twips when absent, as in Word) |
 | `<w:tblHeader/>` on the leading rows | `TableRow.repeatHeader` |
 | `<w:trHeight w:hRule="exact"/>` | `rowHeights` with `TableRow.exactHeight`; any other rule is a least height |

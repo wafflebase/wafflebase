@@ -404,7 +404,8 @@ export class SectionWriter {
       const share = data.columnWidths[i];
       return Number.isFinite(share) && share > 0 ? share : 1 / colCount;
     });
-    const scale = available / Math.max(1, shares.reduce((sum, share) => sum + share, 0));
+    // Shares are of the whole width, whatever the indent.
+    const scale = Math.min(pxToHwpUnit(at.width), available / shares.reduce((sum, share) => sum + share, 0));
     // From the running edge, so that rounding does not add up.
     const edges = [0];
     let running = 0;

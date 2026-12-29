@@ -83,6 +83,13 @@ describe('readHwpx header: inactive strikeout', () => {
 });
 
 describe('readHwpx header: para shapes', () => {
+  it('reads KEEP_WORD as breaking between syllables, as Hangul writes it', async () => {
+    const paraPrs = ['KEEP_WORD', 'BREAK_WORD'].map((unit, i) =>
+      `<hh:paraPr id="${i}"><hh:breakSetting breakLatinWord="KEEP_WORD" breakNonLatinWord="${unit}"/></hh:paraPr>`).join('');
+    const doc = await read({ header: { paraPrs } });
+    expect(doc.paraShapes.map((ps) => ps.breakHangul)).toEqual([true, undefined]);
+  });
+
   it('prefers the HwpUnitChar case (physical HWPUNIT) over default (2× scale)', async () => {
     const paraPrs = `${DEFAULT_PARA_PR}
       <hh:paraPr id="1">
@@ -215,6 +222,34 @@ describe('readHwpx header: border fills and styles', () => {
     // Omitted edges default to a thin black solid line; "none" fill → undefined.
     expect(doc.borderFills[1].left).toEqual({ type: 'solid', widthMm: 0.12, color: '#000000' });
     expect(doc.borderFills[1].fillColor).toBeUndefined();
+  });
+
+  it('reads diagonals only where both a shape and a line are given', async () => {
+    const fill = (id: number, slash: string, backSlash: string, line: string, attrs = '') => `
+      <hh:borderFill id="${id}" ${attrs}>
+        <hh:slash type="${slash}" Crooked="0" isCounter="0"/>
+        <hh:backSlash type="${backSlash}" Crooked="0" isCounter="0"/>
+        ${line}
+      </hh:borderFill>`;
+    const solid = '<hh:diagonal type="SOLID" width="0.3 mm" color="#B2B2B2"/>';
+    const { borderFills } = await read({ header: { borderFills: [
+      fill(1, 'CENTER', 'NONE', solid),
+      fill(2, 'NONE', 'CENTER_BELOW', solid),
+      fill(3, 'ALL', 'CENTER', solid),
+      fill(4, 'NONE', 'NONE', solid),
+      fill(5, 'CENTER', 'CENTER', ''),
+      fill(6, 'CENTER', 'NONE', '<hh:diagonal type="NONE" width="0.1 mm" color="#000000"/>'),
+      fill(7, 'NONE', 'NONE', solid, 'centerLine="VERTICAL"'),
+      fill(8, 'NONE', 'NONE', solid, 'centerLine="NONE"'),
+    ].join('') } });
+    const line = { type: 'solid', widthMm: 0.3, color: '#b2b2b2' };
+    expect(borderFills.map((bf) => bf.diagonal)).toEqual([
+      { line, slash: true, backSlash: false },
+      { line, slash: false, backSlash: true },
+      { line, slash: true, backSlash: true },
+      undefined, undefined, undefined, undefined, undefined,
+    ]);
+    expect(borderFills.map((bf) => bf.centerLine ?? false)).toEqual([false, false, false, false, false, false, true, false]);
   });
 
   it('reads styles with para/char refs and next style', async () => {

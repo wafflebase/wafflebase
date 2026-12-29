@@ -454,7 +454,12 @@ When `paginateLayout()` encounters a `page-break` block:
    page.
 
 The marker line never opens a page itself: on a full page it hangs into the
-bottom margin.
+bottom margin. So does the empty paragraph that ends a document after a table
+with `cellLayout: 'hwp'`, which only gives the caret a place; see
+[docs-hwp-import.md](docs-hwp-import.md). That line stays on the paper, and
+opens a page when the margin is lower than the line. Once it has text, it starts a page
+as any other line does. Its `PageLine` has `hangs`, which lets a single click
+in the bottom margin reach it; a double-click still opens the footer.
 
 If the page-break is at the very top of a page (nothing before it), it still
 occupies one line on that page and the next block goes to the following page.

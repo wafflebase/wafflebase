@@ -56,7 +56,7 @@ for record layouts alongside Hancom's published specifications.
   embedded in the file by design).
 - Equations as editable math (they import as linear Unicode text; see
   [Equations](#equations)).
-- Floating / anchored positioning, editable shapes and text-box frames.
+- Floating objects with text beside them, editable shapes and text-box frames.
   Simple drawing objects become inline pictures (see
   [Drawing objects](#drawing-objects)); text boxes are flattened to
   paragraphs; anything else is reported as dropped.
@@ -190,8 +190,11 @@ type HwpControl = HwpTable | HwpPicture | HwpEquation | HwpHeaderFooter | HwpUns
 | char ratio (장평) | `charScale` (1 = normal) |
 | align, left/right margin, indent, spacing before/after | `BlockStyle` (HWPUNIT → px: `v / 7200 * 96`) |
 | line spacing percent / fixed | `lineHeight` |
+| Hangul break unit (글자 / 어절) | `breakCjk` for 글자: HWP 5.0 `PARA_SHAPE` attribute 1 bit 7; HWPX `breakNonLatinWord="KEEP_WORD"` (Hangul uses the names the wrong way round, and the HWPX export follows it); HWP 3.x has no field, so justified paragraphs, as in Hangul's own conversion. The Latin unit (bits 5–6) is not kept |
 | Table, cellSpan, cellSz, borderFill | `TableData` (`colSpan`/`rowSpan`, covered cells `colSpan:0`, then `normalizeTableMerges`), `columnWidths`, `CellStyle` borders + background; line type → `dotted` (dot, circle), `dashed` (dash, long dash, dash-dot, dash-dot-dot), `double` (double and thin/thick stacks, width split in three), wave → `solid`; colour kept verbatim |
 | Table page-break policy / treat-as-char | `TableData.keepTogether` / `TableRow.cantSplit` (see [Table page breaks](#table-page-breaks)) |
+| Table width and place | shares of the text width (body or cell inside), so they add up to less than 1 for a narrow table; `marginLeft` from the paragraph's alignment (treat-as-char) or the object position (floating), with the outer margins. Clamped into the text. A floating table that starts below its paragraph's first line follows the paragraph |
+| Column grid | boundaries solved from cell widths left to right (`deriveColumnWidths`); where rows disagree most of them win |
 | Nested table | same depth cap as DOCX (`MAX_TABLE_NESTING_DEPTH`), deeper → flattened |
 | Inline picture | `'\uFFFC'` inline with `style.image`, size from object extent |
 | Line / rect / ellipse / arc / polygon / curve, or a group of only these | `'\uFFFC'` inline image rasterized from the shape (see [Drawing objects](#drawing-objects)) |
@@ -211,9 +214,9 @@ Checked by rendering samples side by side with rhwp's SVG export:
 - **Cell padding.** A cell uses its own margins only when "안 여백 지정"
   is on (HWP5 LIST_HEADER flag bit 0, HWPX `hasMargin="1"`); otherwise
   the table's default inner margin applies. The side margin becomes
-  `padding` and the vertical one `paddingY`, each the larger of its two
+  `padding` and the vertical one `paddingY`, each the mean of its two
   sides: HWP row heights are line height + top + bottom margin, so the
-  side margin must not reach them.
+  sum must be kept and the side margin must not reach them.
 - **Strikeout.** Hangul writes `<hh:strikeout shape="3D">` on charPrs
   whose strikeout is *off*; only the 13 real line shapes enable it.
   (HWPX `DOT` is the long dash and `DASH` the dotted line, as in rhwp.)
@@ -228,6 +231,10 @@ Checked by rendering samples side by side with rhwp's SVG export:
   run boundary on a line without spaces.
 - **Table cell text** now paints `letterSpacing` and super/subscript like
   body text; layout already measured them, so tight 자간 overlapped.
+- **Indents in narrow cells.** Forms set hanging indents wider than the cell.
+  In `cellLayout: 'hwp'` tables a line left without room for two characters
+  starts where the first one does, or as far right as leaves that room
+  (`fitIndents`); the stored indents stay as they are.
 - **Deflate tails.** Chrome's `DecompressionStream` drops everything a
   failing write had decoded when junk follows the final block (HWP 3.x
   bodies, AES-padded distribution streams). The decoder replays the
@@ -246,6 +253,13 @@ Checked by rendering samples side by side with rhwp's SVG export:
   sample this took the 12×9 table from 346 px to 226.6 px (Hangul 226.5)
   and the 1×1 title from 80.2 px to 70.4 px (Hangul 70.4), and the table
   is back on page 1.
+
+- **Trailing table.** In Hangul a table is a character of its host
+  paragraph, so nothing follows one that ends the document. The importer
+  still appends an empty default paragraph for the caret, and statutory
+  forms whose table fills the page got a blank last page from it.
+  Pagination now lets that paragraph hang into the bottom margin while it is
+  empty and last. The file's own empty last paragraph is treated the same.
 
 - **Header/footer replacement.** A later header/footer control of the
   same apply kind replaces the earlier one, even when it is empty (rhwp
@@ -306,6 +320,14 @@ Checked by rendering samples side by side with rhwp's SVG export:
   Hancom output; 0x9E → "·"). Hancom's own plane-15 symbols in that table
   (`U+F0854` 『, `U+F080F` ─ …) are decoded for every face. Codes not in a
   table are kept as stored, not guessed, and not reported.
+  U+F012B, the seal mark of forms ("인" in a circle), becomes ㊞.
+- **Cell diagonals.** A border fill keeps the *shape* of its diagonals (HWP5
+  attribute bits 2–4 for `/`, 5–7 for `\`; HWPX `hh:slash`/`hh:backSlash`
+  `type`) apart from their *line* (type, width, colour; `hh:diagonal`), and
+  both must be set: real forms keep the shape of a diagonal that was turned
+  off, with line type 0. HWP 3 has one byte (1 = `\`, 2 = `/`, 3 = both).
+  Bent diagonals and several lines from one corner become the plain one; a
+  center line (중심선, bit 13) is dropped and reported.
 - **Page-number decoration.** The 쪽 번호 매기기 control carries the number
   format and decoration characters: HWP5 `pgnp` (표 149: WCHAR user
   symbol, prefix, suffix, dash after the attribute word), HWPX

@@ -183,6 +183,18 @@ describe('HWPX package', () => {
     for (const numbering of all(header, 'hh:numbering')) expect(numbering.children).toHaveLength(10);
   });
 
+  it('keeps where Korean lines break', async () => {
+    const blocks = [para('가나다', {}, { breakCjk: true }), para('가나다')];
+    const { header, section } = await open(blocks);
+    const units = all(section, 'hp:p').map((p) => {
+      const shape = all(header, 'hh:paraPr').find((e) => e.getAttribute('id') === p.getAttribute('paraPrIDRef'))!;
+      return all(shape, 'hh:breakSetting')[0].getAttribute('breakNonLatinWord');
+    });
+    expect(units).toEqual(['KEEP_WORD', 'BREAK_WORD']);
+    const { document } = await reimport(blocks);
+    expect(document.blocks.map((b) => b.style.breakCjk)).toEqual([true, undefined]);
+  });
+
   it('shares equal shapes', async () => {
     const one = await open([para('a')]);
     const many = await open(Array.from({ length: 20 }, () => para('a')));
@@ -515,6 +527,24 @@ describe('HWPX tables', () => {
     expect(all(fillOf(0), 'hc:winBrush')[0].getAttribute('faceColor')).toBe('#FF0000');
   });
 
+  it('round-trips the diagonals of a cell', async () => {
+    const line = { width: 1.13, color: '#b2b2b2', style: 'solid' as const };
+    const source = table();
+    const [a, , b] = source.tableData!.rows[0].cells;
+    a.style.borderDiagonalUp = line;
+    b.style = { ...b.style, borderDiagonalUp: line, borderDiagonalDown: line };
+    source.tableData!.rows[1].cells[0].style.borderDiagonalDown = { ...line, style: 'none' };
+    const { document } = await reimport([source]);
+    const [first, second] = document.blocks.find((x) => x.type === 'table')!.tableData!.rows;
+    expect(first.cells[0].style.borderDiagonalUp).toEqual(line);
+    expect(first.cells[0].style).not.toHaveProperty('borderDiagonalDown');
+    expect(first.cells[2].style).toMatchObject({ borderDiagonalUp: line, borderDiagonalDown: line });
+    for (const c of second.cells.slice(0, 2)) {
+      expect(c.style).not.toHaveProperty('borderDiagonalUp');
+      expect(c.style).not.toHaveProperty('borderDiagonalDown');
+    }
+  });
+
   it('round-trips merges, widths, heights, fills and nesting without extra paragraphs', async () => {
     const nested = table();
     nested.tableData!.rows[1].cells[1].blocks = [table(), para('tail')];
@@ -529,6 +559,21 @@ describe('HWPX tables', () => {
     expect(data.rows[0].cells[0].style.verticalAlign).toBe('middle');
     expect(data.rows[1].cells[0].style.borderTop).toMatchObject({ style: 'dashed' });
     expect(data.rows[1].cells[1].blocks.map((b) => b.type)).toEqual(['table', 'paragraph']);
+  });
+
+  it('keeps the width and place of a narrow table in a cell', async () => {
+    for (const keepTogether of [true, undefined]) {
+      const narrow = table({ columnWidths: [0.05, 0.05, 0.1], keepTogether });
+      narrow.style.marginLeft = 200;
+      const outer = table({ columnWidths: [1], rowHeights: undefined, rows: [{ cells: [cell('', { blocks: [narrow, para('')], style: { padding: 12 } })] }] });
+      const { section } = await open([outer]);
+      // A fifth of the 600 px inside the cell.
+      expect(num(all(all(section, 'hp:tbl')[1], 'hp:sz')[0], 'width')).toBe(120 * 75);
+      const { document } = await reimport([outer]);
+      const again = document.blocks[0].tableData!.rows[0].cells[0].blocks[0];
+      again.tableData!.columnWidths.forEach((w, i) => expect(w).toBeCloseTo([0.05, 0.05, 0.1][i], 3));
+      expect(again.style.marginLeft).toBeCloseTo(200, 0);
+    }
   });
 
   it('indents a table in the line by its paragraph', async () => {

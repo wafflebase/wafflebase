@@ -691,6 +691,16 @@ describe('docs-tree', () => {
                         style: 'double',
                         color: '#000000',
                       },
+                      borderDiagonalDown: {
+                        width: 1.13,
+                        style: 'solid',
+                        color: '#b2b2b2',
+                      },
+                      borderDiagonalUp: {
+                        width: 1,
+                        style: 'dashed',
+                        color: 'rgb(1, 2, 3)',
+                      },
                     },
                     colSpan: 2,
                   },

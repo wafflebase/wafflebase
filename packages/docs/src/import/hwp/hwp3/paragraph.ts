@@ -533,6 +533,9 @@ function buildTable(
       top: cellBorder(rec[22]),
       bottom: cellBorder(rec[23]),
     };
+    // 1 = `\`, 2 = `/`, 3 = both.
+    const diagonal = rec[25] & 3;
+    if (diagonal) fill.diagonal = { line: cellBorder(1), slash: (diagonal & 2) !== 0, backSlash: (diagonal & 1) !== 0 };
     if (shade > 0 && shade <= 100) fill.fillColor = cellShade(u16At(rec, 2), shade);
     const valign = rec[19];
     cells.push({

@@ -126,14 +126,24 @@ function parseBorder(r: ByteReader): HwpBorder {
 
 export function parseBorderFill(data: Uint8Array): HwpBorderFill {
   const r = new ByteReader(data);
-  r.u16(); // attr (3D, shadow, diagonals)
+  // Bits 0–1 3D and shadow, 2–4 the shape of `/`, 5–7 of `\`, 8–12 bent and
+  // turned ones, 13 center line. In a shape bit 1 is the corner-to-corner
+  // line; the others add lines Hangul itself does not draw (rhwp).
+  const attr = r.u16();
   // Real files interleave (type, width, color) per side: left, right, top, bottom.
   const left = parseBorder(r);
   const right = parseBorder(r);
   const top = parseBorder(r);
   const bottom = parseBorder(r);
-  r.skip(6); // diagonal type, width, color
+  const line = parseBorder(r);
   const bf: HwpBorderFill = { left, right, top, bottom };
+  const slash = ((attr >>> 2) & 0b010) !== 0;
+  const backSlash = ((attr >>> 5) & 0b010) !== 0;
+  // Files keep the shape of a diagonal that was turned off: its type is none.
+  if (line.type !== 'none') {
+    if (slash || backSlash) bf.diagonal = { line, slash, backSlash };
+    if (attr & (1 << 13)) bf.centerLine = true;
+  }
   const fillType = r.u32();
   if (fillType & 0x01) {
     bf.fillColor = hwpColor(r.u32()); // face (background) color
@@ -253,6 +263,7 @@ export function parseParaShape(data: Uint8Array): HwpParaShape {
   if (ref !== undefined && headingType !== 'none') ps.headingRefId = ref;
   const bf = oneBased(borderFillId);
   if (bf !== undefined) ps.borderFillId = bf;
+  if (attr1 & (1 << 7)) ps.breakHangul = true;
   if (attr1 & (1 << 17)) ps.keepWithNext = true;
   if (attr1 & (1 << 19)) ps.pageBreakBefore = true;
   return ps;

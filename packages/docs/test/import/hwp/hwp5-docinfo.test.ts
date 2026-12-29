@@ -81,6 +81,30 @@ describe('HWP5 DocInfo decoding', () => {
     expect(parseBorderFill(none).fillColor).toBeUndefined();
   });
 
+  it('reads cell diagonals from the shape bits and the diagonal line', () => {
+    const fill = (attr: number, type: number) =>
+      parseBorderFill(payload().u16(attr).bytes(new Uint8Array(24)).u8(type).u8(5).u32(0x00b2b2b2).u32(0).build());
+    const line = { type: 'solid', widthMm: 0.3, color: '#b2b2b2' };
+    expect(fill(0b010 << 2, 1).diagonal).toEqual({ line, slash: true, backSlash: false });
+    expect(fill(0b010 << 5, 1).diagonal).toEqual({ line, slash: false, backSlash: true });
+    expect(fill((0b010 << 2) | (0b010 << 5), 1).diagonal).toEqual({ line, slash: true, backSlash: true });
+    // Several lines from one corner, or a bent one: the plain diagonal.
+    for (const shape of [0b011, 0b110, 0b111]) expect(fill(shape << 2, 1).diagonal?.slash).toBe(true);
+    expect(fill((0b010 << 5) | (1 << 10), 1).diagonal?.backSlash).toBe(true);
+  });
+
+  it('reads no diagonal when its line is none or its shape bits are 0', () => {
+    const fill = (attr: number, type: number) =>
+      parseBorderFill(payload().u16(attr).bytes(new Uint8Array(24)).u8(type).u8(5).u32(0).u32(0).build());
+    expect(fill((0b010 << 2) | (0b010 << 5), 0)).not.toHaveProperty('diagonal');
+    expect(fill(0, 1)).not.toHaveProperty('diagonal');
+    // 3D and shadow, the bits below.
+    expect(fill(0b11, 1)).not.toHaveProperty('diagonal');
+    expect(fill(1 << 13, 1)).toMatchObject({ centerLine: true });
+    expect(fill(1 << 13, 1)).not.toHaveProperty('diagonal');
+    expect(fill(1 << 13, 0)).not.toHaveProperty('centerLine');
+  });
+
   it('decodes char shapes including attribute bits and colors', () => {
     const attr =
       0x01 | // italic
@@ -149,6 +173,10 @@ describe('HWP5 DocInfo decoding', () => {
       keepWithNext: true,
       pageBreakBefore: true,
     });
+
+    // Bit 7 is the Hangul break unit; bits 5-6 beside it are the Latin one.
+    expect(parseParaShape(paraShapePayload({ attr1: 1 << 7 })).breakHangul).toBe(true);
+    expect(parseParaShape(paraShapePayload({ attr1: 0b11 << 5 })).breakHangul).toBeUndefined();
 
     // 5.0.2.5+ line spacing field wins; tail outline level beyond attr1's 3 bits.
     const newer = parseParaShape(paraShapePayload({ attr1: (1 << 23) | (6 << 25), lineSpacing: 100, v2: [3, 2000], tail: 8 }));

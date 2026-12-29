@@ -2,6 +2,10 @@ import { describe, it, expect, vi } from 'vitest';
 import type { HwpMasterPage, HwpPageDef, HwpShape } from '../../../src/import/hwp/ir.js';
 import { mapPageSetup } from '../../../src/import/hwp/hwp-to-document.js';
 import { docsFirstBaseline } from '../../../src/import/hwp/master-page.js';
+import { resolvePageSetup } from '../../../src/model/types.js';
+import { computeLayout } from '../../../src/view/layout.js';
+import { paginateLayout } from '../../../src/view/pagination.js';
+import { stubMeasurer } from '../../view/_stub-measurer.js';
 import {
   makeDoc,
   section,
@@ -66,6 +70,38 @@ describe('block kinds', () => {
     });
     const { doc } = await run(ir);
     expect(doc.blocks.map((b) => b.type)).toEqual(['paragraph', 'page-break', 'paragraph']);
+  });
+});
+
+describe('a document that ends in a table', () => {
+  /** Pages of one table `short` px lower than the text area of the page. */
+  async function pagesOf(short: number, then: string[] = []) {
+    const pageDef = { ...A4, marginBottom: 5668 };
+    const area = A4.height - pageDef.marginTop - pageDef.marginHeader - pageDef.marginBottom - pageDef.marginFooter;
+    const table = control({
+      kind: 'table', rowCount: 1, colCount: 1, placement: 'inline',
+      cells: [cell(0, 0, 'a', { height: area - short * 75 })],
+    });
+    const { doc } = await run(makeDoc({
+      sections: [section([para([table]), ...then.map((t) => para([text(t)]))], { pageDef })],
+    }));
+    const setup = resolvePageSetup(doc.pageSetup);
+    const width = setup.paperSize.width - setup.margins.left - setup.margins.right;
+    const { layout } = computeLayout(doc.blocks, stubMeasurer(), width);
+    return { doc, pages: paginateLayout(layout, setup).pages };
+  }
+
+  it('keeps a caret paragraph after it without a blank page', async () => {
+    const { doc, pages } = await pagesOf(5);
+    expect(doc.blocks.map((b) => b.type)).toEqual(['table', 'paragraph']);
+    expect(pages.map((p) => p.lines.map((l) => l.blockIndex))).toEqual([[0, 1]]);
+    // Typing there is normal-sized text.
+    expect(doc.blocks[1].inlines).toEqual([{ text: '', style: {} }]);
+  });
+
+  it('still moves text that follows it to the next page', async () => {
+    const { pages } = await pagesOf(5, ['b']);
+    expect(pages.map((p) => p.lines.map((l) => l.blockIndex))).toEqual([[0], [1]]);
   });
 });
 
@@ -377,9 +413,9 @@ describe('sections and page setup', () => {
 
 describe('symbol characters', () => {
   it('decodes Wingdings private-use characters under a Korean face', async () => {
-    const ir = makeDoc({ sections: [section([para([text('신고\uf09e신청서 \uf0a7 \uf081 \u{f0854}책\u{f0855}')])])] });
+    const ir = makeDoc({ sections: [section([para([text('신고\uf09e신청서 \uf0a7 \uf081 \u{f0854}책\u{f0855} \u{f012b}')])])] });
     const { doc } = await run(ir);
-    expect(blockText(doc.blocks[0])).toBe('신고·신청서 ▪ ① 『책』');
+    expect(blockText(doc.blocks[0])).toBe('신고·신청서 ▪ ① 『책』 ㊞');
   });
 
   it('decodes with the Symbol table when the run names the Symbol face', async () => {

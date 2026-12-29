@@ -125,6 +125,49 @@ describe('paragraph spacing in table cells', () => {
   });
 });
 
+describe('indents wider than a Hangul cell', () => {
+  const lines = (style: Partial<Block['style']>, cellLayout?: 'hwp') => {
+    const block = para('가나다라마바사아자차', 0, 0);
+    Object.assign(block.style, style);
+    const data = table([block]);
+    data.cellLayout = cellLayout;
+    // 60 px of text room; the stub makes every character 7 px.
+    const layout = computeTableLayout(
+      data, 't', stubMeasurer(7), 60 + 2 * data.rows[0].cells[0].style.padding!,
+      undefined, undefined, undefined, DOCS_LAYOUT_OPTIONS,
+    );
+    return layout.cells[0][0].lines.flatMap((l) => l.runs.map((r) => [r.x, r.x + r.width]));
+  };
+
+  it('keeps wrapped lines inside the cell', () => {
+    for (const breakCjk of [true, undefined]) {
+      for (const alignment of ['left', 'center', 'right', 'justify'] as const) {
+        for (const textIndent of [-84, 0, 84]) {
+          const runs = lines({ marginLeft: 84, textIndent, alignment, breakCjk }, 'hwp');
+          expect(runs.length).toBeGreaterThan(1);
+          for (const [left, right] of runs) {
+            expect(left).toBeGreaterThanOrEqual(0);
+            expect(right).toBeLessThanOrEqual(60);
+          }
+        }
+      }
+    }
+  });
+
+  it('takes a paragraph of any number of runs', () => {
+    const block = para('', 0, 0);
+    block.inlines = Array.from({ length: 200_000 }, () => ({ text: '', style: {} }));
+    const data = table([block]);
+    data.cellLayout = 'hwp';
+    expect(() => computeTableLayout(data, 't', stubMeasurer(7), 200)).not.toThrow();
+  });
+
+  it('leaves indents that fit, and other tables, alone', () => {
+    expect(lines({ marginLeft: 20, textIndent: -20, breakCjk: true }, 'hwp')[1][0]).toBe(20);
+    expect(lines({ marginLeft: 84, textIndent: -84 })[1][0]).toBe(84);
+  });
+});
+
 describe('vertical cell padding', () => {
   it('replaces the padding above and below, not beside, the text', () => {
     const data = table([para('a', 0, 0)]);

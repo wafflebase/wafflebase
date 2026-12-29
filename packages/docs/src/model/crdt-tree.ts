@@ -178,6 +178,10 @@ function parseCellStyle(attrs: Record<string, string>): TableCell['style'] {
   if (attrs.borderLeft) style.borderLeft = parseBorderStyle(attrs.borderLeft);
   if (attrs.borderRight)
     style.borderRight = parseBorderStyle(attrs.borderRight);
+  if (attrs.borderDiagonalDown)
+    style.borderDiagonalDown = parseBorderStyle(attrs.borderDiagonalDown);
+  if (attrs.borderDiagonalUp)
+    style.borderDiagonalUp = parseBorderStyle(attrs.borderDiagonalUp);
   return style;
 }
 

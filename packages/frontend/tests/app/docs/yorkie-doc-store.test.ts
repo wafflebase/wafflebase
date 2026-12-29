@@ -2,7 +2,7 @@
 import { describe, it, beforeEach, afterEach, expect, vi } from 'vitest';
 import yorkie from '@yorkie-js/sdk';
 import { YorkieDocStore } from '../../../src/app/docs/yorkie-doc-store.ts';
-import { generateBlockId, DEFAULT_BLOCK_STYLE, DEFAULT_HEADER_MARGIN_FROM_EDGE, createTableBlock, createTableCell, MAX_CELL_PADDING, MAX_FONT_SIZE, MAX_IMAGE_SIZE, MAX_LIST_LEVEL, MAX_ROW_HEIGHT, MAX_TABLE_NESTING_DEPTH } from '@wafflebase/docs';
+import { Doc, generateBlockId, DEFAULT_BLOCK_STYLE, DEFAULT_HEADER_MARGIN_FROM_EDGE, createTableBlock, createTableCell, MAX_CELL_PADDING, MAX_FONT_SIZE, MAX_IMAGE_SIZE, MAX_LIST_LEVEL, MAX_ROW_HEIGHT, MAX_TABLE_NESTING_DEPTH } from '@wafflebase/docs';
 import type { Block, HeaderFooter, Inline, TableRow, TableCell as TCell } from '@wafflebase/docs';
 
 function makeBlock(text: string, style?: Partial<Block['style']>): Block {
@@ -2887,6 +2887,23 @@ describe('YorkieDocStore', () => {
       const cell = doc.blocks[0].tableData!.rows[0].cells[0];
       expect(cell.style.backgroundColor).toBe('#ff0000');
       expect(cell.style.verticalAlign).toBe('middle');
+    });
+
+    it('should store, clear and keep the diagonals of a cell across a merge and a split', () => {
+      const line = { width: 1.13, color: 'rgb(1, 2, 3)', style: 'solid' as const };
+      const tableBlock = createTableBlock(1, 2);
+      const [first] = tableBlock.tableData!.rows[0].cells;
+      first.style = { padding: 4, borderDiagonalDown: line, borderDiagonalUp: line };
+      store.setDocument({ blocks: [tableBlock] });
+      const style = () => new YorkieDocStore(doc).getDocument().blocks[0].tableData!.rows[0].cells[0].style;
+      expect(style()).toEqual(first.style);
+      const document = new Doc(store);
+      document.mergeCells(tableBlock.id, { start: { rowIndex: 0, colIndex: 0 }, end: { rowIndex: 0, colIndex: 1 } });
+      expect(style()).toEqual(first.style);
+      document.splitCell(tableBlock.id, { rowIndex: 0, colIndex: 0 });
+      expect(style()).toEqual(first.style);
+      store.applyCellStyle(tableBlock.id, 0, 0, { borderDiagonalUp: undefined });
+      expect(style()).toEqual({ padding: 4, borderDiagonalDown: line });
     });
 
     it('should store a vertical padding of its own, zero included', () => {

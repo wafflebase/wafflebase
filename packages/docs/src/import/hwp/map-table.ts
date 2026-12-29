@@ -17,7 +17,8 @@ import {
 import { MAX_TABLE_COLUMNS, normalizeCellPadding } from '../../model/numeric-attrs.js';
 import { normalizeRowHeight } from '../../model/row-height.js';
 import { hwpUnitToPx } from '../units.js';
-import type { HwpBorder, HwpBorderFill, HwpLineType, HwpParagraph, HwpTable } from './ir.js';
+import type { HwpImportReport } from './report.js';
+import type { HwpBorder, HwpBorderFill, HwpLineType, HwpParagraph, HwpTable, HwpTableCell } from './ir.js';
 
 /** Largest row count materialized for one table (columns use MAX_TABLE_COLUMNS). */
 const MAX_TABLE_ROWS = 10_000;
@@ -92,50 +93,89 @@ export function mapBorderFill(bf: HwpBorderFill | undefined): Partial<CellStyle>
     borderLeft: mapBorder(bf.left),
     borderRight: mapBorder(bf.right),
   };
+  if (bf.diagonal?.slash) out.borderDiagonalUp = mapBorder(bf.diagonal.line);
+  if (bf.diagonal?.backSlash) out.borderDiagonalDown = mapBorder(bf.diagonal.line);
   if (bf.fillColor) out.backgroundColor = bf.fillColor;
   return out;
 }
 
 export interface TableMapContext {
   borderFills: HwpBorderFill[];
-  /** Map a cell's paragraphs at the given table depth (never empty). */
-  mapCellParagraphs: (paragraphs: HwpParagraph[], depth: number) => Block[];
+  report: Pick<HwpImportReport, 'cellCenterLinesDropped'>;
+  /** Width (px) of the text the table stands in. */
+  width: number;
+  /** Left edge (px) in that text of a table `tableWidth` px wide. */
+  placeTable: (tableWidth: number) => number;
+  /** Map a cell's paragraphs at the given table depth, in text `width` px wide (never empty). */
+  mapCellParagraphs: (paragraphs: HwpParagraph[], depth: number, width: number) => Block[];
+}
+
+/** The most common of `values`, the largest of equals. */
+function mostCommon(values: number[]): number {
+  const counts = new Map<number, number>();
+  for (const v of values) counts.set(v, (counts.get(v) ?? 0) + 1);
+  let best = values[0];
+  for (const [v, n] of counts) {
+    const most = counts.get(best)!;
+    if (n > most || (n === most && v > best)) best = v;
+  }
+  return best;
 }
 
 /**
- * Per-column widths (HWPUNIT) from cell widths: single-span cells fix their
- * column; multi-span cells share what is left of their width across the
- * columns still unknown. Anything unresolved takes the mean known width.
+ * Per-column widths (HWPUNIT) from cell widths. A cell says how far apart the
+ * two column boundaries at its sides are, so boundaries are solved, not
+ * columns: a column that is never a cell of its own still has both. They go
+ * left to right, as Hangul adds up a row; where rows disagree most of them
+ * win. A boundary no cell reaches splits its surroundings evenly, and one past
+ * the last known takes the mean known width.
  */
 export function deriveColumnWidths(table: HwpTable, colCount: number): number[] {
-  const widths: (number | undefined)[] = new Array(colCount).fill(undefined);
+  const endingAt: HwpTableCell[][] = Array.from({ length: colCount + 1 }, () => []);
+  const startingAt: HwpTableCell[][] = Array.from({ length: colCount + 1 }, () => []);
+  const endOf = (cell: HwpTableCell) => cell.col + Math.max(1, cell.colSpan);
   for (const cell of table.cells) {
-    if (cell.colSpan === 1 && cell.col < colCount && cell.width > 0 && widths[cell.col] === undefined) {
-      widths[cell.col] = cell.width;
-    }
+    if (!(cell.width > 0) || cell.col < 0 || endOf(cell) > colCount) continue;
+    endingAt[endOf(cell)].push(cell);
+    startingAt[cell.col].push(cell);
   }
-  const spanned = table.cells
-    .filter((c) => c.colSpan > 1 && c.width > 0 && c.col < colCount)
-    .sort((a, b) => a.colSpan - b.colSpan);
-  for (let pass = 0; pass < 2; pass++) {
-    for (const cell of spanned) {
-      const end = Math.min(colCount, cell.col + cell.colSpan);
-      let known = 0;
-      const unknown: number[] = [];
-      for (let c = cell.col; c < end; c++) {
-        if (widths[c] === undefined) unknown.push(c);
-        else known += widths[c]!;
+
+  const edges: (number | undefined)[] = new Array(colCount + 1).fill(undefined);
+  edges[0] = 0;
+  // One pass solves a whole grid; more are for one with cells missing.
+  for (let solved = true; solved; ) {
+    solved = false;
+    for (let e = 1; e <= colCount; e++) {
+      if (edges[e] !== undefined) continue;
+      const places: number[] = [];
+      for (const cell of endingAt[e]) {
+        const start = edges[cell.col];
+        if (start !== undefined) places.push(start + cell.width);
       }
-      if (unknown.length === 0) continue;
-      const share = (cell.width - known) / unknown.length;
-      if (share > 0) for (const c of unknown) widths[c] = share;
+      for (const cell of startingAt[e]) {
+        const end = edges[endOf(cell)];
+        if (end !== undefined) places.push(end - cell.width);
+      }
+      if (places.length === 0) continue;
+      edges[e] = mostCommon(places);
+      solved = true;
     }
   }
-  const knownWidths = widths.filter((w): w is number => w !== undefined && w > 0);
-  const fallback = knownWidths.length
-    ? knownWidths.reduce((a, b) => a + b, 0) / knownWidths.length
-    : 1;
-  return widths.map((w) => (w !== undefined && w > 0 ? w : fallback));
+
+  let last = 0;
+  for (let e = 1; e <= colCount; e++) {
+    const x = edges[e];
+    if (x === undefined) continue;
+    // A malformed file can put a boundary left of the one before it.
+    const right = Math.max(x, edges[last]! + (e - last));
+    const step = (right - edges[last]!) / (e - last);
+    for (let i = last + 1; i < e; i++) edges[i] = edges[last]! + step * (i - last);
+    edges[e] = right;
+    last = e;
+  }
+  const mean = last > 0 ? edges[last]! / last : 1;
+  for (let e = last + 1; e <= colCount; e++) edges[e] = edges[e - 1]! + mean;
+  return Array.from({ length: colCount }, (_, c) => edges[c + 1]! - edges[c]!);
 }
 
 /** Map an HWP table at nesting `depth` (0 = not inside another table). */
@@ -149,6 +189,13 @@ export function mapTable(table: HwpTable, ctx: TableMapContext, depth: number): 
   }
   rowCount = Math.min(Math.max(1, rowCount), MAX_TABLE_ROWS);
   colCount = Math.min(Math.max(1, colCount), MAX_TABLE_COLUMNS);
+
+  const rawWidths = deriveColumnWidths(table, colCount);
+  const total = rawWidths.reduce((a, b) => a + b, 0) || 1;
+  // Hangul's own width, unless it does not fit or no column has one: each is
+  // then 1 wide.
+  const tableWidth = total > colCount ? Math.min(ctx.width, hwpUnitToPx(total)) : ctx.width;
+  const columnWidths = rawWidths.map((w) => (w / total) * (tableWidth / ctx.width));
 
   const grid: (TableCell | undefined)[][] = Array.from({ length: rowCount }, () =>
     new Array<TableCell | undefined>(colCount).fill(undefined),
@@ -165,18 +212,20 @@ export function mapTable(table: HwpTable, ctx: TableMapContext, depth: number): 
     const rowSpan = Math.max(1, Math.min(cell.rowSpan || 1, rowCount - r));
     const fill =
       (cell.borderFillId !== undefined ? ctx.borderFills[cell.borderFillId] : undefined) ?? tableFill;
-    // Per axis the larger of the two sides. HWP's defaults are 1.8 mm beside
-    // the text but 0.5 mm above and below, and its row heights are exactly
-    // line height + top + bottom margin.
+    if (fill?.centerLine) ctx.report.cellCenterLinesDropped++;
+    // Per axis the mean of the two sides, which keeps their sum: HWP's row
+    // heights are exactly line height + top + bottom margin.
     const px = (a: number, b: number) =>
-      normalizeCellPadding(round2(hwpUnitToPx(Math.max(a, b)))) ?? DEFAULT_CELL_STYLE.padding;
+      normalizeCellPadding(round2(hwpUnitToPx((a + b) / 2))) ?? DEFAULT_CELL_STYLE.padding;
     const style: CellStyle = {
       ...DEFAULT_CELL_STYLE,
       ...mapBorderFill(fill),
       verticalAlign: cell.verticalAlign,
       ...(cell.padding && { padding: px(cell.padding[0], cell.padding[1]), paddingY: px(cell.padding[2], cell.padding[3]) }),
     };
-    const blocks = ctx.mapCellParagraphs(cell.paragraphs, depth + 1);
+    const cellWidth = columnWidths.slice(c, c + colSpan).reduce((a, b) => a + b, 0) * ctx.width;
+    const innerWidth = Math.max(1, cellWidth - (style.padding ?? 0) * 2);
+    const blocks = ctx.mapCellParagraphs(cell.paragraphs, depth + 1, innerWidth);
     grid[r][c] = {
       blocks: blocks.length ? blocks : [emptyParagraph()],
       style,
@@ -209,14 +258,12 @@ export function mapTable(table: HwpTable, ctx: TableMapContext, depth: number): 
     ...(rowsCantSplit ? { cantSplit: true } : {}),
   }));
 
-  const rawWidths = deriveColumnWidths(table, colCount);
-  const total = rawWidths.reduce((a, b) => a + b, 0) || 1;
   // Hangul's cell metrics: its stored row heights are exact results, not
   // the editor's 20 px-floored minimums, and a cell ends at its last
   // line's text (see TableData.cellLayout).
   const tableData: TableData = {
     rows,
-    columnWidths: rawWidths.map((w) => w / total),
+    columnWidths,
     cellLayout: 'hwp',
   };
   if (hasRowHeight) tableData.rowHeights = rowHeights;
@@ -233,7 +280,10 @@ export function mapTable(table: HwpTable, ctx: TableMapContext, depth: number): 
     id: generateBlockId(),
     type: 'table',
     inlines: [],
-    style: { ...DEFAULT_BLOCK_STYLE },
+    style: {
+      ...DEFAULT_BLOCK_STYLE,
+      marginLeft: round2(Math.min(ctx.width - tableWidth, Math.max(0, ctx.placeTable(tableWidth)))),
+    },
     tableData,
   };
 }

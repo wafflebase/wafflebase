@@ -81,12 +81,14 @@ function borderEdgeXml(tag: string, border: BorderStyle): string {
  * cell sets none (Word then falls back to the table's borders).
  */
 export function buildCellBordersXml(style: CellStyle): string {
-  // CT_TcBorders order: top, left (start), bottom, right (end).
+  // CT_TcBorders order: top, left (start), bottom, right (end), diagonals.
   const edges: [string, BorderStyle | undefined][] = [
     ['top', style.borderTop],
     ['left', style.borderLeft],
     ['bottom', style.borderBottom],
     ['right', style.borderRight],
+    ['tl2br', style.borderDiagonalDown],
+    ['tr2bl', style.borderDiagonalUp],
   ];
   const parts = edges
     .filter((e): e is [string, BorderStyle] => e[1] !== undefined)

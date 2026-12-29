@@ -61,6 +61,8 @@ export interface CommonObjAttr {
   width: number;
   height: number;
   description: string;
+  /** Outer margins left/right. */
+  outerMargin: [number, number];
   /** Placement of a floating object (undefined when inline). */
   position?: HwpObjectPosition;
 }
@@ -83,13 +85,14 @@ export function readCommonObjAttr(r: ByteReader): CommonObjAttr {
   const width = r.u32();
   const height = r.u32();
   r.i32(); // z-order
-  r.skip(8); // outer margins
+  const outerMargin: [number, number] = [r.i16(), r.i16()];
+  r.skip(4); // outer margins above and below
   r.u32(); // instance id
   let description = '';
   if (r.remaining >= 4) r.i32(); // prevent page break
   if (r.remaining >= 2) description = r.hwpString();
   const inline = (attr & 1) !== 0;
-  const common: CommonObjAttr = { placement: inline ? 'inline' : 'floating', width, height, description };
+  const common: CommonObjAttr = { placement: inline ? 'inline' : 'floating', width, height, description, outerMargin };
   if (!inline) {
     common.position = {
       horzRelTo: HORZ_REL[(attr >>> 8) & 0x03],

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import type { HwpControl, HwpTable, HwpParagraph } from '../../../src/import/hwp/ir.js';
+import type { HwpControl, HwpObjectPosition, HwpTable, HwpParagraph } from '../../../src/import/hwp/ir.js';
 import { deriveColumnWidths, mapBorder, mapBorderKind } from '../../../src/import/hwp/map-table.js';
 import { MAX_TABLE_NESTING_DEPTH } from '../../../src/model/table-nesting.js';
 import type { Block } from '../../../src/model/types.js';
@@ -64,6 +64,45 @@ describe('table grid', () => {
     expect(deriveColumnWidths(t, 3)).toEqual([10000, 15000, 5000]);
   });
 
+  it('solves boundaries that only spanning cells reach', () => {
+    // Row 0 breaks at 3000 and 9000, row 1 at 5000: the two middle columns
+    // are never a cell of their own.
+    const t = table([
+      cell(0, 0, 'a', { width: 3000 }),
+      cell(0, 1, 'b', { colSpan: 2, width: 6000 }),
+      cell(0, 3, 'c', { width: 1000 }),
+      cell(1, 0, 'd', { colSpan: 2, width: 5000 }),
+      cell(1, 2, 'e', { colSpan: 2, width: 5000 }),
+    ]);
+    expect(deriveColumnWidths(t, 4)).toEqual([3000, 2000, 4000, 1000]);
+  });
+
+  it('follows most rows where the widths disagree', () => {
+    const t = table([
+      cell(0, 0, 'a', { width: 3000 }),
+      cell(0, 1, 'b', { width: 4000 }),
+      cell(1, 0, 'c', { width: 3000 }),
+      cell(1, 1, 'd', { width: 7000 }),
+      cell(2, 0, 'e', { colSpan: 2, width: 10000 }),
+    ]);
+    expect(deriveColumnWidths(t, 2)).toEqual([3000, 7000]);
+  });
+
+  it('splits a boundary no cell reaches evenly', () => {
+    const t = table([cell(0, 0, 'a', { colSpan: 2, width: 6000 }), cell(0, 2, 'b', { width: 1000 })]);
+    expect(deriveColumnWidths(t, 3)).toEqual([3000, 3000, 1000]);
+  });
+
+  it('keeps every column wider than nothing', () => {
+    const t = table([
+      cell(0, 0, 'a', { width: 5000 }),
+      cell(0, 1, 'b', { colSpan: 2, width: 5000 }),
+      cell(1, 0, 'c', { colSpan: 2, width: 4000 }),
+      cell(1, 2, 'd', { width: 6000 }),
+    ]);
+    for (const w of deriveColumnWidths(t, 3)) expect(w).toBeGreaterThan(0);
+  });
+
   it('normalizes column widths to fractions and keeps row heights', async () => {
     const { block } = await mapOne(
       table([cell(0, 0, 'a', { width: 7200, height: 3600 }), cell(0, 1, 'b', { width: 21600, height: 1800 })], {
@@ -71,8 +110,24 @@ describe('table grid', () => {
         colCount: 2,
       }),
     );
-    expect(block.tableData!.columnWidths).toEqual([0.25, 0.75]);
+    // 96 px and 288 px of the default 624 px text width.
+    expect(block.tableData!.columnWidths.map((w) => Math.round(w * 624))).toEqual([96, 288]);
     expect(block.tableData!.rowHeights).toEqual([48]);
+  });
+
+  it('fills the text when no width can be made out', async () => {
+    // The first column has no width, so nothing says where the second starts.
+    const { block } = await mapOne(table([cell(0, 0, 'a', { width: 0 }), cell(0, 1, 'b', { colSpan: 1, width: 0 }),
+      cell(1, 0, 'c', { width: 0 }), cell(1, 1, 'd', { colSpan: 1, width: 7200 }), cell(0, 2, 'e', { width: 0 })]));
+    const { columnWidths } = block.tableData!;
+    expect(columnWidths.reduce((a, b) => a + b, 0)).toBeCloseTo(1);
+  });
+
+  it('keeps the sum of unequal cell margins', async () => {
+    const { block } = await mapOne(table([cell(0, 0, 'x', { padding: [510, 142, 283, 141] })]));
+    const { style } = block.tableData!.rows[0].cells[0];
+    expect(style.padding! * 2).toBeCloseTo((510 + 142) / 75, 1);
+    expect(style.paddingY! * 2).toBeCloseTo((283 + 141) / 75, 1);
   });
 
   it('maps border fills, vertical align and padding', async () => {
@@ -104,6 +159,32 @@ describe('table grid', () => {
     // Hangul's height.
     expect(style.padding).toBe(6.8);
     expect(style.paddingY).toBe(1.88);
+  });
+
+  it('maps diagonals to the cell style and counts center lines', async () => {
+    const none = { type: 'none', widthMm: 0.1 } as const;
+    const sides = { left: none, right: none, top: none, bottom: none };
+    const line = { type: 'solid', widthMm: 0.3, color: '#b2b2b2' } as const;
+    const { block, report } = await mapOne(
+      table([
+        { ...cell(0, 0, 'a'), borderFillId: 0 },
+        { ...cell(0, 1, 'b'), borderFillId: 1 },
+        { ...cell(0, 2, 'c'), borderFillId: 2 },
+      ]),
+      { borderFills: [
+        { ...sides, diagonal: { line, slash: true, backSlash: false } },
+        { ...sides, diagonal: { line, slash: true, backSlash: true } },
+        { ...sides, centerLine: true },
+      ] },
+    );
+    const [a, b, c] = block.tableData!.rows[0].cells.map(({ style }) => style);
+    const drawn = { width: 1.13, color: '#b2b2b2', style: 'solid' };
+    expect(a.borderDiagonalUp).toEqual(drawn);
+    expect(a).not.toHaveProperty('borderDiagonalDown');
+    expect(b).toMatchObject({ borderDiagonalUp: drawn, borderDiagonalDown: drawn });
+    expect(c).not.toHaveProperty('borderDiagonalUp');
+    expect(c).not.toHaveProperty('borderDiagonalDown');
+    expect(report.cellCenterLinesDropped).toBe(1);
   });
 
   it('fills holes left by a malformed file with plain cells', async () => {
@@ -182,6 +263,87 @@ describe('nested tables', () => {
     let b: Block = doc.blocks[0];
     while (b.type === 'table') b = b.tableData!.rows[0].cells[0].blocks[0];
     expect(blockText(b)).toBe('deep');
+  });
+});
+
+describe('table width and place', () => {
+  // Fixtures have no page definition: the text is 624 px (46800 HU) wide.
+  const TEXT = 46800;
+  const at = (over: Partial<HwpObjectPosition>): HwpObjectPosition => ({
+    horzRelTo: 'column', horzAlign: 'left', horzOffset: 0, vertRelTo: 'para', vertAlign: 'top', vertOffset: 0, ...over,
+  });
+  const sum = (block: Block) => block.tableData!.columnWidths.reduce((a, b) => a + b, 0);
+  const small = (extra: Partial<HwpTable> = {}) => table([cell(0, 0, 'x', { width: 7500 })], extra);
+  async function place(t: HwpTable, shape: Parameters<typeof paraShape>[0] = {}) {
+    const { block } = await mapOne(t, { paraShapes: [paraShape(shape)] });
+    return { width: Math.round(sum(block) * 624), left: Math.round(block.style.marginLeft) };
+  }
+
+  it('places a treat-as-char table by its paragraph', async () => {
+    expect(await place(small())).toEqual({ width: 100, left: 0 });
+    expect(await place(small(), { align: 'center' })).toEqual({ width: 100, left: 262 });
+    expect(await place(small(), { align: 'right', marginRight: 1500 })).toEqual({ width: 100, left: 504 });
+    expect(await place(small(), { marginLeft: 1500, indent: -750 })).toEqual({ width: 100, left: 20 });
+  });
+
+  it('keeps the outer margins clear', async () => {
+    const outerMargin: [number, number] = [300, 150];
+    expect(await place(small({ outerMargin }))).toEqual({ width: 100, left: 4 });
+    expect(await place(small({ outerMargin }), { align: 'center' })).toEqual({ width: 100, left: 263 });
+    expect(await place(small({ outerMargin }), { align: 'right' })).toEqual({ width: 100, left: 522 });
+    const floating = small({ outerMargin, placement: 'floating', position: at({ horzOffset: 750 }) });
+    expect(await place(floating)).toEqual({ width: 100, left: 14 });
+  });
+
+  it('places a floating table by its own position', async () => {
+    const floating = (over: Partial<HwpObjectPosition>) => small({ placement: 'floating', position: at(over) });
+    expect(await place(floating({ horzOffset: 15000 }), { align: 'right' })).toEqual({ width: 100, left: 200 });
+    expect(await place(floating({ horzAlign: 'right', horzOffset: 750 }))).toEqual({ width: 100, left: 514 });
+    expect(await place(floating({ horzAlign: 'center' }))).toEqual({ width: 100, left: 262 });
+    expect(await place(floating({ horzRelTo: 'para' }), { marginLeft: 1500 })).toEqual({ width: 100, left: 20 });
+    // The default left page margin is 96 px.
+    expect(await place(floating({ horzRelTo: 'paper', horzOffset: 9000 }))).toEqual({ width: 100, left: 24 });
+    expect(await place(floating({ horzOffset: 90000 }))).toEqual({ width: 100, left: 524 });
+  });
+
+  it('fits a table wider than the text into it', async () => {
+    const wide = table([cell(0, 0, 'a', { width: TEXT }), cell(0, 1, 'b', { width: TEXT })]);
+    expect(await place(wide, { align: 'center' })).toEqual({ width: 624, left: 0 });
+  });
+
+  it('fills the text with a table that records no widths', async () => {
+    expect(await place(table([cell(0, 0, 'a', { width: 0 }), cell(0, 1, 'b', { width: 0 })]))).toEqual({ width: 624, left: 0 });
+  });
+
+  it('measures a nested table against the inside of its cell', async () => {
+    const inner = para([control(small({ placement: 'floating', position: at({ horzOffset: 15000 }) }))]);
+    const outer = table([
+      cell(0, 0, '', { width: TEXT / 2, padding: [750, 750, 0, 0], paragraphs: [inner] }),
+      cell(0, 1, 'b', { width: TEXT / 2 }),
+    ]);
+    const { block } = await mapOne(outer);
+    const nested = block.tableData!.rows[0].cells[0].blocks[0];
+    // 312 px cell less 10 px on each side.
+    expect(sum(nested) * 292).toBeCloseTo(100, 1);
+    // The offset leaves 92 px: the table moves in to stay in the cell.
+    expect(nested.style.marginLeft).toBeCloseTo(192, 1);
+  });
+
+  it('puts a floating table that hangs below the first line after the text', async () => {
+    const order = async (vertOffset: number) => {
+      const t = small({ placement: 'floating', position: at({ vertOffset }) });
+      const ir = makeDoc({ sections: [section([para([control(t), text('clause')]), para([text('next')])])] });
+      const { doc } = await run(ir);
+      return doc.blocks.map((b) => (b.type === 'table' ? 'T' : blockText(b)));
+    };
+    expect(await order(2055)).toEqual(['clause', 'T', 'next']);
+    expect(await order(300)).toEqual(['T', 'clause', 'next']);
+  });
+
+  it('adds no empty paragraph for a hanging table that stands alone', async () => {
+    const t = small({ placement: 'floating', position: at({ vertOffset: 5000 }) });
+    const { doc } = await run(makeDoc({ sections: [section([para([control(t)])])] }));
+    expect(doc.blocks[0].type).toBe('table');
   });
 });
 

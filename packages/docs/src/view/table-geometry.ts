@@ -8,13 +8,31 @@
 import type { LayoutTable, LayoutTableCell } from './table-layout.js';
 import type { LayoutBlock, LayoutLine } from './layout.js';
 import type { LayoutPage, PageLine } from './pagination.js';
-import type { TableCell, TableData } from '../model/types.js';
+import type { BorderStyle, CellStyle, TableCell, TableData } from '../model/types.js';
 import { normalizeCellPadding } from '../model/numeric-attrs.js';
 
 /** The space above and below a cell's content, in px. */
 export function cellPaddingY(cell: Pick<TableCell, 'style'> | undefined): number {
   return normalizeCellPadding(cell?.style?.paddingY)
     ?? normalizeCellPadding(cell?.style?.padding) ?? 4;
+}
+
+export interface CellDiagonal {
+  border: BorderStyle;
+  from: [number, number];
+  to: [number, number];
+}
+
+/** The diagonals to draw in a cell's box, corner to corner. */
+export function cellDiagonals(
+  style: CellStyle | undefined, x: number, y: number, w: number, h: number,
+): CellDiagonal[] {
+  const out: CellDiagonal[] = [];
+  const { borderDiagonalDown: down, borderDiagonalUp: up } = style ?? {};
+  if (!(h > 0)) return out;
+  if (down && down.style !== 'none') out.push({ border: down, from: [x, y], to: [x + w, y + h] });
+  if (up && up.style !== 'none') out.push({ border: up, from: [x, y + h], to: [x + w, y] });
+  return out;
 }
 
 /** The height of a cell's lines with the paragraph spacing around them. */
