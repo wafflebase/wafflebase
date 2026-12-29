@@ -389,7 +389,7 @@ describe('HWPX text', () => {
       const shape = await shapeOf({ fontFamily: '맑은 고딕', fontSize: 10, letterSpacing, wordSpacing });
       return num(shape, 'useFontSpace');
     };
-    for (const percent of [-40, -10, 0, 10, 40]) {
+    for (const percent of [-50, -40, -10, 0, 10, 40]) {
       expect(await fontSpaces(0.5, percent), `half em at ${percent} %`).toBe(0);
       expect(await fontSpaces(0.25, percent), `own space at ${percent} %`).toBe(1);
     }

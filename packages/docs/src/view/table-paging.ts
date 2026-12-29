@@ -43,8 +43,8 @@ export function rowStartHeight({ block, layoutTable }: LayoutBlock, row: number)
   const height = layoutTable?.rowHeights[row] ?? 0;
   if (!layoutTable) return 0;
   const cells = layoutTable.cells[row] ?? [];
-  // A Word row is not split below its last line.
-  const oneLine = block.tableData?.cellLayout === 'word' && cells.every((cell) => cell.lines.length <= 1);
+  // A Word or Hangul row is not split below its last line.
+  const oneLine = block.tableData?.cellLayout !== undefined && cells.every((cell) => cell.lines.length <= 1);
   if (oneLine || staysWhole(block.tableData, row)) return height;
   return firstRowFragment(layoutTable, row, block.tableData);
 }

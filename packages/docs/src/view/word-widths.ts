@@ -72,17 +72,27 @@ const FACE_SPACE_EM = new Map<string, readonly [number, number]>([
   ['Nanum Myeongjo', [0.273, 0.273]],
   ['Gowun Dodum', [0.31, 0.31]],
   ['Gowun Batang', [0.31, 0.31]],
-  // Kept by name: both the faces themselves and those that stand in for them.
-  ...['돋움체', 'DotumChe', '굴림체', 'GulimChe'].map((face) => [face, [0.5, 0.5]] as const),
-  ...['맑은 고딕', 'Malgun Gothic'].map((face) => [face, [0.352, 0.352]] as const),
 ]);
+
+/** The same of faces kept by name: they themselves and those that stand in for them. */
+const NAMED_SPACE_EM = new Map<string, number>([
+  ...['돋움체', 'DotumChe', '굴림체', 'GulimChe'].map((face) => [face, 0.5] as const),
+  ...['맑은 고딕', 'Malgun Gothic'].map((face) => [face, 0.352] as const),
+]);
+
+const knowsSpace = (family = '') => FACE_SPACE_EM.has(family) || NAMED_SPACE_EM.has(family);
 
 /** Space advance assumed for a face outside the table (web faces: 0.22–0.31). */
 const DEFAULT_SPACE_EM = 0.25;
 
-/** Space advance in em that `wordSpacing` was solved against for `family`. */
-export function webSpaceEm(family: string | undefined, bold: boolean): number {
-  return FACE_SPACE_EM.get(family ?? '')?.[bold ? 1 : 0] ?? DEFAULT_SPACE_EM;
+/**
+ * Space advance in em that `wordSpacing` was solved against for `family`.
+ * `named` is false for a paragraph without `BlockStyle.hangulWidths`: it was
+ * imported before the faces kept by name were known.
+ */
+export function webSpaceEm(family: string | undefined, bold: boolean, named = true): number {
+  const own = named ? NAMED_SPACE_EM.get(family ?? '') : undefined;
+  return own ?? FACE_SPACE_EM.get(family ?? '')?.[bold ? 1 : 0] ?? DEFAULT_SPACE_EM;
 }
 
 /**
@@ -129,7 +139,7 @@ export function withHangulWidth(
   // Spaces alone have no characters to spread it over.
   const letter = syllables > 0 && Math.abs(lack) < MAX_LACK ? (lack * syllables * em) / text.trim().length : 0;
   // An unknown face keeps its own space unless the import gave it another.
-  const solved = !!style.wordSpacing || FACE_SPACE_EM.has(style.fontFamily ?? '');
+  const solved = !!style.wordSpacing || knowsSpace(style.fontFamily);
   const space = solved && count(text, SPACE) > 0
     ? (webSpaceEm(style.fontFamily, style.bold === true) - advance(' ', style)) * em
     : 0;

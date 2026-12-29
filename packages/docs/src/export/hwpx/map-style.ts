@@ -68,16 +68,23 @@ export function fontSizeOf(style: InlineStyle): number {
  * also sets `wordSpacing` to undo letter spacing on a font's own space, so its
  * presence alone says nothing.
  */
-function hasHalfEmSpaces(style: InlineStyle, size: number, ratio: number, spacing: number): boolean {
+function hasHalfEmSpaces(
+  style: InlineStyle, size: number, ratio: number, spacing: number, hangulWidths: boolean,
+): boolean {
   if (!style.wordSpacing) return false;
-  const own = webSpaceEm(faceOf(style), style.bold === true);
+  const own = webSpaceEm(faceOf(style), style.bold === true, hangulWidths);
   const added = (style.wordSpacing + (style.letterSpacing || 0)) / (size * ratio);
   const space = (own + added) / (1 + spacing);
   return Math.abs(space - HALF_EM_SPACE) < Math.abs(space - own);
 }
 
-/** `style` with its named style's defaults under it, over `fills` (nearest first). */
-export function charShape(style: InlineStyle, fills: readonly (StoredColor | undefined)[]): CharShape {
+/**
+ * `style` with its named style's defaults under it, over `fills` (nearest
+ * first), in a paragraph with or without `hangulWidths`.
+ */
+export function charShape(
+  style: InlineStyle, fills: readonly (StoredColor | undefined)[], hangulWidths = false,
+): CharShape {
   const size = fontSizeOf(style);
   const ratio = clamp(Math.round((normalizeCharScale(style.charScale) ?? 1) * 100), 50, 200);
   const spacing = Number.isFinite(style.letterSpacing)
@@ -93,7 +100,7 @@ export function charShape(style: InlineStyle, fills: readonly (StoredColor | und
     shade: hex(style.backgroundColor) ?? 'none',
     ratio,
     spacing,
-    fontSpaces: !hasHalfEmSpaces(style, size, ratio / 100, spacing / 100),
+    fontSpaces: !hasHalfEmSpaces(style, size, ratio / 100, spacing / 100, hangulWidths),
     bold: style.bold === true,
     italic: style.italic === true,
   };

@@ -18,7 +18,6 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 | Task | Todo | Lessons |
 |---|---|---|
-| hwp form fidelity 2 (2026-12-30) | [20261230-hwp-form-fidelity-2-todo.md](./active/20261230-hwp-form-fidelity-2-todo.md) | [20261230-hwp-form-fidelity-2-lessons.md](./active/20261230-hwp-form-fidelity-2-lessons.md) |
 | gh pages single commit (2026-12-25) | [20261225-gh-pages-single-commit-todo.md](./active/20261225-gh-pages-single-commit-todo.md) | [20261225-gh-pages-single-commit-lessons.md](./active/20261225-gh-pages-single-commit-lessons.md) |
 | release v0.7.3 (2026-12-25) | [20261225-release-v0.7.3-todo.md](./active/20261225-release-v0.7.3-todo.md) | [20261225-release-v0.7.3-lessons.md](./active/20261225-release-v0.7.3-lessons.md) |
 | pptx powerpoint parity (2026-12-24) | [20261224-pptx-powerpoint-parity-todo.md](./active/20261224-pptx-powerpoint-parity-todo.md) | [20261224-pptx-powerpoint-parity-lessons.md](./active/20261224-pptx-powerpoint-parity-lessons.md) |
@@ -49,7 +48,7 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 ## Archive
 
-- Archived task count: 830
+- Archived task count: 831
 - Archive index: [archive/README.md](./archive/README.md)
 
-Latest active task: hwp form fidelity 2 (2026-12-30)
+Latest active task: gh pages single commit (2026-12-25)

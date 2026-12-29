@@ -6,12 +6,13 @@ Completed task records, grouped by year/month.
 - Move completed tasks from root/active into archive: `pnpm tasks:archive`
 - Back to tasks index: [../README.md](../README.md)
 
-Total archived tasks: 830
+Total archived tasks: 831
 
-## 2026/12 (119 tasks)
+## 2026/12 (120 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
+| hwp form fidelity 2 (2026-12-30) | [20261230-hwp-form-fidelity-2-todo.md](./2026/12/20261230-hwp-form-fidelity-2-todo.md) | [20261230-hwp-form-fidelity-2-lessons.md](./2026/12/20261230-hwp-form-fidelity-2-lessons.md) |
 | hwp form fidelity (2026-12-29) | [20261229-hwp-form-fidelity-todo.md](./2026/12/20261229-hwp-form-fidelity-todo.md) | [20261229-hwp-form-fidelity-lessons.md](./2026/12/20261229-hwp-form-fidelity-lessons.md) |
 | adoption gaps (2026-12-28) | [20261228-adoption-gaps-todo.md](./2026/12/20261228-adoption-gaps-todo.md) | [20261228-adoption-gaps-lessons.md](./2026/12/20261228-adoption-gaps-lessons.md) |
 | docx export fidelity (2026-12-28) | [20261228-docx-export-fidelity-todo.md](./2026/12/20261228-docx-export-fidelity-todo.md) | [20261228-docx-export-fidelity-lessons.md](./2026/12/20261228-docx-export-fidelity-lessons.md) |

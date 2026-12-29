@@ -29,7 +29,7 @@ Pages equal the official PDF in 8 of 10; form 14 has 4 instead of 3, form 15 has
 - [x] B. Narrow cells, justification, spacing in cells
 - [x] C. Borders, row flow, cell zones
 - [x] D. Integrate and measure forms 1-20 again
-- [ ] E. Self-review, PR
+- [x] E. Self-review, PR
 
 ## Review
 
