@@ -56,7 +56,7 @@ for record layouts alongside Hancom's published specifications.
   embedded in the file by design).
 - Equations as editable math (they import as linear Unicode text; see
   [Equations](#equations)).
-- Floating / anchored positioning, editable shapes and text-box frames.
+- Floating objects with text beside them, editable shapes and text-box frames.
   Simple drawing objects become inline pictures (see
   [Drawing objects](#drawing-objects)); text boxes are flattened to
   paragraphs; anything else is reported as dropped.
@@ -231,6 +231,10 @@ Checked by rendering samples side by side with rhwp's SVG export:
   run boundary on a line without spaces.
 - **Table cell text** now paints `letterSpacing` and super/subscript like
   body text; layout already measured them, so tight 자간 overlapped.
+- **Indents in narrow cells.** Forms set hanging indents wider than the cell.
+  In `cellLayout: 'hwp'` tables a line left without room for two characters
+  starts where the first one does, or as far right as leaves that room
+  (`fitIndents`); the stored indents stay as they are.
 - **Deflate tails.** Chrome's `DecompressionStream` drops everything a
   failing write had decoded when junk follows the final block (HWP 3.x
   bodies, AES-padded distribution streams). The decoder replays the

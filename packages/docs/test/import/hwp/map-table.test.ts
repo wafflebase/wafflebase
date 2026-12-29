@@ -115,6 +115,14 @@ describe('table grid', () => {
     expect(block.tableData!.rowHeights).toEqual([48]);
   });
 
+  it('fills the text when no width can be made out', async () => {
+    // The first column has no width, so nothing says where the second starts.
+    const { block } = await mapOne(table([cell(0, 0, 'a', { width: 0 }), cell(0, 1, 'b', { colSpan: 1, width: 0 }),
+      cell(1, 0, 'c', { width: 0 }), cell(1, 1, 'd', { colSpan: 1, width: 7200 }), cell(0, 2, 'e', { width: 0 })]));
+    const { columnWidths } = block.tableData!;
+    expect(columnWidths.reduce((a, b) => a + b, 0)).toBeCloseTo(1);
+  });
+
   it('keeps the sum of unequal cell margins', async () => {
     const { block } = await mapOne(table([cell(0, 0, 'x', { padding: [510, 142, 283, 141] })]));
     const { style } = block.tableData!.rows[0].cells[0];

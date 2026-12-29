@@ -192,8 +192,9 @@ export function mapTable(table: HwpTable, ctx: TableMapContext, depth: number): 
 
   const rawWidths = deriveColumnWidths(table, colCount);
   const total = rawWidths.reduce((a, b) => a + b, 0) || 1;
-  // Hangul's own width, unless it is unknown or does not fit.
-  const tableWidth = table.cells.some((c) => c.width > 0) ? Math.min(ctx.width, hwpUnitToPx(total)) : ctx.width;
+  // Hangul's own width, unless it does not fit or no column has one: each is
+  // then 1 wide.
+  const tableWidth = total > colCount ? Math.min(ctx.width, hwpUnitToPx(total)) : ctx.width;
   const columnWidths = rawWidths.map((w) => (w / total) * (tableWidth / ctx.width));
 
   const grid: (TableCell | undefined)[][] = Array.from({ length: rowCount }, () =>

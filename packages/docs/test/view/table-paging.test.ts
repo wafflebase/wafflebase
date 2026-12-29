@@ -270,6 +270,14 @@ describe('the caret line after a Hangul table', () => {
     expect(line.y).toBeLessThan(page.height);
   });
 
+  it('hangs whatever it is kept with', () => {
+    for (const keep of [{ keepLines: true }, { keepNext: true }, { widowControl: true }]) {
+      const line = after();
+      Object.assign(line.style, keep);
+      expect(pagesOf(hangul(ROOM), line)).toEqual([[0, 1]]);
+    }
+  });
+
   it('is where a click below the table lands', () => {
     const blocks = [hangul(ROOM), after()];
     const { layout } = computeLayout(blocks, stubMeasurer(7), page.width - margins.left - margins.right);
@@ -316,6 +324,15 @@ describe('a Hangul table a little taller than the page', () => {
     expect(first.lines.map((line) => line.hangs)).toEqual([undefined, true]);
     expect(bodyHeight(first, margins)).toBeCloseTo(ROOM + slack);
     expect(bodyHeight(paginate(hangul([ROOM])).pages[0], margins)).toBe(ROOM);
+  });
+
+  it('does not run into a footer', () => {
+    const { layout } = computeLayout(
+      [hangul([ROOM - 40, 45])], stubMeasurer(7), page.width - margins.left - margins.right);
+    const pages = (footer: number) =>
+      paginateLayout(layout, { ...DEFAULT_PAGE_SETUP, footerAt: () => footer }).pages.length;
+    expect(pages(margins.bottom - 5)).toBe(1);
+    expect(pages(margins.bottom - 4)).toBe(2);
   });
 
   it('is split when it would run further, or may be', () => {

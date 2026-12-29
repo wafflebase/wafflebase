@@ -154,6 +154,14 @@ describe('indents wider than a Hangul cell', () => {
     }
   });
 
+  it('takes a paragraph of any number of runs', () => {
+    const block = para('', 0, 0);
+    block.inlines = Array.from({ length: 200_000 }, () => ({ text: '', style: {} }));
+    const data = table([block]);
+    data.cellLayout = 'hwp';
+    expect(() => computeTableLayout(data, 't', stubMeasurer(7), 200)).not.toThrow();
+  });
+
   it('leaves indents that fit, and other tables, alone', () => {
     expect(lines({ marginLeft: 20, textIndent: -20, breakCjk: true }, 'hwp')[1][0]).toBe(20);
     expect(lines({ marginLeft: 84, textIndent: -84 })[1][0]).toBe(84);

@@ -434,7 +434,7 @@ the editor today:
   not at the top of a page, does not fit in what is left of it, but is no
   taller than an empty page, pagination starts a new page so the whole
   table lands there. A `cellLayout: 'hwp'` table that is taller than a page
-  by at most half the bottom margin is not split either: Hangul never splits
+  by at most half the bottom margin, and clear of the footer, is not split either: Hangul never splits
   it, and our fonts make its rows a few px off. HWP treat-as-char ("글자처럼 취급") and "나누지 않음"
   tables set it. Word has no table-level flag; it keeps a table on one
   page when every row is `w:cantSplit` and every paragraph of every row

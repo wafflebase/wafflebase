@@ -8,3 +8,14 @@
   nothing; "every row is 1.9 px too tall" named the cell margins.
 - Fixing one defect moved others (true column widths added wraps), so agents'
   own before/after numbers did not add up. Measure after integration.
+
+## Self-review
+
+- Round 1 (`805431bd7`): six lenses, nothing blocking, so the loop ended.
+  Fixed from the minor findings: a table with no solvable column collapsed to
+  1 px cells; the caret line opened a page when it had keep or widow rules;
+  `fitIndents` spread every inline into one call; three design-doc gaps. Also
+  fixed, from a remark in a summary: a table could run into the footer.
+- Not changed: centred tables with unequal outer margins (Hangul centres the
+  table with its margins; not checked against a file), a diagonal is drawn per
+  page part of a split cell, diagonals of DOCX table styles are not read.

@@ -62,6 +62,8 @@ export function ownMargins({ style: { pageTop: top, pageBottom: bottom } }: Bloc
 export interface BodyPageSetup extends PageSetup {
   /** `own` are the margins the blocks on the page ask for (`BlockStyle.pageTop`). */
   marginsAt?: (pageIndex: number, own?: OwnMargins) => PageMargins;
+  /** How far up from the bottom edge of a page its footer reaches; absent without footers. */
+  footerAt?: (pageIndex: number) => number;
 }
 
 type Regions = Pick<Document, RegionKey>;
@@ -101,7 +103,12 @@ export function pushPageMargins(doc: Regions & Partial<Pick<Document, 'blocks'>>
     const page = own ? { ...setup, margins: { ...setup.margins, ...own } } : setup;
     return pushBodyMargins(page, header, header?.layout, footer, footer?.layout);
   };
-  const odd = at(2);
+  const footerAt = (pageIndex: number) => {
+    const footer = regionOnPage(doc, layouts, 'footer', pageIndex);
+    return footer ? footer.marginFromEdge + footer.layout.totalHeight : 0;
+  };
+  const hasFooter = layouts.footer || layouts.firstFooter || layouts.evenFooter;
+  const odd: BodyPageSetup = hasFooter ? { ...at(2), footerAt } : at(2);
   const varied = doc.blocks?.some(({ style }) => style.pageTop !== undefined || style.pageBottom !== undefined);
   if (!varied && !doc.firstHeader && !doc.firstFooter && !doc.evenHeader && !doc.evenFooter) return odd;
   const [first, even] = [at(0).margins, at(1).margins];

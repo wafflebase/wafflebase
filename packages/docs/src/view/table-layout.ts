@@ -273,7 +273,8 @@ function layoutCellBlocks(
  */
 function fitIndents(block: Block, width: number): Block {
   const { marginLeft = 0, textIndent = 0, marginRight = 0 } = block.style;
-  const fontSize = Math.max(...block.inlines.map(({ style }) => style.fontSize ?? Theme.defaultFontSize));
+  // Not a spread: a file may hold more inlines than a call takes arguments.
+  const fontSize = block.inlines.reduce((max, { style }) => Math.max(max, style.fontSize ?? Theme.defaultFontSize), 0);
   const limit = Math.max(0, width - marginRight - 2 * ptToPx(fontSize));
   const first = Math.min(marginLeft + textIndent, limit);
   const rest = marginLeft > limit ? Math.max(0, first) : marginLeft;

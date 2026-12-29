@@ -70,6 +70,9 @@ The section is written first, because writing it fills the header's tables.
   of the paragraph.
 - **Broken lines.** `DASH` draws dots and `DOT` draws dashes, so the names are
   swapped, as in the importer.
+- **Break rule.** `breakNonLatinWord` is named the wrong way round too:
+  `KEEP_WORD` breaks between syllables.
+- **Cell diagonals.** `/` and `\` share one line in Hangul.
 - **Headings.** Hangul numbers its outline. The section's outline numbering has
   no text, so that headings stay unnumbered.
 - **Lists.** Hangul counts on for as long as the numbering stays the same. A
@@ -89,7 +92,8 @@ first-page headers with content, page margins that change in mid-document,
 other links, capitals and text effects, list markers Hangul lacks, exact row
 heights and rows that differ in splitting.
 
-Not reported, because the result looks the same or nearly so: borders snap to
+Not reported, because the result looks the same or nearly so: two diagonals of
+a cell that differ both get the falling one's line, borders snap to
 Hangul's widths, letter spacing to whole percents within ±50, and headings lose
 no text but take Hangul's style names. On the way back through our importer a
 title or subtitle

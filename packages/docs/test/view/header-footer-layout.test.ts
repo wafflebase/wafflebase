@@ -31,7 +31,17 @@ describe('pushBodyMargins', () => {
     expect(fits).toBe(DEFAULT_PAGE_SETUP);
     expect(pushBodyMargins(DEFAULT_PAGE_SETUP, undefined, null, undefined, null)).toBe(DEFAULT_PAGE_SETUP);
     const doc = { header: { ...at, blocks: paras('h', 1) }, footer: { ...at, blocks: [numbered()] } };
-    expect(bodyPageSetup(doc, DEFAULT_PAGE_SETUP, measurer, DOCS_LAYOUT_OPTIONS)).toBe(DEFAULT_PAGE_SETUP);
+    expect(bodyPageSetup(doc, DEFAULT_PAGE_SETUP, measurer, DOCS_LAYOUT_OPTIONS)).toMatchObject(DEFAULT_PAGE_SETUP);
+    const { footer: _, ...headerOnly } = doc;
+    expect(bodyPageSetup(headerOnly, DEFAULT_PAGE_SETUP, measurer, DOCS_LAYOUT_OPTIONS)).toBe(DEFAULT_PAGE_SETUP);
+  });
+
+  it('says how far up each page its footer reaches', () => {
+    const footer = { ...at, blocks: paras('f', 2) };
+    const setup = bodyPageSetup(
+      { footer, firstFooter: { ...at, blocks: [] } }, DEFAULT_PAGE_SETUP, measurer, DOCS_LAYOUT_OPTIONS);
+    expect(setup.footerAt!(0)).toBe(0);
+    expect(setup.footerAt!(1)).toBeCloseTo(48 + lay(footer.blocks).totalHeight);
   });
 
   it('starts the body where the header ends, and ends it where the footer starts', () => {
