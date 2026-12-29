@@ -71,9 +71,9 @@ export function fontSizeOf(style: InlineStyle): number {
 function hasHalfEmSpaces(
   style: InlineStyle, size: number, ratio: number, spacing: number, hangulWidths: boolean,
 ): boolean {
-  if (!style.wordSpacing) return false;
+  if (!style.wordSpacing && !hangulWidths) return false;
   const own = webSpaceEm(faceOf(style), style.bold === true, hangulWidths);
-  const added = (style.wordSpacing + (style.letterSpacing || 0)) / size;
+  const added = ((style.wordSpacing || 0) + (style.letterSpacing || 0)) / size;
   const space = (own * ratio + added) / (ratio + spacing);
   return Math.abs(space - HALF_EM_SPACE) < Math.abs(space - own);
 }

@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { buildParagraphPropertiesXml } from '../../src/export/docx-style-map.js';
+import { DEFAULT_BLOCK_STYLE } from '../../src/model/types.js';
 import { describe, it, expect } from 'vitest';
 import { mapRunProperties, mapParagraphProperties, mapTableCellProperties, cellMargins, mapHighlightColor } from '../../src/import/docx-style-map.js';
 import { MAX_FONT_SIZE, MAX_LINE_HEIGHT } from '../../src/model/numeric-attrs.js';
@@ -139,6 +141,13 @@ describe('mapParagraphProperties', () => {
     const el = new DOMParser().parseFromString(xml, 'text/xml').documentElement;
     const result = mapParagraphProperties(el);
     expect(result.blockStyle.alignment).toBe('justify');
+  });
+
+  it('keeps distributed text apart from justified', () => {
+    const xml = '<w:pPr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:jc w:val="distribute"/></w:pPr>';
+    const { blockStyle } = mapParagraphProperties(new DOMParser().parseFromString(xml, 'text/xml').documentElement);
+    expect(blockStyle).toMatchObject({ alignment: 'justify', justifyKind: 'distribute' });
+    expect(buildParagraphPropertiesXml({ ...DEFAULT_BLOCK_STYLE, ...blockStyle })).toContain('<w:jc w:val="distribute"/>');
   });
 
   it('should map spacing to marginTop and marginBottom', () => {

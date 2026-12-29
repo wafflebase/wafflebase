@@ -202,6 +202,8 @@ describe('HWPX package', () => {
     expect(all(section, 'hp:fwSpace')).toHaveLength(1);
     // Hangul has its own characters for 0 to 20.
     expect(section.documentElement.textContent).toContain('\u{F02B3} \u{F02C4} 21\u20DE');
+    // The end of a longer number is none of them.
+    expect((await open([para('123\u20DE')])).section.documentElement.textContent).toContain('123\u20DE');
     const { document } = await reimport(blocks);
     expect(document.blocks.map((b) => b.style.breakLatin)).toEqual([true, undefined]);
     expect(text(document.blocks[0])).toBe(boxed);
@@ -407,6 +409,15 @@ describe('HWPX text', () => {
     }
   });
 
+  it('solves the spaces of a hangulWidths paragraph also where they need no spacing of their own', async () => {
+    // 맑은 고딕 at 장평 125 %, 자간 37 %: half an em is the letter spacing over its own space.
+    const { header, section } = await open([
+      para('x', { fontFamily: '맑은 고딕', fontSize: 10, charScale: 1.25, letterSpacing: 3.7 }, { hangulWidths: true }),
+    ]);
+    const ref = all(section, 'hp:run').at(-1)!.getAttribute('charPrIDRef');
+    expect(num(all(header, 'hh:charPr').find((e) => e.getAttribute('id') === ref)!, 'useFontSpace')).toBe(0);
+  });
+
   it('solves the spaces of a hangulWidths paragraph against the faces kept by name', async () => {
     const fontSpaces = async (own: number, em: number, percent: number, fontFamily: string) => {
       const letterSpacing = percent / 10;
@@ -466,6 +477,13 @@ describe('HWPX paragraphs', () => {
     const ref = all(section, 'hp:p')[0].getAttribute('paraPrIDRef');
     return all(header, 'hh:paraPr').find((e) => e.getAttribute('id') === ref)!;
   };
+
+  it('names distributed text apart from justified', async () => {
+    const align = async (style: Partial<BlockStyle>) =>
+      all(await shapeOf(para('x', {}, { alignment: 'justify', ...style })), 'hh:align')[0].getAttribute('horizontal');
+    expect(await align({ justifyKind: 'distribute' })).toBe('DISTRIBUTE');
+    expect(await align({})).toBe('JUSTIFY');
+  });
 
   it('doubles lengths, not percentages, for readers without the physical unit', async () => {
     const shape = await shapeOf(para('x', {}, { marginLeft: 40, textIndent: 20, marginTop: 10, authoredMarginTop: true }));
@@ -545,6 +563,16 @@ describe('HWPX tables', () => {
       ],
       ...extra,
     },
+  });
+
+  it('keeps which cells hold their text on one line', async () => {
+    const line = cell('', { blocks: [para('a', {}, { oneLine: true })] });
+    const blocks = [table({ columnWidths: [0.5, 0.5], rowHeights: undefined, rows: [{ cells: [line, cell('b')] }] })];
+    const { section } = await open(blocks);
+    expect(all(section, 'hp:tc').map((tc) => all(tc, 'hp:subList')[0].getAttribute('lineWrap'))).toEqual(['SQUEEZE', 'BREAK']);
+    const { document } = await reimport(blocks);
+    const cells = document.blocks.find((b) => b.type === 'table')!.tableData!.rows[0].cells;
+    expect(cells.map((c) => c.blocks[0].style.oneLine)).toEqual([true, undefined]);
   });
 
   it('writes owning cells only, with sizes that add up', async () => {

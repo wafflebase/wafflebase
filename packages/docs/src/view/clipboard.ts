@@ -559,6 +559,14 @@ export function deserializeClipboard(json: string): ClipboardData {
   }
 }
 
+/**
+ * Take off paragraphs what the table cell they were in had set for them: text
+ * elsewhere would be squeezed by it, on a slide as well.
+ */
+export function dropCellFields({ blocks }: Pick<ClipboardData, 'blocks'>): void {
+  for (const { style } of blocks) delete style.oneLine;
+}
+
 /** Take off `data` what `BlockStyle`, `BlockMarker` and `RunExtras` hold for presentations only. */
 export function dropPresentationFields({ blocks, tableCells }: ClipboardData): void {
   for (const block of [...blocks, ...(tableCells ?? []).flat().flatMap((cell) => cell.blocks)]) {
@@ -570,7 +578,7 @@ export function dropPresentationFields({ blocks, tableCells }: ClipboardData): v
       delete style.tabStops;
       delete style.defaultTab;
     }
-    delete style.justifyKind;
+    if (style.justifyKind !== 'distribute') delete style.justifyKind;
     delete style.rtl;
     delete style.tightLines;
     delete style.keepWords;

@@ -124,6 +124,8 @@ function parseCell(
     padding,
     paragraphs: env.parseParagraphs(list.paragraphs, depth + 1),
   };
+  // Likewise in the upper half: bits 3–4 of 표 67, 1 = letter spacing keeps one line.
+  if (((attr >>> 19) & 3) === 1) cell.oneLine = true;
   if (borderFill > 0) cell.borderFillId = borderFill - 1;
   return cell;
 }

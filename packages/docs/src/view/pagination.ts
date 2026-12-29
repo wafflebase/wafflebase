@@ -126,9 +126,9 @@ function keptTail({ block, lines }: LayoutBlock): number {
   return count;
 }
 
-/** Whether all the text of a table's first row fits in `room`, and only blank would be cut off it. */
+/** Whether all the text of a Hangul table's first row fits in `room`, and only blank would be cut off it. */
 function endsBlank({ block, layoutTable }: LayoutBlock, room: number): boolean {
-  return !!layoutTable && room > 0 && block.tableData?.cellLayout !== undefined
+  return !!layoutTable && room > 0 && block.tableData?.cellLayout === 'hwp'
     && findRowSplitHeight(layoutTable, 0, room, block.tableData) === room;
 }
 
@@ -183,16 +183,18 @@ function isCaretLineAfterTable(blocks: LayoutBlock[], index: number): boolean {
  * How far past the text area a table may run rather than be split. Hangul
  * never splits a table that is a character of its line, and the heights of
  * its forms are a few px off in our fonts. It keeps to the paper, and off the
- * footer, which reaches `footer` px up; only the blank end of its last row may
- * go further.
+ * footer, which reaches `footer` px up; only the blank end of the cells it ends
+ * with may go further.
  */
 function tableOverhang(
   td: TableData | undefined, tableHeight: number, pageHeight: number, bottom: number, footer = 0,
 ): number {
   const over = tableHeight - pageHeight;
   if (!td?.keepTogether || td.cellLayout !== 'hwp' || over <= 0) return 0;
-  const lastRow = td.rows[td.rows.length - 1]?.cells.filter((cell) => cell.colSpan !== 0) ?? [];
-  const blank = lastRow.length ? Math.min(...lastRow.map(cellPaddingY)) : 0;
+  // Cells merged down from rows above end there as well.
+  const ending = td.rows.flatMap(({ cells }, r) =>
+    cells.filter((cell) => cell.colSpan !== 0 && r + (cell.rowSpan ?? 1) >= td.rows.length));
+  const blank = ending.length ? Math.min(...ending.map(cellPaddingY)) : 0;
   return over <= bottom - footer + blank ? over : 0;
 }
 
@@ -309,18 +311,18 @@ export function paginateLayout(
       // but fits on an empty one starts on the next page, so the row loop
       // below then places every row whole. A table taller than a page falls
       // through to ordinary row splitting.
-      let tableHeight = topRoom;
-      if (td?.keepTogether) for (const h of tl.rowHeights) tableHeight += h;
+      let rowsHeight = 0;
+      if (td?.keepTogether) for (const h of tl.rowHeights) rowsHeight += h;
       if (td?.keepTogether && !isPageTop) {
         const overhang = tableOverhang(
-          td, tableHeight, nextHeight, marginsOf(pages.length + 1).bottom, pageSetup.footerAt?.(pages.length + 1));
-        if (currentY + tableHeight - topRoom > contentHeight && tableHeight <= nextHeight + overhang) {
+          td, topRoom + rowsHeight, nextHeight, marginsOf(pages.length + 1).bottom, pageSetup.footerAt?.(pages.length + 1));
+        if (currentY + rowsHeight > contentHeight && topRoom + rowsHeight <= nextHeight + overhang) {
           startNewPage();
           currentY += topRoom;
         }
       }
       const overhang = isPageTop
-        ? tableOverhang(td, tableHeight, contentHeight, margins.bottom, pageSetup.footerAt?.(pages.length)) : 0;
+        ? tableOverhang(td, topRoomIn(contentHeight) + rowsHeight, contentHeight, margins.bottom, pageSetup.footerAt?.(pages.length)) : 0;
       const headerRows = headerRowCount(td);
       let headerHeight = 0;
       for (let r = 0; r < headerRows; r++) headerHeight += tl.rowHeights[r];

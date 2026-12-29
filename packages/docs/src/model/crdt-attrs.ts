@@ -68,7 +68,7 @@ export function parseCellLayout(raw: unknown): CellLayout | undefined {
 
 /** The on/off block-style fields persisted as Tree attributes; absent is off. */
 export const BLOCK_STYLE_FLAGS = [
-  'breakCjk', 'breakLatin', 'keepWords', 'hangPunct', 'namedFontLines', 'halfEmSpaces', 'shrinkSpaces', 'hangulWidths', 'wordTabs', 'spacingOverflow', 'widowControl', 'keepNext', 'keepLines',
+  'breakCjk', 'breakLatin', 'keepWords', 'hangPunct', 'namedFontLines', 'halfEmSpaces', 'shrinkSpaces', 'hangulWidths', 'oneLine', 'wordTabs', 'spacingOverflow', 'widowControl', 'keepNext', 'keepLines',
 ] as const;
 
 /** The on/off fields of a table row, on its `row` node; absent is off. */
@@ -141,6 +141,9 @@ export function serializeBlockStyleAttrs(
     const value = Number(raw);
     if (Number.isFinite(value)) attrs[field] = String(value);
   }
+  // The one kind the word processor keeps. Empty clears it: attributes merge.
+  if (style?.justifyKind === 'distribute') attrs.justifyKind = 'distribute';
+  else if (style && 'justifyKind' in style) attrs.justifyKind = '';
   const tabStops = serializeTabStops(style?.tabStops);
   if (tabStops !== undefined) attrs.tabStops = tabStops;
   // Authored-spacing markers. An absent marker emits nothing — absence is the
@@ -192,6 +195,7 @@ export function parseBlockStyleAttrs(
   if (!attrs) return { ...DEFAULT_BLOCK_STYLE };
   const partial: Partial<BlockStyle> = {};
   if (isBlockAlignment(attrs.alignment)) partial.alignment = attrs.alignment;
+  if (attrs.justifyKind === 'distribute') partial.justifyKind = 'distribute';
   for (const field of BLOCK_STYLE_NUMERIC_FIELDS) {
     if (!(field in attrs)) continue;
     const value = Number(attrs[field]);

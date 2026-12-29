@@ -129,11 +129,11 @@ const SOURCE_SPACE_EM = new Map<string, number>([
 
 /**
  * Advance of a syllable, in em, in the source faces that do not give it 1:
- * 함초롬돋움 is narrower, and Hangul widens its own 한양 faces to embolden them
+ * 함초롬돋움 and 함초롬바탕 are narrower, and Hangul widens its own 한양 faces to embolden them
  * (both measured in the official PDFs of statutory forms).
  */
 function syllableEm(face: string, bold: boolean): number {
-  if (/^함초롬돋움/.test(face)) return 0.97;
+  if (/^함초롬(?:돋움|바탕)/.test(face)) return 0.97;
   return bold && /^한양/.test(face) ? 1.05 : 1;
 }
 
@@ -185,6 +185,12 @@ function hangulAdvanceSpacing(
   return out;
 }
 
+/** How wide Hangul sets a space of `cs`, in points. */
+export function hangulSpacePt(cs: HwpCharShape): number {
+  const percent = (cs.ratios[HANGUL] ?? 100) + (cs.spacings[HANGUL] ?? 0);
+  return (HALF_EM_SPACE * charShapeFontSizePt(cs) * (Number.isFinite(percent) ? percent : 100)) / 100;
+}
+
 function mapAlign(align: HwpParaShape['align']): BlockStyle['alignment'] {
   switch (align) {
     case 'left':
@@ -194,7 +200,7 @@ function mapAlign(align: HwpParaShape['align']): BlockStyle['alignment'] {
     case 'center':
       return 'center';
     default:
-      // justify, distribute (배분), divide (나눔) all spread the line.
+      // distribute (배분) also gets a `justifyKind`; divide (나눔) reads as justify.
       return 'justify';
   }
 }
@@ -271,6 +277,7 @@ export function mapParaShape(
 ): BlockStyle {
   const style: BlockStyle = { ...DEFAULT_BLOCK_STYLE };
   style.alignment = mapAlign(ps.align);
+  if (ps.align === 'distribute') style.justifyKind = 'distribute';
   if (ps.breakHangul) style.breakCjk = true;
   if (ps.breakLatin) style.breakLatin = true;
   style.hangulWidths = true;

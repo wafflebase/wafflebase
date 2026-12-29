@@ -116,12 +116,16 @@ const MALGUN_EM = widths({
   '0123456789': 0.55, '()[]': 0.304, ',.:·': 0.218, '/': 0.395, '<>=×√': 0.7, '“”': 0.378, '※': 0.8,
   '「」': 0.57, 'g': 0.602, 'm': 0.879,
 });
+/** 한양견고딕 of most form titles, which the import maps to Gothic A1: regular, bold. */
+const HEADING_EM = [widths({ '()': 0.367, '[]': 0.338 }), widths({ '()': 0.4, '[]': 0.368 })];
 
 /** The advance of `char` in em in the face `family` names, where it is known. */
 function namedEm(char: string, family: string | undefined, bold: boolean): number | undefined {
   // The bullet of many forms, which Hangul takes from its own font: under half an em in web faces.
   if (char === '▪') return 1;
   switch (family) {
+    case 'Gothic A1':
+      return HEADING_EM[bold ? 1 : 0].get(char);
     case '돋움':
     case 'Dotum':
       return DOTUM_EM.get(char);

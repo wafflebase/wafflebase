@@ -507,6 +507,15 @@ describe('paste does not move a heading memory onto foreign text', () => {
     editor.dispose();
   });
 
+  test('distributed text stays so when pasted', () => {
+    const { editor, container } = setupEditor([makeParagraph('b1', '')]);
+    const label = makeParagraph('p1', 'label');
+    label.style = { ...label.style, alignment: 'justify', justifyKind: 'distribute' };
+    pasteBlocks(container, editor, { blockId: 'b1', offset: 0 }, [label, makeParagraph('p2', 'next')]);
+    expect(editor.getDoc().document.blocks[0].style).toMatchObject({ alignment: 'justify', justifyKind: 'distribute' });
+    editor.dispose();
+  });
+
   test('a bulleted heading pasted into an empty block keeps the memory', () => {
     const { editor, container } = setupEditor([makeParagraph('b1', '')]);
 

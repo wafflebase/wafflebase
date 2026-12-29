@@ -205,7 +205,10 @@ function positionOnLine(lb: LayoutBlock, targetLineIndex: number, x: number): Pi
   };
 }
 
-/** The character boundary closest to `x` in a run's cumulative `offsets`. */
+/**
+ * The character boundary closest to `x` in a run's cumulative `offsets`; of
+ * several at one place the last, which is past the marks a character carries.
+ */
 function nearestChar(offsets: readonly number[], x: number): number {
   if (offsets.length === 0 || x <= 0) return 0;
   let lo = 0;
@@ -218,7 +221,9 @@ function nearestChar(offsets: readonly number[], x: number): number {
   // `lo` is the first index where `offsets[lo] >= x`.
   // Snap to nearest: compare midpoint between prev and current.
   const prev = lo > 0 ? offsets[lo - 1] : 0;
-  return x - prev < offsets[lo] - x ? lo : lo + 1;
+  let at = x - prev < offsets[lo] - x ? lo : lo + 1;
+  while (at > 0 && at < offsets.length && offsets[at] === offsets[at - 1]) at++;
+  return at;
 }
 
 /** Characters before `x` on a line whose runs are not in `x` order. */

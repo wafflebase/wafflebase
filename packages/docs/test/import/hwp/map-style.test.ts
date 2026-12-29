@@ -92,8 +92,12 @@ describe('mapCharShape', () => {
     expect(plain.underlineStyle).toBeUndefined();
   });
 
+  // Of the serif faces one whose syllables are 1 em.
+  const serif = makeDoc();
+  serif.fontFaces[0] = [{ name: '한양신명조' }];
+
   it('turns 자간 percent into letterSpacing points and 장평 into charScale', () => {
-    const r = mapCharShape(ir, charShape({ height: 1000, spacings: perLang(-10), ratios: perLang(95) }));
+    const r = mapCharShape(serif, charShape({ height: 1000, spacings: perLang(-10), ratios: perLang(95) }));
     // Hangul advances base × (장평 + 자간): 자간 is of the unscaled width.
     expect(r.style.charScale).toBe(0.95);
     expect(r.style.letterSpacing).toBe(-1);
@@ -115,6 +119,7 @@ describe('mapCharShape', () => {
     expect(tight.letterSpacing! + tight.wordSpacing!).toBeCloseTo(10 * (0.5 * 0.85 - 0.95 * 0.244), 1);
     expect(of('한양견고딕').letterSpacing).toBeUndefined();
     expect(of('HY견고딕', { bold: true }).letterSpacing).toBeUndefined();
+    expect(of('함초롬바탕').letterSpacing).toBe(-0.3);
     expect(of('함초롬돋움').letterSpacing).toBe(-0.3);
   });
 
@@ -134,9 +139,9 @@ describe('mapCharShape', () => {
     // Noto Serif KR's space is 0.256 em. At −10 % Hangul advances a space
     // 0.45 em; the space already carries letterSpacing (−1 pt), so
     // wordSpacing = 10 × (0.45 − 0.256) + 1.
-    const tight = mapCharShape(ir, charShape({ height: 1000, spacings: perLang(-10) })).style;
+    const tight = mapCharShape(serif, charShape({ height: 1000, spacings: perLang(-10) })).style;
     expect(tight.wordSpacing).toBe(2.94);
-    const plain = mapCharShape(ir, charShape({ height: 1000 })).style;
+    const plain = mapCharShape(serif, charShape({ height: 1000 })).style;
     expect(plain.letterSpacing).toBeUndefined();
     expect(plain.wordSpacing).toBe(2.44);
     // No face at all: Hangul's default face, over a 0.25 em web space.
@@ -180,7 +185,8 @@ describe('mapParaShape', () => {
       paraShape({ align: 'distribute', marginLeft: 7200, indent: 3600, spacingBefore: 720, spacingAfter: 0 }),
       font,
     );
-    expect(s.alignment).toBe('justify');
+    expect(s).toMatchObject({ alignment: 'justify', justifyKind: 'distribute' });
+    expect(mapParaShape(paraShape({ align: 'justify' }), font)).not.toHaveProperty('justifyKind');
     expect(s.marginLeft).toBe(96);
     expect(s.textIndent).toBe(48);
     expect(s.marginTop).toBe(9.6);

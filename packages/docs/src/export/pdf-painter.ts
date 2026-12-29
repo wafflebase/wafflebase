@@ -1,3 +1,4 @@
+import { defaultColorResolver } from '../model/color.js';
 import { visiblePart } from '../model/image-crop.js';
 import {
   PDFDocument, PDFPage, PDFFont, rgb,
@@ -87,6 +88,13 @@ function drawSpacedText(
 
 const HANGUL_RE = /[\uAC00-\uD7A3]/;
 
+/** Advance of a segment at `size`; a number in a square takes one em of it. */
+function segmentAdvance(
+  { text, boxed }: { text: string; boxed?: string }, font: PDFFont, size: number, spacing: Parameters<typeof advanceWidth>[2],
+): number {
+  return boxed ? advanceWidth(size, 'x', spacing) : advanceWidth(font.widthOfTextAtSize(text, size), text, spacing);
+}
+
 /**
  * What each syllable of a run lacks (points) of the width it was laid out in.
  * The faces of Windows and Hancom have syllables 1 em wide and the embedded
@@ -95,13 +103,12 @@ const HANGUL_RE = /[\uAC00-\uD7A3]/;
  */
 function missingPerSyllable(
   widthPt: number,
-  segments: Array<{ text: string; font: PDFFont; size: number }>,
+  segments: Array<{ text: string; font: PDFFont; size: number; boxed?: string }>,
   spacing: Parameters<typeof advanceWidth>[2],
 ): number {
   const hangul = segments.filter((seg) => HANGUL_RE.test(seg.text));
   if (hangul.length === 0) return 0;
-  const drawn = segments.reduce((sum, { text, font, size }) =>
-    sum + advanceWidth(font.widthOfTextAtSize(text, size), text, spacing), 0);
+  const drawn = segments.reduce((sum, seg) => sum + segmentAdvance(seg, seg.font, seg.size, spacing), 0);
   const chars = hangul.reduce((sum, seg) => sum + seg.text.length, 0);
   const { font, size } = hangul[0];
   const upToEm = (size - font.widthOfTextAtSize('\uAC00', size)) * (spacing.charScale ?? 1);
@@ -974,11 +981,8 @@ export class PdfPainter {
       // Compute the segment width once; reused for background, advance,
       // underline, and strikethrough draws below. Width must be measured
       // at the effective draw size so sup/sub advance matches the glyphs.
-      const segWidthPt = run.tab ? px2pt(run.width) : advanceWidth(
-        seg.boxed ? segSizePt : font.widthOfTextAtSize(seg.text, segSizePt),
-        seg.boxed ? 'x' : seg.text,
-        { letterSpacing: letterPt, wordSpacing: wordPt, charScale },
-      );
+      const segWidthPt = run.tab ? px2pt(run.width)
+        : segmentAdvance(seg, font, segSizePt, { letterSpacing: letterPt, wordSpacing: wordPt, charScale });
 
       // Background must be drawn first so the text and decorations
       // appear on top of it. PDF rectangles are anchored at the bottom
@@ -1049,7 +1053,8 @@ export class PdfPainter {
       // renderer's `baselineY + 2` approximation, scaled down to keep
       // the line tight against the glyphs in PDF output).
       if (style.underline) {
-        const u = style.underlineColor ? styleColor(style.underlineColor) : c;
+        // A colour that was taken off may still be stored, empty.
+        const u = defaultColorResolver(style.underlineColor) ? styleColor(style.underlineColor) : c;
         const underlineYpx = drawBaselineYpx + 1;
         page.drawLine({
           start: { x: px2pt(xpx), y: pageHeightPt - px2pt(underlineYpx) },

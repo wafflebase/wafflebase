@@ -120,3 +120,15 @@ describe('marker attributes', () => {
     expect(parseMarkerAttrs({ 'marker.fontSize': 'NaN', 'marker.marginLevel': 'x' })).toBeUndefined();
   });
 });
+
+describe('distributed justification on the wire', () => {
+  it('is kept, and cleared by an attribute since attributes merge', () => {
+    const stored = serializeBlockStyleAttrs({ alignment: 'justify', justifyKind: 'distribute' });
+    expect(parseBlockStyleAttrs(stored)).toMatchObject({ alignment: 'justify', justifyKind: 'distribute' });
+    const cleared = { ...stored, ...serializeBlockStyleAttrs({ justifyKind: undefined }) };
+    expect(parseBlockStyleAttrs(cleared)).not.toHaveProperty('justifyKind');
+    // Kinds of a presentation have no place in a document.
+    expect(parseBlockStyleAttrs({ justifyKind: 'thai' })).not.toHaveProperty('justifyKind');
+    expect(serializeBlockStyleAttrs({ alignment: 'left' })).toEqual({ alignment: 'left' });
+  });
+});

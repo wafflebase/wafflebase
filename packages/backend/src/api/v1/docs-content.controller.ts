@@ -439,6 +439,11 @@ function assertValidBlockStyle(
       );
     }
   }
+  if (style.justifyKind != null && typeof style.justifyKind !== 'string') {
+    throw new BadRequestException(
+      `Invalid block at ${path}: 'style.justifyKind' must be a string`,
+    );
+  }
   for (const field of BLOCK_STYLE_NUMERIC_FIELDS) {
     const value = style[field as string];
     if (value === undefined || value === null) continue;

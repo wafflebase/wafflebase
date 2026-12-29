@@ -468,7 +468,9 @@ export class SectionWriter {
     return el('hp:tc', {
       name: '', header: at.header ? 1 : 0, hasMargin: 1, protect: 0, editable: 0, dirty: 0,
       borderFillIDRef: this.tables.borderFill(cellBorderFill(cell.style ?? {})),
-    }, el('hp:subList', { ...SUB_LIST, vertAlign: align }, content)
+    }, el('hp:subList', {
+      ...SUB_LIST, vertAlign: align, ...(cell.blocks.some((b) => b.style?.oneLine) && { lineWrap: 'SQUEEZE' }),
+    }, content)
       + el('hp:cellAddr', { colAddr: at.c, rowAddr: at.r })
       + el('hp:cellSpan', { colSpan: at.colSpan, rowSpan: at.rowSpan })
       + el('hp:cellSz', { width: at.width, height: at.height })

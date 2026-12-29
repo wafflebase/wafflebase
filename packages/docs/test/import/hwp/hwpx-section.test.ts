@@ -235,6 +235,14 @@ describe('readHwpx section: tables', () => {
     expect(await policyOf()).toBeUndefined();
   });
 
+  it('reads which cells keep their text on one line', async () => {
+    const squeezed = cell(0, 1, para('B')).replace('<hp:subList ', '<hp:subList lineWrap="SQUEEZE" ');
+    const kept = cell(0, 0, para('A')).replace('<hp:subList ', '<hp:subList lineWrap="BREAK" ');
+    const { doc } = await readSections([run(`<hp:tbl rowCnt="1" colCnt="2">${POS_INLINE}<hp:tr>${kept}${squeezed}</hp:tr></hp:tbl>`)]);
+    const table = controls(doc.sections[0].paragraphs[0])[0] as HwpTable;
+    expect(table.cells.map((c) => c.oneLine)).toEqual([undefined, true]);
+  });
+
   it('reads cells with address, span, size, margins, and placement', async () => {
     const tbl = `<hp:tbl rowCnt="2" colCnt="2" borderFillIDRef="1"><hp:sz width="2000" height="1000"/>${POS_FLOAT.replace('/>', ' horzOffset="700"/>')}<hp:outMargin left="140" right="283" top="150" bottom="300"/><hp:inMargin left="141" right="141" top="141" bottom="141"/>
       <hp:tr>${cell(0, 0, para('A'), '', [2, 1])}</hp:tr>

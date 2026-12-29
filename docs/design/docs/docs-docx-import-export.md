@@ -580,7 +580,8 @@ not know, a picture or a table in the diagram leaves the paragraph as it was.
 | OOXML Property | Docs BlockStyle Field |
 |----------------|-----------------------|
 | `<w:jc w:val="center">` | `alignment: 'center'` |
-| `<w:jc w:val="both">`, `"distribute"` | `alignment: 'justify'` |
+| `<w:jc w:val="both">` | `alignment: 'justify'` |
+| `<w:jc w:val="distribute">` | `alignment: 'justify'`, `justifyKind: 'distribute'` |
 | `<w:jc w:val="right">`, `"end"` | `alignment: 'right'` |
 | `<w:spacing w:line="360">` | `lineHeight: 1.5` (line/240 = multiplier) |
 | `<w:spacing w:before="120">` | `marginTop` (twips → px: value / 20 × 96/72) |
@@ -785,7 +786,7 @@ converter that can fail closed:
 | Sink | Converter | Failure behavior |
 |------|-----------|------------------|
 | `<w:color w:val>`, `<w:shd w:fill>` (run + cell) | `toRgbHexColor` (`model/color.ts`, DOCX-facing alias `toDocxHexColor`) | attribute dropped; the run/cell inherits the document default |
-| `<w:jc w:val>` | `DOCX_ALIGNMENTS` lookup | falls back to the `left` default (no element emitted) |
+| `<w:jc w:val>` | `DOCX_ALIGNMENTS` lookup, or the literal `distribute` | falls back to the `left` default (no element emitted) |
 | `<w:pStyle w:val="HeadingN">` | `toHeadingStyleId` (integer 1–6) | element dropped; the paragraph exports unstyled |
 | `<w:rFonts w:ascii/@w:eastAsia>` | `escapeXmlAttr` | escaped, never dropped (any family name is legal) |
 

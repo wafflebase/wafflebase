@@ -6,7 +6,7 @@ import { MAX_TABLE_NESTING_DEPTH } from '../model/table-nesting.js';
 import { effectiveBlockSpacing } from '../model/named-styles.js';
 import type { BlockSpacingContext, DocStyles, StyleSurface } from '../model/named-styles.js';
 import type { ComposingContext, LayoutLine } from './layout.js';
-import { applyAlignment, assignLineHeights, layoutBlock, lineAlignWidth } from './layout.js';
+import { applyAlignment, assignLineHeights, distributeLine, lastLetterSpacing, layoutBlock, lineAlignWidth, spreadsLetters } from './layout.js';
 import { ptToPx, Theme } from './theme.js';
 import type { TextMeasurer } from './measurer.js';
 import { pushContentDown, rowBorderRoom } from './word-rows.js';
@@ -234,7 +234,9 @@ function layoutCellBlocks(
       const line = blockLines[li];
       const width = lineAlignWidth(maxWidth, effectiveBlock.style, li);
       const isLast = li === blockLines.length - 1;
-      if (hwpCells) {
+      if (spreadsLetters(line, effectiveBlock.style, isLast)) {
+        distributeLine(line, width);
+      } else if (hwpCells) {
         // Hangul spreads only the lines that wrap by themselves; Word also
         // spreads one that ends in a manual break.
         const ends = isLast || line.runs[line.runs.length - 1]?.text === '\n';
@@ -274,21 +276,6 @@ function layoutCellBlocks(
   reflowCellLines(allLines);
 
   return { lines: allLines, blockBoundaries };
-}
-
-/**
- * The letter spacing after a line's last character, in px. Hangul aligns the
- * characters without it; a wide 자간 otherwise puts a centred label visibly
- * left of its cell's middle.
- */
-function lastLetterSpacing(line: LayoutLine): number {
-  for (let i = line.runs.length - 1; i >= 0; i--) {
-    const { text, inline: { style }, imageHeight, floating } = line.runs[i];
-    if (imageHeight !== undefined) return 0;
-    if (floating || text.trim() === '') continue;
-    return ptToPx(style.letterSpacing ?? 0) * (style.superscript || style.subscript ? 0.6 : 1);
-  }
-  return 0;
 }
 
 /**

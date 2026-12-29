@@ -130,6 +130,7 @@ export function mapParagraphProperties(pPr: Element): {
     else if (val === 'right' || val === 'end') blockStyle.alignment = 'right';
     else if (val === 'both' || val === 'distribute') blockStyle.alignment = 'justify';
     else blockStyle.alignment = 'left';
+    if (val === 'distribute') blockStyle.justifyKind = 'distribute';
   }
 
   const spacing = getW(pPr, 'spacing');

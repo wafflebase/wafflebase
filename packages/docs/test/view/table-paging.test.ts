@@ -361,6 +361,9 @@ describe('a Hangul row at the end of a page', () => {
     expect(pages(ROOM - 80)).toEqual([[0], [1, 2]]);
     // Its second line does not fit: the row is split, as without a heading.
     expect(pages(ROOM - 50)).toEqual([[0, 1, 2], [2]]);
+    // A heading before a Word table stays, as it always has.
+    row.tableData!.cellLayout = 'word';
+    expect(pages(ROOM - 80)).toEqual([[0, 1], [2]]);
   });
 
   it('is split between its lines', () => {
@@ -404,6 +407,15 @@ describe('a Hangul table a little taller than the page', () => {
     };
     expect(padded(2)).toBe(1);
     expect(padded(2.5)).toBe(2);
+    // A cell merged down to the last row ends there too, and has no blank end.
+    const block = createTableBlock(2, 2);
+    Object.assign(block.tableData!, { cellLayout: 'hwp', keepTogether: true, rowHeights: [ROOM - 40, 42 + slack] });
+    const [[merged, side], [covered, last]] = block.tableData!.rows.map((row) => row.cells);
+    for (const c of [merged, side, covered, last]) Object.assign(c, { blocks: paras(1), style: { padding: 0, paddingY: 2 } });
+    expect(paginate(block).pages).toHaveLength(1);
+    Object.assign(merged, { rowSpan: 2, style: { padding: 0, paddingY: 0 } });
+    covered.colSpan = 0;
+    expect(paginate(block).pages).toHaveLength(2);
   });
 
   it('is split when it would run further, or may be', () => {
@@ -441,5 +453,17 @@ describe('the room above a Hangul table', () => {
     expect(pages[0].lines.map((line) => line.hangs)).toEqual([undefined, true]);
     // A row as high as the page stays on it.
     expect(tops(paginate(...paras(1), spaced([ROOM])))).toEqual([0, 0]);
+  });
+
+  it('is that of the page the table is on, not of a lower next one', () => {
+    const pages = (end: number) => {
+      const { layout } = computeLayout(
+        [spaced([ROOM - 40, end], together)], stubMeasurer(7), page.width - margins.left - margins.right);
+      // The first row leaves no room above it on the pages after the first.
+      const marginsAt = (index: number) => (index > 0 ? { ...margins, top: margins.top + 40 } : margins);
+      return paginateLayout(layout, { ...DEFAULT_PAGE_SETUP, marginsAt }).pages.length;
+    };
+    expect(pages(40 + margins.bottom - 5)).toBe(1);
+    expect(pages(40 + margins.bottom - 4)).toBe(2);
   });
 });

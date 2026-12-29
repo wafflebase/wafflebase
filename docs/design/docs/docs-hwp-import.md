@@ -194,7 +194,7 @@ type HwpControl = HwpTable | HwpPicture | HwpEquation | HwpHeaderFooter | HwpUns
 | minimum space (최소 공백) | `spaceSqueeze`: HWP 5.0 `PARA_SHAPE` attribute 1 bits 9–15, HWPX `condense`; HWP 3.x has no verified field (see [Where a line is full](#where-a-line-is-full)) |
 | Table, cellSpan, cellSz, borderFill | `TableData` (`colSpan`/`rowSpan`, covered cells `colSpan:0`, then `normalizeTableMerges`), `columnWidths`, `CellStyle` borders + background; line type → `dotted` (dot, circle), `dashed` (dash, long dash, dash-dot, dash-dot-dot), `double` (double and thin/thick stacks, width split in three), wave → `solid`; colour kept verbatim |
 | Table page-break policy / treat-as-char | `TableData.keepTogether` / `TableRow.cantSplit` (see [Table page breaks](#table-page-breaks)) |
-| Table width and place | shares of the text width (body or cell inside), so they add up to less than 1 for a narrow table; `marginLeft` from the paragraph's alignment (treat-as-char) or the object position (floating), with the outer margins. Clamped into the text, but a table wider than the text keeps its width up to the edge of the paper. A floating table that starts below its paragraph's first line follows the paragraph |
+| Table width and place | shares of the text width (body or cell inside), so they add up to less than 1 for a narrow table; `marginLeft` from the paragraph's alignment (treat-as-char, after the spaces before it on its line) or the object position (floating), with the outer margins. Clamped into the text, but a table wider than the text keeps its width up to the edge of the paper. A floating table that starts below its paragraph's first line follows the paragraph |
 | Table outer margin above / below | `marginTop` / `marginBottom` of the table block, with the line's own spacing (see "Room around a table" below) |
 | Column grid | boundaries solved from cell widths left to right (`deriveColumnWidths`); where rows disagree most of them win, but the right edge is the widest row's, to which Hangul stretches the others |
 | Nested table | same depth cap as DOCX (`MAX_TABLE_NESTING_DEPTH`), deeper → flattened |
@@ -594,7 +594,7 @@ in `map-style.ts`):
 
 - `charScale = 장평` — every glyph, spaces included.
 - `letterSpacing = size × 자간` — exact for a 1 em syllable. Two kinds of face
-  have others (`syllableEm`): 0.97 em in 함초롬돋움, and 1.05 em in the 한양 faces
+  have others (`syllableEm`): 0.97 em in 함초롬돋움 and 함초롬바탕, and 1.05 em in the 한양 faces
   when bold, which most form titles are. There it is
   `size × (syllable × (장평 + 자간) − 장평)`.
 - `wordSpacing = size × (0.5 × (장평 + 자간) − 장평 × spaceEm) − letterSpacing` —
@@ -667,14 +667,27 @@ below is laid out exactly as before.
   too, but a speck in web faces, so `・` of Noto Serif KR is drawn for it.
   Digits and marks of 돋움, 돋움체/굴림체 and regular 맑은 고딕 take the
   widths those faces have in PDF files written by Hangul (`namedEm`); `√` of
-  돋움 is 0.5 em and 0.77 in Gothic A1. Digits of other faces keep their own,
+  돋움 is 0.5 em and 0.77 in Gothic A1. Brackets and parentheses of titles take
+  those of 한양견고딕, which the import maps to Gothic A1. Digits of other faces keep their own,
   and like all of these take 자간 as a percent of that width. A
   space comes out at the width the import solved, also where the reader's own
   face has another one. All of it is zero where the reader has the font.
 - **`▪`** is 1 em: Hangul takes this bullet from its own font.
+- **A fixed-width space** (U+2007) that ends a paragraph hangs past the edge.
+- **A justified line of one word** has no space to widen, so its letters are
+  spread (`spreadsLetters`), except on a last line or before a manual break.
+- **Distributed text** (배분) is `alignment: 'justify'` with
+  `justifyKind: 'distribute'`. Choosing an alignment clears it.
 - **Edges.** A line takes 0.05 px too much, for rounding. The letter spacing after
-  its last character is left out, whatever the spaces behind that have. With
-  `breakLatin` a word longer than its line is cut before an opening bracket.
+  its last character is left out, whatever the spaces behind that have.
+- **A word longer than its line** (`pushLongWord`) is cut as one word, whatever
+  runs it is made of: a closing mark takes a character along to the next line.
+  With `breakLatin` it starts where the line is and is cut before an opening
+  bracket.
+- **A cell set to 한 줄로 입력** (HWP5 list header bits 19–20, `lineWrap` in HWPX)
+  gives its paragraphs `BlockStyle.oneLine`: text too long for the cell loses
+  letter spacing until it fits, down to half its width, and wraps past that.
+  Pasting into body text drops the flag.
 - **Blanks.** With `breakCjk` a line may also end between `____` and an opening
   bracket (`CjkBreaks` `'hangul'`), which Word's rules keep together.
 - **Minimum space** (`BlockStyle.spaceSqueeze`, percent). Text that does not

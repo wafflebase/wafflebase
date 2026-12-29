@@ -275,7 +275,9 @@ export function buildParagraphPropertiesXml(
   // same way colors are. Resolve it through a closed lookup — mirroring the
   // PPTX exporter's `ALGN[...] ?? 'l'` — so `<w:jc w:val>` can only ever
   // carry an `ST_Jc` token and never an attacker-chosen fragment.
-  const align = DOCX_ALIGNMENTS.get(style.alignment as string) ?? 'left';
+  const align = style.alignment === 'justify' && style.justifyKind === 'distribute'
+    ? 'distribute'
+    : DOCX_ALIGNMENTS.get(style.alignment as string) ?? 'left';
   if (align !== 'left') {
     parts.push(`<w:jc w:val="${align}"/>`);
   }

@@ -281,6 +281,16 @@ describe("cellLayout 'hwp'", () => {
       expect(lines(block, 60, false)[0][1].x).toBeGreaterThan(14);
     });
 
+    it('spreads distributed text over the cell, the last line too', () => {
+      const block = para('가나다', 10);
+      Object.assign(block.style, { alignment: 'justify', justifyKind: 'distribute' });
+      for (const hwp of [true, false]) {
+        const [[run]] = lines(block, 60, hwp);
+        expect(run.charOffsets.at(-1)).toBeCloseTo(60, 5);
+        expect(run.charOffsets[1] - run.charOffsets[0]).toBeGreaterThan(20);
+      }
+    });
+
     it('keeps a right margin wider than the cell from leaving no room', () => {
       const block = para('가나다', 10);
       block.style.marginRight = 500;

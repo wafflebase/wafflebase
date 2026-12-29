@@ -533,6 +533,7 @@ export class SectionReader {
           verticalAlign: verticalAlignOf(sub ? attr(sub, 'vertAlign') : undefined),
           paragraphs: sub ? this.paragraphList(sub, depth + 1) : [],
         };
+        if (sub && attr(sub, 'lineWrap')?.toUpperCase() === 'SQUEEZE') cell.oneLine = true;
         const bf = resolveId(this.header.maps.borderFill, attr(tc, 'borderFillIDRef'));
         if (bf !== undefined) cell.borderFillId = bf;
         const margin = boolAttr(tc, 'hasMargin') ? child(tc, 'cellMargin') : (tableMargin ?? child(tc, 'cellMargin'));

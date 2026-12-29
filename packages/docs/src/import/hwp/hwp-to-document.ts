@@ -63,7 +63,7 @@ import { defaultCharShape, defaultParaShape } from './ir.js';
 import type { HwpLimits } from './limits.js';
 import type { HwpImportReport } from './report.js';
 import { cropKey, resolveImages, type CropInsets, type PictureCrop } from './images.js';
-import { charShapeFontSizePt, mapCharShape, mapParaShape, type ParagraphFont } from './map-style.js';
+import { charShapeFontSizePt, hangulSpacePt, mapCharShape, mapParaShape, type ParagraphFont } from './map-style.js';
 import { mapTable } from './map-table.js';
 import { mapSymbolChars, symbolRuns, symbolTableFor } from './symbol-chars.js';
 import { equationToRuns } from './equation.js';
@@ -618,7 +618,7 @@ class HwpMapper {
     let lastStyle: InlineStyle = this.inlineStyle(this.startCharShapeId(p));
 
     const flush = (force: boolean): void => {
-      if (tableInLine && !hasText && current.every((i) => /^ *$/.test(i.text))) current = [];
+      if (tableInLine && !hasText && current.every((i) => /^[ \u2007]*$/.test(i.text))) current = [];
       const merged = mergeInlines(current.filter((i) => i.text.length > 0));
       if (merged.length === 0 && !force) {
         current = [];
@@ -651,10 +651,12 @@ class HwpMapper {
         case 'table': {
           if (control.placement === 'floating') this.report.floatingObjectsInlined++;
           else tableInLine = true;
+          const afterText = emittedText || current.some((i) => i.text.trim() !== '');
+          const lead = afterText || hasText ? 0 : this.spacesBefore(p, control);
           const blocks = this.mapTableOrFlatten(control, ctx, (width) =>
-            this.tableLeft(control, width, ctx, blockStyle, ps, emittedText || current.some((i) => i.text.trim() !== '')));
+            this.tableLeft(control, width, ctx, blockStyle, ps, afterText, lead));
           if (blocks[0]?.type === 'table') {
-            Object.assign(blocks[0].style, tableRoom(control, ps, font, hasText, endsCell));
+            Object.assign(blocks[0].style, tableRoom(control, ps, font, hasText, endsCell && !textFollows(p, control)));
           }
           if (control.caption) blocks.push(...this.mapParagraphs(control.caption, nested(ctx)));
           if (hasText && hangsBelowFirstLine(control, font)) after.push(...blocks);
@@ -766,7 +768,25 @@ class HwpMapper {
     return out;
   }
 
-  /** Where the left edge of a table `width` px wide goes in the text around it. */
+  /** How far the spaces before `table` on its line push it, in px: `flush` drops them. */
+  private spacesBefore(p: HwpParagraph, table: HwpTable): number {
+    let px = 0;
+    for (const inline of p.inlines) {
+      if (inline.kind === 'control' && inline.control === table) return px;
+      if (inline.kind !== 'text' || inline.text.trim() !== '') px = 0;
+      else {
+        // A fixed-width space (U+2007) is half as wide as another.
+        const spaces = inline.text.length - (inline.text.split('\u2007').length - 1) / 2;
+        px += spaces * hangulSpacePt(this.charShape(inline.charShapeId)) * (96 / 72);
+      }
+    }
+    return 0;
+  }
+
+  /**
+   * Where the left edge of a table `width` px wide goes in the text around it,
+   * with spaces `lead` px wide before it on its line.
+   */
   private tableLeft(
     table: HwpTable,
     width: number,
@@ -774,6 +794,7 @@ class HwpMapper {
     style: BlockStyle,
     ps: HwpParaShape,
     afterText: boolean,
+    lead: number,
   ): number {
     // Hangul places the table with its outer margins around it.
     const [before, after] = (table.outerMargin ?? [0, 0]).map(hwpUnitToPx);
@@ -785,7 +806,7 @@ class HwpMapper {
       // One character of the paragraph: on its first line, or on one below the text before it.
       const left = paraLeft + (afterText ? 0 : style.textIndent) + before;
       const spare = paraRight + before - left - width;
-      return style.alignment === 'center' ? left + spare / 2 : style.alignment === 'right' ? left + spare : left;
+      return style.alignment === 'center' ? left + (spare + lead) / 2 : style.alignment === 'right' ? left + spare : left + lead;
     }
     let [left, right] = [0, ctx.width];
     if (pos.horzRelTo === 'para') [left, right] = [paraLeft + Math.min(0, style.textIndent), paraRight];
@@ -965,6 +986,12 @@ function nested(ctx: ParaContext): ParaContext {
 function hangsBelowFirstLine(table: HwpTable, font: ParagraphFont): boolean {
   const pos = table.placement === 'floating' ? table.position : undefined;
   return pos?.vertRelTo === 'para' && pos.vertAlign === 'top' && pos.vertOffset >= font.sizePt * 100;
+}
+
+/** Whether `p` has text after `control`, which then gets a block below it. */
+function textFollows({ inlines }: HwpParagraph, control: HwpControl): boolean {
+  const at = inlines.findIndex((i) => i.kind === 'control' && i.control === control);
+  return inlines.slice(at + 1).some((i) => i.kind === 'text' && i.text.trim() !== '');
 }
 
 /**

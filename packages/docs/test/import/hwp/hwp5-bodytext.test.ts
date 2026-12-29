@@ -353,6 +353,7 @@ function cellHeader(o: {
   vAlign?: number;
   /** "안 여백 지정": use the cell's own padding (default on). */
   ownMargin?: boolean;
+  lineWrap?: number;
 }): RecSpec {
   const extra = new W()
     .u16(o.col)
@@ -367,7 +368,7 @@ function cellHeader(o: {
     .i16(4)
     .u16(o.borderFill ?? 0)
     .done();
-  return listHeader(1, (o.vAlign ?? 0) << 21, extra, o.ownMargin === false ? 0 : 1);
+  return listHeader(1, ((o.vAlign ?? 0) << 21) | ((o.lineWrap ?? 0) << 19), extra, o.ownMargin === false ? 0 : 1);
 }
 
 function tableRecord(rows: number, cols: number, borderFill: number, attr = 0, zones?: number[][]): RecSpec {
@@ -390,6 +391,13 @@ describe('parseSection table grid bounds', () => {
     const { section } = decode([para([EXT(11, 'tbl ')], { controls: [tbl] })]);
     const table = onlyControl(section.paragraphs[0].inlines) as HwpTable;
     expect([table.rowCount, table.colCount]).toEqual([1, 1]);
+  });
+
+  it('reads which cells keep their text on one line', () => {
+    const tbl = tableOf(1, 3, [0, 1, 2].flatMap((lineWrap) => [cellHeader({ col: lineWrap, row: 0, lineWrap, vAlign: 1 }), para(['x'])]));
+    const { section } = decode([para([EXT(11, 'tbl ')], { controls: [tbl] })]);
+    const table = onlyControl(section.paragraphs[0].inlines) as HwpTable;
+    expect(table.cells.map((c) => [c.oneLine, c.verticalAlign])).toEqual([[undefined, 'middle'], [true, 'middle'], [undefined, 'middle']]);
   });
 
   it('rejects a grid that a far-away cell span would blow up', () => {

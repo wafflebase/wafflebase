@@ -295,9 +295,10 @@ describe('paintLine charScale', () => {
   const paint = (
     runs: ReturnType<typeof run>[],
     align?: Parameters<typeof paintLine>[4],
+    bidi?: boolean,
   ) =>
     paintLine(
-      { height: 20, baseline: 15, runs } as unknown as Parameters<
+      { height: 20, baseline: 15, runs, bidi } as unknown as Parameters<
         typeof paintLine
       >[0],
       100,
@@ -343,6 +344,52 @@ describe('paintLine charScale', () => {
     const turned = paint([{ ...boxed, vertical: 'mixed' } as typeof boxed]);
     expect(turned).not.toContain('\u20DE');
     expect(turned).toContain('<rect x="135.76"');
+  });
+
+  it('keeps a fixed-width space at the end of a line, unlike others', () => {
+    expect(paint([run('a \u2007', 0, 0)], 'right')).toContain('a \u2007<');
+    expect(paint([run('a  ', 0, 0)], 'right')).toContain('a<');
+  });
+
+  it('does not join a run in a face of its own to the one before it', () => {
+    const base = run('\u318D', 50, 0);
+    const style = { ...base.inline.style, eaFontFamily: 'Noto Serif KR' };
+    const dot = { ...base, inline: { ...base.inline, style } };
+    expect(paint([run('a', 0, 0), dot])).toMatch(/font-family="[^"]*Noto Serif KR[^"]*"[^>]*>[^<]*\u318D</);
+  });
+
+  it('keeps the square of a boxed number with its digits, and square', () => {
+    const style = { ...run('3\u20DE', 0, 0).inline.style };
+    const of = (extra: object, width = 16, bidi = false) => {
+      const base = run('3\u20DE', 0, 0);
+      const boxed = {
+        ...base, width, charOffsets: [0, width],
+        inline: { ...base.inline, style: { ...style, ...extra } },
+      };
+      const svg = paint([boxed], undefined, bidi);
+      const [, x, y, w, h] = /<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/.exec(svg)!.map(Number);
+      const [, tx, ty] = /<text x="([\d.]+)" y="([\d.]+)"/.exec(svg)!.map(Number);
+      return { svg, x, y, w, h, tx, ty };
+    };
+    // Letter spacing comes after the square.
+    const spaced = of({ letterSpacing: 3 }, 20);
+    expect(spaced.w).toBeCloseTo(12.48);
+    expect(spaced.tx - spaced.x).toBeCloseTo(12.48 / 2);
+    // A superscript moves both, once: 0.4 em of 16 px.
+    const [plain, raised] = [of({}), of({ superscript: true }, 9.6)];
+    expect(raised.svg).not.toMatch(/baseline-shift="(?!0")/);
+    expect(plain.y + plain.h - (raised.y + raised.h)).toBeCloseTo(6.4, 0);
+    expect(raised.ty).toBeGreaterThan(raised.y);
+    expect(raised.ty).toBeLessThan(raised.y + raised.h);
+    // Also on a line with right-to-left text.
+    expect(of({}, 16, true).svg).not.toContain('\u20DE');
+  });
+
+  it('names the face of a Hangul middle dot without its fallbacks', () => {
+    const dot = run('\u318D', 0, 0);
+    const style = { ...dot.inline.style, eaFontFamily: "'Noto Serif KR', serif" };
+    const svg = paint([{ ...dot, inline: { text: dot.text, style } }]);
+    expect(svg).toContain(`font-family="'Noto Serif KR', `);
   });
 
   it('draws the letter and word spacing each word was laid out with', () => {

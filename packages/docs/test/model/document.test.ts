@@ -862,6 +862,18 @@ describe('Doc', () => {
       expect(doc.document.blocks[0].style.alignment).toBe('center');
     });
 
+    it('takes off distributed justification when an alignment is chosen', () => {
+      const doc = Doc.create();
+      const { id } = doc.document.blocks[0];
+      const patch = { alignment: 'justify' as const };
+      doc.applyBlockStyle(id, { ...patch, justifyKind: 'distribute' });
+      doc.applyBlockStyle(id, { marginLeft: 36 });
+      expect(doc.document.blocks[0].style.justifyKind).toBe('distribute');
+      doc.applyBlockStyle(id, patch);
+      expect(doc.document.blocks[0].style.justifyKind).toBeUndefined();
+      expect(patch).toEqual({ alignment: 'justify' });
+    });
+
     it('should apply marginLeft to each block independently', () => {
       const doc = Doc.create();
       const block0 = doc.document.blocks[0];
