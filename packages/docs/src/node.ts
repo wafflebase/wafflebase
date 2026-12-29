@@ -245,7 +245,7 @@ export type { TextMeasurer, ResolvedFont } from './view/measurer.js';
 export { advanceWidth, spacingWidth } from './view/measurer.js';
 export { SYMBOL_FONT, SYMBOL_FONTS } from './model/symbol-font.js';
 export { mapSymbolChars } from './import/hwp/symbol-chars.js';
-export { drawnPieces, uprightPlacement } from './view/drawn-text.js';
+export { boxedNumber, drawnPieces, uprightPlacement } from './view/drawn-text.js';
 export { bandRunExtras, readReflectionCopy, readRunExtras } from './model/run-extras.js';
 export type { ReflectionCopy, RunExtras, TextEffects, TextField } from './model/run-extras.js';
 export {

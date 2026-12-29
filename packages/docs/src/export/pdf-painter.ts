@@ -24,7 +24,7 @@ import {
 } from '../view/table-geometry.js';
 import { advanceWidth } from '../view/measurer.js';
 import { hangulWidth } from '../view/fonts.js';
-import { boxedNumber, drawnPieces } from '../view/drawn-text.js';
+import { boxedNumber, drawnPieces, HANGUL_DOT_FACE } from '../view/drawn-text.js';
 import { Theme, ptToPx, lineBaselineY, lineContentBottom } from '../view/theme.js';
 import { PdfFonts, customFontKey, type PdfFontKey, type FontUsage } from './pdf-fonts.js';
 import {
@@ -917,10 +917,12 @@ export class PdfPainter {
       ? String(ctx.pageNumber)
       : run.text;
     // Capitals change the drawn text, and small ones its size (`drawnPieces`).
+    // The faces of the PDF are its own; this one only names the dot to draw.
+    const dotFace = style.eaFontFamily === HANGUL_DOT_FACE ? HANGUL_DOT_FACE : undefined;
     // A tab has no glyph, but what is drawn along it spans all of its width.
     const segments: Array<{ text: string; needsCustomFont: boolean; scale: number; boxed?: string }> = run.tab
       ? [{ text: ' ', needsCustomFont: false, scale: 1 }]
-      : (drawnPieces(runText, { caps: style.caps }) ?? [{ text: runText, scale: 1, boxed: undefined }]).flatMap((piece) =>
+      : (drawnPieces(runText, { caps: style.caps, eaFontFamily: dotFace }) ?? [{ text: runText, scale: 1, boxed: undefined }]).flatMap((piece) =>
         splitMixedScript(piece.boxed ?? piece.text).map((s) => ({ ...s, scale: piece.scale, boxed: piece.boxed })));
     let xpx = lineXpx + run.x;
 

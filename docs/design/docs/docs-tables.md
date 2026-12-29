@@ -374,7 +374,8 @@ Hangul's, whose stored row heights are its own layout results:
 - A justified line that ends in a manual break is not stretched. Word stretches
   it, so other tables and the body do.
 - A row whose lines all fit on the page, but whose height does not, moves to the
-  next page whole, as in Word: only its blank rest would be split off.
+  next page whole, as in Word: only its blank rest would be split off. A
+  `keepNext` paragraph before the table goes with it.
 
 `cellLayout: 'word'` (set only by the DOCX importer) makes rows as low as their
 content, and counts stored heights before merged cells spread theirs. All other
@@ -454,7 +455,8 @@ the editor today:
   not at the top of a page, does not fit in what is left of it, but is no
   taller than an empty page, pagination starts a new page so the whole
   table lands there. A `cellLayout: 'hwp'` table that is taller than a page
-  by no more than the bottom margin, and clear of the footer, is not split either: Hangul never splits
+  by no more than the bottom margin, and clear of the footer, is not split either (the bottom padding of its last
+  row may even leave the paper): Hangul never splits
   it, and our fonts make its rows a few px off. The margin above a
   `cellLayout: 'hwp'` table is part of its line in Hangul: it is kept at the top
   of a page, and counts in these checks. HWP treat-as-char ("글자처럼 취급") and "나누지 않음"

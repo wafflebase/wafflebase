@@ -16,13 +16,20 @@ type Box = [x: number, y: number, width: number, height: number];
  * PDF viewers draw them. Hangul's 0.12 mm line is half a pixel wide: antialiased
  * over a pixel boundary, a black one reads as a pale gray. `gap` parts the two
  * lines of a double edge and is never lost. A slanted line only gets the least
- * width.
+ * width and gap.
  */
 export function pixelStrokes(
   px: DevicePixels, width: number, gap: number | undefined, [x1, y1, x2, y2]: Line,
 ): { width: number; lines: Line[] } {
   const flat = y1 === y2;
-  if (!flat && x1 !== x2) return { width: Math.max(width, 1 / px.scale), lines: [[x1, y1, x2, y2]] };
+  if (!flat && x1 !== x2) {
+    const own = Math.max(width, 1 / px.scale);
+    const half = gap === undefined ? 0 : (own + Math.max(gap, 1 / px.scale)) / 2;
+    const len = Math.hypot(x2 - x1, y2 - y1);
+    const [dx, dy] = [(-(y2 - y1) / len) * half, ((x2 - x1) / len) * half];
+    const line = (side: number): Line => [x1 + dx * side, y1 + dy * side, x2 + dx * side, y2 + dy * side];
+    return { width: own, lines: half ? [line(-1), line(1)] : [[x1, y1, x2, y2]] };
+  }
   const pixels = (v: number) => Math.max(1, Math.round(v * px.scale));
   const thick = pixels(width);
   const step = gap === undefined ? 0 : thick + pixels(gap);

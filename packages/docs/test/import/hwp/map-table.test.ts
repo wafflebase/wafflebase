@@ -3,6 +3,8 @@ import type { HwpControl, HwpObjectPosition, HwpTable, HwpParagraph } from '../.
 import { deriveColumnWidths, mapBorder, mapBorderKind } from '../../../src/import/hwp/map-table.js';
 import { MAX_TABLE_NESTING_DEPTH } from '../../../src/model/table-nesting.js';
 import type { Block } from '../../../src/model/types.js';
+import { computeLayout } from '../../../src/view/layout.js';
+import { stubMeasurer } from '../../view/_stub-measurer.js';
 import {
   makeDoc,
   section,
@@ -331,9 +333,20 @@ describe('table width and place', () => {
     expect(await place(floating({ horzOffset: 90000 }))).toEqual({ width: 100, left: 524 });
   });
 
-  it('fits a table wider than the text into it', async () => {
-    const wide = table([cell(0, 0, 'a', { width: TEXT }), cell(0, 1, 'b', { width: TEXT })]);
-    expect(await place(wide, { align: 'center' })).toEqual({ width: 624, left: 0 });
+  it('lets a table wider than the text run into the right margin, not past the paper', async () => {
+    const wide = (width: number) => table([cell(0, 0, 'a', { width: TEXT }), cell(0, 1, 'b', { width })]);
+    for (const align of ['left', 'center'] as const) {
+      expect(await place(wide(3000), { align })).toEqual({ width: 664, left: 0 });
+      expect(await place(wide(TEXT), { align })).toEqual({ width: 720, left: 0 });
+    }
+  });
+
+  it('fits a table wider than its cell into it', async () => {
+    const inner = para([control(table([cell(0, 0, 'x', { width: TEXT })]))]);
+    const outer = table([
+      cell(0, 0, '', { width: TEXT / 2, padding: [0, 0, 0, 0], paragraphs: [inner] }), cell(0, 1, 'b', { width: TEXT / 2 })]);
+    const { block } = await mapOne(outer);
+    expect(sum(block.tableData!.rows[0].cells[0].blocks[0])).toBeCloseTo(1);
   });
 
   it('fills the text with a table that records no widths', async () => {
@@ -403,6 +416,39 @@ describe('room above and below a table', () => {
   });
 });
 
+describe('a cell without border and fill of its own', () => {
+  it('has no lines, not those of the table nor the editor\'s', async () => {
+    const line = { type: 'solid' as const, widthMm: 0.12, color: '#000000' };
+    const borderFills = [{ left: line, right: line, top: line, bottom: line, fillColor: '#ffff00' }];
+    const { block } = await mapOne(
+      table([cell(0, 0, 'a'), cell(0, 1, 'b', { borderFillId: 0 })], { borderFillId: 0 }), { borderFills });
+    const [bare, lined] = block.tableData!.rows[0].cells;
+    for (const side of ['borderTop', 'borderBottom', 'borderLeft', 'borderRight'] as const) {
+      expect(bare.style[side]?.style).toBe('none');
+      expect(lined.style[side]?.style).toBe('solid');
+    }
+    expect(bare.style.backgroundColor).toBeUndefined();
+  });
+});
+
+describe('spaces beside a table that is a character of its line', () => {
+  const blocksOf = async (placement: HwpTable['placement'], before: string, after: string) => {
+    const t = control(table([cell(0, 0, 'x')], { placement }));
+    const { doc } = await run(makeDoc({ sections: [section([para([text(before), t, text(after)])])] }));
+    return doc.blocks.map((block) => (block.type === 'table' ? 'table' : blockText(block)));
+  };
+
+  it('are on that line, not on lines of their own', async () => {
+    // The last paragraph is the one kept for the caret.
+    expect(await blocksOf('inline', '    ', '  ')).toEqual(['table', '']);
+  });
+
+  it('stay with text, and beside a table that floats', async () => {
+    expect(await blocksOf('inline', 'a ', '  ')).toEqual(['a ', 'table', '  ']);
+    expect(await blocksOf('floating', '  ', '')).toEqual(['  ', 'table', '']);
+  });
+});
+
 describe('table page breaks', () => {
   const cells = () => [cell(0, 0, 'a'), cell(1, 0, 'b')];
 
@@ -454,6 +500,24 @@ describe('row heights only merged cells know', () => {
     // 30 px of the 40 are the first row's text and margins.
     expect(await heights([laid(0, 0, 750, 2100), laid(0, 1, 3000, 600, 2), laid(1, 0, 600, 300)])).toEqual([10, 10]);
     expect(await heights([laid(0, 0, 750, 2400), laid(0, 1, 3000, 600, 2), laid(1, 0, 600, 300)])).toEqual([10, 8]);
+  });
+
+  it('gives no height to a row that adds none to the merged cells over it', async () => {
+    // Rows 1 and 2 of one cell beside rows 2 and 3 of another: the first has all the height.
+    const cells = (bottom: number | undefined) => [
+      laid(0, 0, 750, 600), laid(0, 1, 750, 600),
+      laid(1, 0, 750, 600, 2), laid(1, 1, 750, 600),
+      laid(2, 1, 750, bottom, 2), laid(3, 0, 750, 600),
+    ];
+    const [, , none, last] = (await heights(cells(600)))!;
+    expect(none).toBeGreaterThan(0);
+    expect(none).toBeLessThan(0.1);
+    expect(last).toBe(10);
+    const { block } = await mapOne(table(cells(600)));
+    const { layout } = computeLayout([block], stubMeasurer(7), 600);
+    expect(layout.blocks[0].layoutTable!.rowHeights[2]).toBeLessThan(0.1);
+    // Nor where only the cell that starts there is not known.
+    expect((await heights(cells(undefined)))![2]).toBeLessThan(0.1);
   });
 
   it('leaves the rows alone where the file does not say, or their content decides', async () => {
@@ -533,6 +597,13 @@ describe('cell zones', () => {
     const zones = [1, 2].map((borderFillId) => ({ startRow: 0, startCol: 0, endRow: 0, endCol: 1, borderFillId }));
     const { block } = await mapOne(table([at(0, 0), at(0, 1, { borderFillId: 3 })], { zones }), { borderFills: fills });
     expect(block.tableData!.rows[0].cells.map((c) => c.style.backgroundColor)).toEqual(['#cccccc', '#123456']);
+  });
+
+  it('keeps the last zones when a table has too many', async () => {
+    const zone = (borderFillId: number) => ({ startRow: 0, startCol: 0, endRow: 0, endCol: 0, borderFillId });
+    const zones = [...Array.from({ length: 200 }, () => zone(0)), zone(1)];
+    const { block } = await mapOne(table([at(0, 0), at(0, 1)], { zones }), { borderFills });
+    expect(block.tableData!.rows[0].cells[0].style.backgroundColor).toBe('#eeeeee');
   });
 
   it('ignores a turned range and an unknown border fill', async () => {

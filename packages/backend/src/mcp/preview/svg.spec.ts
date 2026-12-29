@@ -330,6 +330,18 @@ describe('paintLine charScale', () => {
     expect(svg).toMatch(/font-size="16" letter-spacing="4"[^>]*>broad/);
   });
 
+  it('draws a boxed number as a square with smaller digits', () => {
+    const boxed = {
+      ...run('a3\u20DE', 0, 0),
+      charOffsets: [34, 50, 50],
+    };
+    const svg = paint([boxed]);
+    expect(svg).not.toContain('\u20DE');
+    // One em from 134 on: the square is 0.78 of it, the digit in its middle.
+    expect(svg).toMatch(/<rect x="135.76" y="53" width="12.48" height="12.48"/);
+    expect(svg).toMatch(/<text x="142"[^>]*><tspan font-size="11.2"[^>]*>3</);
+  });
+
   it('draws the letter and word spacing each word was laid out with', () => {
     const spaced = (text: string, x: number, style: object, scale?: number) => {
       const plain = run(text, x, 0, scale);

@@ -110,7 +110,7 @@ export function drawnPieces(
     }
     const dot = cluster === '\u318D' && style.eaFontFamily === HANGUL_DOT_FACE;
     const drawn = dot ? '\u30FB' : caps ? cluster.toUpperCase() : cluster;
-    const scale = caps === 'small' && drawn !== cluster ? SMALL_CAPS_SCALE : 1;
+    const scale = caps === 'small' && !dot && drawn !== cluster ? SMALL_CAPS_SCALE : 1;
     const upright =
       vertical === 'upright' ? /\S/.test(cluster) : vertical === 'mixed' && isUprightInVertical(cluster);
     const family = scripts ? scriptFace(cluster, style) : undefined;

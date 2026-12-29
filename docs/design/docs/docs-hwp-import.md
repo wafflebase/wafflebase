@@ -194,7 +194,7 @@ type HwpControl = HwpTable | HwpPicture | HwpEquation | HwpHeaderFooter | HwpUns
 | minimum space (최소 공백) | `spaceSqueeze`: HWP 5.0 `PARA_SHAPE` attribute 1 bits 9–15, HWPX `condense`; HWP 3.x has no verified field (see [Where a line is full](#where-a-line-is-full)) |
 | Table, cellSpan, cellSz, borderFill | `TableData` (`colSpan`/`rowSpan`, covered cells `colSpan:0`, then `normalizeTableMerges`), `columnWidths`, `CellStyle` borders + background; line type → `dotted` (dot, circle), `dashed` (dash, long dash, dash-dot, dash-dot-dot), `double` (double and thin/thick stacks, width split in three), wave → `solid`; colour kept verbatim |
 | Table page-break policy / treat-as-char | `TableData.keepTogether` / `TableRow.cantSplit` (see [Table page breaks](#table-page-breaks)) |
-| Table width and place | shares of the text width (body or cell inside), so they add up to less than 1 for a narrow table; `marginLeft` from the paragraph's alignment (treat-as-char) or the object position (floating), with the outer margins. Clamped into the text. A floating table that starts below its paragraph's first line follows the paragraph |
+| Table width and place | shares of the text width (body or cell inside), so they add up to less than 1 for a narrow table; `marginLeft` from the paragraph's alignment (treat-as-char) or the object position (floating), with the outer margins. Clamped into the text, but a table wider than the text keeps its width up to the edge of the paper. A floating table that starts below its paragraph's first line follows the paragraph |
 | Table outer margin above / below | `marginTop` / `marginBottom` of the table block, with the line's own spacing (see "Room around a table" below) |
 | Column grid | boundaries solved from cell widths left to right (`deriveColumnWidths`); where rows disagree most of them win, but the right edge is the widest row's, to which Hangul stretches the others |
 | Nested table | same depth cap as DOCX (`MAX_TABLE_NESTING_DEPTH`), deeper → flattened |
@@ -278,7 +278,8 @@ Checked by rendering samples side by side with rhwp's SVG export:
   great, and what tells them apart is how high the rows had grown when Hangul
   laid the file out. That is read from the line records (HWP5 `PARA_LINE_SEG`,
   HWPX `hp:linesegarray`) as `HwpParagraph.laidOutBottom`, which serves this
-  only. Without the records, as in HWP 3.x and files of other writers, the rows
+  only. A row that adds nothing to the merged cells over it gets 0.01 px, as none
+  would leave it the editor's 20 px. Without the records, as in HWP 3.x and files of other writers, the rows
   stay as stored. With this rule the records give the stored height of the table
   within 1 px for 64 of the 67 tables of the 30 forms measured.
 - **Line pitch.** Hangul's pitch is a share of the text's size, whatever the
@@ -300,6 +301,15 @@ Checked by rendering samples side by side with rhwp's SVG export:
   forms whose table fills the page got a blank last page from it.
   Pagination now lets that paragraph hang into the bottom margin while it is
   empty and last. The file's own empty last paragraph is treated the same.
+  Where the margin is lower than the line, it comes up over the end of the
+  table; a click there is still one in the table.
+
+- **Cell without a border fill.** It has no lines and no fill in Hangul, also
+  where the table names one, which is not a default for its cells.
+
+- **Spaces beside a table.** In a paragraph of only a treat-as-char table and
+  spaces, the spaces are on the table's line, so they are dropped. As
+  paragraphs of their own they pushed tables that fill a page to the next one.
 
 - **Header/footer replacement.** A later header/footer control of the
   same apply kind replaces the earlier one, even when it is empty (rhwp
@@ -568,9 +578,10 @@ the 12×9 table laid out 346 px tall against Hangul's 226.5 px (fixed; see
 
 ### Character and space advance
 
-How Hangul spaces glyphs, read off rhwp's SVG export glyph by glyph and
-its `text_measurement.rs` (`glyph_letter_spacing`): a glyph advances
-`base × 장평 × (1 + 자간)`. 자간 is a percent of **each glyph's own
+How Hangul spaces glyphs, measured in the official PDFs of statutory forms:
+a glyph advances `base × (장평 + 자간)`. (rhwp has `base × 장평 × (1 + 자간)`,
+0.02 px too much a syllable at 97 % and −7 %, which adds up to a syllable on a
+full line.) 자간 is a percent of **each glyph's own
 advance**, not of the font size, and it applies to spaces and to the last
 glyph too. In the sample's `* 약 25만개 …` line (13 pt 한양중고딕,
 자간 −14 %): syllable 17.33 → 14.88 px, digit 8.69 → 7.47 px, space
@@ -582,8 +593,8 @@ solves it for the glyphs that carry a Hangul line (`hangulAdvanceSpacing`
 in `map-style.ts`):
 
 - `charScale = 장평` — every glyph, spaces included.
-- `letterSpacing = size × 장평 × 자간` — exact for a 1 em syllable.
-- `wordSpacing = size × 장평 × (0.5 × (1 + 자간) − spaceEm) − letterSpacing` —
+- `letterSpacing = size × 자간` — exact for a 1 em syllable.
+- `wordSpacing = size × (0.5 × (장평 + 자간) − 장평 × spaceEm) − letterSpacing` —
   added to every space (U+0020/U+00A0) on top of `letterSpacing`, so a
   space lands on Hangul's width. `spaceEm` is the mapped web face's space
   (Noto Serif KR 0.256, Gothic A1 0.244, Noto Sans KR 0.224, Nanum
@@ -656,6 +667,7 @@ below is laid out exactly as before.
   돋움 is 0.5 em and 0.77 in Gothic A1. Digits of other faces keep their own. A
   space comes out at the width the import solved, also where the reader's own
   face has another one. All of it is zero where the reader has the font.
+- **`▪`** is 1 em: Hangul takes this bullet from its own font.
 - **Edges.** A line takes 0.05 px too much, for rounding. The letter spacing after
   its last character is left out, whatever the spaces behind that have. With
   `breakLatin` a word longer than its line is cut before an opening bracket.

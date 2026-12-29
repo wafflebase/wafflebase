@@ -1,5 +1,6 @@
 import {
   automaticColor,
+  boxedNumber,
   bulletPictureBox,
   computeListCounters,
   drawnPieces,
@@ -428,6 +429,42 @@ function underlineMarkup(
     .join('');
 }
 
+/** Whether a run holds a number to draw in a square (`boxedNumber`). */
+const hasBox = (run: LayoutRun) =>
+  run.text.includes('\u20DE') &&
+  !!drawnPieces(run.text, run.inline.style ?? {})?.some((p) => p.boxed);
+
+/** A number in a square, in the `width` its line gives it at `x`. */
+function boxMarkup(
+  run: LayoutRun,
+  digits: string,
+  x: number,
+  y: number,
+  width: number,
+  ink: Ink,
+): string {
+  const box = boxedNumber(digits);
+  const em = runFontPx(run);
+  const square =
+    ink.face && ink.glyphs(run) !== NO_INK
+      ? `<rect ${attrs({
+          x: x + width * box.left,
+          y: y - em * (box.bottom + box.side),
+          width: width * box.side,
+          height: em * box.side,
+          fill: 'none',
+          stroke: inkOf(run, ink.paint),
+          'stroke-width': em * box.line,
+        })}/>`
+      : '';
+  const middle = {
+    x: x + width / 2,
+    y: y - em * box.rise,
+    'text-anchor': 'middle',
+  };
+  return `${square}<text ${attrs(middle)}>${pieceTspan(run, digits, box.scale, ink, true)}</text>`;
+}
+
 /** A run on its own, kept to its laid-out box; see {@link TextPaint.place}. */
 function placedRun(run: LayoutRun, lineX: number, y: number, ink: Ink): string {
   if (run.tab || run.inline.style?.image || run.text === '\n') return '';
@@ -435,13 +472,19 @@ function placedRun(run: LayoutRun, lineX: number, y: number, ink: Ink): string {
   const kind = underlineOf(run, ink.paint);
   const line = kind ? underlineMarkup(run, kind, x, y, ink) : '';
   if (!run.text || !(run.width > 0)) return line;
-  if (ink.paint.place === 'center') {
+  if (ink.paint.place === 'center' && !hasBox(run)) {
     const middle = { x: x + run.width / 2, y, 'text-anchor': 'middle' };
     return `<text ${attrs(middle)} xml:space="preserve">${tspan(run, run.text, ink, false)}</text>${line}`;
   }
   // Rasterizers stretch only the first piece of a text right.
   const pieces = drawnPieces(run.text, run.inline.style ?? {}) ?? [
-    { text: run.text, start: 0, scale: 1, family: undefined },
+    {
+      text: run.text,
+      start: 0,
+      scale: 1,
+      family: undefined,
+      boxed: undefined,
+    },
   ];
   const from = (i: number) =>
     i < pieces.length
@@ -449,6 +492,7 @@ function placedRun(run: LayoutRun, lineX: number, y: number, ink: Ink): string {
       : run.width;
   const text = pieces.map((p, i) => {
     const width = from(i + 1) - from(i);
+    if (p.boxed) return boxMarkup(run, p.boxed, x + from(i), y, width, ink);
     const span = pieceTspan(
       run,
       p.text,
@@ -752,8 +796,9 @@ function lineContent(
     out.push(inked(runs, y, lineX, paint, faceInk(paint, box), draw));
     return out.join('');
   }
-  // An underline we draw goes where the layout has its text, so the text has to.
-  if (paint.place || runs.some((r) => underlineOf(r, paint))) {
+  // An underline or a square we draw goes where the layout has its text, so the
+  // text has to.
+  if (paint.place || runs.some((r) => underlineOf(r, paint) || hasBox(r))) {
     const draw = (ink: Ink) =>
       line.runs.map((r) => placedRun(r, lineX, y, ink)).join('');
     out.push(inked(line.runs, y, lineX, paint, faceInk(paint, box), draw));
@@ -782,7 +827,7 @@ function lineContent(
     // Trailing spaces carry no ink but would shift centred/right text.
     const texts = seg.map((r) => r.text);
     texts[texts.length - 1] = (texts[texts.length - 1] ?? '').replace(
-      /\s+$/,
+      /[^\S\u2007]+$/, // A fixed-width space is as good as ink.
       '',
     );
     if (!texts.some((t) => t.trim())) continue;

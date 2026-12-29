@@ -51,6 +51,16 @@ describe('BlockStyle.spaceSqueeze', () => {
     expect(second.inline.style.wordSpacing).toBeUndefined();
   });
 
+  it('narrows the spaces before a tab, and no more than the text asked for', () => {
+    const [line] = lay('가나 다라마\t바', 54, { spaceSqueeze: 25, defaultTab: 48 });
+    expect(line.runs[0].width).toBeCloseTo(24);
+    expect(line.runs[1].x).toBeCloseTo(24);
+    // 1 px after each letter, the last one's left out: 1 px over, not 2.
+    const [tight] = lay('가나 다라마', 59, { spaceSqueeze: 25, hangulWidths: true }, { letterSpacing: 0.75 });
+    expect(tight.runs.map((r) => r.text).join('')).toBe('가나 다라마');
+    expect(tight.runs[0].width).toBeCloseTo(27);
+  });
+
   it('measures the same text again from fresh widths', () => {
     const measurer = face();
     const once = lay(text, 54, { spaceSqueeze: 25 }, {}, measurer);
@@ -149,6 +159,11 @@ describe('BlockStyle.hangulWidths', () => {
     // Malgun Gothic itself has narrow ones.
     const malgun = lay('「가나」', 1000, { hangulWidths: true }, { fontFamily: '맑은 고딕' }, narrow);
     expect(malgun[0].runs.some((r) => r.inline.style.eaFontFamily)).toBe(false);
+  });
+
+  it('gives the small square bullet 1 em', () => {
+    expect(width('▪ 가', {})).toBeCloseTo(5 + 2.5 + 9);
+    expect(width('▪ 가', { hangulWidths: true })).toBeCloseTo(10 + 2.5 + 10);
   });
 
   it('keeps every character at its place in the inline', () => {

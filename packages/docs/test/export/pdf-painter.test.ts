@@ -10,6 +10,7 @@ import fontkit from '@pdf-lib/fontkit';
 import { PdfPainter } from '../../src/export/pdf-painter.js';
 import { PdfExporter } from '../../src/export/pdf-exporter.js';
 import { PdfFonts, type PdfFontKey } from '../../src/export/pdf-fonts.js';
+import { HANGUL_DOT_FACE } from '../../src/view/drawn-text.js';
 import { computeLayout, DOCS_LAYOUT_OPTIONS } from '../../src/view/layout.js';
 import { paginateLayout } from '../../src/view/pagination.js';
 import {
@@ -289,6 +290,14 @@ describe('PdfPainter inline styles', () => {
     const texts = drawText.mock.calls.map(([t, o]) => [t, o!.size]);
     expect(texts).toEqual([['a', 20], ['3', expect.closeTo(14)], ['b', 20]]);
     square.mockRestore();
+    drawText.mockRestore();
+  });
+
+  it('draws the middle dot of a Hangul import as the canvas does', async () => {
+    const drawText = vi.spyOn(PDFPage.prototype, 'drawText').mockImplementation(() => {});
+    await renderWithStyle({ eaFontFamily: HANGUL_DOT_FACE }, '\u318D');
+    await renderWithStyle({}, '\u318D');
+    expect(drawText.mock.calls.map(([t]) => t)).toEqual(['\u30FB', '\u318D']);
     drawText.mockRestore();
   });
 

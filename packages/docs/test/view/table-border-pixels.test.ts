@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest';
 import { createTableBlock, DEFAULT_BLOCK_STYLE, DEFAULT_PAGE_SETUP, type BorderStyle, type TableData } from '../../src/model/types.js';
 import { DocCanvas } from '../../src/view/doc-canvas.js';
 import { paginateLayout } from '../../src/view/pagination.js';
-import { coverPixels } from '../../src/view/device-pixels.js';
+import { coverPixels, devicePixels, pixelStrokes } from '../../src/view/device-pixels.js';
 import { computeLayout } from '../../src/view/layout.js';
 import { renderTableBackgrounds, renderTableContent } from '../../src/view/table-renderer.js';
 import { stubMeasurer } from './_stub-measurer.js';
@@ -69,6 +69,21 @@ describe('borders of a Hangul table on the device pixels', () => {
       expect([first.width, second.width]).toEqual([1, 1]);
       expect(second.at[1] - first.at[1]).toBe(2);
     }
+  });
+
+  it('gives a slanted line its least width, and both strokes of a double one', () => {
+    const px = { scale: 1, x: 0, y: 0 };
+    expect(pixelStrokes(px, 0.4, undefined, [0, 0, 30, 40])).toEqual({ width: 1, lines: [[0, 0, 30, 40]] });
+    const { width, lines } = pixelStrokes(px, 1, 4, [0, 0, 30, 40]);
+    expect(width).toBe(1);
+    // 5 px between their middles, square to the line.
+    expect(lines.map((l) => l.map((v) => Math.round(v * 100) / 100))).toEqual([[2, -1.5, 32, 38.5], [-2, 1.5, 28, 41.5]]);
+  });
+
+  it('knows no pixels of a stretched or mirrored canvas', () => {
+    const of = (a: number, d: number) =>
+      devicePixels({ getTransform: () => ({ a, b: 0, c: 0, d, e: 0, f: 0 }) } as unknown as CanvasRenderingContext2D);
+    expect([of(2, 2)?.scale, of(2, 1), of(-1, -1), of(0, 0)]).toEqual([2, undefined, undefined, undefined]);
   });
 
   it('leaves a turned canvas, one without a matrix, and other tables alone', () => {

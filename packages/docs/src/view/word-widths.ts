@@ -118,6 +118,8 @@ const MALGUN_EM = widths({
 
 /** The advance of `char` in em in the face `family` names, where it is known. */
 function namedEm(char: string, family: string | undefined, bold: boolean): number | undefined {
+  // The bullet of many forms, which Hangul takes from its own font: under half an em in web faces.
+  if (char === '▪') return 1;
   switch (family) {
     case '돋움':
     case 'Dotum':

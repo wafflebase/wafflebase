@@ -19,6 +19,7 @@ Track task-specific plan/review and lessons files using the active/archive layou
 | Task | Todo | Lessons |
 |---|---|---|
 | hwp form fidelity 3 (2026-12-30) | [20261230-hwp-form-fidelity-3-todo.md](./active/20261230-hwp-form-fidelity-3-todo.md) | [20261230-hwp-form-fidelity-3-lessons.md](./active/20261230-hwp-form-fidelity-3-lessons.md) |
+| hwp form fidelity 4 (2026-12-30) | [20261230-hwp-form-fidelity-4-todo.md](./active/20261230-hwp-form-fidelity-4-todo.md) | [20261230-hwp-form-fidelity-4-lessons.md](./active/20261230-hwp-form-fidelity-4-lessons.md) |
 | gh pages single commit (2026-12-25) | [20261225-gh-pages-single-commit-todo.md](./active/20261225-gh-pages-single-commit-todo.md) | [20261225-gh-pages-single-commit-lessons.md](./active/20261225-gh-pages-single-commit-lessons.md) |
 | release v0.7.3 (2026-12-25) | [20261225-release-v0.7.3-todo.md](./active/20261225-release-v0.7.3-todo.md) | [20261225-release-v0.7.3-lessons.md](./active/20261225-release-v0.7.3-lessons.md) |
 | pptx powerpoint parity (2026-12-24) | [20261224-pptx-powerpoint-parity-todo.md](./active/20261224-pptx-powerpoint-parity-todo.md) | [20261224-pptx-powerpoint-parity-lessons.md](./active/20261224-pptx-powerpoint-parity-lessons.md) |

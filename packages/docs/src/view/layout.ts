@@ -1015,7 +1015,8 @@ export function layoutBlock(
   // nearly fits. It counts from their width before letter spacing.
   const squeeze = (normalizeSpaceSqueeze(block.style.spaceSqueeze) ?? 0) / 100;
   let squeezable = 0;
-  let squeezed = false;
+  /** How much of that the line needs, by the fit that let its last word in. */
+  let squeezed = 0;
   /** Whether the line holds text of `visibleWidth` with its spaces squeezed. */
   const fitsSqueezed = (visibleWidth: number) => {
     const over = lineWidth + visibleWidth - effectiveWidth;
@@ -1043,7 +1044,7 @@ export function layoutBlock(
 
   const pushLine = () => {
     let width = joinSplitWords(currentRuns, lineStartX, measurer, fit && ((run) => fit(inlines[run.inlineIndex], run.text))) ?? lineWidth;
-    if (squeezed) width = squeezeRuns(currentRuns, inlines, width, effectiveWidth, lineStartX);
+    if (squeezed > 0) width = squeezeRuns(currentRuns, inlines, width, effectiveWidth, lineStartX, squeezed);
     if (ruler) width = settleTabs(currentRuns, lineStartX, effectiveWidth, ruler);
     lines.push({ runs: currentRuns, y: 0, height: 0, width, ...(shrunk && { shrunk: true as const }) });
   };
@@ -1054,7 +1055,7 @@ export function layoutBlock(
     spaceWidth = 0;
     shrunk = false;
     squeezable = 0;
-    squeezed = false;
+    squeezed = 0;
     lineWidth = 0;
     lineStartX = marginLeft;
     effectiveWidth = textEnd - marginLeft;
@@ -1164,8 +1165,10 @@ export function layoutBlock(
     }
     lastWasSoftBreak = false;
     if (seg.tab) {
-      // What the spaces before a tab give up, the tab takes.
+      // What the spaces before a tab give up, the tab takes: they do it first.
+      if (squeezed > 0) lineWidth = squeezeRuns(currentRuns, inlines, lineWidth, effectiveWidth, lineStartX, squeezed);
       squeezable = 0;
+      squeezed = 0;
       if (ruler!.word) {
         // Where text ends at a stop, the right indent does not hold it, and
         // one past the edge puts it against the edge.
@@ -1262,7 +1265,7 @@ export function layoutBlock(
     const edge = fit ? effectiveWidth + ROUNDING_SLACK : effectiveWidth;
     if (lineWidth + heldWidth > edge && lineHasContent()) {
       if (fitsShrunk(heldWidth)) shrunk = true;
-      else if (squeezable > 0 && fitsSqueezed(heldWidth)) squeezed = true;
+      else if (squeezable > 0 && fitsSqueezed(heldWidth)) squeezed = lineWidth + heldWidth - effectiveWidth;
       else flushLine();
     }
     for (let i = si; i <= end; i++) spaceWidth += segments[i].trailingWidth;
@@ -1982,12 +1985,12 @@ function untrackedSpaces(text: string, width: number, style: InlineStyle): numbe
 
 /**
  * Narrow the spaces of a line of `width` until its text ends at `room`
- * (`BlockStyle.spaceSqueeze`), each by its own width. The change is word
+ * (`BlockStyle.spaceSqueeze`), by `most` in all, each by its own width. The change is word
  * spacing, so every painter, the caret and the PDF agree on it. Edits `runs`
  * in place and returns the line's width.
  */
 function squeezeRuns(
-  runs: LayoutRun[], inlines: readonly Inline[], width: number, room: number, startX: number,
+  runs: LayoutRun[], inlines: readonly Inline[], width: number, room: number, startX: number, most: number,
 ): number {
   const hasInk = (run: LayoutRun) => !run.tab && trimmedLength(run.text) > 0;
   const lastInk = runs.reduce((last, run, i) => (hasInk(run) ? i : last), -1);
@@ -1996,7 +1999,7 @@ function squeezeRuns(
     ? untrackedSpaces(run.text, trailingSpaceWidth({ runs: [run] }), inlines[run.inlineIndex].style)
     : 0));
   const total = spaces.reduce((sum, space) => sum + space, 0);
-  const over = width - trailingSpaceWidth({ runs }) - room;
+  const over = Math.min(most, width - trailingSpaceWidth({ runs }) - room);
   if (over <= 0 || total <= 0) return width;
   let x = startX;
   runs.forEach((run, i) => {

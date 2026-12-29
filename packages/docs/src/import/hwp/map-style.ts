@@ -132,9 +132,9 @@ const SOURCE_SPACE_EM = new Map<string, number>([
  * the way Hangul lays the Hancom face out.
  *
  * Hangul sets a syllable 1 em wide and a space half an em, and applies 자간
- * as a percent of *each glyph's own advance* (rhwp `glyph_letter_spacing`,
- * matched against its SVG export glyph by glyph): at −14 % a 1 em syllable
- * advances 0.86 em and a 0.5 em space 0.43 em. The model's spacing is one
+ * as a percent of *each glyph's own advance* before 장평 (measured in the
+ * official PDFs of statutory forms; rhwp takes it after): at −14 % a 1 em
+ * syllable advances 0.86 em and a 0.5 em space 0.43 em. The model's spacing is one
  * constant per character, so it is solved for the two glyphs that carry a
  * Hangul line: syllables get `letterSpacing` (percent × size, exact for a
  * 1 em syllable), and spaces get `wordSpacing` on top so a space lands on
@@ -158,15 +158,15 @@ function hangulAdvanceSpacing(
   bold: boolean,
 ): Pick<InlineStyle, 'letterSpacing' | 'wordSpacing' | 'charScale'> {
   const spacing = cs.spacings[HANGUL] ?? 0;
-  const scale = 1 + (Number.isFinite(spacing) ? spacing : 0) / 100;
+  const tracking = (Number.isFinite(spacing) ? spacing : 0) / 100;
   const spaceEm = webSpaceEm(family, bold);
   const targetEm = cs.useFontSpace
     ? SOURCE_SPACE_EM.get(ir.fontFaces[LATIN]?.[cs.fontIds[LATIN]]?.name?.trim() ?? '') ?? spaceEm
     : HALF_EM_SPACE;
-  // 장평 scales every advance, 자간 and spaces included.
+  // 장평 scales every glyph, spaces included, but not the 자간 between them.
   const ratio = normalizeCharScale((cs.ratios[HANGUL] ?? 100) / 100) ?? 1;
-  const letter = round2(fontSizePt * ratio * (scale - 1));
-  const word = round2(fontSizePt * ratio * (targetEm * scale - spaceEm) - letter);
+  const letter = round2(fontSizePt * tracking);
+  const word = round2(fontSizePt * (targetEm * (ratio + tracking) - ratio * spaceEm) - letter);
   const out: Pick<InlineStyle, 'letterSpacing' | 'wordSpacing' | 'charScale'> = {};
   if (ratio !== 1) out.charScale = ratio;
   if (letter !== 0) out.letterSpacing = letter;

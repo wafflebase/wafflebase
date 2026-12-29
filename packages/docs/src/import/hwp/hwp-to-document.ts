@@ -613,9 +613,12 @@ class HwpMapper {
     const after: Block[] = [];
     let current: Inline[] = [];
     let emittedText = false;
+    /** Whether a table is a character of this paragraph: spaces beside it are on its line. */
+    let tableInLine = false;
     let lastStyle: InlineStyle = this.inlineStyle(this.startCharShapeId(p));
 
     const flush = (force: boolean): void => {
+      if (tableInLine && !hasText && current.every((i) => /^ *$/.test(i.text))) current = [];
       const merged = mergeInlines(current.filter((i) => i.text.length > 0));
       if (merged.length === 0 && !force) {
         current = [];
@@ -647,6 +650,7 @@ class HwpMapper {
       switch (control.kind) {
         case 'table': {
           if (control.placement === 'floating') this.report.floatingObjectsInlined++;
+          else tableInLine = true;
           const blocks = this.mapTableOrFlatten(control, ctx, (width) =>
             this.tableLeft(control, width, ctx, blockStyle, ps, emittedText || current.some((i) => i.text.trim() !== '')));
           if (blocks[0]?.type === 'table') {
@@ -802,6 +806,7 @@ class HwpMapper {
             borderFills: this.ir.borderFills,
             report: this.report,
             width: ctx.width,
+            maxWidth: ctx.width + (ctx.tableDepth === 0 ? this.pageRight : 0),
             placeTable,
             mapCellParagraphs: (paras, depth, width) =>
               this.mapParagraphs(paras, { tableDepth: depth, width, body: false, headerFooter: ctx.headerFooter }),

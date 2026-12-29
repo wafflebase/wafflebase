@@ -94,11 +94,11 @@ describe('mapCharShape', () => {
 
   it('turns 자간 percent into letterSpacing points and 장평 into charScale', () => {
     const r = mapCharShape(ir, charShape({ height: 1000, spacings: perLang(-10), ratios: perLang(95) }));
-    // Hangul advances base × 장평 × (1 + 자간): the 자간 term shrinks too.
+    // Hangul advances base × (장평 + 자간): 자간 is of the unscaled width.
     expect(r.style.charScale).toBe(0.95);
-    expect(r.style.letterSpacing).toBe(-0.95);
-    // Space: 10 × 0.95 × (0.5 × 0.9 − 0.256) + 0.95.
-    expect(r.style.wordSpacing).toBe(2.79);
+    expect(r.style.letterSpacing).toBe(-1);
+    // Space: 10 × (0.5 × (0.95 − 0.1) − 0.95 × 0.256) + 1.
+    expect(r.style.wordSpacing).toBe(2.82);
     expect(mapCharShape(ir, charShape({})).style.charScale).toBeUndefined();
   });
 
