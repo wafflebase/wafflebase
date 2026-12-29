@@ -24,7 +24,9 @@ export function parseTable(node: HwpRecordNode, env: BodyEnv, depth: number): Hw
     placement: common.placement,
     width: common.width || undefined,
     height: common.height || undefined,
+    outerMargin: common.outerMargin,
   };
+  if (common.position) table.position = common.position;
 
   const children = node.children;
   const tableIdx = children.findIndex((c) => c.tag === TAG.TABLE);

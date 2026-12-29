@@ -114,6 +114,13 @@ describe('readHwp3', () => {
     expect(new Set(doc.paraShapes.map((p) => JSON.stringify(p))).size).toBe(doc.paraShapes.length);
   });
 
+  it('breaks Hangul between syllables in justified paragraphs, as Hangul converts them', async () => {
+    const aligns = [0, 1, 2, 3, 4, 5, 6, 7];
+    const doc = await read({ paragraphs: aligns.map((align) => ({ items: ['x'], para: { align } })) });
+    const broken = doc.sections[0].paragraphs.map((p) => doc.paraShapes[p.paraShapeId].breakHangul === true);
+    expect(aligns.filter((_, i) => broken[i])).toEqual([0, 6, 7]);
+  });
+
   it('normalises a hanging indent and fixed line spacing', async () => {
     const doc = await read({
       paragraphs: [{ items: ['x'], para: { left: 1000, indent: -400 & 0xffff, lineSpacing: 0x8000 | 300 } }],
@@ -175,6 +182,24 @@ describe('readHwp3', () => {
     expect(t.cells[2].paragraphs.map(text)).toEqual(['B', 'C']);
     expect(doc.borderFills[t.cells[0].borderFillId!].left).toEqual({ type: 'solid', widthMm: 0.12 });
     expect(doc.borderFills[t.cells[2].borderFillId!].left.type).toBe('none');
+  });
+
+  it('reads cell diagonals', async () => {
+    const doc = await read({
+      paragraphs: [{ items: [{ table: {
+        cols: [1000, 1000, 1000, 1000],
+        rows: [500],
+        cells: [0, 1, 2, 3].map((diagonal) => ({ row: 0, col: diagonal, paras: [{ items: ['x'] }], diagonal })),
+      } }] }],
+    });
+    const { control } = doc.sections[0].paragraphs[0].inlines[0] as { control: HwpTable };
+    const line = { type: 'solid', widthMm: 0.12 };
+    expect(control.cells.map((c) => doc.borderFills[c.borderFillId!].diagonal)).toEqual([
+      undefined,
+      { line, slash: false, backSlash: true },
+      { line, slash: true, backSlash: false },
+      { line, slash: true, backSlash: true },
+    ]);
   });
 
   it('maps footnotes, headers/footers, page numbers and embedded pictures', async () => {

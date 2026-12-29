@@ -5,7 +5,7 @@ import { layoutForPage, type regionOnPage } from './header-footer-layout.js';
 import type { TextMeasurer } from './measurer.js';
 import { isMarkerCollapsed, listMarkerText, listMarkerX } from '../model/list-geometry.js';
 import type { PaginatedLayout, LayoutPage } from './pagination.js';
-import { getPageYOffset, getPageXOffset, getHeaderYStart, getFooterYStart, getTableOriginYForPageLine, pageMargins } from './pagination.js';
+import { bodyHeight, getPageYOffset, getPageXOffset, getHeaderYStart, getFooterYStart, getTableOriginYForPageLine, pageMargins } from './pagination.js';
 import type { EditContext } from '../model/document.js';
 import type { DocumentLayout, LayoutBlock, LayoutRun } from './layout.js';
 import { computeListCounters } from './layout.js';
@@ -358,7 +358,7 @@ export class DocCanvas {
       const contentX = pageX + margins.left;
       const contentY = pageY + margins.top;
       const contentWidth = page.width - margins.left - margins.right;
-      const contentHeight = page.height - margins.top - margins.bottom;
+      const contentHeight = bodyHeight(page, margins);
 
       // Draw header
       if (header) {

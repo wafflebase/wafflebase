@@ -271,6 +271,8 @@ export function mapTableCellProperties(tcPr: Element): {
   borderBottom?: BorderStyle;
   borderLeft?: BorderStyle;
   borderRight?: BorderStyle;
+  borderDiagonalDown?: BorderStyle;
+  borderDiagonalUp?: BorderStyle;
   verticalAlign?: 'top' | 'middle' | 'bottom';
   colSpan?: number;
   vMerge?: 'restart' | 'continue';
@@ -329,6 +331,8 @@ export function mapTableCellProperties(tcPr: Element): {
       ['bottom', 'borderBottom'],
       ['left', 'borderLeft'],
       ['right', 'borderRight'],
+      ['tl2br', 'borderDiagonalDown'],
+      ['tr2bl', 'borderDiagonalUp'],
     ] as const;
     for (const [side, key] of sides) {
       const borderEl = getW(tcBorders, side);

@@ -3,7 +3,7 @@ import {
   createTableBlock, DEFAULT_BLOCK_STYLE, DEFAULT_PAGE_SETUP, getEffectiveDimensions, type Block, type TableData,
 } from '../../src/model/types.js';
 import { computeLayout } from '../../src/view/layout.js';
-import { getPageYOffset, paginateLayout, type PaginatedLayout } from '../../src/view/pagination.js';
+import { bodyHeight, getPageYOffset, paginatedPixelToPosition, paginateLayout, type PaginatedLayout } from '../../src/view/pagination.js';
 import { repeatedRowTarget } from '../../src/view/table-paging.js';
 import { capIndents } from '../../src/view/reflow.js';
 import { stubMeasurer } from './_stub-measurer.js';
@@ -249,5 +249,78 @@ describe('room for the borders of a Word table', () => {
       data.rowHeights = [40, 22];
     });
     expect(rowHeights).toEqual([40, 22]);
+  });
+});
+
+describe('the caret line after a Hangul table', () => {
+  const hangul = (height: number) => table([height], (data) => { data.cellLayout = 'hwp'; });
+  const after = (text = ''): Block => ({
+    id: 'after', type: 'paragraph', inlines: [{ text, style: {} }], style: { ...DEFAULT_BLOCK_STYLE },
+  });
+  const pagesOf = (...blocks: Block[]) =>
+    paginate(...blocks).pages.map(({ lines }) => lines.map((line) => line.blockIndex));
+
+  it('hangs below a table that fills the page while it is empty', () => {
+    const blocks = [hangul(ROOM), after()];
+    const result = paginate(...blocks);
+    expect(result.pages).toHaveLength(1);
+    const line = result.pages[0].lines[1];
+    expect(line).toMatchObject({ blockIndex: 1, pageIndex: 1, hangs: true });
+    expect(line.y).toBeGreaterThanOrEqual(margins.top + ROOM);
+    expect(line.y).toBeLessThan(page.height);
+  });
+
+  it('is where a click below the table lands', () => {
+    const blocks = [hangul(ROOM), after()];
+    const { layout } = computeLayout(blocks, stubMeasurer(7), page.width - margins.left - margins.right);
+    const result = paginateLayout(layout, DEFAULT_PAGE_SETUP);
+    const y = getPageYOffset(result, 0) + margins.top + ROOM + 20;
+    expect(paginatedPixelToPosition(result, layout, margins.left + 5, y, page.width))
+      .toMatchObject({ blockId: 'after', offset: 0 });
+  });
+
+  it('moves to the next page once it has text, composed text included', () => {
+    expect(pagesOf(hangul(ROOM), after('x'))).toEqual([[0], [1]]);
+    const { layout } = computeLayout(
+      [hangul(ROOM), after()], stubMeasurer(7), page.width - margins.left - margins.right,
+      undefined, undefined, { blockId: 'after', offset: 0, text: '가' },
+    );
+    expect(paginateLayout(layout, DEFAULT_PAGE_SETUP).pages).toHaveLength(2);
+  });
+
+  it('opens a page anywhere else', () => {
+    const word = table([ROOM]);
+    const plain = table([ROOM], (data) => { delete data.cellLayout; });
+    for (const block of [word, plain, ...paras(1)]) {
+      const filler = block.type === 'table' ? [] : [hangul(ROOM - 20)];
+      expect(paginate(...filler, block, after()).pages).toHaveLength(2);
+    }
+    // An empty line between a table and more content is content.
+    expect(pagesOf(hangul(ROOM), after(), after('x'))).toEqual([[0], [1, 2]]);
+  });
+});
+
+describe('a Hangul table a little taller than the page', () => {
+  const hangul = (heights: number[], keepTogether = true) =>
+    table(heights, (data) => { data.cellLayout = 'hwp'; if (keepTogether) data.keepTogether = true; });
+  const slack = margins.bottom / 2;
+
+  it('stays on one page, its end in the bottom margin', () => {
+    expect(rows(paginate(hangul([ROOM - 40, 40 + slack])))).toEqual([[0, 1]]);
+    expect(rows(paginate(...paras(1), hangul([ROOM - 40, 40 + slack])))).toEqual([[0], [0, 1]]);
+    expect(rows(paginate(hangul([ROOM - 40, 40 + slack]), ...paras(1)))).toEqual([[0, 1], [0]]);
+  });
+
+  it('is painted to its end', () => {
+    const [first] = paginate(hangul([ROOM - 40, 40 + slack])).pages;
+    expect(first.lines.map((line) => line.hangs)).toEqual([undefined, true]);
+    expect(bodyHeight(first, margins)).toBeCloseTo(ROOM + slack);
+    expect(bodyHeight(paginate(hangul([ROOM])).pages[0], margins)).toBe(ROOM);
+  });
+
+  it('is split when it would run further, or may be', () => {
+    expect(paginate(hangul([ROOM - 40, 41 + slack])).pages).toHaveLength(2);
+    expect(paginate(hangul([ROOM - 40, 45], false)).pages).toHaveLength(2);
+    expect(paginate(table([ROOM - 40, 45], (data) => { data.keepTogether = true; })).pages).toHaveLength(2);
   });
 });

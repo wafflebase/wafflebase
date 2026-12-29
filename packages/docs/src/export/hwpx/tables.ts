@@ -99,6 +99,8 @@ export interface BorderFill {
   right: Edge;
   top: Edge;
   bottom: Edge;
+  /** One line for both; `slash` is `/`. */
+  diagonal?: { line: Edge; slash: boolean; backSlash: boolean };
   fill?: string;
 }
 
@@ -195,7 +197,8 @@ export class HeaderTables {
       + headingXml(shape.heading)
       + el('hh:breakSetting', {
         breakLatinWord: 'KEEP_WORD',
-        breakNonLatinWord: shape.breakSyllables ? 'BREAK_WORD' : 'KEEP_WORD',
+        // Named the wrong way round; see the import (`hwpx/header.ts`).
+        breakNonLatinWord: shape.breakSyllables ? 'KEEP_WORD' : 'BREAK_WORD',
         widowOrphan: shape.widowOrphan ? 1 : 0,
         keepWithNext: shape.keepWithNext ? 1 : 0,
         keepLines: shape.keepLines ? 1 : 0,
@@ -211,17 +214,18 @@ export class HeaderTables {
   }
 
   borderFill(shape: BorderFill): number {
-    const noSlash = { type: 'NONE', Crooked: 0, isCounter: 0 };
+    const { diagonal } = shape;
+    const slash = (drawn?: boolean) => ({ type: drawn ? 'CENTER' : 'NONE', Crooked: 0, isCounter: 0 });
     const edge = (name: string, { type, width, color }: Edge) => el(`hh:${name}`, { type, width, color });
     return this.borderFills.id((id) => el('hh:borderFill', {
       id, threeD: 0, shadow: 0, centerLine: 'NONE', breakCellSeparateLine: 0,
-    }, el('hh:slash', noSlash)
-      + el('hh:backSlash', noSlash)
+    }, el('hh:slash', slash(diagonal?.slash))
+      + el('hh:backSlash', slash(diagonal?.backSlash))
       + edge('leftBorder', shape.left)
       + edge('rightBorder', shape.right)
       + edge('topBorder', shape.top)
       + edge('bottomBorder', shape.bottom)
-      + edge('diagonal', { type: 'SOLID', width: '0.1 mm', color: '#000000' })
+      + edge('diagonal', diagonal?.line ?? { type: 'SOLID', width: '0.1 mm', color: '#000000' })
       + (shape.fill
         ? el('hc:fillBrush', {}, el('hc:winBrush', { faceColor: shape.fill, hatchColor: '#999999', alpha: 0 }))
         : '')));

@@ -991,6 +991,8 @@ export class DocxImporter {
             borderBottom: cellProps.borderBottom,
             borderLeft: cellProps.borderLeft,
             borderRight: cellProps.borderRight,
+            ...(cellProps.borderDiagonalDown && { borderDiagonalDown: cellProps.borderDiagonalDown }),
+            ...(cellProps.borderDiagonalUp && { borderDiagonalUp: cellProps.borderDiagonalUp }),
             verticalAlign: cellProps.verticalAlign ?? styled.verticalAlign,
             // One value for both sides, so the larger: too small a one would
             // let text collide with the border.

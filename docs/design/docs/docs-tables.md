@@ -76,7 +76,7 @@ interface Block {
 ```typescript
 interface TableData {
   rows: TableRow[];
-  columnWidths: number[];              // Shares of the text width; sum = 1.0 unless imported from DOCX
+  columnWidths: number[];              // Shares of the text width; sum = 1.0 unless imported from DOCX/HWP
   rowHeights?: (number | undefined)[]; // Optional per-row pixel heights (row resize)
   keepTogether?: boolean;              // Never split across pages when it fits one
   cellLayout?: 'hwp' | 'word';         // Whose rules size the cells (imports only)
@@ -102,6 +102,8 @@ interface CellStyle {
   borderBottom?: BorderStyle;
   borderLeft?: BorderStyle;
   borderRight?: BorderStyle;
+  borderDiagonalDown?: BorderStyle; // Top left to bottom right
+  borderDiagonalUp?: BorderStyle;   // Bottom left to top right
   verticalAlign?: 'top' | 'middle' | 'bottom';  // Default 'top'
   padding?: number;            // Default 4 px
   paddingY?: number;           // Top and bottom; absent = `padding`
@@ -125,6 +127,14 @@ still renders. DOCX maps `w:val` both ways (`single`/`dotted`/`dashed`/
 `double`/`nil`; dash variants import as `dashed`, thin-thick stacks as
 `double`) and the exporter writes explicit edges as `<w:tcBorders>`.
 
+**Diagonals.** `borderDiagonalDown` and `borderDiagonalUp` cross a cell out,
+as Korean forms do with cells that stay empty. They are optional and absent
+means no line (an absent edge is drawn). Both painters take them from
+`cellDiagonals`, clipped to the cell's box: the whole of a merged cell, and
+on each page the part of a split cell that is there, corner to corner, since
+its edges close there too. They come from imports only (HWP, HWPX, DOCX
+`w:tl2br`/`w:tr2bl`) and go back out; the editor has no control for them.
+
 ### Key Decisions
 
 - **Block[] cells.** Cells are mini-documents. Cell-internal blocks are
@@ -134,7 +144,7 @@ still renders. DOCX maps `w:val` both ways (`single`/`dotted`/`dashed`/
 - **Proportional column widths.** `columnWidths` stores ratios (e.g.,
   `[0.3, 0.7]`). Pixel widths are computed at layout time as
   `ratio × contentWidth`, so tables scale with page width and orientation.
-  They add up to 1 except in a table imported from DOCX, which keeps its
+  They add up to 1 except in a table imported from DOCX or HWP, which keeps its
   width and, as the table block's `marginLeft`, its place. That indent is part
   of `columnXOffsets`; adding, removing and resizing columns keep the sum. A
   reflowed document lays every table out as wide as the column.
@@ -192,7 +202,8 @@ doc (root)
   the top and bottom too.
 - `colSpan` — span count as string (default `"1"`).
 - `rowSpan` — span count as string (default `"1"`).
-- `borderTop`, `borderBottom`, `borderLeft`, `borderRight` — encoded as
+- `borderTop`, `borderBottom`, `borderLeft`, `borderRight`,
+  `borderDiagonalDown`, `borderDiagonalUp` — encoded as
   `"width,style,color"` (e.g., `"1,solid,#000000"`).
 
 **Cell children:** standard `block → inline → text` hierarchy, identical
@@ -404,7 +415,7 @@ for (const block of cell.blocks) {
 2. Cell content (block lines + inline runs, the same run renderer used
    by top-level blocks).
 3. Cell borders (computed against neighbors for `border-collapse`
-   semantics).
+   semantics), each cell's diagonals after its edges.
 4. Selection overlays (block-level highlight inside cells, cell-range
    blue overlay across cells).
 
@@ -422,7 +433,9 @@ the editor today:
 - **`TableData.keepTogether`** — before the first row, if the table is
   not at the top of a page, does not fit in what is left of it, but is no
   taller than an empty page, pagination starts a new page so the whole
-  table lands there. HWP treat-as-char ("글자처럼 취급") and "나누지 않음"
+  table lands there. A `cellLayout: 'hwp'` table that is taller than a page
+  by at most half the bottom margin is not split either: Hangul never splits
+  it, and our fonts make its rows a few px off. HWP treat-as-char ("글자처럼 취급") and "나누지 않음"
   tables set it. Word has no table-level flag; it keeps a table on one
   page when every row is `w:cantSplit` and every paragraph of every row
   but the last is `w:keepNext`. The DOCX exporter writes exactly that for

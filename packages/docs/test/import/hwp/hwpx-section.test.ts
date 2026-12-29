@@ -224,13 +224,15 @@ describe('readHwpx section: tables', () => {
   });
 
   it('reads cells with address, span, size, margins, and placement', async () => {
-    const tbl = `<hp:tbl rowCnt="2" colCnt="2" borderFillIDRef="1"><hp:sz width="2000" height="1000"/>${POS_FLOAT}<hp:inMargin left="141" right="141" top="141" bottom="141"/>
+    const tbl = `<hp:tbl rowCnt="2" colCnt="2" borderFillIDRef="1"><hp:sz width="2000" height="1000"/>${POS_FLOAT.replace('/>', ' horzOffset="700"/>')}<hp:outMargin left="140" right="283" top="0" bottom="0"/><hp:inMargin left="141" right="141" top="141" bottom="141"/>
       <hp:tr>${cell(0, 0, para('A'), '', [2, 1])}</hp:tr>
       <hp:tr>${cell(1, 0, para('B'), ' hasMargin="1"')}${cell(1, 1, para('C'))}</hp:tr>
       </hp:tbl>`;
     const { doc } = await readSections([run(tbl)]);
     const table = controls(doc.sections[0].paragraphs[0])[0] as HwpTable;
     expect(table).toMatchObject({ kind: 'table', rowCount: 2, colCount: 2, width: 2000, height: 1000, placement: 'floating', borderFillId: 0 });
+    expect(table.position).toMatchObject({ horzRelTo: 'para', horzAlign: 'left', horzOffset: 700 });
+    expect(table.outerMargin).toEqual([140, 283]);
     expect(table.cells).toHaveLength(3);
     expect(table.cells[0]).toMatchObject({ row: 0, col: 0, colSpan: 2, rowSpan: 1, width: 2000, height: 500, verticalAlign: 'middle', borderFillId: 0 });
     expect(table.cells[0].padding).toEqual([141, 141, 141, 141]);

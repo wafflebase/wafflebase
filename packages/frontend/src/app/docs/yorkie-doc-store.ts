@@ -302,6 +302,8 @@ function serializeCellStyleKeys(s: Partial<CellStyle>): Record<string, string> {
   if (s.borderBottom) attrs.borderBottom = `${s.borderBottom.width},${s.borderBottom.style},${s.borderBottom.color}`;
   if (s.borderLeft) attrs.borderLeft = `${s.borderLeft.width},${s.borderLeft.style},${s.borderLeft.color}`;
   if (s.borderRight) attrs.borderRight = `${s.borderRight.width},${s.borderRight.style},${s.borderRight.color}`;
+  if (s.borderDiagonalDown) attrs.borderDiagonalDown = `${s.borderDiagonalDown.width},${s.borderDiagonalDown.style},${s.borderDiagonalDown.color}`;
+  if (s.borderDiagonalUp) attrs.borderDiagonalUp = `${s.borderDiagonalUp.width},${s.borderDiagonalUp.style},${s.borderDiagonalUp.color}`;
   return attrs;
 }
 
@@ -316,6 +318,7 @@ function serializeCellStyleKeys(s: Partial<CellStyle>): Record<string, string> {
 const CELL_STYLE_ATTR_KEYS = [
   'backgroundColor', 'verticalAlign', 'padding', 'paddingY',
   'borderTop', 'borderBottom', 'borderLeft', 'borderRight',
+  'borderDiagonalDown', 'borderDiagonalUp',
 ] as const satisfies readonly (keyof CellStyle)[];
 
 function removedCellStyleAttrs(style: Partial<CellStyle>): string[] {
@@ -374,6 +377,8 @@ function parseCellStyle(attrs: Record<string, string>): CellStyle {
   if (attrs.borderBottom) style.borderBottom = parseBorderStyle(attrs.borderBottom);
   if (attrs.borderLeft) style.borderLeft = parseBorderStyle(attrs.borderLeft);
   if (attrs.borderRight) style.borderRight = parseBorderStyle(attrs.borderRight);
+  if (attrs.borderDiagonalDown) style.borderDiagonalDown = parseBorderStyle(attrs.borderDiagonalDown);
+  if (attrs.borderDiagonalUp) style.borderDiagonalUp = parseBorderStyle(attrs.borderDiagonalUp);
   return style;
 }
 

@@ -17,7 +17,7 @@ import { getBlockIndexForLine } from './table-geometry.js';
 import type { PaginatedLayout } from './pagination.js';
 import { regionKeyAt } from '../model/page-regions.js';
 import { layoutForPage } from './header-footer-layout.js';
-import { paginatedPixelToPosition, findPageForPosition, getPageYOffset, getPageXOffset, getHeaderYStart, getFooterYStart, getTableOriginYForPageLine, resolveClickTarget } from './pagination.js';
+import { paginatedPixelToPosition, findPageForPosition, getPageYOffset, getPageXOffset, getHeaderYStart, getFooterYStart, getTableOriginYForPageLine, isOnHangingLine, resolveClickTarget } from './pagination.js';
 import { resolveInlineFont } from './layout.js';
 import { measureDrawnText } from './drawn-text.js';
 import { parseRowFlags } from '../model/crdt-attrs.js';
@@ -2378,8 +2378,11 @@ export class TextEditor {
       }
 
       if (target !== 'body' && target !== this.editContext) {
-        // Single-click on inactive header/footer region: ignore
-        return;
+        // Single-click on inactive header/footer region: ignore, unless the
+        // body's caret line hangs there.
+        const hanging = target === 'footer' && this.editContext === 'body'
+          && isOnHangingLine(paginatedLayout, clickedPageIndex, canvasY);
+        if (!hanging) return;
       }
     }
 

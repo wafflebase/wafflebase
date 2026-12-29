@@ -172,6 +172,11 @@ describe('mapParaShape', () => {
     expect(s.textIndent).toBe(-19.2);
   });
 
+  it('breaks Hangul between syllables only where the paragraph says so', () => {
+    expect(mapParaShape(paraShape({ breakHangul: true }), font).breakCjk).toBe(true);
+    expect(mapParaShape(paraShape({}), font)).not.toHaveProperty('breakCjk');
+  });
+
   it('subtracts the list indent the renderer adds', () => {
     const s = mapParaShape(paraShape({ marginLeft: 7200, indent: -1000 }), font, { listIndentPx: 36 });
     expect(s.marginLeft).toBe(60);

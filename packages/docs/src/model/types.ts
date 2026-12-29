@@ -169,7 +169,8 @@ export interface BlockStyle {
   tightLines?: boolean;
   /**
    * Lines may break inside a Korean word (Word's `w:wordWrap` off, its default
-   * for Korean documents). Without it only spaces break Korean text.
+   * for Korean documents; Hangul's 글자 break unit). Without it only spaces
+   * break Korean text.
    */
   breakCjk?: boolean;
   /**
@@ -825,6 +826,10 @@ export interface CellStyle {
   borderBottom?: BorderStyle;
   borderLeft?: BorderStyle;
   borderRight?: BorderStyle;
+  /** Line across the cell from its top left to its bottom right corner. */
+  borderDiagonalDown?: BorderStyle;
+  /** Line across the cell from its bottom left to its top right corner. */
+  borderDiagonalUp?: BorderStyle;
   verticalAlign?: 'top' | 'middle' | 'bottom';
   padding?: number;
   /**

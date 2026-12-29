@@ -321,7 +321,9 @@ function sanitizeCellStyle(value: unknown): CellStyle {
   if (padding !== undefined) style.padding = padding;
   const paddingY = normalizeCellPadding(asNumber(value.paddingY));
   if (paddingY !== undefined) style.paddingY = paddingY;
-  const borderKeys = ['borderTop', 'borderBottom', 'borderLeft', 'borderRight'] as const;
+  const borderKeys = [
+    'borderTop', 'borderBottom', 'borderLeft', 'borderRight', 'borderDiagonalDown', 'borderDiagonalUp',
+  ] as const;
   for (const key of borderKeys) {
     const border = sanitizeBorder(value[key]);
     if (border !== undefined) style[key] = border;

@@ -25,6 +25,7 @@ import {
 } from '../model/types.js';
 import {
   cellContentClip,
+  cellDiagonals,
   computeTableRangeForPageLine,
   cellOriginPx,
   isCellCovered,
@@ -276,6 +277,12 @@ export function paintTableRows(
         height,
         pageHeightPt,
       );
+      const diagonals = cellDiagonals(cell.style, tableX + x, top, w, height);
+      if (diagonals.length > 0) {
+        openClip({ x: tableX + x, y: top, width: w, height });
+        for (const { border, from, to } of diagonals) drawEdge(page, border, ...from, ...to, pageHeightPt);
+        page.pushOperators(popGraphicsState());
+      }
     }
   }
 

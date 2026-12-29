@@ -261,6 +261,8 @@ export interface TableCellSpec {
   colSpan?: number;
   paras: ParaSpec[];
   border?: number;
+  /** 1 = \, 2 = /, 3 = both. */
+  diagonal?: number;
 }
 
 export interface ParaSpec {
@@ -388,7 +390,7 @@ function table(b: Bytes, t: TableSpec) {
     rec.u8(c.row).u8(c.col).u16(0).u16(x).u16(y).u16(w).u16(h);
     rec.zeros(19 - rec.length).u8(1); // valign middle
     const border = c.border ?? 1;
-    rec.u8(border).u8(border).u8(border).u8(border).u8(0).u8(0).u8(0);
+    rec.u8(border).u8(border).u8(border).u8(border).u8(0).u8(c.diagonal ?? 0).u8(0);
     b.raw(rec.build());
   }
   for (const c of t.cells) paragraphList(b, c.paras);

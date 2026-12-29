@@ -261,6 +261,9 @@ export function toIrParaShape(raw: Hwp3ParaShapeRaw, borderFillId?: number): Hwp
     headingType: 'none',
     headingLevel: 0,
   };
+  // HWP 3.x has no field for it; Hangul's own conversion goes by the alignment
+  // (rhwp, checked against files saved by Hangul 2022).
+  if (shape.align === 'justify' || raw.align === 7) shape.breakHangul = true;
   if (borderFillId !== undefined) shape.borderFillId = borderFillId;
   return shape;
 }

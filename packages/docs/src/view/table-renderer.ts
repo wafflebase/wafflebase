@@ -11,6 +11,7 @@ import { getOrLoadImage } from './image-cache.js';
 import { imageIntersectsSelection } from './image-selection-overlay.js';
 import {
   cellContentClip,
+  cellDiagonals,
   computeCellLineLayouts,
   getBlockIndexForLine,
   isLineInBand,
@@ -605,6 +606,19 @@ export function renderTableContent(
       drawBorder(ctx, cell.style?.borderBottom ?? themeBorder, x, y + visibleHeight, x + cellWidth, y + visibleHeight);
       drawBorder(ctx, cell.style?.borderLeft ?? themeBorder, x, y, x, y + visibleHeight);
       drawBorder(ctx, cell.style?.borderRight ?? themeBorder, x + cellWidth, y, x + cellWidth, y + visibleHeight);
+
+      // Like the PDF: across the part of the cell on this page, a split row's too.
+      const boxTop = Math.max(top, extent?.top ?? top);
+      const boxHeight = Math.min(top + visibleHeight, extent?.bottom ?? Infinity) - boxTop;
+      const diagonals = cellDiagonals(cell.style, x, tableY + boxTop, cellWidth, boxHeight);
+      if (diagonals.length > 0) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(x, tableY + boxTop, cellWidth, boxHeight);
+        ctx.clip();
+        for (const { border, from, to } of diagonals) drawBorder(ctx, border, ...from, ...to);
+        ctx.restore();
+      }
     }
   }
 

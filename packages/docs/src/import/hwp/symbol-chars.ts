@@ -120,6 +120,8 @@ for (let i = 0; i < 26; i++) {
 const HANCOM_PLANE15: Record<number, string> = {
   0xf003b: '\u2193', // ↓
   0xf00da: '\u25B8', // ▸
+  // "인" in a circle in Hangul's own PDFs (rhwp issue 8201); its nearest is the ideograph.
+  0xf012b: '\u329E', // ㊞
   0xf02ef: '\u00B7', // ·
   0xf080f: '\u2500', // ─
   0xf0811: '\u250C', // ┌

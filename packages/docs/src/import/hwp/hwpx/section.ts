@@ -561,6 +561,10 @@ export class SectionReader {
       cells,
       placement: placementOf(el),
     };
+    const position = positionOf(el);
+    if (position) table.position = position;
+    const outMargin = child(el, 'outMargin');
+    if (outMargin) table.outerMargin = [intAttr(outMargin, 'left', 0), intAttr(outMargin, 'right', 0)];
     const pageBreak = pageBreakOf(attr(el, 'pageBreak'));
     if (pageBreak) table.pageBreak = pageBreak;
     const bf = resolveId(this.header.maps.borderFill, attr(el, 'borderFillIDRef'));

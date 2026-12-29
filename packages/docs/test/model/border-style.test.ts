@@ -34,7 +34,7 @@ describe('border wire format', () => {
 });
 
 describe('clipboard sanitizer', () => {
-  function pastedBorder(style: unknown) {
+  function pastedStyle(cellStyle: unknown) {
     const [block] = deserializeBlocks(JSON.stringify({
       version: 1,
       blocks: [{
@@ -44,16 +44,28 @@ describe('clipboard sanitizer', () => {
           columnWidths: [1],
           rows: [{ cells: [{
             blocks: [{ type: 'paragraph', inlines: [{ text: 'x', style: {} }] }],
-            style: { borderTop: { width: 1, color: '#000000', style } },
+            style: cellStyle,
           }] }],
         },
       }],
     }));
-    return block.tableData!.rows[0].cells[0].style.borderTop;
+    return block.tableData!.rows[0].cells[0].style;
   }
+  const pastedBorder = (style: unknown) =>
+    pastedStyle({ borderTop: { width: 1, color: '#000000', style } }).borderTop;
 
   it.each(['dotted', 'dashed', 'double'] as const)('keeps a pasted %s border', (style) => {
     expect(pastedBorder(style)?.style).toBe(style);
+  });
+
+  it('keeps diagonals under the same checks', () => {
+    const style = pastedStyle({
+      borderDiagonalDown: { width: 2, color: '#808080', style: 'dashed' },
+      borderDiagonalUp: { width: 'x', style: 'groove' },
+    });
+    expect(style.borderDiagonalDown).toEqual({ width: 2, color: '#808080', style: 'dashed' });
+    expect(style.borderDiagonalUp).toEqual({ width: 1, color: '#000000', style: 'solid' });
+    expect(pastedStyle({})).not.toHaveProperty('borderDiagonalDown');
   });
 
   it('replaces an unknown kind with the default', () => {

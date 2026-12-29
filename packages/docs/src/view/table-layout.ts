@@ -213,7 +213,9 @@ function layoutCellBlocks(
       continue;
     }
 
-    const effectiveBlock = withTextIndents(block);
+    const effectiveBlock = trimLastLineGap
+      ? fitIndents(withTextIndents(block), maxWidth)
+      : withTextIndents(block);
 
     const blockLines = layoutBlock(
       effectiveBlock, measurer, maxWidth, composingContext, docStyles, surface,
@@ -261,6 +263,22 @@ function layoutCellBlocks(
   reflowCellLines(allLines);
 
   return { lines: allLines, blockBoundaries };
+}
+
+/**
+ * Forms set hanging indents wider than the narrow cell they are in, which only
+ * shows once the text wraps: the next line then starts outside the cell. A line
+ * left without room for two characters (the least `layoutBlock` puts on one)
+ * starts where the first one does, or as far right as leaves that room.
+ */
+function fitIndents(block: Block, width: number): Block {
+  const { marginLeft = 0, textIndent = 0, marginRight = 0 } = block.style;
+  const fontSize = Math.max(...block.inlines.map(({ style }) => style.fontSize ?? Theme.defaultFontSize));
+  const limit = Math.max(0, width - marginRight - 2 * ptToPx(fontSize));
+  const first = Math.min(marginLeft + textIndent, limit);
+  const rest = marginLeft > limit ? Math.max(0, first) : marginLeft;
+  if (rest === marginLeft && first === marginLeft + textIndent) return block;
+  return { ...block, style: { ...block.style, marginLeft: rest, textIndent: first - rest } };
 }
 
 /**

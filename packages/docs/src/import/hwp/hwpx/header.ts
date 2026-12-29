@@ -367,6 +367,18 @@ function parseBorderFill(el: Element): HwpBorderFill {
     top: parseBorder(child(el, 'topBorder')),
     bottom: parseBorder(child(el, 'bottomBorder')),
   };
+  // Shape and line are apart: without `hh:diagonal` a shape draws nothing.
+  const diagonal = child(el, 'diagonal');
+  const line = diagonal && parseBorder(diagonal);
+  if (line && line.type !== 'none') {
+    const drawn = (name: string) => {
+      const shape = child(el, name);
+      return /^(CENTER|CENTER_BELOW|CENTER_ABOVE|ALL)$/i.test((shape && attr(shape, 'type')) ?? '');
+    };
+    const [slash, backSlash] = [drawn('slash'), drawn('backSlash')];
+    if (slash || backSlash) bf.diagonal = { line, slash, backSlash };
+    if (/^(VERTICAL|HORIZONTAL|CROSS)$/i.test(attr(el, 'centerLine') ?? '')) bf.centerLine = true;
+  }
   const brush = child(el, 'fillBrush');
   const win = brush ? child(brush, 'winBrush') : undefined;
   const face = win ? parseColor(attr(win, 'faceColor')) : undefined;
@@ -583,6 +595,9 @@ function parseParaShape(
         outlineFromSection = applyHeading(ps, c, maps, bulletMap);
         break;
       case 'breakSetting':
+        // The names are the wrong way round: Hangul saves breaking between
+        // syllables (HWP 5.0 bit 7 set) as KEEP_WORD (rhwp, `hwp_spec_errata`).
+        if (attr(c, 'breakNonLatinWord') === 'KEEP_WORD') ps.breakHangul = true;
         if (boolAttr(c, 'keepWithNext')) ps.keepWithNext = true;
         if (boolAttr(c, 'pageBreakBefore')) ps.pageBreakBefore = true;
         break;
