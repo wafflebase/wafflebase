@@ -221,6 +221,12 @@ export interface BlockStyle {
    * it; its spaces already have Hangul's width.
    */
   hangulWidths?: boolean;
+  /**
+   * The text stays on one line: where it is too long, letter spacing is taken
+   * off until it fits (Hangul's 한 줄로 입력, a setting of the table cell the
+   * paragraph is in). Only the HWP import writes it.
+   */
+  oneLine?: boolean;
   marginTop: number;
   marginBottom: number;
   textIndent: number;
@@ -297,16 +303,18 @@ export interface BlockStyle {
   authoredMarginBottom?: boolean;
   authoredLineHeight?: boolean;
 
+  /**
+   * Which kind of justification `alignment: 'justify'` is. `distribute`
+   * spreads the characters of every line, `thai` those of all but the last;
+   * `low` draws like plain justification. Absent = plain. Documents keep only
+   * `distribute` (Hangul's 배분); the others are for presentations.
+   */
+  justifyKind?: 'distribute' | 'thai' | 'low';
+
   // ── Presentation paragraphs only ──────────────────────────────────────────
   // Slides persists these in its plain-JSON text bodies. The word processor
   // has no control or CRDT attribute for them, and lays out as before without.
 
-  /**
-   * Which kind of justification `alignment: 'justify'` is. `distribute`
-   * spreads the characters of every line, `thai` those of all but the last;
-   * `low` draws like plain justification. Absent = plain.
-   */
-  justifyKind?: 'distribute' | 'thai' | 'low';
   /** Right-to-left paragraph: indents, marker, tabs and word order mirror. */
   rtl?: boolean;
 }

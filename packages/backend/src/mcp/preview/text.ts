@@ -656,7 +656,10 @@ function pieceTspan(
     'word-spacing': spacing('wordSpacing') || undefined,
     textLength: width,
     lengthAdjust: width && 'spacingAndGlyphs',
-    'font-family': fontStack(family ?? style.fontFamily ?? paint.defaultFont),
+    // A face of the engine's own may name its fallbacks; the stack has some.
+    'font-family': fontStack(
+      family?.split(',')[0] ?? style.fontFamily ?? paint.defaultFont,
+    ),
     'font-weight': style.bold ? 700 : undefined,
     'font-style': style.italic ? 'italic' : undefined,
     'text-decoration': decoration || undefined,

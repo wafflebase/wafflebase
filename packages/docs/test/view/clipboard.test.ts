@@ -1004,3 +1004,11 @@ it('keeps tight lines between slides and drops them from a document', () => {
   dropPresentationFields(data);
   expect(data.blocks[0].style).not.toHaveProperty('tightLines');
 });
+
+it('keeps text on one line in pasted cells, not in paragraphs taken out of one', () => {
+  const block = { id: 'b', type: 'paragraph', style: { oneLine: true }, inlines: [] };
+  const data = deserializeClipboard(JSON.stringify({ version: 1, blocks: [block], tableCells: [[{ blocks: [block], style: {} }]] }));
+  dropPresentationFields(data);
+  expect(data.blocks[0].style).not.toHaveProperty('oneLine');
+  expect(data.tableCells![0][0].blocks[0].style.oneLine).toBe(true);
+});

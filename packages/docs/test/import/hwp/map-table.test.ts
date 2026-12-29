@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import type { HwpControl, HwpObjectPosition, HwpTable, HwpParagraph } from '../../../src/import/hwp/ir.js';
+import type { HwpControl, HwpInline, HwpObjectPosition, HwpParaShape, HwpTable, HwpParagraph } from '../../../src/import/hwp/ir.js';
 import { deriveColumnWidths, mapBorder, mapBorderKind } from '../../../src/import/hwp/map-table.js';
 import { MAX_TABLE_NESTING_DEPTH } from '../../../src/model/table-nesting.js';
 import type { Block } from '../../../src/model/types.js';
@@ -310,7 +310,33 @@ describe('table width and place', () => {
       makeDoc({ paraShapes: [paraShape({ marginLeft: 1500, indent: 750 })], sections: [section([para(spaces)])] }),
     );
     const block = first.blocks.find((b) => b.type === 'table')!;
-    expect(Math.round(block.style.marginLeft)).toBe(30);
+    // On the first line, after two spaces of half an em.
+    expect(Math.round(block.style.marginLeft)).toBe(43);
+  });
+
+  it('is pushed by the spaces before it on its line', async () => {
+    const left = async (inlines: HwpInline[], align: HwpParaShape['align'] = 'left') => {
+      const { doc } = await run(makeDoc({ paraShapes: [paraShape({ align })], sections: [section([para(inlines)])] }));
+      return Math.round(doc.blocks.find((b) => b.type === 'table')!.style.marginLeft);
+    };
+    // Ten spaces of a 10 pt face are 66.7 px.
+    const spaces = text(' '.repeat(10));
+    expect(await left([control(small())])).toBe(0);
+    expect(await left([spaces, control(small())])).toBe(67);
+    expect(await left([control(small()), spaces])).toBe(0);
+    // Centred with the table they push it half as far; the right edge stays.
+    expect(await left([spaces, control(small())], 'center') - await left([control(small())], 'center')).toBe(33);
+    expect(await left([spaces, control(small())], 'right')).toBe(await left([control(small())], 'right'));
+    // A floating table is not on the line.
+    expect(await left([spaces, control(small({ placement: 'floating', position: at({}) }))])).toBe(0);
+  });
+
+  it('keeps the paragraphs of a one-line cell on one line', async () => {
+    const table = small();
+    table.cells[0].oneLine = true;
+    const { doc } = await run(makeDoc({ sections: [section([para([control(table)])])] }));
+    const cells = doc.blocks.find((b) => b.type === 'table')!.tableData!.rows.flatMap((r) => r.cells);
+    expect(cells[0].blocks.every((b) => b.style.oneLine)).toBe(true);
   });
 
   it('keeps the outer margins clear', async () => {

@@ -730,9 +730,11 @@ export function fillSpacedText(
       const box = boxedNumber(piece.boxed);
       const emX = sizePx * charScale;
       ctx.save();
-      ctx.strokeStyle = ctx.fillStyle;
+      if (mode === 'fill') ctx.strokeStyle = ctx.fillStyle;
       ctx.lineWidth = sizePx * box.line;
       ctx.strokeRect(penX + emX * box.left, y - sizePx * (box.bottom + box.side), emX * box.side, sizePx * box.side);
+      ctx.restore();
+      ctx.save();
       setFont(box.scale);
       const width = ctx.measureText(piece.boxed).width;
       fillTextSpaced(ctx, piece.boxed, penX + (emX - width * charScale) / 2, y - sizePx * box.rise, 0, 0, charScale, mode, kerning);

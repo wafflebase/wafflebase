@@ -344,6 +344,8 @@ export interface HwpTableCell {
   height: number;
   borderFillId?: number;
   verticalAlign: 'top' | 'middle' | 'bottom';
+  /** Letter spacing keeps each paragraph on one line ("한 줄로 입력"). */
+  oneLine?: boolean;
   /** Inner padding left/right/top/bottom (HWPUNIT). */
   padding?: [number, number, number, number];
   paragraphs: HwpParagraph[];

@@ -467,6 +467,13 @@ describe('HWPX paragraphs', () => {
     return all(header, 'hh:paraPr').find((e) => e.getAttribute('id') === ref)!;
   };
 
+  it('names distributed text apart from justified', async () => {
+    const align = async (style: Partial<BlockStyle>) =>
+      all(await shapeOf(para('x', {}, { alignment: 'justify', ...style })), 'hh:align')[0].getAttribute('horizontal');
+    expect(await align({ justifyKind: 'distribute' })).toBe('DISTRIBUTE');
+    expect(await align({})).toBe('JUSTIFY');
+  });
+
   it('doubles lengths, not percentages, for readers without the physical unit', async () => {
     const shape = await shapeOf(para('x', {}, { marginLeft: 40, textIndent: 20, marginTop: 10, authoredMarginTop: true }));
     const [inCase, otherwise] = ['hp:case', 'hp:default'].map((name) => all(shape, name)[0]);
@@ -545,6 +552,16 @@ describe('HWPX tables', () => {
       ],
       ...extra,
     },
+  });
+
+  it('keeps which cells hold their text on one line', async () => {
+    const line = cell('', { blocks: [para('a', {}, { oneLine: true })] });
+    const blocks = [table({ columnWidths: [0.5, 0.5], rowHeights: undefined, rows: [{ cells: [line, cell('b')] }] })];
+    const { section } = await open(blocks);
+    expect(all(section, 'hp:tc').map((tc) => all(tc, 'hp:subList')[0].getAttribute('lineWrap'))).toEqual(['SQUEEZE', 'BREAK']);
+    const { document } = await reimport(blocks);
+    const cells = document.blocks.find((b) => b.type === 'table')!.tableData!.rows[0].cells;
+    expect(cells.map((c) => c.blocks[0].style.oneLine)).toEqual([true, undefined]);
   });
 
   it('writes owning cells only, with sizes that add up', async () => {

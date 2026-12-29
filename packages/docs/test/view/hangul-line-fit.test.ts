@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { applyAlignment, layoutBlock } from '../../src/view/layout.js';
+import { applyAlignment, computeLayout, layoutBlock } from '../../src/view/layout.js';
 import { advanceWidth, type ResolvedFont, type TextMeasurer } from '../../src/view/measurer.js';
 import { createBlock, type Block, type BlockStyle, type InlineStyle } from '../../src/model/types.js';
 import { deserializeBlocks, serializeBlocks } from '../../src/view/clipboard.js';
@@ -132,6 +132,19 @@ describe('the end of a Hangul line', () => {
     expect(tight(0)).toBe('가나');
   });
 
+  it('starts a word too long for a line where the line is, and cuts it across formatting', () => {
+    const latin = { hangulWidths: true, breakLatin: true };
+    // `(` is the third run's: the cut is the word's, not a run's.
+    expect(wrap(['시군', '구지', '(업무담당)'], 62, latin)).toEqual(['시군구지', '(업무담당)']);
+    // A closing mark never starts a line: it takes a syllable along.
+    expect(wrap('가나다라마바)사', 62, latin)).toEqual(['가나다라마', '바)사']);
+    // Offsets of a cut run are its own.
+    const lines = lay(['시군', '구지업무담당'], 42, latin);
+    const last = lines[1].runs[0];
+    expect([last.charStart, last.charEnd, last.x]).toEqual([2, 6, 0]);
+    expect(last.charOffsets.map(Math.round)).toEqual([10, 20, 30, 40]);
+  });
+
   it('cuts a word too long for it before an opening bracket', () => {
     const latin = { hangulWidths: true, breakLatin: true };
     expect(wrap('시군구(지적업무 담당)', 62, latin)).toEqual(['시군구', '(지적업무 ', '담당)']);
@@ -139,6 +152,30 @@ describe('the end of a Hangul line', () => {
     // Nothing is left of a word that starts with one, and one that fits is whole.
     expect(wrap('(지적업무담당)', 42, latin)[0]).toBe('(지적업');
     expect(wrap('가 시군구(지적)', 62, latin)).toEqual(['가 ', '시군구(지적)']);
+  });
+});
+
+describe('BlockStyle.oneLine', () => {
+  it('takes letter spacing off until the text fits, and leaves text that does', () => {
+    const [line, ...rest] = lay('가나다라 마바', 51, { oneLine: true });
+    expect(rest).toEqual([]);
+    expect(line.width).toBeCloseTo(51);
+    // 14 px over, from the six gaps of seven characters; 0.75 pt a px.
+    expect(line.runs[0].inline.style.letterSpacing).toBeCloseTo((-14 / 6) * 0.75);
+    const end = line.runs[line.runs.length - 1];
+    expect(end.x + end.width).toBeCloseTo(51);
+    expect(end.x + end.charOffsets[end.charOffsets.length - 1]).toBeCloseTo(51);
+    expect(lay('가나', 51, { oneLine: true })[0].runs[0].inline.style.letterSpacing).toBeUndefined();
+  });
+
+  it('keeps line breaks, and wraps text more than twice as long', () => {
+    expect(wrap('가나다\n라', 25, { oneLine: true })).toEqual(['가나다\n', '라']);
+    expect(wrap('가나다라마', 24, { oneLine: true })).toEqual(wrap('가나다라마', 24, {}));
+  });
+
+  it('survives the document tree', () => {
+    const attrs = serializeBlockStyleAttrs({ ...createBlock('paragraph').style, oneLine: true });
+    expect(parseBlockStyleAttrs(attrs).oneLine).toBe(true);
   });
 });
 
@@ -234,6 +271,10 @@ describe('BlockStyle.hangulWidths', () => {
     // Also in a face whose widths we do not know: half an em gives back half.
     expect(width('(가', { hangulWidths: true }, { letterSpacing: -1.5 })).toBeCloseTo(4 + 8);
     expect(width('(가', {}, { letterSpacing: -1.5 })).toBeCloseTo(3 + 7);
+    // Titles name 한양견고딕, imported as Gothic A1.
+    const title = (text: string, bold = false) => width(text, { hangulWidths: true }, { fontFamily: 'Gothic A1', bold });
+    expect([title('[]'), title('()'), title('[]', true), title('()', true)].map((w) => Math.round(w * 100) / 100))
+      .toEqual([6.76, 7.34, 7.36, 8]);
     // The bold of Malgun Gothic is another font, whose widths we do not have.
     const malgun = { fontFamily: '맑은 고딕' };
     expect(width('12', { hangulWidths: true }, malgun)).toBeCloseTo(11);
@@ -248,6 +289,35 @@ describe('BlockStyle.hangulWidths', () => {
     const at = (text: string) => line.runs.find((r) => r.text.startsWith(text))!.x;
     expect(at('가') - at('1')).toBeCloseTo(12.5);
     expect(at('나') - at('가')).toBeGreaterThan(16);
+  });
+
+  it('keeps a fixed-width space on the line the paragraph ends with', () => {
+    expect(wrap('가\u2007', 11, { hangulWidths: true })).toEqual(['가\u2007']);
+    expect(wrap('가\u2007나', 11, { hangulWidths: true }).length).toBeGreaterThan(1);
+  });
+
+  it('justifies a line of one word between its letters', () => {
+    const at = (style: Partial<BlockStyle>, text = '가나다 라마바사') => {
+      const { layout } = computeLayout([block([text], { alignment: 'justify', ...style })], face(), 50);
+      const [line] = layout.blocks[0].lines;
+      return [Math.round(line.width), line.runs[0].charOffsets.slice(0, 3).map(Math.round)];
+    };
+    // 20 px over two gaps; the letter spacing of the last letter is left out.
+    expect(at({ hangulWidths: true })).toEqual([50, [20, 40, 50]]);
+    expect(at({})[1]).toEqual([10, 20, 30]);
+    expect(at({ hangulWidths: true }, '가나다\n라마바사')[1]).toEqual([10, 20, 30]);
+    expect(at({ hangulWidths: true }, '가나다')[1]).toEqual([10, 20, 30]);
+  });
+
+  it('aligns body text without the letter spacing after its last character', () => {
+    const at = (style: Partial<BlockStyle>) => {
+      const { layout } = computeLayout([block(['가나'], style, { letterSpacing: 3 })], face(), 100);
+      return layout.blocks[0].lines[0].runs[0].x;
+    };
+    // 10 + 4 + 10 px of ink, and 4 px behind it.
+    expect(at({ alignment: 'center', hangulWidths: true })).toBeCloseTo(38);
+    expect(at({ alignment: 'right', hangulWidths: true })).toBeCloseTo(76);
+    expect(at({ alignment: 'right' })).toBeCloseTo(72);
   });
 
   it('gives the middle dot 1 em and a face of its own', () => {

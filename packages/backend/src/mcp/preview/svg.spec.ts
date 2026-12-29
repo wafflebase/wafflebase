@@ -345,6 +345,13 @@ describe('paintLine charScale', () => {
     expect(turned).toContain('<rect x="135.76"');
   });
 
+  it('names the face of a Hangul middle dot without its fallbacks', () => {
+    const dot = run('\u318D', 0, 0);
+    const style = { ...dot.inline.style, eaFontFamily: "'Noto Serif KR', serif" };
+    const svg = paint([{ ...dot, inline: { text: dot.text, style } }]);
+    expect(svg).toContain(`font-family="'Noto Serif KR', `);
+  });
+
   it('draws the letter and word spacing each word was laid out with', () => {
     const spaced = (text: string, x: number, style: object, scale?: number) => {
       const plain = run(text, x, 0, scale);

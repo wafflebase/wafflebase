@@ -834,10 +834,12 @@ export class Doc {
    *
    * Choosing a line-spacing multiple also clears a pitch in points
    * (`lineHeightPt`, `minLineHeightPt`), which would otherwise keep overriding
-   * the choice.
+   * the choice. Setting the alignment takes off distributed justification.
    */
   applyBlockStyle(blockId: string, style: Partial<BlockStyle>): void {
-    const patch = markAuthoredSpacing(style);
+    let patch = markAuthoredSpacing(style);
+    if (style.alignment !== undefined && !('justifyKind' in style)
+      && this.findBlock(blockId)?.style.justifyKind === 'distribute') patch = { ...patch, justifyKind: undefined };
     if (style.lineHeight !== undefined) {
       const current = this.findBlock(blockId)?.style;
       for (const field of ['lineHeightPt', 'minLineHeightPt'] as const) {

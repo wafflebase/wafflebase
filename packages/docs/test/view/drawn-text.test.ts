@@ -108,7 +108,7 @@ describe('painting drawn text', () => {
       fillText: (text: string, x: number, y: number) =>
         drawn.push({ text, x, y, font: /[\d.]+px/.exec(ctx.font)![0], turned }),
       save: () => { font = ctx.font; }, restore: () => { turned = false; ctx.font = font; },
-      translate: vi.fn(), scale: vi.fn(), strokeRect: vi.fn(),
+      translate: vi.fn(), scale: vi.fn(), strokeText: vi.fn(), strokeRect: vi.fn(),
       rotate: (a: number) => { turned = a === -Math.PI / 2; },
     };
     ctx.font = `${EM}px Arial`;
@@ -145,6 +145,18 @@ describe('painting drawn text', () => {
     const [run] = lines('a1\u20DEb', {})[0].runs;
     expect(run.text).toBe('a1\u20DEb');
     expect(run.width).toBe(3 * EM);
+  });
+
+  it('outlines a boxed number in the stroke colour', () => {
+    const { ctx, asCtx } = spyCtx();
+    const colour: unknown[] = [];
+    ctx.strokeRect.mockImplementation(() => colour.push(asCtx.strokeStyle));
+    asCtx.fillStyle = '#ff0000';
+    asCtx.strokeStyle = '#0000ff';
+    fillSpacedText(asCtx, '1\u20DE', 0, 50, { fontSize: PT });
+    asCtx.strokeStyle = '#0000ff';
+    fillSpacedText(asCtx, '1\u20DE', 0, 50, { fontSize: PT }, undefined, 'stroke');
+    expect(colour).toEqual(['#ff0000', '#0000ff']);
   });
 
   it('draws the middle dot of a Hangul import as the one of its size', () => {

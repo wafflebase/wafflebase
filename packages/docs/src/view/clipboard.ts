@@ -561,6 +561,8 @@ export function deserializeClipboard(json: string): ClipboardData {
 
 /** Take off `data` what `BlockStyle`, `BlockMarker` and `RunExtras` hold for presentations only. */
 export function dropPresentationFields({ blocks, tableCells }: ClipboardData): void {
+  // A setting of the table cell they were in, which body text would be squeezed by.
+  for (const { style } of blocks) delete style.oneLine;
   for (const block of [...blocks, ...(tableCells ?? []).flat().flatMap((cell) => cell.blocks)]) {
     const { style, marker, tableData, inlines } = block;
     for (const inline of inlines) {
@@ -570,7 +572,7 @@ export function dropPresentationFields({ blocks, tableCells }: ClipboardData): v
       delete style.tabStops;
       delete style.defaultTab;
     }
-    delete style.justifyKind;
+    if (style.justifyKind !== 'distribute') delete style.justifyKind;
     delete style.rtl;
     delete style.tightLines;
     delete style.keepWords;

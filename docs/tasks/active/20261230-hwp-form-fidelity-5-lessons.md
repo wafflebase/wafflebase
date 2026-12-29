@@ -1,0 +1,14 @@
+# Lessons: HWP form fidelity, round 11
+
+- **A metric only sees what it measures.** Line ends were at 99 % while a table
+  stood 164 px too far left and distributed labels sat at the left edge. Where
+  each word is painted, against the PDF's glyphs, found both in one run. When a
+  number stops moving, measure something else.
+- **Read the coordinates before naming the cause.** Titles looked as if their
+  syllables were too wide. The syllables were right; the brackets and spaces
+  beside them were not.
+- **A flag read from the file needs a limit of its own.** 한 줄로 입력 squeezes
+  text into its cell. In an editor people type more than the form expected, so it
+  stops at half the width and wraps.
+- **A setting of the container travels with the paragraph.** `oneLine` is stored
+  on paragraphs but means their cell, so pasting into body text must drop it.

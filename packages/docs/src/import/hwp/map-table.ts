@@ -323,6 +323,7 @@ export function mapTable(table: HwpTable, ctx: TableMapContext, depth: number): 
     const cellWidth = columnWidths.slice(c, c + colSpan).reduce((a, b) => a + b, 0) * ctx.width;
     const innerWidth = Math.max(1, cellWidth - (style.padding ?? 0) * 2);
     const blocks = ctx.mapCellParagraphs(cell.paragraphs, depth + 1, innerWidth);
+    if (cell.oneLine) for (const block of blocks) if (block.type !== 'table') block.style.oneLine = true;
     grid[r][c] = {
       blocks: blocks.length ? blocks : [emptyParagraph()],
       style,

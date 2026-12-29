@@ -58,6 +58,12 @@ export function lastOpening(text: string, from: number, to: number): number {
   return -1;
 }
 
+/** Whether a word too long for its line may be cut before `text[index]`. */
+export function canSplitWord(text: string, index: number): boolean {
+  return !NO_LINE_START.test(codePointAt(text, index)) && !NO_LINE_END.test(codePointBefore(text, index))
+    && !/[\udc00-\udfff]/.test(text[index]);
+}
+
 function codePointBefore(text: string, index: number): string {
   if (index <= 0) return '';
   const low = text.charCodeAt(index - 1);
