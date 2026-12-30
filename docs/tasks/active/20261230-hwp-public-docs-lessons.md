@@ -39,3 +39,18 @@
   bottom; only the 21 that do not fit told them apart.
 - Keep one set of documents apart by not giving agents its files. A list of
   names to leave alone was overlooked several times.
+
+## Self-review of the import
+
+- Round 1: blocked on a caller of `layoutRegions` in a script no gate type-checks
+  (fixed), work out of proportion to the text for lines that go back in it
+  (fixed), and no test of the table of widths (added: every row has 99 places).
+  Disputed: "crop and resize know nothing of a turned picture"; docs have no
+  crop drag, and the stored size is that of the box around it. Also fixed: the
+  bound on the place of a floating picture, `hft` on a face that is not, a
+  negative `textRoom` pasted, boxed numbers in quadratic time. Rejected: "a
+  bordered text box loses its text" (`shapeItems` leaves it out), "U+2007 is
+  skipped as a space" (it is not in `SPACES`). Left: three patterns tell the
+  outline fonts of Hangul, for widths, boldness and the font table.
+- A script outside every type check keeps calling the old signature. Search the
+  whole repository for a changed export, not the packages that compile.

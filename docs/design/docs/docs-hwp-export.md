@@ -130,8 +130,8 @@ title or subtitle becomes a styled paragraph.
 
 ### Round trip
 
-Of 400 public documents (press releases, notices and statutory forms), exported
-and imported again, all keep their page count and every line its place. The
+Of 536 public documents (press releases, notices and statutory forms), exported
+and imported again, 534 keep their page count, and nearly all lines their place. The
 importer reads some things for the export's sake: pictures behind or in front
 of the text, alternative text, rows that repeat, headers of even pages, an empty paragraph with a
 line under it as a rule, and, in a table without a layout of Hangul's, the

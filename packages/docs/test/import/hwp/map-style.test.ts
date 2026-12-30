@@ -4,7 +4,7 @@ import { mapHwpFontName } from '../../../src/import/hwp/fonts.js';
 import { docsSingleLineMetrics } from '../../../src/view/font-metrics.js';
 import { isKoreanCapableFamily } from '../../../src/view/fonts.js';
 import { plainBoldFaces } from '../../../src/import/hwp/bold-face.js';
-import { emptyFontFaces, perLang } from '../../../src/import/hwp/ir.js';
+import { emptyFontFaces, perLang, type HwpParagraph } from '../../../src/import/hwp/ir.js';
 import { makeDoc, charShape, paraShape, para, text, section, run, control, cell } from './map-fixtures.js';
 
 describe('mapHwpFontName', () => {
@@ -368,20 +368,32 @@ describe('inline mapping through the document mapper', () => {
 
 describe('which 휴먼명조 a file was laid out with', () => {
   /** Two lines of `n` bold syllables in `width`: each 1000 wide, or 1050 widened. */
-  const facesOf = (n: number, width?: number, hft = true) => {
+  const facesOf = (n: number, width?: number, hft = true, place: 'body' | 'cell' | 'box' = 'body', starts = [0, n]) => {
     const fontFaces = emptyFontFaces().map(() => [{ name: '휴먼명조', hft }]) as unknown as ReturnType<typeof emptyFontFaces>;
     const lines = width === undefined ? {} : {
-      lines: [{ start: 0, width }, { start: n, width }], laidOut: { top: 0, count: 2, left: 0, width },
+      lines: starts.map((start) => ({ start, width })), laidOut: { top: 0, count: 2, left: 0, width },
     };
+    const own = para([text('가'.repeat(2 * n))], lines);
+    const control = place === 'cell' ? { kind: 'table', cells: [{ paragraphs: [own] }] } : { kind: 'shape', children: [{ kind: 'shape', textParagraphs: [own] }] };
+    const outer = place === 'body' ? own : para([{ kind: 'control', control } as unknown as HwpParagraph['inlines'][number]]);
     return [...plainBoldFaces(makeDoc({
       fontFaces, charShapes: [charShape({ bold: true, height: 1000 })], paraShapes: [paraShape({ breakHangul: true })],
-      sections: [section([para([text('가'.repeat(2 * n))], lines)])],
+      sections: [section([outer])],
     }))];
   };
 
   it('is the plain one where only plain letters fit the lines', () => {
     expect(facesOf(20, 20100)).toEqual(['휴먼명조']);
     expect(facesOf(20, 21100)).toEqual([]);
+  });
+
+  it('is told by the lines of a table and a text box too', () => {
+    expect(facesOf(20, 20100, true, 'cell')).toEqual(['휴먼명조']);
+    expect(facesOf(20, 20100, true, 'box')).toEqual(['휴먼명조']);
+  });
+
+  it('is not read from lines that go back in the text, which would take a pass each', () => {
+    expect(facesOf(20, 20100, true, 'body', [0, 40, 0, 40, 0])).toEqual([]);
   });
 
   it('is the one the file names when it has no lines', () => {

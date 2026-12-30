@@ -150,7 +150,7 @@ page that shows it (`regionOnPage`); only page numbers are sized per page
 ### Pipeline
 
 ```
-regionLayouts = layoutRegions(doc, blocks => computeLayout(blocks, ctx, contentWidth))
+regionLayouts = layoutRegions(doc, pageSetup.margins, blocks => computeLayout(blocks, ctx, contentWidth))
 bodyLayout    = computeLayout(doc.blocks, ctx, contentWidth)
 paginated     = paginateLayout(bodyLayout, pushPageMargins(doc, pageSetup, regionLayouts))
 ```
@@ -204,6 +204,9 @@ which already make room for its header and footer:
 ### Tall Headers and Footers
 
 A header or footer that does not fit its margin pushes the body, as in Word.
+Those of an imported Hangul document (`runsOver`) do not: a header runs into the
+body, and a footer starts at the top of its area and runs down (see
+[docs-hwp-import.md](docs-hwp-import.md)).
 `pushBodyMargins` (`view/header-footer-layout.ts`) raises the top margin to
 `marginFromEdge + headerLayout.totalHeight`, the bottom one likewise.
 `pushPageMargins` does so for each kind of page, since a tall header on the
@@ -420,4 +423,4 @@ state (no header/footer).
 | Page number width mismatch between layout and render | `layoutForPage` gives the run the number's width on each page (see Page Number Rendering) |
 | Undo/redo across context switches | Each context's mutations are separate undo entries; context switch itself is not undoable |
 | Yorkie Tree structure change | Additive change (new optional nodes); no migration needed |
-| Header/footer overflow beyond margin area | The body is pushed away, up to a cap (see Tall Headers and Footers) |
+| Header/footer overflow beyond margin area | The body is pushed away, up to a cap, except in Hangul imports (see Tall Headers and Footers) |

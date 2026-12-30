@@ -169,7 +169,7 @@ export function charShape(
   const shape: CharShape = {
     font: faces?.latin ?? source?.face ?? faceOf(style),
     ...(faces && { eastAsianFont: faces.hangul, symbolFont: faces.symbol, ...(faces.bold && { hft: true }) }),
-    ...(style.eaFontFamily && { eastAsianFont: faceOf({ fontFamily: style.eaFontFamily }) }),
+    ...(style.eaFontFamily && { eastAsianFont: faceOf({ fontFamily: style.eaFontFamily }), hft: false }),
     height: pointsToHwpUnit(size),
     color,
     shade: hex(style.backgroundColor) ?? 'none',

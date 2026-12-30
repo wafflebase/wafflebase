@@ -219,7 +219,7 @@ describe('clipboard JSON serialization', () => {
 
   it('keeps presentation paragraph fields and drops junk in them', () => {
     const style = { tabStops: [{ pos: 9, align: 'right' }], defaultTab: 48, justifyKind: 'thai', rtl: true };
-    const marker = { numbering: 'alphaLcParenR', startAt: 2, sizeShare: 0.5, image: { src: 'u' } };
+    const marker = { numbering: 'alphaLcParenR', startAt: 2, sizeShare: 0.5, textRoom: 0.8, image: { src: 'u' } };
     const item = (style: object, marker: object) =>
       serializeBlocks([{ id: 'b', type: 'list-item', listKind: 'unordered', listLevel: 1, inlines: [{ text: 'x', style: {} }], style, marker } as unknown as Block]);
     const [good] = deserializeBlocks(item(style, marker));
@@ -227,7 +227,7 @@ describe('clipboard JSON serialization', () => {
     expect(good.marker).toEqual(marker);
     const [bad] = deserializeBlocks(item(
       { tabStops: 'x', defaultTab: -1, justifyKind: 'x', rtl: 'yes' },
-      { numbering: 'x', sizeShare: 'x', image: { src: 7 } },
+      { numbering: 'x', sizeShare: 'x', textRoom: -1, image: { src: 7 } },
     ));
     for (const key of Object.keys(style)) expect(bad.style).not.toHaveProperty(key);
     expect(bad.marker ?? {}).toEqual({});

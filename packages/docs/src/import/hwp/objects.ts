@@ -7,6 +7,7 @@
  * stay above, the others go below. The line of a paragraph without text is no
  * further down for it, so the object and that line take the higher of the two.
  */
+import { normalizeFloat } from '../../model/image-float.js';
 import type { ImageData, Inline } from '../../model/types.js';
 import { hwpUnitToPx } from '../units.js';
 import type { HwpControl, HwpObjectPosition, HwpParagraph, HwpPlacement } from './ir.js';
@@ -79,13 +80,14 @@ export interface PlacedPicture {
 export function floatInline(picture: PlacedPicture, top: number, style: Inline['style'] = {}): Inline {
   const { image, x, y, fromPage, behind } = picture;
   const round = (v: number) => Math.round(v * 100) / 100;
+  const float = normalizeFloat({ x: round(x), y: round(fromPage ? y : y - top), fromPage, behind });
   return {
     text: '\uFFFC',
     style: {
       ...style,
       image: {
         ...image,
-        float: { x: round(x), y: round(fromPage ? y : y - top), ...(fromPage && { fromPage: true }), ...(behind && { behind: true }) },
+        ...(float && { float }),
       },
     },
   };

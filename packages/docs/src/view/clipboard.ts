@@ -298,7 +298,7 @@ function sanitizeMarker(value: unknown): BlockMarker | undefined {
   const sizeShare = asNumber(value.sizeShare);
   if (sizeShare !== undefined) marker.sizeShare = sizeShare;
   const textRoom = asNumber(value.textRoom);
-  if (textRoom !== undefined) marker.textRoom = textRoom;
+  if (textRoom !== undefined && textRoom > 0) marker.textRoom = textRoom;
   const src = isRecord(value.image) ? asString(value.image.src) : undefined;
   if (src) marker.image = { src };
   return Object.keys(marker).length > 0 ? marker : undefined;

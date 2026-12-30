@@ -27,7 +27,7 @@ their own input.
 - [x] Import: floating objects and text boxes
 - [x] Import: vertical layout, page breaks, tables
 - [x] Integrate, measure everything again
-- [ ] Self-review, two PRs: exports, then import
+- [x] Self-review, two PRs: exports, then import
 
 ## Result
 

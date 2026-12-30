@@ -215,10 +215,13 @@ export function withHangulWidth(
     for (let i = 0; i < boxes.length; i++) lack += share - 1 - spacing;
     letters += boxes.length;
     let at = 0;
+    let box = 0;
     for (const char of text) {
       const from = at;
       at += char.length;
-      if (boxes.some(([start, end]) => from >= start && from < end)) continue;
+      // The boxes are in the order of the text.
+      while (box < boxes.length && boxes[box][1] <= from) box++;
+      if (box < boxes.length && from >= boxes[box][0]) continue;
       if (SPACES.includes(char)) continue;
       letters += 1;
       const isSyllable = char >= '\uAC00' && char <= '\uD7A3';

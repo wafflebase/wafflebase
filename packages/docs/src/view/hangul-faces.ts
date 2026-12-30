@@ -8,7 +8,7 @@
  * `-` not known. The numbers are those of rhwp (MIT), and equal the glyph
  * widths in the PDF files that Hangul wrote of 400 public documents.
  */
-const ASCII_AND_QUOTES: Record<string, string> = {
+export const ASCII_AND_QUOTES: Record<string, string> = {
   '휴먼명조': [
     '203 500 656 504 750 770 289 312x2 500x2 270 500 270 312 500x10 270x2 500x3 430 777 660 602 641 680 625',
     '582 703 680 258 395 645 578 781 691 715 574 688 652 496 625 676 664 934 711 672 598 320 312 320 363 500',

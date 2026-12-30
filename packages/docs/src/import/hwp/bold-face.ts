@@ -62,8 +62,11 @@ function eachParagraph(paragraphs: readonly HwpParagraph[], visit: (p: HwpParagr
 /** Lines of `p` that only plain letters fit (negative) less those only wide ones end. */
 function balanceOf(ir: HwpDocument, p: HwpParagraph): number {
   const { lines } = p;
+  const inDoubt = (id: number) => !!ir.charShapes[id] && boldFaceInDoubt(ir, ir.charShapes[id]) !== undefined;
+  if (!lines || !p.inlines.some((i) => i.kind === 'text' && inDoubt(i.charShapeId))) return 0;
+  // Lines that do not follow one another are no record, and would read the text once each.
+  if (lines.some(({ start }, k) => k > 0 && start < lines[k - 1].start)) return 0;
   const shapes = p.inlines.flatMap((i) => (i.kind === 'text' ? Array.from({ length: i.text.length }, () => ir.charShapes[i.charShapeId]) : [undefined]));
-  if (!lines || !shapes.some((cs) => cs && boldFaceInDoubt(ir, cs))) return 0;
   const text = p.inlines.map((i) => (i.kind === 'text' ? i.text : '\n')).join('');
   const ps = ir.paraShapes[p.paraShapeId];
   let balance = 0;
