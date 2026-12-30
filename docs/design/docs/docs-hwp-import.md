@@ -663,6 +663,17 @@ table is then that of the part Hangul kept. What is centred or at the bottom of
 the row moves up by what its last line would lack (`rowContentSpan`). A split row has a rule at both sides
 of the cut, on canvas as in the PDF export.
 
+A line of text goes to the next page unless a unit (1/75 px) of the page is
+left below it (`hangulPageEnd`): of 672 page ends in the corpus with no object
+around, none with room moved and one that fit exactly did. A4 is 1122.5 px high
+in Hangul, half a px less than ours.
+
+The gap below a table in the line is that of the largest character on its line.
+The file records each line with its height and gap (`HwpLaidOut.sizes`, kept
+next to tables only), so the table takes them from the line as high as itself,
+with the blanks behind it that had to go to the next. Without such a line the
+gap is worked out from the text.
+
 Treat-as-char tables (`placement: 'inline'`) also get `keepTogether`,
 whatever their policy: the table is one character on one line and a line
 never splits. rhwp learned this against Hancom's PDFs (its task #991:

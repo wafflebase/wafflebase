@@ -1,5 +1,5 @@
 import type { PageMargins, TableData } from '../model/types.js';
-import { getEffectiveDimensions } from '../model/types.js';
+import { getEffectiveDimensions, PAPER_SIZES } from '../model/types.js';
 import type { EditContext } from '../model/document.js';
 import type { DocumentLayout, LayoutBlock, LayoutLine, LayoutRun } from './layout.js';
 import { canSplitAfter, findRowSplitHeight, lineContentHeight, rowContentSpan } from './table-layout.js';
@@ -113,26 +113,42 @@ const MAX_KEPT_LINES = 3;
 const MAX_KEPT_BLOCKS = 200;
 
 /** What of a line has to be on the page; see `BlockStyle.spacingOverflow`. */
-function fitHeight(block: LayoutBlock['block'], line: LayoutLine): number {
+function fitHeight(block: LayoutBlock['block'], line: LayoutLine, hangulEnd: number): number {
   const { style } = block;
-  const { height, textHeight = height, runs } = line;
+  const { height, textHeight = height } = line;
   // In Hangul the line is as high as its text, however close or far the next one is.
-  if (hangulPaging(block)) return lineContentHeight(line) || height;
+  if (hangulPaging(block)) return (lineContentHeight(line) || height) + (hasPicture(line) ? 0 : hangulEnd);
   // One stored before that keeps its pages, with the gap under a picture in the margin.
-  if (style.hangulWidths && runs.some((run) => run.imageHeight !== undefined)) return Math.min(height, textHeight);
+  if (style.hangulWidths && hasPicture(line)) return Math.min(height, textHeight);
   const spaced = style.spacingOverflow && !((style.lineHeightPt ?? 0) > 0 || (style.minLineHeightPt ?? 0) > 0);
   return spaced ? Math.min(height, textHeight) : height;
 }
 
+/**
+ * What a line of a Hangul document must leave free (px) of a page this high.
+ * In Hangul a line that fits to the unit (1/75 px) goes to the next page, and
+ * its A4 is 84188 by 59528 units, where ours is rounded up to whole px. Not for
+ * a line with a picture: that may be an object Hangul moved up onto the page.
+ */
+function hangulPageEnd(pageHeight: number): number {
+  const { width, height } = PAPER_SIZES.A4;
+  const exact = pageHeight === height ? 84188 / 75 : pageHeight === width ? 59528 / 75 : pageHeight;
+  return pageHeight - exact + 0.04;
+}
+
+function hasPicture({ runs }: LayoutLine): boolean {
+  return runs.some((run) => run.imageHeight !== undefined);
+}
+
 /** Least height of a block's start: what of it a page may not end within. */
-function startHeight(lb: LayoutBlock): number {
+function startHeight(lb: LayoutBlock, hangulEnd: number): number {
   const { block, lines, layoutTable } = lb;
   // A Hangul table that is one character does not start without its end.
   if (layoutTable && block.tableData?.keepTogether && block.tableData.cellLayout === 'hwp') return layoutTable.totalHeight;
   if (layoutTable) return layoutTable.rowHeights.length > 0 ? rowsKeptHeight(lb, 0, () => 0) : 0;
   let count = 1;
   while (count < lines.length && !canSplitAfter(block, count, lines.length)) count++;
-  return lines.slice(0, count).reduce((sum, line, i) => sum + (i < count - 1 ? line.height : fitHeight(block, line)), 0);
+  return lines.slice(0, count).reduce((sum, line, i) => sum + (i < count - 1 ? line.height : fitHeight(block, line, hangulEnd)), 0);
 }
 
 /**
@@ -158,7 +174,7 @@ function endsBlank({ block, layoutTable }: LayoutBlock, room: number): boolean {
  * 0 when nothing is asked for, or when no page could hold it. `room` is what
  * this page has left.
  */
-function heightKeptWith(blocks: LayoutBlock[], index: number, pageHeight: number, room: number): number {
+function heightKeptWith(blocks: LayoutBlock[], index: number, pageHeight: number, room: number, hangulEnd: number): number {
   const { style, type } = blocks[index].block;
   // One endless page keeps everything together.
   if (!Number.isFinite(pageHeight)) return 0;
@@ -174,7 +190,7 @@ function heightKeptWith(blocks: LayoutBlock[], index: number, pageHeight: number
     if (!whole) {
       const row = blocks[i].layoutTable?.rowHeights[0] ?? 0;
       const whole = i > index && row <= pageHeight && row > room - height && endsBlank(blocks[i], room - height);
-      height += whole ? row : startHeight(blocks[i]);
+      height += whole ? row : startHeight(blocks[i], hangulEnd);
       break;
     }
     height += lines.reduce((sum, line) => sum + line.height, 0)
@@ -182,7 +198,7 @@ function heightKeptWith(blocks: LayoutBlock[], index: number, pageHeight: number
       + (next.spacing?.marginTop ?? next.block.style.marginTop);
   }
   if (height <= pageHeight) return height;
-  const own = startHeight(blocks[index]);
+  const own = startHeight(blocks[index], hangulEnd);
   return own <= pageHeight ? own : 0;
 }
 
@@ -245,6 +261,7 @@ export function paginateLayout(
   let contentHeight = heightOf(0);
   let nextHeight = heightOf(1);
   const availableWidth = effectiveWidth - margins.left - margins.right;
+  const hangulEnd = hangulPageEnd(effectiveHeight);
 
   const pages: LayoutPage[] = [];
   let currentLines: PageLine[] = [];
@@ -287,7 +304,7 @@ export function paginateLayout(
     const marginBottom = lb.spacing?.marginBottom ?? block.style.marginBottom;
 
     if (block.style.hideAtPageTop && !isPageTop && hidden < 2 && isEmptyLine(lb)
-      && (hidden > 0 || currentY + marginTop + fitHeight(block, lb.lines[0]) > contentHeight)) {
+      && (hidden > 0 || currentY + marginTop + fitHeight(block, lb.lines[0], hangulEnd) > contentHeight)) {
       const line = lb.lines[0];
       currentLines.push({
         blockIndex: bi, lineIndex: 0, line,
@@ -303,9 +320,9 @@ export function paginateLayout(
 
     const caretLine = isCaretLineAfterTable(layout.blocks, bi);
     const kept = isPageTop || caretLine ? 0 : heightKeptWith(
-      layout.blocks, bi, nextHeight, contentHeight - currentY - marginTop);
+      layout.blocks, bi, nextHeight, contentHeight - currentY - marginTop, hangulEnd);
     const tail = isPageTop || caretLine || bi === 0 || block.type === 'page-break' ? 0 : keptTail(layout.blocks[bi - 1]);
-    const needed = tail > 0 ? Math.max(kept, startHeight(lb)) : kept;
+    const needed = tail > 0 ? Math.max(kept, startHeight(lb, hangulEnd)) : kept;
     if (needed > 0 && currentY + marginTop + needed > contentHeight) {
       const moved = tail > 0 && currentLines.length > tail ? currentLines.slice(-tail) : [];
       const height = moved.reduce((sum, { line }) => sum + line.height, 0);
@@ -388,7 +405,7 @@ export function paginateLayout(
           const keptHeight = rowsKeptHeight(lb, ri, () => {
             const next = layout.blocks[bi + 1];
             if (!next || next.block.type === 'page-break') return 0;
-            return marginBottom + (next.spacing?.marginTop ?? next.block.style.marginTop) + startHeight(next);
+            return marginBottom + (next.spacing?.marginTop ?? next.block.style.marginTop) + startHeight(next, hangulEnd);
           });
           if (currentY + keptHeight > contentHeight && keptHeight <= nextHeight
             && keptHeight > rowHeight) continueOnNewPage(ri, 0);
@@ -521,7 +538,7 @@ export function paginateLayout(
 
         // Check if line fits on current page.
         if (
-          currentY + fitHeight(block, line) > contentHeight && !isPageTop
+          currentY + fitHeight(block, line, hangulEnd) > contentHeight && !isPageTop
           && block.type !== 'page-break' && !caretLine
         ) {
           // Take along the lines this one may not be parted from. The first

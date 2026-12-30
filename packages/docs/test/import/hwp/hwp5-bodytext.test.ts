@@ -184,6 +184,18 @@ describe('where Hangul laid a paragraph out', () => {
     expect(decode([p]).section.paragraphs[0].laidOut).toEqual({ top: 100, count: 2, left: 300, width: 31000 });
   });
 
+  it('has the height of each line and the gap below it next to a table only', () => {
+    const w = new W();
+    for (const [top, height, gap] of [[0, 5000, 600], [5600, 1000, -300]]) w.u32(0).i32(top).i32(height).zeros(8).i32(gap).i32(0).i32(48000).u32(0);
+    const table = ctrl('tbl ', commonAttr({ width: 2000, height: 1000 }).done(), [tableRecord(1, 1, 0), cellHeader({ col: 0, row: 0 }), para(['x'])]);
+    const [beside, alone] = [para([EXT(11, 'tbl ')], { controls: [table] }), para(['x'])].map((p) => {
+      p.children!.push(rec(TAG.PARA_LINE_SEG, w.done()));
+      return decode([p]).section.paragraphs[0].laidOut;
+    });
+    expect(beside!.sizes).toEqual([[0, 5000, 600], [5600, 1000, -300]]);
+    expect(alone).not.toHaveProperty('sizes');
+  });
+
   it('is not known without lines, or over a page end', () => {
     expect(lined()).toBeUndefined();
     expect(lined([90000, 1000], [0, 1000])).toBeUndefined();

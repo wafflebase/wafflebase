@@ -59,6 +59,7 @@ import type {
   HwpHeaderFooter,
   HwpHidden,
   HwpInline,
+  HwpLaidOut,
   HwpMasterPage,
   HwpPageApply,
   HwpPageDef,
@@ -128,6 +129,8 @@ const NO_BREAK_SPACE = '\u00A0';
 /** The height of a box that passes for a character of its line, in font sizes of the line. */
 const MAX_LABEL_LINES = 2;
 const PAPER_TOLERANCE_PX = 2;
+/** How far down (HWPUNIT) a recorded line may end to be believed: two pages of A4. */
+const MAX_LINE_END = 2 * 84188;
 /** Hangul's tab stops where a paragraph has none of its own: every 40 pt, in px. */
 const DEFAULT_TAB = 53.33;
 
@@ -650,6 +653,13 @@ class HwpMapper {
       cleared = last?.type === 'table' && clears && p.laidOut ? p : undefined;
       clearedBy = textBelow;
       out.push(...blocks);
+      // Its line is below its tables when the file has it further down than they are high, and the next right after.
+      if (clears && last?.type === 'table' && textBelow === -Infinity && next && startsBeside(p, next, clearsTo)
+        && lineBelow(paras[i - 1], p, clearsTo + hwpUnitToPx(this.ir.paraShapes[p.paraShapeId]?.spacingBefore ?? 0))) {
+        last.style.marginBottom = round2(last.style.marginBottom + this.emptyLine(p).height - hwpUnitToPx(this.ir.paraShapes[p.paraShapeId]?.spacingBefore ?? 0));
+        cleared = undefined;
+        continue;
+      }
       // Past the end of the page a line that is recorded higher is on the next one, and beside nothing.
       if (bottom > 0 && p.laidOut && hwpUnitToPx(p.laidOut.top) + clearsTo > this.recordedHeight) continue;
       if (bottom === 0 || !next || !startsBeside(p, next, bottom) || last?.type !== 'table') continue;
@@ -845,6 +855,8 @@ class HwpMapper {
     let endsLine = false;
     /** The table the line before ends with. */
     let lineTable: Block | undefined;
+    /** How many of the recorded lines are above the table that comes next. */
+    let linesAbove = 0;
     let lastStyle: InlineStyle = this.inlineStyle(this.startCharShapeId(p));
 
     const flush = (force: boolean): void => {
@@ -914,7 +926,30 @@ class HwpMapper {
       const hangs = hasText && hangsBelowFirstLine(table, font);
       if (blocks[0]?.type === 'table') {
         const room = tableRoom(table, ps, Math.max(font.sizePt, markSize), hasText, endsCell && !textFollows(p, source));
+        /** Whether the file tells which line it stands on. */
+        let recorded = false;
         if (table.placement === 'inline') {
+          // The gap below its line is that of the largest character on it, which the file tells.
+          const sizes = plausibleLines(p.laidOut?.sizes);
+          const [, , above = 0, below = 0] = table.outerMargin ?? [];
+          const at = hasText ? -1 : sizes.findIndex(([, height], k) => k >= linesAbove && Math.abs(height - (table.height ?? 0) - above - below) <= 2);
+          if (at >= 0) {
+            recorded = true;
+            // Blanks before it that left it no room are a line of their own. A picture there is a block, with its line.
+            const before = inLine[inLine.findIndex((c) => c === source) - 1];
+            if (linesAbove < at && sizes[at][0] > sizes[linesAbove][0]
+              && (!before || before.kind === 'table') && onlyBlanks(p, before, source)) {
+              room.marginTop = round2(room.marginTop + hwpUnitToPx(sizes[at][0] - sizes[linesAbove][0]));
+            }
+            linesAbove = at + 1;
+            const [top, height] = sizes[at];
+            // Blanks behind it that had no room on its line stand on the next, which may be over the table.
+            const end = onlyBlanks(p, source) && sizes.every(([t], k) => k <= at || t > sizes[k - 1][0]) ? sizes.length - 1 : at;
+            if (!endsCell && percentGap(ps)) {
+              const down = sizes[end][0] + sizes[end][1] + sizes[end][2] - top - height;
+              room.marginBottom = round2(Math.max(0, hwpUnitToPx(below + ps.spacingAfter)) + hwpUnitToPx(down));
+            }
+          }
           // The paragraph has its spacing once, above its first line and below its last.
           if (lineTable && !hasText) {
             room.marginTop = round2(Math.max(0, room.marginTop - hwpUnitToPx(ps.spacingBefore)));
@@ -930,7 +965,9 @@ class HwpMapper {
           const above = hangs ? Math.max(tablesBottom, linesBottom) : tablesBottom;
           // What is above it already takes part of the way down to it.
           const own = hwpUnitToPx(table.outerMargin?.[2] ?? 0);
-          room.marginTop = round2(Math.max(room.marginTop, hasLine && !hangs ? 0 : top - above, own));
+          // One with text above it may start in the gap below that text.
+          const inGap = hangs && tablesBottom <= linesBottom && top - own >= linesBottom - Math.max(0, pitch - size) - 0.02;
+          room.marginTop = round2(inGap ? Math.max(0, top - above) : Math.max(room.marginTop, hasLine && !hangs ? 0 : top - above, own));
           freeAbove = hangs ? Math.max(0, top - above - own) : 0;
           tableTop = top;
           tablesBottom = Math.max(tablesBottom, bottom);
@@ -944,7 +981,7 @@ class HwpMapper {
             // From where the line is recorded, as `frameBottom`.
             if (clears) clearsTo = Math.max(clearsTo, bottom - hwpUnitToPx(ps.spacingBefore));
             // The table stands below all of the text here.
-            textBelow = Math.min(textBelow, hangs ? linesBottom - (bottom - top + Math.max(top, linesBottom + own)) : -Infinity);
+            textBelow = Math.min(textBelow, hangs ? linesBottom - (bottom - top + above + room.marginTop) : -Infinity);
           }
           // It is on the page of its line, however far down that ends. Those kept in the text area are moved.
           // A line with only a table goes below it, to the next page, and leaves it where the paragraph starts;
@@ -955,7 +992,7 @@ class HwpMapper {
             blocks[0].tableData!.anchorHeight = hasLine ? 1 : round2(Math.max(size, markSize * (96 / 72)));
           }
         }
-        if (this.fillsLine(table, ctx, blockStyle)) {
+        if (!recorded && this.fillsLine(table, ctx, blockStyle)) {
           const line = (sizePt: number) => hangulLinePitch(ps, sizePt * (96 / 72));
           const spaces = !hasText && !afterText && out.every((b) => b.type === 'page-break') && current.length > 0
             && current.every((i) => !i.style.image);
@@ -1822,7 +1859,7 @@ function tableRoom(
     if (!endsCell) {
       if (!hasText) bottom += hwpUnitToPx(ps.spacingAfter);
       // A fixed or least pitch is met by the table itself.
-      if (ps.lineSpacingType === 'percent' || ps.lineSpacingType === 'betweenLines') {
+      if (percentGap(ps)) {
         const size = sizePt * (96 / 72);
         // Below 100 % the next line comes up over the table.
         gap = hangulLinePitch(ps, size) - size;
@@ -1831,6 +1868,29 @@ function tableRoom(
   }
   const px = (v: number) => (Number.isFinite(v) ? round2(v) : 0);
   return { marginTop: Math.max(0, px(top)), marginBottom: px(Math.max(0, bottom) + gap), authoredMarginTop: true, authoredMarginBottom: true };
+}
+
+/** Whether the lines have a gap below them, however high they are. A fixed or least pitch is met by a table itself. */
+function percentGap({ lineSpacingType }: HwpParaShape): boolean {
+  return lineSpacingType === 'percent' || lineSpacingType === 'betweenLines';
+}
+
+/** Recorded lines (HWPUNIT) that a page can have; none when one of them is not such. */
+function plausibleLines(lines: HwpLaidOut['sizes'] = []): NonNullable<HwpLaidOut['sizes']> {
+  return lines.every(([top, height, gap]) => top >= 0 && height >= 0 && gap >= -height && top + height + Math.abs(gap) <= MAX_LINE_END) ? lines : [];
+}
+
+/** Whether there is nothing but spaces between two objects of the paragraph, or its start and end. */
+function onlyBlanks({ inlines }: HwpParagraph, from?: HwpControl, to?: HwpControl): boolean {
+  const at = (control: HwpControl) => inlines.findIndex((i) => i.kind === 'control' && i.control === control);
+  return inlines.slice(from ? at(from) + 1 : 0, to ? at(to) : undefined).every((i) => i.kind === 'text' && /^[ \u2007]*$/.test(i.text));
+}
+
+/** Whether the file has the line of `p` at least `height` px below the paragraph before it, or the top of the page. */
+function lineBelow(before: HwpParagraph | undefined, p: HwpParagraph, height: number): boolean {
+  if (!p.laidOut || (before && (before.laidOutBottom === undefined || !before.laidOut))) return false;
+  const from = before && before.laidOut!.top < p.laidOut.top ? before.laidOutBottom! : 0;
+  return hwpUnitToPx(p.laidOut.top - from) >= height - 1;
 }
 
 /** Spaces that show nothing, not even a line under or through them. */

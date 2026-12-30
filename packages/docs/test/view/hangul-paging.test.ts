@@ -32,6 +32,34 @@ describe('pages of Hangul', () => {
     expect(paged([para('a', close), para('b', close)], 25.5)).toHaveLength(1);
   });
 
+  it('end above a line that fits to the unit, on the A4 of Hangul', () => {
+    expect(paged([para('a'), para('b')], pitch + 20)).toHaveLength(2);
+    expect(paged([para('a'), para('b')], pitch + 20.1)).toHaveLength(1);
+    // That A4 is 1122.5 px high, and ours 1123.
+    const a4 = (room: number, style = {}) => paginateLayout(lay([para('a', style), para('b', style)]), {
+      paperSize: { name: 'A4', width: 794, height: 1123 }, orientation: 'portrait',
+      margins: { top: 0, right: 0, bottom: 84188 / 75 - pitch - 20 - room, left: 0 },
+    }).pages.length;
+    expect(a4(-0.2)).toBe(2);
+    expect(a4(0.1)).toBe(1);
+    // A picture may stand at the very end.
+    const picture: Block = { ...para(''), inlines: [{ text: '\ufffc', style: { image: { src: 'x', width: 50, height: 40 } } }] };
+    const [{ height }] = lay([picture]).blocks[0].lines;
+    expect(paged([para('a'), picture], pitch + height)).toHaveLength(1);
+    // Other documents have all of the page.
+    const own = { hangulWidths: undefined, spacingOverflow: undefined };
+    expect(paged([para('a', own), para('b', own)], 2 * pitch)).toHaveLength(1);
+  });
+
+  it('keep what belongs together there as well', () => {
+    const pages = (...blocks: Block[]) => paged(blocks, 2 * pitch + 20.02).map((page) => page.map(([block]) => block));
+    expect(pages(para('a'), para('b', { keepNext: true }), para('c'))).toEqual([[0], [1, 2]]);
+    expect(pages(para('a'), para('b\nc', { widowControl: true }))).toEqual([[0], [1, 1]]);
+    expect(pages(para('a'), para('b'), para('', { hideAtPageTop: true }), para('c'))).toEqual([[0, 1, 2], [3]]);
+    // No page holds these two paragraphs, so only the lines of the first stay together.
+    expect(pages(para('a'), para('b\nc', { keepNext: true, widowControl: true }), para('d', { marginTop: 30 }))).toEqual([[0], [1, 1], [2]]);
+  });
+
   it('keep the space before a paragraph at the top', () => {
     const blocks = (style = {}) => [para('a', style), para('b', { marginTop: 12, ...style })];
     expect(paged(blocks(), 25)).toEqual([[[0, 0]], [[1, 12]]]);

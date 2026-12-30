@@ -111,3 +111,8 @@
   numbers without a word. Look at `todo` in its output: 0 is not a measurement.
 - Have a change reviewed before it is committed. Three reviews in a row found
   regressions in fixes for the findings of the one before.
+- A document that looks like a one-off may be right by luck. Two errors that
+  cancel out show when one is fixed: the exact rule for page ends lost two
+  documents until what stood above the first paragraph was right as well.
+- Compare the place of the first paragraph too, not only the steps from one to
+  the next. An error above it is the same in all of them, and shows in none.

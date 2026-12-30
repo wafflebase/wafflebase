@@ -278,6 +278,56 @@ describe('a drawing over an empty cell', () => {
   });
 });
 
+it('starts a table in the gap below the text above it', async () => {
+  const room = async (offset: number) => {
+    const { blocks } = await map([para([text('title'), control({
+      kind: 'table', rowCount: 1, colCount: 1, width: 300 * PX, height: 60 * PX, placement: 'floating', outerMargin: [0, 0, 4 * PX, 4 * PX],
+      position: at({ vertOffset: offset * PX }), cells: [cell(0, 0, 'x', { height: 60 * PX })],
+    })], { laidOut: laidOut(0) })]);
+    return blocks.find((b) => b.type === 'table')!.style.marginTop;
+  };
+  // The text is 13.3 px high and its line 21.3.
+  expect(await room(19)).toBeCloseTo(19 + 4 - PITCH, 1);
+  expect(await room(14)).toBe(0);
+  expect(await room(30)).toBeCloseTo(30 + 4 - PITCH, 1);
+});
+
+describe('the line of a table that is a character', () => {
+  const table = (extra: Partial<HwpTable> = {}) => control({
+    kind: 'table', rowCount: 1, colCount: 1, width: 300 * PX, height: 60 * PX, placement: 'inline', cells: [cell(0, 0, 'x', { height: 60 * PX })], ...extra,
+  });
+  const lines = (...sizes: [number, number, number][]) => ({
+    laidOut: { top: sizes[0][0] * PX, count: sizes.length, left: 0, width: 600 * PX, sizes: sizes.map((line) => line.map((v) => v * PX) as [number, number, number]) },
+  });
+  const rooms = async (inlines: Parameters<typeof para>[0], sizes: Parameters<typeof lines>) => {
+    const { blocks } = await map([para(inlines, lines(...sizes))]);
+    return blocks.filter((b) => b.type === 'table').map(({ style }) => [style.marginTop, Math.round(style.marginBottom)]);
+  };
+
+  it('has the gap the file has below it, which may be of a smaller character', async () => {
+    expect(await rooms([table()], [[0, 60, 5]])).toEqual([[0, 5]]);
+    expect(await rooms([table(), table()], [[0, 60, 5], [65, 60, 12]])).toEqual([[0, 5], [0, 12]]);
+    // Nor does one no page can have.
+    for (const gap of [-1e7, 1e7, NaN, -Infinity]) expect(await rooms([table()], [[0, 60, gap]])).toEqual([[0, 8]]);
+    // A record of something else does not count.
+    expect(await rooms([table()], [[0, 80, 5]])).toEqual([[0, 8]]);
+  });
+
+  it('is followed by the blanks that had no room on it, and starts below those before it', async () => {
+    expect(await rooms([table(), text('  ')], [[0, 60, 5], [65, 13, 8]])).toEqual([[0, 26]]);
+    expect(await rooms([text('  '), table()], [[0, 13, 8], [21, 60, 5]])).toEqual([[21, 5]]);
+    // Hangul may record both over each other.
+    expect(await rooms([table({ hiddenAfter: true, width: 700 * PX })], [[0, 60, 5], [2, 60, 5]])).toEqual([[0, 7]]);
+    // What is a block of its own has its room already.
+    expect(await rooms([table(), { kind: 'lineBreak' }], [[0, 60, 5], [65, 13, 8]])).toEqual([[0, 5]]);
+    expect(await rooms([{ kind: 'lineBreak' }, table()], [[0, 13, 8], [21, 60, 5]])).toEqual([[0, 5]]);
+    expect(await rooms([control(picture(300, 100)), table()], [[0, 100, 8], [108, 60, 5]])).toEqual([[0, 5]]);
+    expect(await rooms([control(picture(300, 100)), text('  '), table()], [[0, 100, 8], [108, 13, 8], [129, 60, 5]])).toEqual([[0, 5]]);
+    // The rest may be on the next page.
+    expect(await rooms([table(), text('  ')], [[800, 60, 5], [0, 13, 8]])).toEqual([[0, 5]]);
+  });
+});
+
 describe('the paragraphs after a table with text above and below', () => {
   const lineAt = (top: number) => ({ laidOut: { top: top * PX, count: 1, left: 0, width: 600 * PX } });
   // Both have 4 px above them. The recorded line is below that, the table is not.
@@ -335,6 +385,27 @@ describe('the paragraphs after a table with text above and below', () => {
     expect(blocks[blocks.length - 1].style.marginTop).toBeCloseTo(PITCH + 40 - 27, 1);
   });
 
+  it('come after the line of its own paragraph where that is below it', async () => {
+    const table = control({
+      kind: 'table', rowCount: 1, colCount: 1, width: 300 * PX, height: 100 * PX, placement: 'floating', position: at(), cells: [cell(0, 0, 'x', { height: 100 * PX })],
+    });
+    const below = async (...paras: ReturnType<typeof para>[]) => {
+      const { blocks } = await map(paras);
+      return Math.round(blocks.filter((b) => b.type === 'table').at(-1)!.style.marginBottom);
+    };
+    const filled = (top: number) => ({ laidOut: lineAt(top).laidOut, laidOutBottom: (top + FONT) * PX });
+    expect(await below(para([table], lineAt(100)), para([text('next')], lineAt(100 + PITCH)))).toBe(Math.round(PITCH));
+    expect(await below(para([text('a')], filled(10)), para([table], lineAt(140)), para([text('next')], lineAt(140 + PITCH)))).toBe(Math.round(PITCH));
+    // The table starts above the spacing, and the line may be recorded below that only.
+    const spaced = await map([para([table], { paraShapeId: 1, ...lineAt(60) }), para([text('next')], lineAt(60 + PITCH))], [paraShape({}), paraShape({ spacingBefore: 60 * PX })]);
+    expect(spaced.blocks.find((b) => b.type === 'table')!.style.marginBottom).toBe(0);
+    // Here it is beside the table, or right after a paragraph before it.
+    expect(await below(para([table], lineAt(0)), para([text('next')], lineAt(100)))).toBe(0);
+    expect(await below(para([text('a')], filled(100)), para([table], lineAt(100 + PITCH)), para([text('next')], lineAt(100 + 2 * PITCH)))).toBe(0);
+    // What is above it is the table of the paragraph before.
+    expect(await below(para([table], filled(0)), para([table], lineAt(130)), para([text('next')], lineAt(230)))).toBe(0);
+  });
+
   it('are measured from the lowest of the tables', async () => {
     const table = (height: number) => control({
       kind: 'table', rowCount: 1, colCount: 1, width: 200 * PX, height: height * PX, placement: 'floating',
@@ -346,6 +417,17 @@ describe('the paragraphs after a table with text above and below', () => {
       ], [paraShape({}), paraShape({ spacingBefore: 40 * PX })]);
       expect(blocks[blocks.length - 1].style.marginTop).toBe(0);
     }
+  });
+
+  it('are measured from where each of the tables is laid out', async () => {
+    const table = (offset: number) => control({
+      kind: 'table', rowCount: 1, colCount: 1, width: 300 * PX, height: 10 * PX, placement: 'floating',
+      position: at({ vertOffset: offset * PX }), cells: [cell(0, 0, 'x', { height: 10 * PX })],
+    });
+    const { blocks } = await map([
+      para([text('title'), table(30), table(40)], lineAt(0)), para([text('next')], { paraShapeId: 1, ...lineAt(75) }),
+    ], [paraShape({}), paraShape({ spacingBefore: 25 * PX })]);
+    expect(blocks[blocks.length - 1].style.marginTop).toBe(0);
   });
 
   it('are no lower than the text for a thin table within its line', async () => {

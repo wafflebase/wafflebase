@@ -27,6 +27,7 @@ import {
   type HwpTableCell,
   type HwpTablePageBreak,
   type HwpTextBoxFrame,
+  hasTable,
   laidOutBottom,
   laidOutLines,
   type HwpTextWrap,
@@ -244,6 +245,9 @@ export class SectionReader {
       signedAttr(line, 'vertpos', 0), signedAttr(line, 'horzpos', 0), signedAttr(line, 'horzsize', 0),
     ] as const));
     if (laidOut) para.laidOut = laidOut;
+    if (lines && laidOut && hasTable(para)) {
+      laidOut.sizes = children(lines, 'lineseg').map((line) => [signedAttr(line, 'vertpos', 0), signedAttr(line, 'vertsize', 0), signedAttr(line, 'spacing', 0)] as const);
+    }
     // Controls count for more than one character, and not all of them are kept.
     const plain = para.inlines.every(({ kind }) => kind === 'text' || kind === 'lineBreak')
       && children(p, 'run').every((run) => elementChildren(run).every((c) => localName(c) === 't'));

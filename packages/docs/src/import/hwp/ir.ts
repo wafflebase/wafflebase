@@ -364,6 +364,8 @@ export interface HwpLaidOut {
   /** The narrowest line: where it starts in the column and how wide it is (HWPUNIT). */
   left: number;
   width: number;
+  /** Each line with its height and the gap below it (HWPUNIT). Only next to a table, whose line the text does not tell. */
+  sizes?: readonly (readonly [top: number, height: number, gap: number])[];
 }
 
 /** `HwpParagraph.laidOut` of the lines a file records, as [top, left, width]. */
@@ -371,6 +373,11 @@ export function laidOutLines(lines: readonly (readonly [number, number, number])
   if (lines.length === 0) return undefined;
   const [, left, width] = lines.reduce((narrow, line) => (line[2] < narrow[2] ? line : narrow));
   return { top: lines[0][0], count: lines.length, left, width };
+}
+
+/** Whether a table stands in the paragraph. */
+export function hasTable({ inlines }: HwpParagraph): boolean {
+  return inlines.some((i) => i.kind === 'control' && i.control.kind === 'table');
 }
 
 /** `HwpParagraph.laidOutBottom` of the lines a file records, as [top, text height]. */

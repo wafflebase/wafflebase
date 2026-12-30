@@ -1,4 +1,4 @@
-import { laidOutBottom, laidOutLines, noteHidden, pushBesideHidden, type HwpInline, type HwpParagraph, type HwpSection } from '../ir.js';
+import { hasTable, laidOutBottom, laidOutLines, noteHidden, pushBesideHidden, type HwpInline, type HwpParagraph, type HwpSection } from '../ir.js';
 import { checkDepth, type HwpReadContext } from '../limits.js';
 import type { BodyEnv } from './body-common.js';
 import { decodeControl, readCtrlId } from './controls.js';
@@ -57,15 +57,16 @@ function readCharShapes(data: Uint8Array | undefined): Array<[number, number]> {
   return out;
 }
 
-/** PARA_LINE_SEG: 36 bytes a line, of which the top, height, left edge and width of each, and where its text starts. */
-function readLines(data: Uint8Array): Array<[number, number, number, number, number]> {
+/** PARA_LINE_SEG: 36 bytes a line, of which the top, height, left edge and width of each, where its text starts, and the gap below. */
+function readLines(data: Uint8Array): Array<[number, number, number, number, number, number]> {
   const r = new ByteReader(data);
-  const out: Array<[number, number, number, number, number]> = [];
+  const out: Array<[number, number, number, number, number, number]> = [];
   while (r.remaining >= 36) {
     const start = r.u32();
     const [top, height] = [r.i32(), r.i32()];
-    r.skip(12); // text height, baseline, spacing
-    out.push([top, height, r.i32(), r.i32(), start]);
+    r.skip(8); // text height, baseline
+    const gap = r.i32();
+    out.push([top, height, r.i32(), r.i32(), start, gap]);
     r.skip(4); // flags
   }
   // A cut record does not say where the paragraph ends.
@@ -196,6 +197,7 @@ function parseParagraph(
   if (bottom !== undefined) para.laidOutBottom = bottom;
   const laidOut = laidOutLines(lines.map(([top, , left, width]) => [top, left, width] as const));
   if (laidOut) para.laidOut = laidOut;
+  if (laidOut && hasTable(para)) laidOut.sizes = lines.map(([top, height, , , , gap]) => [top, height, gap] as const);
   // Controls count for more than one character, and not all of them are kept.
   if (laidOut && tokens.every(({ kind }) => kind === 'text' || kind === 'lineBreak')) {
     para.lines = lines.map(([, , , width, start]) => ({ start, width }));

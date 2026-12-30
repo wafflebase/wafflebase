@@ -48,15 +48,14 @@ their own input.
 | PDF export: page count of the editor, all documents | 1 failed | 536 of 536 |
 
 By a score of page count, line breaks and places (0 to 100), 359 of the 536
-documents import better than before by more than a point, 169 within one and 8
+documents import better than before by more than a point, 170 within one and 7
 worse. None that had the page count of the PDF lost it.
 
 ## Left over
 
-- 7 public page counts are still off. Five are of the model: footnotes at the
+- 7 public page counts are still off. Six are of the model: footnotes at the
   end of the document, and sections with their own margins or orientation. One
-  has a table in front of the text beside pictures, and one a paragraph that
-  Hangul recorded 40 px lower than its own rules place it.
+  has a table in front of the text beside pictures.
 - The documents that got worse keep their page count. Known causes: a line that
   Hangul moves on for 0.05 px, 300 spaces behind a table that it wraps into a
   line of their own, and room for a footnote on its page.
