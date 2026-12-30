@@ -296,6 +296,7 @@ describe('paintLine charScale', () => {
     runs: ReturnType<typeof run>[],
     align?: Parameters<typeof paintLine>[4],
     bidi?: boolean,
+    color: string | undefined = undefined,
   ) =>
     paintLine(
       { height: 20, baseline: 15, runs, bidi } as unknown as Parameters<
@@ -304,7 +305,7 @@ describe('paintLine charScale', () => {
       100,
       50,
       {
-        color: () => undefined,
+        color: () => color,
         defaultColor: '#000000',
         image: () => '',
       },
@@ -346,6 +347,17 @@ describe('paintLine charScale', () => {
     expect(turned).toContain('<rect x="135.76"');
   });
 
+  it('draws a circled number as a circle', () => {
+    const circled = {
+      ...run('a51\u20DD', 0, 0),
+      charOffsets: [34, 50, 50, 50],
+    };
+    const svg = paint([circled]);
+    expect(svg).not.toContain('\u20DD');
+    expect(svg).not.toContain('<rect x="135.76"');
+    expect(svg).toMatch(/<ellipse cx="142" cy="59.24" rx="7.2" ry="7.2"/);
+  });
+
   it('keeps a fixed-width space at the end of a line, unlike others', () => {
     expect(paint([run('a \u2007', 0, 0)], 'right')).toContain('a \u2007<');
     expect(paint([run('a  ', 0, 0)], 'right')).toContain('a<');
@@ -355,7 +367,9 @@ describe('paintLine charScale', () => {
     const base = run('\u318D', 50, 0);
     const style = { ...base.inline.style, eaFontFamily: 'Noto Serif KR' };
     const dot = { ...base, inline: { ...base.inline, style } };
-    expect(paint([run('a', 0, 0), dot])).toMatch(/font-family="[^"]*Noto Serif KR[^"]*"[^>]*>[^<]*\u318D</);
+    expect(paint([run('a', 0, 0), dot])).toMatch(
+      /font-family="[^"]*Noto Serif KR[^"]*"[^>]*>[^<]*\u318D</,
+    );
   });
 
   it('keeps the square of a boxed number with its digits, and square', () => {
@@ -363,12 +377,19 @@ describe('paintLine charScale', () => {
     const of = (extra: object, width = 16, bidi = false) => {
       const base = run('3\u20DE', 0, 0);
       const boxed = {
-        ...base, width, charOffsets: [0, width],
+        ...base,
+        width,
+        charOffsets: [0, width],
         inline: { ...base.inline, style: { ...style, ...extra } },
       };
       const svg = paint([boxed], undefined, bidi);
-      const [, x, y, w, h] = /<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/.exec(svg)!.map(Number);
-      const [, tx, ty] = /<text x="([\d.]+)" y="([\d.]+)"/.exec(svg)!.map(Number);
+      const [, x, y, w, h] =
+        /<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/
+          .exec(svg)!
+          .map(Number);
+      const [, tx, ty] = /<text x="([\d.]+)" y="([\d.]+)"/
+        .exec(svg)!
+        .map(Number);
       return { svg, x, y, w, h, tx, ty };
     };
     // Letter spacing comes after the square.
@@ -385,9 +406,40 @@ describe('paintLine charScale', () => {
     expect(of({}, 16, true).svg).not.toContain('\u20DE');
   });
 
+  it('narrows the digits of a boxed number without lowering them', () => {
+    const base = run('12\u20DE', 0, 0, 0.5);
+    const svg = paint([base]);
+    const [, height] = /<rect [^>]*height="([\d.]+)"/.exec(svg)!;
+    expect(Number(height)).toBeCloseTo(12.48);
+    expect(svg).toMatch(/<text [^>]*transform="[^"]*scale\(0?\.5 1\)"/);
+    // 0.55 em of 16 px, as at full width.
+    expect(svg).toMatch(/font-size="8\.8\d*"[^>]*>12</);
+  });
+
+  it('casts the square of a boxed number with its shadow', () => {
+    const base = run('3\u20DE', 0, 0);
+    const color = { kind: 'srgb', value: '#ff0000' };
+    const style = {
+      ...base.inline.style,
+      textEffects: { shadow: { color, blur: 0, dx: 2, dy: 2 } },
+    } as typeof base.inline.style;
+    const svg = paint(
+      [{ ...base, inline: { ...base.inline, style } }],
+      undefined,
+      false,
+      '#ff0000',
+    );
+    expect(svg).toMatch(
+      /<g transform="translate[^>]*><rect [^>]*stroke="#ff0000"/,
+    );
+  });
+
   it('names the face of a Hangul middle dot without its fallbacks', () => {
     const dot = run('\u318D', 0, 0);
-    const style = { ...dot.inline.style, eaFontFamily: "'Noto Serif KR', serif" };
+    const style = {
+      ...dot.inline.style,
+      eaFontFamily: "'Noto Serif KR', serif",
+    };
     const svg = paint([{ ...dot, inline: { text: dot.text, style } }]);
     expect(svg).toContain(`font-family="'Noto Serif KR', `);
   });

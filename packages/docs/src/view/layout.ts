@@ -299,6 +299,8 @@ export interface LayoutLine {
   width: number;
   /** Wider than its room until alignment squeezes its spaces (`BlockStyle.shrinkSpaces`). */
   shrunk?: true;
+  /** What `distributeLine` added between its characters, in px each. */
+  letterSpread?: number;
   /**
    * The tallest run font size on this line, in px (see
    * `getLineMaxFontSizePx`). Painters derive a line-common baseline from
@@ -1982,7 +1984,8 @@ export function lastLetterSpacing(line: LayoutLine): number {
     const { text, inline: { style }, imageHeight, floating } = line.runs[i];
     if (imageHeight !== undefined) return 0;
     if (floating || text.trim() === '') continue;
-    return ptToPx(style.letterSpacing ?? 0) * (style.superscript || style.subscript ? 0.6 : 1);
+    // `distributeLine` adds none after the last character.
+    return ptToPx(style.letterSpacing ?? 0) * (style.superscript || style.subscript ? 0.6 : 1) - (line.letterSpread ?? 0);
   }
   return 0;
 }
@@ -2028,10 +2031,10 @@ export function distributeLine(line: LayoutLine, maxWidth: number, narrow = fals
     run.charOffsets = [...run.charOffsets];
     let shift = 0;
     let at = 0;
-    for (const char of run.text) {
-      seen += spacedLength(char);
+    for (const unit of spacedUnits(run.text)) {
+      seen += spacedLength(unit);
       shift = (Math.min(seen, count - 1) - from) * add;
-      for (const end = at + char.length; at < end; at++) run.charOffsets[at] += shift;
+      for (const end = at + unit.length; at < end; at++) run.charOffsets[at] += shift;
     }
     if (run.text !== '\n') run.width += shift;
     run.inline = {
@@ -2040,13 +2043,26 @@ export function distributeLine(line: LayoutLine, maxWidth: number, narrow = fals
     };
   }
   line.width = maxWidth;
+  line.letterSpread = add;
+}
+
+/** The characters of `text`, with a boxed number as one. */
+function spacedUnits(text: string): string[] {
+  const units: string[] = [];
+  let at = 0;
+  for (const [from, to] of boxedSpans(text)) {
+    // Not spread into the call: a text may be longer than one takes arguments.
+    for (const char of text.slice(at, from)) units.push(char);
+    units.push(text.slice(from, to));
+    at = to;
+  }
+  for (const char of text.slice(at)) units.push(char);
+  return units;
 }
 
 /** How often `text` takes the letter spacing: marks share their letter's. */
 function spacedLength(text: string): number {
-  let count = 0;
-  for (const char of text) if (!/\p{M}/u.test(char)) count++;
-  return count;
+  return spacedUnits(text).filter((unit) => !/^\p{M}/u.test(unit)).length;
 }
 
 /** Width of the whitespace a line ends with, which alignment ignores. */

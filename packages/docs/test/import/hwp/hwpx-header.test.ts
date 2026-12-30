@@ -98,9 +98,23 @@ describe('readHwpx header: para shapes', () => {
   });
 
   it('reads the minimum space', async () => {
-    const paraPrs = '<hh:paraPr id="0" condense="25"/><hh:paraPr id="1" condense="0"/><hh:paraPr id="2"/>';
+    const paraPrs = '<hh:paraPr id="0" condense="25" fontLineHeight="1"/><hh:paraPr id="1" condense="0"/><hh:paraPr id="2"/>';
     const doc = await read({ header: { paraPrs } });
     expect(doc.paraShapes.map((ps) => ps.condense)).toEqual([25, undefined, undefined]);
+    expect(doc.paraShapes.map((ps) => ps.fontLineHeight)).toEqual([true, undefined, undefined]);
+  });
+
+  it('reads tab stops, of the unit case when there is one', async () => {
+    const item = (pos: number, type: string, leader: string) => `<hh:tabItem pos="${pos}" type="${type}" leader="${leader}"/>`;
+    const tabPrs = `<hh:tabPr id="0" autoTabLeft="0"/><hh:tabPr id="4">
+        <hp:switch><hp:case hp:required-namespace="http://www.hancom.co.kr/hwpml/2016/HwpUnitChar">${item(5000, 'CENTER', 'DASH')}</hp:case>
+        <hp:default>${item(10000, 'CENTER', 'DASH')}</hp:default></hp:switch></hh:tabPr>
+      <hh:tabPr id="5">${item(10000, 'DECIMAL', 'NONE')}</hh:tabPr>`;
+    const paraPrs = `<hh:paraPr id="0" tabPrIDRef="4"/><hh:paraPr id="1" tabPrIDRef="0"/><hh:paraPr id="2" tabPrIDRef="5"/>`;
+    const doc = await read({ header: { tabPrs, paraPrs } });
+    expect(doc.paraShapes.map((ps) => ps.tabStops)).toEqual([
+      [{ pos: 5000, align: 'center', leader: 'dot' }], undefined, [{ pos: 5000, align: 'decimal' }],
+    ]);
   });
 
   it('prefers the HwpUnitChar case (physical HWPUNIT) over default (2× scale)', async () => {

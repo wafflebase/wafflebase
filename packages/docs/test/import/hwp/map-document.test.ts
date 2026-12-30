@@ -534,8 +534,23 @@ describe('symbol characters', () => {
   it('decodes the circled numbers Hangul builds from digits', async () => {
     const numbers = '\u{F0288}\u{F0291} \u{F0289}\u{F0292} \u{F028A}\u{F0293} \u{F028D}\u{F0292} \u{F028D}\u{F0293}';
     const { doc } = await run(makeDoc({ sections: [section([para([text(numbers)])])] }));
-    // 0 and 9 alone, then 10, 21 and 50; Unicode has no circled 51.
-    expect(blockText(doc.blocks[0])).toBe('\u24EA\u2468 \u2469 \u3251 \u32BF \u2464\u{F0293}');
+    // 0 and 9 alone, then 10, 21 and 50; Unicode has 51 only as digits and a circle.
+    expect(blockText(doc.blocks[0])).toBe('\u24EA\u2468 \u2469 \u3251 \u32BF 51\u20DD');
+  });
+
+  it('decodes circled numbers of which the file keeps 16 bits', async () => {
+    const { doc } = await run(makeDoc({ sections: [section([para([text('\uA28A\uA293 \uA28A \uA293')])])] }));
+    // Alone they are what they say, syllables of Yi.
+    expect(blockText(doc.blocks[0])).toBe('\u3251 \uA28A \uA293');
+  });
+
+  it('gives a paragraph with tabs the stops of Hangul', async () => {
+    const ir = makeDoc({ sections: [section([para([text('a'), { kind: 'tab' }, text('b')]), para([text('c')])])] });
+    ir.paraShapes[0].tabStops = [{ pos: 15000, align: 'right', leader: 'dot' }];
+    const { doc } = await run(ir);
+    expect(doc.blocks[0].style).toMatchObject({ tabStops: [{ pos: 200, align: 'right', leader: 'dot' }], defaultTab: 53.33 });
+    expect(doc.blocks[1].style).not.toHaveProperty('tabStops');
+    expect(doc.blocks[1].style).not.toHaveProperty('defaultTab');
   });
 
   it('gives dingbat arrows, typed or decoded, to the symbol font', async () => {

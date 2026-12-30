@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { applyAlignment, computeLayout, layoutBlock } from '../../src/view/layout.js';
+import { applyAlignment, computeLayout, distributeLine, layoutBlock } from '../../src/view/layout.js';
 import { advanceWidth, type ResolvedFont, type TextMeasurer } from '../../src/view/measurer.js';
 import { createBlock, type Block, type BlockStyle, type InlineStyle } from '../../src/model/types.js';
 import { deserializeBlocks, serializeBlocks } from '../../src/view/clipboard.js';
@@ -182,6 +182,25 @@ describe('BlockStyle.oneLine', () => {
     expect(lay('가나', 51, { oneLine: true })[0].runs[0].inline.style.letterSpacing).toBeUndefined();
   });
 
+  it('starts at the edge whatever its alignment, as it fills the line', () => {
+    for (const alignment of ['center', 'right'] as const) {
+      const { layout } = computeLayout([block(['가나다라 마바'], { oneLine: true, hangulWidths: true, alignment })], face(), 51);
+      expect(layout.blocks[0].lines[0].runs[0].x).toBeCloseTo(0);
+    }
+  });
+
+  it('takes a boxed number as one character', () => {
+    // 5 + 10 + 5 px in 14: 3 px from each of two gaps.
+    const [line] = lay('a12\u20DEb', 14, { oneLine: true });
+    expect(line.runs[0].charOffsets.map((x) => Math.round(x * 100) / 100)).toEqual([2, 9, 9, 9, 14]);
+  });
+
+  it('takes text of any length before a boxed number', () => {
+    const line = { ...lay('가', 100, {})[0], width: 300_000 };
+    line.runs = [{ ...line.runs[0], text: `${'a'.repeat(300_000)}1\u20DE`, charOffsets: [] }];
+    expect(() => distributeLine(line, 200_000, true)).not.toThrow();
+  });
+
   it('keeps line breaks, and wraps text more than twice as long', () => {
     expect(wrap('가나다\n라', 25, { oneLine: true })).toEqual(['가나다\n', '라']);
     expect(wrap('가나다라마', 24, { oneLine: true })).toEqual(wrap('가나다라마', 24, {}));
@@ -321,6 +340,11 @@ describe('BlockStyle.hangulWidths', () => {
     expect(wrap('가\u2007나', 11, { hangulWidths: true }).length).toBeGreaterThan(1);
   });
 
+  it('starts no line with a fixed-width space', () => {
+    expect(wrap('가나\u2007다라', 21, { hangulWidths: true, breakCjk: true }).some((line) => line.startsWith('\u2007'))).toBe(false);
+    expect(wrap('ab\u2007cd', 11, { hangulWidths: true, breakLatin: true }).some((line) => line.startsWith('\u2007'))).toBe(false);
+  });
+
   it('justifies a line of one word between its letters', () => {
     const at = (style: Partial<BlockStyle>, text = '가나다 라마바사') => {
       const { layout } = computeLayout([block([text], { alignment: 'justify', ...style })], face(), 50);
@@ -343,6 +367,24 @@ describe('BlockStyle.hangulWidths', () => {
     expect(at({ alignment: 'center', hangulWidths: true })).toBeCloseTo(38);
     expect(at({ alignment: 'right', hangulWidths: true })).toBeCloseTo(76);
     expect(at({ alignment: 'right' })).toBeCloseTo(72);
+  });
+
+  it('names the face of the middle dot as hosts without CSS look it up', () => {
+    const families = new Set<string>();
+    const measurer: TextMeasurer = {
+      measureWidth: (text, font) => {
+        if (text.includes('\u30FB')) families.add(font.family);
+        return face().measureWidth(text, font);
+      },
+    };
+    lay('가ㆍ나', 1000, { hangulWidths: true }, {}, measurer);
+    expect([...families]).toEqual(['Noto Serif KR']);
+  });
+
+  it('gives a character of two UTF-16 units all the width it lacks', () => {
+    // The syllable lacks 1 px, and two characters share it.
+    const [line] = lay('가\u{1F600}', 1000, { hangulWidths: true }, {}, face(0.9));
+    expect(line.runs[0].inline.style.letterSpacing).toBeCloseTo(0.375);
   });
 
   it('gives the middle dot 1 em and a face of its own', () => {

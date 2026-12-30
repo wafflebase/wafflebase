@@ -149,6 +149,22 @@ describe('painting drawn text', () => {
     expect(run.width).toBe(3 * EM);
   });
 
+  it('draws a number in a circle as one in a square', () => {
+    const { ctx, drawn, asCtx } = spyCtx();
+    const ellipse = vi.fn();
+    Object.assign(ctx, { ellipse, beginPath: vi.fn(), stroke: vi.fn() });
+    fillSpacedText(asCtx, 'a51\u20DDb', 0, 50, { fontSize: PT });
+    expect(drawn.map((d) => d.text)).toEqual(['a', '51', 'b']);
+    expect(drawn[2].x).toBe(2 * EM);
+    expect(ctx.strokeRect).not.toHaveBeenCalled();
+    const [x, y, rx, ry] = ellipse.mock.calls[0];
+    expect(x).toBeCloseTo(1.5 * EM);
+    expect(y).toBeCloseTo(50 - 0.36 * EM);
+    expect([rx, ry]).toEqual([expect.closeTo(0.45 * EM), expect.closeTo(0.45 * EM)]);
+    expect(lines('a51\u20DDb', {})[0].runs[0].charOffsets).toEqual([EM, 2 * EM, 2 * EM, 2 * EM, 3 * EM]);
+    expect(canBreakBefore('51\u20DD', 1, 'hangul', false, true)).toBe(false);
+  });
+
   it('has no caret place inside a boxed number', () => {
     const [run] = lines('a12\u20DEb', {})[0].runs;
     expect(run.charOffsets).toEqual([EM, 2 * EM, 2 * EM, 2 * EM, 3 * EM]);

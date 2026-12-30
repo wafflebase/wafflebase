@@ -263,7 +263,8 @@ Checked by rendering samples side by side with rhwp's SVG export:
   [docs-tables.md](docs-tables.md#computation)): no 20 px row floor, no
   line gap after a cell's last line (rhwp: "뒤에 줄이 없으면 줄간격은
   제외한다"; a cell with no blocks trims its placeholder line too), and
-  merged cells do not grow their rows. Empty
+  merged cells do not grow their rows. Where they must, the cells that end
+  higher up settle their rows first, the shorter ones before. Empty
   paragraphs keep their own char shape (`HwpParagraph.charShapeId`):
   spacer cells hold 1 pt empty paragraphs whose style says 10 pt. On the
   sample this took the 12×9 table from 346 px to 226.6 px (Hangul 226.5)
@@ -376,7 +377,17 @@ Checked by rendering samples side by side with rhwp's SVG export:
   `drawnPieces` marks them and the canvas and PDF painters draw the box and
   the smaller digits in 1 em, as Hangul does. The digits stay text.
   Circled numbers of two digits (글자 겹침) are stored as a tens and a units
-  character, U+F0289–U+F0291 and U+F0292–U+F029B, and become ⑩–㊿.
+  character, U+F0289–U+F0291 and U+F0292–U+F029B, and become ⑩–㊿. Some files
+  have U+A289–U+A29B for them; only a pair of those is read so. Unicode has no
+  51 and on: they are digits with U+20DD, drawn in a circle like the boxed ones.
+- **Tab stops.** A paragraph with a tab gets Hangul's stops, every 40 pt from the
+  cell's or column's inner left edge, and those of its tab definition (HWP5
+  `TAB_DEF`, HWPX `hh:tabPr`; places are stored doubled, like margins). The
+  automatic stop at the right edge and another default distance are not read.
+- **글꼴에 어울리는 줄 높이** (HWP5 para-shape bit 22, HWPX `fontLineHeight`)
+  makes a line as high as its font. Of the faces in our forms only 맑은 고딕 is
+  not 1 em (1.332, from Hangul's own `LineSeg` records), so the pitch is scaled
+  for it. The last line of a cell and the baseline still count 1 em.
 - **Dingbat arrows** (`➔` and its like, typed or decoded). No Korean face has
   them. Hangul takes them from a symbol font, 1 em wide, and our chains found
   them in a fixed-pitch one, half as large. They get a run of their own in

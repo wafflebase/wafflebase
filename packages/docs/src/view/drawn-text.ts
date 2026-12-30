@@ -14,9 +14,11 @@ export type VerticalGlyphs = 'mixed' | 'upright';
  * `eaFontFamily` of the middle dot (`ㆍ`, U+318D) of a Hangul import. Web faces
  * draw it as a speck or a slanted drop; `・` of Noto Serif KR has the size and
  * place of the dot in Hangul's faces, so that is drawn instead. A chain, so
- * that no font a document can name is mistaken for it.
+ * that no font a document can name is mistaken for it; the piece names the
+ * family alone, by which hosts without CSS look a face up.
  */
 export const HANGUL_DOT_FACE = "'Noto Serif KR', serif";
+const HANGUL_DOT_FAMILY = 'Noto Serif KR';
 
 /** Small capitals are drawn at this share of the font size, as in Office. */
 export const SMALL_CAPS_SCALE = 0.8;
@@ -37,23 +39,27 @@ export interface DrawnPiece {
   family?: string;
   /** The number to draw in a square of one em (`boxedNumber`) in place of `text`. */
   boxed?: string;
+  /** The square is a circle. */
+  circled?: boolean;
 }
 
-/** A number of up to two digits in a combining enclosing square. */
-const BOXED = /([0-9]{1,2})\u20DE/;
+/** A number of up to two digits in a combining enclosing circle or square. */
+const BOXED = /([0-9]{1,2})([\u20DD\u20DE])/;
 
 /** Where the boxed numbers of `text` start and end. */
 export function boxedSpans(text: string): [number, number][] {
-  if (!text.includes('\u20DE')) return [];
+  if (!BOXED.test(text)) return [];
   return [...text.matchAll(new RegExp(BOXED, 'g'))].map((m) => [m.index, m.index + m[0].length]);
 }
 
 /**
  * How Hangul puts together a number in a box, in em: the square (`left` and
  * `bottom` from the pen on the baseline), its line, and the digits' size and
- * rise. No font we serve joins U+20DE to a digit.
+ * rise. A circle fills the square. No font we serve joins U+20DD or U+20DE to a
+ * digit.
  */
-export function boxedNumber(digits: string) {
+export function boxedNumber(digits: string, circled = false) {
+  if (circled) return { left: 0.05, bottom: -0.09, side: 0.9, line: 0.04, scale: 0.62, rise: 0.36 - 0.62 * 0.36 };
   const scale = digits.length > 1 ? 0.55 : 0.7;
   return { left: 0.11, bottom: -0.03, side: 0.78, line: 0.05, scale, rise: 0.36 - scale * 0.36 };
 }
@@ -111,7 +117,7 @@ export function drawnPieces(
   for (const match of text.matchAll(boxes ? BOXED_OR_CLUSTER : CLUSTER)) {
     const cluster = match[0];
     if (boxes && match[1]) {
-      pieces.push({ text: cluster, start: match.index!, scale: 1, upright: false, boxed: match[1] });
+      pieces.push({ text: cluster, start: match.index!, scale: 1, upright: false, boxed: match[1], ...(match[2] === '\u20DD' && { circled: true }) });
       continue;
     }
     const dot = cluster === '\u318D' && style.eaFontFamily === HANGUL_DOT_FACE;
@@ -119,7 +125,8 @@ export function drawnPieces(
     const scale = caps === 'small' && !dot && drawn !== cluster ? SMALL_CAPS_SCALE : 1;
     const upright =
       vertical === 'upright' ? /\S/.test(cluster) : vertical === 'mixed' && isUprightInVertical(cluster);
-    const family = scripts ? scriptFace(cluster, style) : undefined;
+    const face = scripts ? scriptFace(cluster, style) : undefined;
+    const family = face === HANGUL_DOT_FACE ? HANGUL_DOT_FAMILY : face;
     const last = pieces[pieces.length - 1];
     if (last && !upright && !last.upright && !last.boxed && last.scale === scale && last.family === family) {
       last.text += drawn;

@@ -727,17 +727,22 @@ export function fillSpacedText(
       fillUpright(ctx, piece.text, penX, y, sizePx, charScale, mode);
       penX += uprightAdvance(sizePx, spacing);
     } else if (piece.boxed) {
-      const box = boxedNumber(piece.boxed);
+      const box = boxedNumber(piece.boxed, piece.circled);
       const emX = sizePx * charScale;
       ctx.save();
       if (mode === 'fill') ctx.strokeStyle = ctx.fillStyle;
       ctx.lineWidth = sizePx * box.line;
-      ctx.strokeRect(penX + emX * box.left, y - sizePx * (box.bottom + box.side), emX * box.side, sizePx * box.side);
+      const [left, top, width, height] = [penX + emX * box.left, y - sizePx * (box.bottom + box.side), emX * box.side, sizePx * box.side];
+      if (piece.circled) {
+        ctx.beginPath();
+        ctx.ellipse(left + width / 2, top + height / 2, width / 2, height / 2, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      } else ctx.strokeRect(left, top, width, height);
       ctx.restore();
       ctx.save();
       setFont(box.scale);
-      const width = ctx.measureText(piece.boxed).width;
-      fillTextSpaced(ctx, piece.boxed, penX + (emX - width * charScale) / 2, y - sizePx * box.rise, 0, 0, charScale, mode, kerning);
+      const digits = ctx.measureText(piece.boxed).width;
+      fillTextSpaced(ctx, piece.boxed, penX + (emX - digits * charScale) / 2, y - sizePx * box.rise, 0, 0, charScale, mode, kerning);
       ctx.restore();
       penX += uprightAdvance(sizePx, spacing);
     } else {

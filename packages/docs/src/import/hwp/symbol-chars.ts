@@ -146,21 +146,21 @@ const HANCOM_PLANE15: Record<number, string> = {
 for (let i = 0; i <= 20; i++) HANCOM_PLANE15[0xf02b0 + i] = `${i}\u20DE`;
 
 // Numbers in a circle: 0–9 alone (rhwp `hancom_pua.rs`).
-for (let i = 0; i <= 9; i++) HANCOM_PLANE15[0xf0288 + i] = circled(i)!;
+for (let i = 0; i <= 9; i++) HANCOM_PLANE15[0xf0288 + i] = circled(i);
 
 /**
  * Two digits of a number in a circle, which Hangul's character overlap stores
  * as a tens character (U+F0289–U+F0291) and a units one (U+F0292–U+F029B)
- * (rhwp `pua_overlap_digit`).
+ * (rhwp `pua_overlap_digit`). Some files have U+A289–U+A29B for them.
  */
-const CIRCLED_PAIR = /([\u{f0289}-\u{f0291}])([\u{f0292}-\u{f029b}])/gu;
+const CIRCLED_PAIR = /([\u{f0289}-\u{f0291}])([\u{f0292}-\u{f029b}])|([\uA289-\uA291])([\uA292-\uA29B])/gu;
 
-/** `n` in a circle; Unicode has 0–50. */
-function circled(n: number): string | undefined {
+/** `n` in a circle; Unicode has 0–50, the others are digits the painters draw a circle around. */
+function circled(n: number): string {
   if (n === 0) return '\u24EA';
   if (n <= 20) return String.fromCodePoint(0x2460 + n - 1);
   if (n <= 35) return String.fromCodePoint(0x3251 + n - 21);
-  return n <= 50 ? String.fromCodePoint(0x32b1 + n - 36) : undefined;
+  return n <= 50 ? String.fromCodePoint(0x32b1 + n - 36) : `${n}\u20DD`;
 }
 
 export type SymbolTable = 'wingdings' | 'symbol' | 'none';
@@ -197,9 +197,11 @@ const PUA_GLOBAL_RE = /[\uf020-\uf0ff\u{f0000}-\u{fffff}]/gu;
 
 /** Replace symbol-font private-use characters in `text` with Unicode. */
 export function mapSymbolChars(text: string, table: SymbolTable): string {
-  if (!PUA_RE.test(text)) return text;
-  const joined = text.replace(CIRCLED_PAIR, (pair, tens: string, units: string) =>
-    circled((tens.codePointAt(0)! - 0xf0288) * 10 + units.codePointAt(0)! - 0xf0292) ?? pair);
+  const joined = text.replace(CIRCLED_PAIR, (pair) => {
+    const [tens, units] = Array.from(pair, (ch) => ch.codePointAt(0)! & 0xff);
+    return circled((tens - 0x88) * 10 + units - 0x92);
+  });
+  if (!PUA_RE.test(joined)) return joined;
   return joined.replace(PUA_GLOBAL_RE, (ch) => {
     const cp = ch.codePointAt(0)!;
     if (cp >= 0xf0000) return HANCOM_PLANE15[cp] ?? ch;

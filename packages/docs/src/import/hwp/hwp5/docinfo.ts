@@ -14,6 +14,7 @@
 import {
   colorRefToHex,
   emptyFontFaces,
+  hwpTabStop,
   perLang,
   type HwpAlign,
   type HwpBorder,
@@ -29,6 +30,7 @@ import {
   type HwpStyle,
   type PerLang,
 } from '../ir.js';
+import { MAX_TAB_STOPS, type TabStop } from '../../../model/tab-stops.js';
 import { ByteReader, TAG, type HwpRecord } from './records.js';
 
 export interface Hwp5BinEntry {
@@ -216,7 +218,23 @@ export function parseCharShape(data: Uint8Array, versionNumber = 0): HwpCharShap
   return cs;
 }
 
-export function parseParaShape(data: Uint8Array): HwpParaShape {
+/** TAB_DEF: a flag word, a count, then 8 bytes a stop, at twice its place like the margins. */
+function parseTabDef(data: Uint8Array): TabStop[] {
+  const r = new ByteReader(data);
+  if (r.remaining < 8) return [];
+  r.u32();
+  const count = Math.min(r.u32(), MAX_TAB_STOPS);
+  const stops: TabStop[] = [];
+  while (stops.length < count && r.remaining >= 8) {
+    const pos = r.u32() / 2;
+    const type = r.u8();
+    stops.push(hwpTabStop(pos, type, BORDER_LINE_TYPES[r.u8()]));
+    r.u16();
+  }
+  return stops;
+}
+
+export function parseParaShape(data: Uint8Array, tabDefs: readonly TabStop[][] = []): HwpParaShape {
   const r = new ByteReader(data);
   const attr1 = r.u32();
   const marginLeft = r.i32();
@@ -226,7 +244,7 @@ export function parseParaShape(data: Uint8Array): HwpParaShape {
   const spacingAfter = r.i32();
   let lineSpacing = r.i32(); // pre-5.0.2.5 field
   let lineSpacingType = LINE_SPACING_TYPES[attr1 & 0x03];
-  r.u16(); // tab def id
+  const tabId = r.u16();
   const numberingId = r.u16();
   const borderFillId = r.u16();
   r.skip(8); // border spacing l/r/t/b
@@ -259,6 +277,8 @@ export function parseParaShape(data: Uint8Array): HwpParaShape {
     headingType,
     headingLevel: Math.max((attr1 >>> 25) & 0x07, tailLevel),
   };
+  if ((attr1 >>> 22) & 1) ps.fontLineHeight = true;
+  if (tabDefs[tabId]?.length) ps.tabStops = tabDefs[tabId];
   const ref = oneBased(numberingId);
   if (ref !== undefined && headingType !== 'none') ps.headingRefId = ref;
   const bf = oneBased(borderFillId);
@@ -373,6 +393,7 @@ export function decodeDocInfo(records: HwpRecord[], versionNumber = 0): Hwp5DocI
     bullets: [],
     binEntries: [],
   };
+  const tabDefs: TabStop[][] = [];
   let fontCounts: number[] | undefined;
   let lang = 0;
   const consumed = perLang(0);
@@ -409,6 +430,9 @@ export function decodeDocInfo(records: HwpRecord[], versionNumber = 0): Hwp5DocI
       case TAG.CHAR_SHAPE:
         out.charShapes.push(parseCharShape(rec.data, versionNumber));
         break;
+      case TAG.TAB_DEF:
+        tabDefs.push(parseTabDef(rec.data));
+        break;
       case TAG.NUMBERING:
         out.numberings.push(parseNumbering(rec.data));
         break;
@@ -416,7 +440,7 @@ export function decodeDocInfo(records: HwpRecord[], versionNumber = 0): Hwp5DocI
         out.bullets.push(parseBullet(rec.data));
         break;
       case TAG.PARA_SHAPE:
-        out.paraShapes.push(parseParaShape(rec.data));
+        out.paraShapes.push(parseParaShape(rec.data, tabDefs));
         break;
       case TAG.STYLE:
         out.styles.push(parseStyle(rec.data));

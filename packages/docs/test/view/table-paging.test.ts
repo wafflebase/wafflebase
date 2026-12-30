@@ -283,7 +283,7 @@ describe('the caret line after a Hangul table', () => {
       expect(caret.y + caret.line.height).toBeCloseTo(page.height);
       // A click there is still one in the table.
       const click = paginatedPixelToPosition(result, layout, margins.left + 5, getPageYOffset(result, 0) + caret.y + 2, page.width);
-      expect(click?.blockId).not.toBe('after');
+      expect(click?.blockId).toBe(layout.blocks[0].block.id);
     }
   });
 

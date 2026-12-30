@@ -64,9 +64,9 @@ export function canSplitWord(text: string, index: number): boolean {
     && !/[\udc00-\udfff]/.test(text[index]) && !insideBoxedNumber(text, index);
 }
 
-/** Between the two digits of a number in a square (`12` and U+20DE, see `boxedNumber`). */
+/** Between the two digits of a number in a circle or square (`12` and U+20DE, see `boxedNumber`). */
 function insideBoxedNumber(text: string, index: number): boolean {
-  return text[index + 1] === '\u20DE' && /^[0-9]{2}$/.test(text.slice(index - 1, index + 1));
+  return /[\u20DD\u20DE]/.test(text[index + 1] ?? '') && /^[0-9]{2}$/.test(text.slice(index - 1, index + 1));
 }
 
 function codePointBefore(text: string, index: number): string {
@@ -101,8 +101,8 @@ export function canBreakBefore(
   const next = text[index];
   if (prev === undefined || next === undefined) return true;
   if (prev === '\n' || next === '\n') return true;
-  // Spaces stay with the word before them.
-  if (next === ' ') return false;
+  // Spaces stay with the word before them, Hangul's fixed-width one too.
+  if (next === ' ' || next === '\u2007') return false;
   if (prev === ' ' || prev === '\t') return true;
   // Inside a surrogate pair.
   const nextCode = next.charCodeAt(0);
