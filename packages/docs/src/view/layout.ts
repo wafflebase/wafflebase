@@ -1174,7 +1174,8 @@ export function layoutBlock(
     const parts = segments.slice(from, to + 1);
     const text = parts.map((seg) => seg.text).join('');
     const inkEnd = trimmedLength(text);
-    const ends = parts.flatMap((seg) => computeCharOffsets(measurer, seg.text, seg.font));
+    const ends = parts.flatMap((seg) => (seg.label === undefined
+      ? computeCharOffsets(measurer, seg.text, seg.font) : new Array<number>(seg.text.length).fill(seg.width)));
     const starts: number[] = [];
     let width = 0;
     let at = 0;
@@ -1421,7 +1422,12 @@ export function layoutBlock(
       }
     }
     if (fit && breakAnywhere) {
+      const before = lines.length;
       pushLongWord(si, end);
+      // Of a word that was cut, the spaces of the line it ends on.
+      if (squeeze > 0 && lines.length > before) {
+        squeezable = squeeze * squeezableSpaces(currentRuns, inlines).reduce((sum, space) => sum + space, 0);
+      }
       wrapBlanks();
       si = end;
       continue;
@@ -1446,7 +1452,7 @@ export function layoutBlock(
     if (lines.some((line, i) => (line.width - trailingSpaceWidth(line)) * MAX_SQUEEZE > Math.max(0, room(i)))) {
       return layoutBlock(
         { ...block, style: { ...block.style, oneLine: undefined } }, measurer, maxWidth, composingContext, docStyles, surface,
-        breakCjkBySyllable, vertical, hyphenDigits, minSlice,
+        breakCjkBySyllable, vertical, hyphenDigits, minSlice, noteLabels,
       );
     }
     lines.forEach((line, i) => distributeLine(line, room(i), true));
@@ -2242,6 +2248,21 @@ function untrackedSpaces(text: string, width: number, style: InlineStyle): numbe
   return width / Math.max(0.5, 1 + (style.letterSpacing ?? 0) / em);
 }
 
+/** Whether spaces before `run` are inside the line: not before a line break or a floating picture. */
+const hasInk = (run: LayoutRun) => !run.tab && !run.floating && run.text !== '\n' && trimmedLength(run.text) > 0;
+
+/**
+ * What the spaces behind each of `runs` count for in `BlockStyle.spaceSqueeze`,
+ * up to run `end`: none before the first text of the line or before a tab.
+ */
+function squeezableSpaces(runs: readonly LayoutRun[], inlines: readonly Inline[], end = runs.length): number[] {
+  const firstInk = runs.findIndex(hasInk);
+  const first = Math.max(firstInk < 0 ? end : firstInk, runs.reduce((last, run, i) => (run.tab ? i + 1 : last), 0));
+  return runs.map((run, i) => (i >= first && i < end
+    ? untrackedSpaces(run.text, trailingSpaceWidth({ runs: [run] }), inlines[run.inlineIndex].style)
+    : 0));
+}
+
 /**
  * Narrow the spaces of a line of `width` until its text ends at `room`
  * (`BlockStyle.spaceSqueeze`), by `most` in all, each by its own width. The change is word
@@ -2251,12 +2272,8 @@ function untrackedSpaces(text: string, width: number, style: InlineStyle): numbe
 function squeezeRuns(
   runs: LayoutRun[], inlines: readonly Inline[], width: number, room: number, startX: number, most: number,
 ): number {
-  const hasInk = (run: LayoutRun) => !run.tab && trimmedLength(run.text) > 0;
   const lastInk = runs.reduce((last, run, i) => (hasInk(run) ? i : last), -1);
-  const first = Math.max(runs.findIndex(hasInk), runs.reduce((last, run, i) => (run.tab ? i + 1 : last), 0));
-  const spaces = runs.map((run, i) => (i >= first && i < lastInk
-    ? untrackedSpaces(run.text, trailingSpaceWidth({ runs: [run] }), inlines[run.inlineIndex].style)
-    : 0));
+  const spaces = squeezableSpaces(runs, inlines, lastInk);
   const total = spaces.reduce((sum, space) => sum + space, 0);
   const over = Math.min(most, width - trailingSpaceWidth({ runs }) - room);
   if (over <= 0 || total <= 0) return width;

@@ -151,3 +151,6 @@
 - The corpus score did not move while the last word of justified paragraphs with
   blanks behind it was spread over the line. A new way to end a line needs tests
   for what asks "is this the last line", not only for where it ends.
+- More exact is not closer by itself. The true paper width was right on paper and
+  cost four documents their page count. Measure a correction like a new rule, and
+  drop it when it breaks about as much as it fixes.

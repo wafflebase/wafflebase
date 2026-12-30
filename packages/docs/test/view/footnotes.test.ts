@@ -63,6 +63,16 @@ describe('the number of a footnote', () => {
     expect(second.runs.map((r) => r.label ?? r.text)).toEqual([word, '1)']);
   });
 
+  it('keeps its width behind a word longer than its line, also in text too long for one line', () => {
+    const last = (style: Partial<Block['style']>) => {
+      const doc = { blocks: [para('b'.repeat(130), ['x'], style)], footnotes: { notes: [], suffix: ')' as const } };
+      return lay(doc).layout.blocks[0].lines.at(-1)!.runs.at(-1);
+    };
+    expect(last({ hangulWidths: true })).toMatchObject({ label: '1)', width: 20, charOffsets: [20] });
+    expect(last({ hangulWidths: true, oneLine: true })).toMatchObject({ label: '1)', width: 20 });
+    expect(last({ oneLine: true })).toMatchObject({ label: '1)', width: 20 });
+  });
+
   it('leaves what an older client typed into the run of a reference', () => {
     const typed = (text: string): Document => ({ blocks: [{ ...para(''), inlines: [{ text, style: { superscript: true, footnote: 'x' } }] }], footnotes: { notes: [note('x', 1)] } });
     const drawn = (doc: Document) => lay(doc).layout.blocks[0].lines.flatMap(({ runs }) => runs.map((run) => [run.label ?? run.text, run.charStart, run.charEnd, !!run.inline.style.superscript]));

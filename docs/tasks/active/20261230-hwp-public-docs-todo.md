@@ -77,6 +77,18 @@ and size: other widths, other roundings and other tolerances all get as many
 wrong. The rest are far off in the record too, or have a character of unknown
 width.
 
+Tried and dropped:
+
+- The exact paper width. A4 is 793.7 px and our paper 794, so body text has 22
+  HWPUNIT (0.22 pt) too much room. Taking them off the right margin fixes 13 of
+  the 65 and breaks 10 others, and four documents lose the page count of their
+  PDF. Lines that are 4 to 30 HWPUNIT too long are taken by Hangul about as often
+  as they are refused, whatever its version.
+- What the lines that end early have in common. Of 5,147 lines that end before a
+  syllable, 5.2 % had more than 60 HWPUNIT left for it. With another character
+  shape at the break it is 3.1 %, with mixed sizes 1.9 %, between a digit and its
+  counter none of 30.
+
 ## Left over
 
 - The widths of KoPub돋움체 Light come from the recorded line ends of the only
@@ -85,8 +97,6 @@ width.
 - The documents that got worse keep their page count. Known causes: a line that
   Hangul moves on for 0.05 px, and 300 spaces behind a table that it wraps into a
   line of their own (blanks behind text wrap since).
-- Behind a word longer than its line, blanks wrap as if the spaces could not be
-  squeezed: one or a few go to the next line too early.
 - Labels of a picture in front of the text: a group with a text box becomes a
   table and takes the room of the picture. Drawing only the picture over the
   text hid the label and part of a line under it, so it was not kept.

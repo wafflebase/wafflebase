@@ -909,7 +909,8 @@ below is laid out exactly as before.
   line whose text already fills it takes no new word. `squeezeRuns` then
   narrows the spaces by what is needed, as `wordSpacing` on the runs, so canvas,
   caret, hit test and PDF read the same positions. A line with a tab squeezes
-  only what follows the tab.
+  only what follows the tab. Behind a word that began on the line before, only
+  the spaces after its end count.
 - **자간 of the last character** is left out of the fit. A negative one makes
   the line wider that way, except on the last line of a paragraph. Only the
   author's counts (`authoredSpacing`), not what makes up for a narrow syllable.
