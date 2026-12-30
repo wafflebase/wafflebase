@@ -35,11 +35,12 @@ their own input.
 
 | | Before | After |
 |---|---|---|
-| Import: page count of the PDF, public documents | 189 of 377 | 343 of 377 |
-| of these the 136 set aside | 71 | 124 |
+| Import: page count of the PDF, public documents | 189 of 377 | 345 of 377 |
+| of these the 136 set aside | 71 | 125 |
 | Import: page count of the PDF, forms | 157 of 159 | 157 of 159 |
 | HWPX export, imported again: same page count, public documents | 362 of 377 | 375 of 377 |
 | HWPX export, forms | 157 of 159 | 159 of 159 |
+| PDF export: page count of the editor, all documents | 1 failed | 536 of 536 |
 
 By a score of page count, line breaks and places (0 to 100), 354 of the 536
 documents import better than before by more than a point, 172 within one and 10
@@ -47,11 +48,15 @@ worse. One of the 10 had the page count of the PDF and now has a page too many.
 
 ## Left over
 
-- 34 page counts are still off, nearly all by one page too many: a line that
+- 32 page counts are still off, nearly all by one page too many: a line that
   wraps where a word is a fraction of a point too wide, or a table that passes
   the page end by a pixel.
 - A sheet is whole px, so A4 gives a line 0.3 px too much. Taking that off the
   margins makes more lines right and still costs four page counts: left as it is.
+- Footnotes stand at the end of the document, which can take a page more.
+- Labels of a picture in front of the text: a group with a text box becomes a
+  table and takes the room of the picture. Drawing only the picture over the
+  text hid the label and part of a line under it, so it was not kept.
 - Landscape sections in a portrait document (one page setup per document).
 - Tables and text boxes in front of, behind or beside text take room.
 - Text beside a footer's logo: the page number stands below it, not next to it.

@@ -17,6 +17,7 @@ describe('widths of the faces of Hangul', () => {
     // A hole in the row, and a face without one.
     expect(hangulFaceEm('\u2019', faces('한컴산뜻돋움'))).toBeUndefined();
     expect(hangulFaceEm('A', faces('constructor'))).toBeUndefined();
+    expect(['\u2018', '\u2019', '\u201C'].map((c) => hangulFaceEm(c, faces('한양견고딕')))).toEqual([0.3, 0.3, 1]);
   });
 
   it.each([

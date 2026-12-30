@@ -76,6 +76,9 @@
   the font cost six page counts.
 - The more correct sheet width made lines better and page counts worse. Measure
   both, and keep a change only if neither gets worse.
+- A width table taken from another project has mistakes of its own. Compare it
+  with what the PDFs place, by the face the file names: of all rows only the
+  single quotes of 한양견고딕 were wrong (1 em for 0.3), and they cost two pages.
 - The measuring script had an image converter without metafiles, so it never
   drew a shape. Use the converter of the app in a harness, or its pictures show
   faults that are not there, and hide those that are.
