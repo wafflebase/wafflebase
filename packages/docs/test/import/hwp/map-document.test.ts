@@ -963,6 +963,31 @@ describe('places and heights of a paragraph\'s own', () => {
     return { fontFaces, inFace };
   };
 
+  it('draws a paragraph without Korean in the Latin face, where the editor has it', async () => {
+    const fontFaces = makeDoc().fontFaces.map((_, slot) => [{ name: slot === 1 ? 'Calibri' : '맑은 고딕' }, { name: slot === 1 ? 'HCI Poppy' : '맑은 고딕' }]) as never;
+    const { charShapes: [shape] } = makeDoc();
+    const inFace = (id: number) => ({ ...shape, fontIds: shape.fontIds.map(() => id) }) as typeof shape;
+    const { doc } = await run(makeDoc({
+      fontFaces, charShapes: [inFace(0), inFace(1)],
+      sections: [section([para([text('Terms, 2026')]), para([text('Terms '), text('약관')]), para([text('2026')]), para([text('Terms', 1)])])],
+    }));
+    expect(doc.blocks.slice(0, 4).map((b) => b.inlines[0].style.fontFamily)).toEqual(['Calibri', '맑은 고딕', '맑은 고딕', '맑은 고딕']);
+    expect(doc.blocks[0].inlines[0].style.hangulFaces).toBe('Calibri|맑은 고딕|Calibri|맑은 고딕');
+    // The line is as high in either.
+    const heights = doc.blocks.slice(0, 3).map((block) => computeLayout([block], recordFit().measurers[0], 600, undefined, undefined, undefined, undefined, DOCS_LAYOUT_OPTIONS).layout.totalHeight);
+    expect(heights[0]).toBeCloseTo(heights[2], 1);
+  });
+
+  it('goes back to the face of its own after a cell without Korean', async () => {
+    const fontFaces = makeDoc().fontFaces.map((_, slot) => [{ name: slot === 1 ? 'Calibri' : '맑은 고딕' }]) as never;
+    const { doc } = await run(makeDoc({
+      fontFaces, sections: [section([para([text('가'), control({ kind: 'table', rowCount: 2, colCount: 2, placement: 'inline', cells: [cell(0, 0, 'Terms'), cell(0, 1, 'of'), cell(1, 0, 'the'), cell(1, 1, 'fair')] }), text('나')])])],
+    }));
+    const texts = doc.blocks.filter((b) => b.type !== 'table').flatMap((b) => b.inlines).filter((i) => /[가나]/.test(i.text));
+    expect(texts.length).toBeGreaterThan(0);
+    for (const { style } of texts) expect(style.fontFamily).toBe('맑은 고딕');
+  });
+
   it('counts the gap below a table by the face of the character that is the largest', async () => {
     const { fontFaces, inFace } = malgun();
     const table = control({ kind: 'table', rowCount: 1, colCount: 1, width: 7500, height: 1500, placement: 'inline', pageBreak: 'none', cells: [cell(0, 0, 'x', { width: 7500, height: 1500 })] });

@@ -823,7 +823,7 @@ class HwpMapper {
   }
 
   private inlineStyle(id: number | undefined): InlineStyle {
-    const mapped = mapCharShape(this.ir, this.charShape(id));
+    const mapped = mapCharShape(this.ir, this.charShape(id), this.western);
     return mapped.style;
   }
 
@@ -839,6 +839,7 @@ class HwpMapper {
 
   /** The paragraph's tallest run font — what its line height is relative to. */
   private paragraphFont(p: HwpParagraph): ParagraphFont {
+    const western = isWestern(p);
     let best: ParagraphFont | undefined;
     for (const inline of p.inlines) {
       if (inline.kind !== 'text' || !inline.text) continue;
@@ -846,7 +847,7 @@ class HwpMapper {
       const sizePt = charShapeFontSizePt(cs);
       if (!best || sizePt > best.sizePt) {
         const symbols = symbolRuns(this.inlineText(inline.text, inline.charShapeId)).every((run) => run.symbol);
-        best = { sizePt, family: symbols ? SYMBOL_FONT : mapCharShape(this.ir, cs).style.fontFamily };
+        best = { sizePt, family: symbols ? SYMBOL_FONT : mapCharShape(this.ir, cs, western).style.fontFamily };
       }
     }
     if (best) return best;
@@ -890,9 +891,19 @@ class HwpMapper {
   }
 
   private readonly recordFit = recordFit();
+  /** Whether the paragraph being mapped has letters and none of Korean. */
+  private western = false;
 
   /** `endsCell`: nothing follows the paragraph in its table cell. */
   mapParagraph(own: HwpParagraph, ctx: ParaContext, endsCell = false, next?: HwpParagraph): Block[] {
+    const outer = this.western;
+    this.western = isWestern(own);
+    const blocks = this.mapOwnParagraph(own, ctx, endsCell, next);
+    this.western = outer;
+    return blocks;
+  }
+
+  private mapOwnParagraph(own: HwpParagraph, ctx: ParaContext, endsCell: boolean, next?: HwpParagraph): Block[] {
     const p = ctx.body ? this.withFilledCells(own) : own;
     const ps = this.ir.paraShapes[p.paraShapeId] ?? defaultParaShape();
     const kind = this.blockKind(p, ps);
@@ -940,7 +951,7 @@ class HwpMapper {
     const size = font.sizePt * (96 / 72);
     const pitch = hangulLinePitch(ps, size, font.family);
     /** The larger of that font and the one of the paragraph mark. */
-    const largest = markSize > font.sizePt ? { sizePt: markSize, family: mapCharShape(this.ir, this.charShape(p.markCharShapeId)).style.fontFamily } : font;
+    const largest = markSize > font.sizePt ? { sizePt: markSize, family: this.inlineStyle(p.markCharShapeId).fontFamily } : font;
     /** Whether the paragraph has a line that Hangul keeps clear of its objects, and how high the first is. */
     const inLine = p.inlines.flatMap((i) => (i.kind === 'control' && isObject(i.control) && i.control.placement === 'inline' ? [i.control] : []));
     const hasLine = hasText || inLine.length > 0;
@@ -1105,7 +1116,7 @@ class HwpMapper {
         if (!recorded && this.fillsLine(table, ctx, blockStyle)) {
           const line = (id: number | undefined) => {
             const cs = this.charShape(id);
-            return hangulLinePitch(ps, charShapeFontSizePt(cs) * (96 / 72), mapCharShape(this.ir, cs).style.fontFamily);
+            return hangulLinePitch(ps, charShapeFontSizePt(cs) * (96 / 72), this.inlineStyle(id).fontFamily);
           };
           const spaces = !hasText && !afterText && out.every((b) => b.type === 'page-break') && current.length > 0
             && current.every((i) => !i.style.image);
@@ -2124,6 +2135,12 @@ function setBlocksIn(blocks: Block[], by: { left: number; right: number }, width
     if (style.tabStops) style.tabStops = style.tabStops.map((stop) => ({ ...stop, pos: round2(stop.pos + left) }));
     for (const { style: { image } } of inlines) if (image?.float) image.float.x = round2(image.float.x + left);
   }
+}
+
+/** Whether `p` has letters and all of them are of a Latin face. */
+function isWestern(p: HwpParagraph): boolean {
+  const text = p.inlines.map((i) => (i.kind === 'text' ? i.text : '')).join('');
+  return /[A-Za-z]/.test(text) && !/[\u1100-\u11ff\u2e80-\ud7ff\uf900-\ufaff]/.test(text);
 }
 
 /** The font of symbols in a run of `style`. The faces of the run are not used for them, but an export needs their names. */

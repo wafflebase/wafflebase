@@ -39,10 +39,14 @@ describe('fitToRecord', () => {
     expect(starts(b, 35.1)).toEqual([0, 2, 4]);
   });
 
-  it('goes no further than half a px', () => {
-    for (let width = 29.3; width < 29.7; width += 0.01) {
+  it('widens by most of a px where it takes that', () => {
+    expect(fitted(block(SIX), [0, 3], 29.2)).toBeLessThanOrEqual(-0.8);
+  });
+
+  it('goes no further than a px', () => {
+    for (let width = 28.7; width < 29.3; width += 0.01) {
       const right = fitted(block(SIX), [0, 3], width);
-      expect(right).toBeGreaterThanOrEqual(-0.5);
+      expect(right).toBeGreaterThanOrEqual(-1);
       if (right < 0) expect(starts(block(SIX, { marginRight: right }), width)).toEqual([0, 3]);
     }
   });
@@ -61,7 +65,7 @@ describe('fitToRecord', () => {
 
   it('leaves lines that are as recorded, or further off than a hair', () => {
     expect(fitted(block(SIX), [0, 2, 4], 29.8)).toBe(0);
-    expect(fitted(block(SIX), [0, 3], 29)).toBe(0);
+    expect(fitted(block(SIX), [0, 3], 28.9)).toBe(0);
   });
 
   it('leaves what is not a record of the text', () => {

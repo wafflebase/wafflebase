@@ -163,3 +163,7 @@
   40 layouts per paragraph cost nothing in press releases and 31 s in a book.
 - What a check lays out has to be what the page lays out. The line fit left out
   the marker of list items and so moved lines that were right.
+- Before calling a remainder unexplained, print each case with what it would need.
+  Among 85 small misses was a paragraph 15 letters off, which was the wrong font.
+- The harness has to load the fonts the app loads. It had no Carlito, so text in
+  Calibri was measured in Arial.

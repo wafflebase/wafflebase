@@ -85,6 +85,11 @@ export function mapHwpFontName(name: string | undefined): string | undefined {
   return SERIF_HINT_RE.test(trimmed) ? KOREAN_SERIF_FAMILY : KOREAN_SANS_FAMILY;
 }
 
+/** Faces without Hangul that the editor has, or has another of the same widths for. */
+const WESTERN = /^(?:Arial|Calibri(?: Light)?|Cambria|Consolas|Courier New|Georgia|Helvetica|Tahoma|Times New Roman|Verdana)$/;
+
+export const isWesternFont = (name: string | undefined) => WESTERN.test(name?.trim() ?? '');
+
 /**
  * Heavy display faces (헤드라인, 견고딕, 견명조, 태고딕): Hangul draws them
  * black-weight even when the char shape is not bold, but they map onto a

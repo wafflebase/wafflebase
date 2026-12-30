@@ -57,16 +57,16 @@ their own input.
 | HWPX export, forms | 157 of 159 | 159 of 159 |
 | PDF export: page count of the editor, all documents | 1 failed | 536 of 536 |
 
-By a score of page count, line breaks and places (0 to 100), 364 of the 536
-documents import better than before by more than a point, 170 within one and 2
+By a score of page count, line breaks and places (0 to 100), 366 of the 536
+documents import better than before by more than a point, 169 within one and 1
 worse. None that had the page count of the PDF lost it.
 
 ### Lines against the record of Hangul
 
-Many files record where Hangul ended each line. The import puts 12,947 of 13,367
-such line ends (97 %) where the record has them. In 3,545 of these the PDF has
+Many files record where Hangul ended each line. The import puts 12,971 of 13,367
+such line ends (97 %) where the record has them. In 3,554 of these the PDF has
 another one, so a line score against the PDF counts them as wrong: the PDF was
-made with other fonts than the file. 85 (0.6 %) are where the file and the PDF
+made with other fonts than the file. 70 (0.5 %) are where the file and the PDF
 agree and the import does not; on the way they were 175, and in the HWPX files
 alone 1,277 before this work.
 
@@ -75,8 +75,14 @@ Rules for where a line may break took the first part (`docs-hwp-import.md`,
 takes a line that is 0.3 px too long and refuses another that is 0.1 px too long,
 with the same face and size. So the import asks the record
 (`import/hwp/recorded-lines.ts`): where the right edge of a paragraph moved by up
-to 0.5 px gives the recorded lines, it moves. With it came the exact width of the
+to 1 px gives the recorded lines, it moves. (The limit was 0.5 px at first; 1 px
+gave 20 more lines as recorded and made no document worse.) With it came the exact width of the
 text: A4 is 793.7 px and our paper 794, which gave every line 0.3 px too much.
+
+Of the 70, 38 are in paragraphs that no single edge gives the recorded lines, 27
+need more than 1 px, and the rest depend on the font of the reader or were not
+found again. One cause was a fault of its own: a paragraph in English was drawn
+in the Korean face where the file names Calibri. It now has the Latin face.
 
 The first counts covered the HWP5 files only: the script that read the records
 skipped the 243 HWPX ones. By those counts the exact width looked like a draw (13

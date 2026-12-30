@@ -14,7 +14,7 @@ import { docsSingleLineMetrics } from '../../view/font-metrics.js';
 import { formatHangulFaces, syllableEm } from '../../view/hangul-faces.js';
 import { keepsHangulFaces, webSpaceEm } from '../../view/word-widths.js';
 import { hwpHeightToPt, hwpUnitToPx } from '../units.js';
-import { isHeavyHwpFont, mapHwpFontName } from './fonts.js';
+import { isHeavyHwpFont, isWesternFont, mapHwpFontName } from './fonts.js';
 import type { HwpCharShape, HwpDocument, HwpLineType, HwpParaShape } from './ir.js';
 
 const HANGUL = 0;
@@ -77,14 +77,19 @@ export interface MappedCharShape {
   style: InlineStyle;
 }
 
-/** Map one char shape onto an inline style. */
-export function mapCharShape(ir: HwpDocument, cs: HwpCharShape): MappedCharShape {
+/**
+ * Map one char shape onto an inline style. A run has one family, that of its
+ * syllables; `western` is of a paragraph without any, whose letters Hangul
+ * draws in the Latin face.
+ */
+export function mapCharShape(ir: HwpDocument, cs: HwpCharShape, western = false): MappedCharShape {
   const style: InlineStyle = {};
   const sizePt = charShapeFontSizePt(cs);
   const fontSize = normalizeFontSize(round2(sizePt));
   if (fontSize !== undefined) style.fontSize = fontSize;
 
-  const faceName = charShapeFontName(ir, cs);
+  const latin = western ? ir.fontFaces[LATIN]?.[cs.fontIds[LATIN]]?.name : undefined;
+  const faceName = isWesternFont(latin) ? latin : charShapeFontName(ir, cs);
   const family = mapHwpFontName(faceName);
   if (family) style.fontFamily = family;
 

@@ -12,7 +12,7 @@ import { layoutBlock } from '../../view/layout.js';
 import { advanceWidth, type TextMeasurer } from '../../view/measurer.js';
 
 /** How far (px) the right edge may move, and by what steps. */
-const MAX_NUDGE = 0.5;
+const MAX_NUDGE = 1;
 const STEPS = 10;
 /** A longer paragraph is left alone: it may be laid out some 20 times. */
 const MAX_LENGTH = 5000;

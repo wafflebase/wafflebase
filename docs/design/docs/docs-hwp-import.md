@@ -183,7 +183,7 @@ type HwpControl = HwpTable | HwpPicture | HwpEquation | HwpHeaderFooter | HwpUns
 | Style 개요 N / paraShape outline level N (N ≤ 6) | `heading`, `headingLevel` N |
 | Bullet / numbering paraShape | `list-item` (`listKind`, `listLevel`) with its own margins (see "List indents" below) |
 | charShape height (1/100 pt) | `fontSize` pt |
-| fontRef (Hangul slot first, then Latin) | `fontFamily` (Hancom 명조/바탕 faces → Noto Serif KR, 고딕/굴림 faces → Gothic A1, 돋움 and the fixed-pitch faces kept by name; see [Font substitution](#font-substitution)) |
+| fontRef (Hangul slot first, then Latin; the Latin one in a paragraph with letters and no Korean, Chinese or Japanese, if it names a Western face the editor has: `isWestern`) | `fontFamily` (Hancom 명조/바탕 faces → Noto Serif KR, 고딕/굴림 faces → Gothic A1, 돋움 and the fixed-pitch faces kept by name; see [Font substitution](#font-substitution)) |
 | bold / italic / underline / strike / color / shade / super / sub | matching `InlineStyle` fields (heavy display faces also set `bold`; see [Font substitution](#font-substitution)) |
 | Symbol-font private-use text (`U+F020–U+F0FF`, Hancom plane-15 symbols) | Unicode equivalents (`symbol-chars.ts`; see below) |
 | Page-number position (쪽 번호 매기기) with side/prefix/suffix chars | synthesized header/footer paragraph `"- " + [page] + " -"` (see below) |
@@ -939,7 +939,7 @@ below is laid out exactly as before.
   (`mapPageSetup`); HWPX export takes it back.
 - **The recorded lines** (`recorded-lines.ts`). Hangul fills one line 0.3 px too
   far and leaves the same out of another. Where the file records other lines
-  than ours and moving the right edge by up to 0.5 px gives them, the paragraph
+  than ours and moving the right edge by up to 1 px gives them, the paragraph
   gets that `marginRight`, which may be a little negative. It only compares lines
   that do not depend on the font of the reader: two made-up faces have to agree.
   Beside a picture only the number of lines is recorded, and compared. The
