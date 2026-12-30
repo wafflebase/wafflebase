@@ -197,12 +197,15 @@ export const ASCII_AND_QUOTES: Record<string, string> = {
     '297 560 588 490 588 559 340 588 592 244 301 530 244 892 592 577 588x2 383 475 357 592 530 788 528 530',
     '473 446x3 669 -x4 446',
   ].join(' '),
+  // The brackets as wide as the cells of one line allow; see `SYLLABLES`.
+  'KoPub돋움체 Light': '-x7 370x2 -x90',
 };
 
 /** The same faces under their other names. */
 const ALIASES: Record<string, string> = {
   Batang: '바탕', Dotum: '돋움', Gulim: '굴림', Gungsuh: '궁서', 'Malgun Gothic': '맑은 고딕',
   'HCR Batang': '함초롬바탕', 'HCR Dotum': '함초롬돋움', 신명조: '한양신명조', 중고딕: '한양중고딕', 견고딕: '한양견고딕',
+  'KoPubWorld돋움체 Light': 'KoPub돋움체 Light',
 };
 
 /** Faces of which a digit or mark is half an em, whatever it is. */
@@ -265,6 +268,7 @@ const SYMBOLS: Record<string, Map<string, number>> = {
   한컴바탕: widths({ '\u203B': 0.761, '\u2026': 0.83 }),
   함초롬바탕: widths({ '\u2023': 0.59, '\u2024\u2027': 0.289, '\uFF62\uFF63\uFF65': 0.485, '\u2013': 0.625, '\u203B': 0.77, '\u2219': 0.97, [NARROW_CORNERS]: 0.5 }),
   함초롬돋움: widths({ '\u2023': 0.59, '\u2010': 0.237, '\uFFED': 0.485, '\u2024\u2027': 0.288, '\uFF62\uFF63\uFF65': 0.485, '\u2022': 0.586, '\u00D7': 0.587, '\u2026': 0.7, '\u2219': 0.97, [NARROW_CORNERS]: 0.5 }),
+  'KoPub돋움체 Light': widths({ '\u203B': 0.875 }),
   '경기천년바탕 Regular': widths({ '\u00D7': 0.52, '\u203B\u25A0\u25A1\u25C7\u25CB\u2192': 0.96, '\u33A5': 0.71, '\u318D\u3147\u223C\u2103': 0.91, [NARROW_CORNERS]: 0.5 }),
 };
 
@@ -278,6 +282,8 @@ const SYLLABLES: ReadonlyArray<readonly [RegExp, number]> = [
   [/^경기천년제목/, 0.85],
   [/^한컴 윤고딕 2/, 0.9],
   [/^한컴산뜻돋움/, 0.932],
+  // Not from a PDF, where another face stood in: 0.87 to 0.885 fits all 19 line ends that a file records, 1 em only 4.
+  [/^KoPub(?:World)?돋움체 Light$/, 0.875],
 ];
 
 /** What Hangul adds to every glyph but a space of its own fonts (HFT) to embolden them, in em. */

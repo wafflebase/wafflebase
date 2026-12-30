@@ -656,7 +656,8 @@ class HwpMapper {
 
   // ── Paragraphs ──────────────────────────────────────────────────────
 
-  mapParagraphs(paras: HwpParagraph[], ctx: ParaContext): Block[] {
+  mapParagraphs(source: HwpParagraph[], ctx: ParaContext): Block[] {
+    const paras = this.tablesBesidePictures(source, ctx);
     const out: Block[] = [];
     /** Room (px) an object with text beside it takes from the lines next to it. */
     let beside = 0;
@@ -713,6 +714,47 @@ class HwpMapper {
       const rest = hwpUnitToPx(paras[after].laidOut!.top - p.laidOut!.top) - bottom;
       last.style.marginBottom = round2(Math.max(0, rest));
       i = after - 1;
+    }
+    return out;
+  }
+
+  /**
+   * `paras` with each table drawn over the free end of the pictures of the next
+   * paragraph beside them, in a row of two cells: above them it would take its
+   * height once more.
+   */
+  private tablesBesidePictures(paras: HwpParagraph[], ctx: ParaContext): HwpParagraph[] {
+    if (ctx.tableDepth + 1 >= MAX_TABLE_NESTING_DEPTH) return paras;
+    const out = [...paras];
+    for (let i = 0; i + 1 < out.length; i++) {
+      const p = out[i];
+      const next = out[i + 1];
+      const drawn = p.inlines.flatMap((q) => (q.kind === 'control' && q.control.kind === 'table' && q.control.placement === 'floating'
+        && (q.control.position?.wrap === 'front' || q.control.position?.wrap === 'behind') ? [q.control] : []));
+      const row = pictureRow(next.inlines, (id) => this.charShape(id).height);
+      const { align, headingType } = this.ir.paraShapes[next.paraShapeId] ?? {};
+      if (drawn.length !== 1 || !row || !p.laidOut || !next.laidOut || next.laidOut.count !== 1 || align === 'center' || align === 'right') continue;
+      // Both cells would have its number.
+      if (headingType !== undefined && headingType !== 'none') continue;
+      const [table] = drawn;
+      const place = this.placeInParagraph(table, p);
+      const down = hwpUnitToPx(next.laidOut.top - p.laidOut.top);
+      if (!place || down <= 0) continue;
+      const [at, top] = [place[0], place[1] - down].map((px) => px / hwpUnitToPx(1));
+      const { width = 0, height = 0 } = table;
+      // Drawn over the text it may overlap the last picture by its own inner margin, and is moved off it.
+      const left = Math.max(at, row.width);
+      // Beside all of them, within their height and the text area.
+      if (width <= 0 || hwpUnitToPx(left - at) > MAX_OVERLAP || top < 0 || top + height > row.height || hwpUnitToPx(left + width) > ctx.width) continue;
+      const beside: HwpTable = { ...table, placement: 'inline', position: undefined, outerMargin: [0, 0, top, 0] };
+      const line = strokeBorder(undefined);
+      const cell = { padding: [0, 0, 0, 0] as [number, number, number, number], verticalAlign: 'top' as const, borderFill: { left: line, right: line, top: line, bottom: line } };
+      const both = oneRowTable({ width: left + width, height: row.height, placement: 'inline' }, [
+        { ...cell, width: left, paragraphs: [{ ...next, laidOut: undefined }] },
+        { ...cell, width, paragraphs: [{ ...next, laidOut: undefined, inlines: [{ kind: 'control', control: beside }] }] },
+      ]);
+      out[i] = { ...p, inlines: p.inlines.filter((q) => q.kind !== 'control' || q.control !== table) };
+      out[++i] = { ...next, inlines: [{ kind: 'control', control: both }] };
     }
     return out;
   }
@@ -1661,7 +1703,7 @@ function strokeBorder(stroke: HwpShapeStroke | undefined): HwpBorderFill['left']
   return { type: stroke.lineType, widthMm: Math.max(0.1, (stroke.width / 7200) * 25.4), color: stroke.color };
 }
 
-function oneRowTable(object: HwpShape, cells: Pick<HwpTable['cells'][number], 'width' | 'paragraphs' | 'padding' | 'borderFill' | 'verticalAlign'>[]): HwpTable {
+function oneRowTable(object: HwpObjectBox & Pick<HwpShape, 'width' | 'height'>, cells: Pick<HwpTable['cells'][number], 'width' | 'paragraphs' | 'padding' | 'borderFill' | 'verticalAlign'>[]): HwpTable {
   const { width, height, placement, position, outerMargin } = object;
   return {
     kind: 'table', rowCount: 1, colCount: cells.length, width, height, placement, position, outerMargin, pageBreak: 'none',
@@ -1741,6 +1783,28 @@ function boxBesidePictures(inlines: HwpInline[], placeOf: (box: HwpShape) => [le
   return [{ kind: 'control', control: {
     kind: 'shape', shapeType: 'container', placement: 'inline', width: left + box.width, height, children,
   } }];
+}
+
+/** Most px a table drawn beside pictures may start over the last of them. */
+const MAX_OVERLAP = 6;
+
+/** The size of a line of nothing but pictures and the blanks between them, which are half of `sizeOf` wide. */
+function pictureRow(inlines: HwpInline[], sizeOf: (charShapeId: number) => number): { width: number; height: number } | undefined {
+  let [width, height] = [0, 0];
+  let blanks = 0;
+  for (const inline of inlines) {
+    if (inline.kind === 'text' && inline.text.trim() === '') {
+      blanks += inline.text.length * sizeOf(inline.charShapeId) / 2;
+      continue;
+    }
+    const control = inline.kind === 'control' ? inline.control : undefined;
+    if (control?.kind !== 'picture' || control.placement !== 'inline' || control.caption) return undefined;
+    // Those behind the last picture take no room.
+    width += blanks + control.width;
+    blanks = 0;
+    height = Math.max(height, control.height);
+  }
+  return height > 0 ? { width, height } : undefined;
 }
 
 /**

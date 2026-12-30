@@ -234,6 +234,66 @@ describe('a text box over the free end of a line of pictures', () => {
   });
 });
 
+describe('a table over the free end of the pictures below its paragraph', () => {
+  const steps = (patch: Partial<HwpObjectPosition>, extra: Partial<HwpTable> = {}): HwpTable => ({
+    kind: 'table', rowCount: 1, colCount: 1, width: 200 * PX, height: 80 * PX, placement: 'floating', pageBreak: 'none',
+    position: at({ wrap: 'front', horzOffset: 250 * PX, vertOffset: 30 * PX, ...patch }),
+    cells: [cell(0, 0, 'steps', { width: 200 * PX, height: 80 * PX })], ...extra,
+  });
+  const beside = async (table: HwpTable, pictures = [picture(120, 100), picture(120, 100)], next = laidOut(120)) => (await map([
+    para([control(table), text('heading')], { laidOut: laidOut(100) }),
+    para(pictures.map(control), { laidOut: next }),
+    para([text('after')], { laidOut: laidOut(220) }),
+  ], undefined, A4)).blocks;
+
+  it('stands beside them, and takes no room of its own', async () => {
+    const blocks = await beside(steps({}));
+    expect(blocks.map((b) => (b.type === 'table' ? 'table' : blockText(b)))).toEqual(['heading', 'table', 'after']);
+    const { rows, rowHeights } = blocks[1].tableData!;
+    expect(rowHeights).toEqual([100]);
+    const [left, right] = rows[0].cells;
+    expect(inLine(left.blocks[0])).toHaveLength(2);
+    // 30 px below the top of its paragraph, which is 20 px above the pictures.
+    expect(right.blocks[0].style.marginTop).toBe(10);
+    expect(blockText(right.blocks[0].tableData!.rows[0].cells[0].blocks[0])).toBe('steps');
+  });
+
+  it('stays apart from pictures with a number, which both cells would have', async () => {
+    const { blocks } = await map([
+      para([control(steps({})), text('heading')], { laidOut: laidOut(100) }),
+      para([control(picture(240, 100))], { laidOut: laidOut(120), paraShapeId: 1 }),
+      para([text('after')], { laidOut: laidOut(220) }),
+    ], [paraShape({}), paraShape({ headingType: 'number' })], A4);
+    expect(blocks.some((b) => b.listKind && inLine(b).length === 1)).toBe(true);
+  });
+
+  it('leaves room for the blanks between them', async () => {
+    const row = (blanks: string) => map([
+      para([control(steps({})), text('heading')], { laidOut: laidOut(100) }),
+      para([control(picture(120, 100)), text(blanks), control(picture(120, 100))], { laidOut: laidOut(120) }),
+      para([text('after')], { laidOut: laidOut(220) }),
+    ], undefined, A4);
+    expect((await row(' ')).blocks.map((b) => b.type)).toEqual(['paragraph', 'table', 'paragraph']);
+    // Two of 10 pt are 13 px where 10 are free: the table starts 3 further right. Four are 27, which is too far.
+    const near = (await row('  ')).blocks[1].tableData!;
+    expect(near.columnWidths[0] * 624).toBeGreaterThan(253);
+    expect((await row('    ')).blocks[1].tableData?.rows[0].cells).not.toHaveLength(2);
+  });
+
+  it('stays apart when it covers them, goes past them or has text around it', async () => {
+    const apart = [
+      await beside(steps({ horzOffset: 200 * PX })), await beside(steps({ vertOffset: 60 * PX })), await beside(steps({ vertOffset: 0 })),
+      await beside(steps({ wrap: 'topBottom' })), await beside(steps({ horzOffset: 500 * PX })),
+      // On the next page.
+      await beside(steps({}), undefined, laidOut(0)),
+      await beside(steps({}), [picture(240, 100, undefined, { caption: [para([text('caption')])] })]),
+    ];
+    for (const blocks of apart) {
+      expect(blocks.some((b) => b.type === 'paragraph' && inLine(b).length > 0)).toBe(true);
+    }
+  });
+});
+
 describe('a drawing over an empty cell', () => {
   const chart = (position: HwpObjectPosition) => group(300, 90, [
     picture(300, 80, undefined, { offset: [0, 10 * PX] }), textBox(60, 20, 'unit', { offset: [0, 0] }),

@@ -50,7 +50,7 @@ their own input.
 
 | | Before | After |
 |---|---|---|
-| Import: page count of the PDF, public documents | 189 of 377 | 375 of 377 |
+| Import: page count of the PDF, public documents | 189 of 377 | 377 of 377 |
 | of these the 136 set aside | 71 | 136 |
 | Import: page count of the PDF, forms | 157 of 159 | 159 of 159 |
 | HWPX export, imported again: same page count, public documents | 362 of 377 | 377 of 377 |
@@ -63,13 +63,9 @@ worse. None that had the page count of the PDF lost it.
 
 ## Left over
 
-- 2 public page counts are still off:
-  - 118500-1: lines Hangul keeps by narrowing the
-    letters, not only the spaces. No rule was found for it: 32 documents break
-    a word that does not fit its line, 7 narrow one, and 3 do both.
-  - 156481792-1: a table in front of the text stands beside the pictures of the
-    next paragraph. The only one like it in the corpus; the two would have to
-    overlap.
+- The widths of KoPub돋움체 Light come from the recorded line ends of the only
+  document that uses it, not from the font, and only for syllables, brackets
+  and the reference mark. The other weights and KoPub바탕체 keep 1 em.
 - The documents that got worse keep their page count. Known causes: a line that
   Hangul moves on for 0.05 px, and 300 spaces behind a table that it wraps into a
   line of their own.

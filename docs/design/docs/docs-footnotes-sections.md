@@ -28,11 +28,12 @@ the right page count. For four of the other five the cause is here:
 | 156362343-1 | 16 / 17 | 3 footnotes at the end | right with the notes left out |
 | 156563973-1 | 3 / 4 | 1 footnote at the end | right with the notes left out |
 | 156305254-1 | 19 / 21 | 16 landscape pages | the 16 match when all is landscape |
-| 118500-1 | 21 / 24 | 1 footnote, and squeezed lines | 23 with the notes left out |
+| 118500-1 | 21 / 24 | 1 footnote, and a face of unknown width | 23 with the notes left out |
 
-So this can bring the count to 375, not 377. 118500-1 also needs a rule for
-when Hangul narrows letters, which was not found, and 156481792-1 has a table
-in front of the text beside pictures, which is unrelated.
+So this can bring the count to 375, not 377. The two others were fixed in the
+import: 118500-1 is set in a face with narrow syllables (`SYLLABLES` in
+`view/hangul-faces.ts`), not in squeezed ones, and 156481792-1 has a table in
+front of the text beside pictures (`tablesBesidePictures`).
 
 The features are rare in this corpus: of 626 downloaded files 9 have footnotes
 (22 in all, each of one paragraph; 6 of the 22 are referred to from a table)

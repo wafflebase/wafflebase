@@ -50,6 +50,19 @@ describe('widths of the faces of Hangul', () => {
   });
 });
 
+describe('a face known only by the lines a file records', () => {
+  it('has narrower syllables, brackets and reference marks, and says nothing of the rest', () => {
+    for (const face of ['KoPub돋움체 Light', 'KoPubWorld돋움체 Light']) {
+      expect(syllableEm(face, false)).toBe(0.875);
+      expect(hangulFaceEm('(', faces(face))).toBe(0.37);
+      expect(hangulFaceEm('\u203B', faces(face))).toBe(0.875);
+      expect(hangulFaceEm('A', faces(face))).toBeUndefined();
+    }
+    // No line tells of the other weights.
+    expect(syllableEm('KoPub돋움체 Bold', false)).toBe(1);
+  });
+});
+
 describe('the faces of a run as stored', () => {
   it('come back for the family they were read for only', () => {
     const own = faces('HY신명조', '돋움', true);

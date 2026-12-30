@@ -546,6 +546,10 @@ were laid out (`HwpParagraph.laidOut`, a hint that may be stale).
   (`intoEmptyCells`) instead of a block that takes its room again.
 - **A box over the free end of a line of pictures** (`boxBesidePictures`) is one
   group with them, when it stands to the right of all and within their height.
+- **A table over the free end of the next paragraph's pictures**
+  (`tablesBesidePictures`). A row of two cells holds the pictures and the table,
+  which would take its height once more above them. It may start up to 6 px over
+  the last picture, and is moved off it.
 - **Empty lines above a table.** A table with text above it may start further
   down than that text ends. The empty paragraphs after it that fit in between
   stand there, by the lines of the file where it has them.
@@ -763,7 +767,8 @@ in `map-style.ts`):
 - `charScale = 장평` — every glyph, spaces included.
 - `letterSpacing = size × 자간` — exact for a 1 em syllable. Some faces have
   others (`syllableEm` in `view/hangul-faces.ts`): 0.97 em in 함초롬돋움 and
-  함초롬바탕, 0.91 em in 경기천년바탕. Hangul's own outline fonts (HFT: 한양, 신명)
+  함초롬바탕, 0.91 em in 경기천년바탕, 0.875 em in KoPub돋움체 Light. The last is
+  not measured in the font: 0.87 to 0.885 fits the 19 line ends a file records. Hangul's own outline fonts (HFT: 한양, 신명)
   add 0.05 em when bold, TrueType ones nothing. There it is
   `size × (syllable × (장평 + 자간) − 장평)`.
 - `wordSpacing = size × (0.5 × (장평 + 자간) − 장평 × spaceEm) − letterSpacing` —

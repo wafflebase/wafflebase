@@ -134,3 +134,8 @@
   split, search, auto-format. Go through the callers of the index-based writes.
 - Drive a menu on a phone to the end of the task, typing included. The item
   worked, and the focus was on the button.
+- A PDF whose letters look squeezed may show a substituted face. The lines were
+  broken for the narrower one the file names; look for its width before looking
+  for a rule that narrows letters. "No rule was found" was a wrong question.
+- Before leaving a document as the only one of its kind, print the numbers: the
+  overlap that ruled out the table beside the pictures was 2.5 px.
