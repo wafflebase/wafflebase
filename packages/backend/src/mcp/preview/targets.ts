@@ -45,6 +45,7 @@ import {
 } from './scene';
 import { attrs, svgDocument } from './svg';
 import {
+  docsImage,
   horizontalRule,
   newTextBudget,
   paintListMarker,
@@ -525,7 +526,7 @@ export function docsPageScene(
     for (const { run, x, y, width: w, height: h, behind: under } of floats) {
       const image = run.inline.style.image;
       if (under === behind && image)
-        out.push(paint.image({ x, y, w, h }, image.src, image.alt));
+        out.push(docsImage({ x, y, w, h }, image, paint));
     }
   };
   pushFloats(true);

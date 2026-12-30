@@ -601,9 +601,12 @@ export function renderTableContent(
 
       let top = rowYOffsets[visibleStart];
       let visibleHeight = 0;
-      if (rowSpan > 1 && extent) {
+      // Hangul closes the box of a split row at the cut too.
+      if ((rowSpan > 1 || pixels) && extent) {
         const last = Math.min(r + rowSpan, numRows) - 1;
         top = Math.max(rowYOffsets[r], extent.top);
+        // A last row moved up at the end of a page starts at its cut, below other rows.
+        if (isSplit && r === pageStart) top = Math.max(top, rowYOffsets[r] + rowSplitOffset);
         visibleHeight = Math.min(rowYOffsets[last] + rowHeights[last], extent.bottom) - top;
       } else {
         for (let rr = visibleStart; rr < visibleEnd; rr++) {

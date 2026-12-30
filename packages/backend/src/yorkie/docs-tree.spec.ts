@@ -125,6 +125,19 @@ describe('docs-tree', () => {
     ).toBe('word');
   });
 
+  it('stores no height of an anchor line that is none', () => {
+    for (const anchorHeight of [Infinity, NaN, -3]) {
+      const original = makeDoc();
+      const table = createTableBlock(1, 1);
+      Object.assign(table.tableData!, { anchorHeight });
+      original.blocks.push(table);
+      doc.update((root) => writeDocsRoot(root, original));
+      expect(
+        readDocsRoot(doc.getRoot()).blocks.at(-1)!.tableData,
+      ).not.toHaveProperty('anchorHeight');
+    }
+  });
+
   it('replaces existing tree content on subsequent writes', () => {
     const first = makeDoc();
     const second: DocsDocument = {
@@ -567,6 +580,7 @@ describe('docs-tree', () => {
                 letterSpacing: -1.5,
                 wordSpacing: 2.25,
                 charScale: 0.9,
+                hangulFaces: 'A|B|C|D',
                 caps: 'all',
                 fontFamily: 'Inter',
                 color: '#222222',
@@ -649,6 +663,7 @@ describe('docs-tree', () => {
             rowHeights: [40, undefined],
             keepTogether: true,
             cellLayout: 'hwp',
+            anchorHeight: 13.5,
             rows: [
               {
                 cells: [

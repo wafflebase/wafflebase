@@ -5,7 +5,6 @@ import { hwpxExportMessages } from './report-messages.js';
 export const HWPX_NOTICE_KINDS = [
   'imagesSkipped',
   'unsupportedImages',
-  'imageRotations',
   'firstPageRegions',
   'pageMarginChanges',
   'linksDropped',
@@ -30,8 +29,6 @@ export class HwpxExportReport {
   imagesSkipped = 0;
   /** Images in a format Hangul does not open (WebP, AVIF, SVG…). */
   unsupportedImages = 0;
-  /** Rotated images, written upright. */
-  imageRotations = 0;
   /** Headers and footers with content that only the first page shows. */
   firstPageRegions = 0;
   /** Places where the page margins change without a page break. */

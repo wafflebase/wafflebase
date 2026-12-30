@@ -155,6 +155,12 @@ for (let i = 0; i <= 9; i++) HANCOM_PLANE15[0xf0288 + i] = circled(i);
  */
 const CIRCLED_PAIR = /([\u{f0289}-\u{f0291}])([\u{f0292}-\u{f029b}])|([\uA289-\uA291])([\uA292-\uA29B])/gu;
 
+/**
+ * The same for a square: tens U+F02BA–U+F02C2 and units U+F02C3–U+F02CC. A
+ * file of the corpus has U+F02BA U+F02C3 where its PDF has one square 10.
+ */
+const SQUARED_PAIR = /([\u{f02ba}-\u{f02c2}])([\u{f02c3}-\u{f02cc}])/gu;
+
 /** `n` in a circle; Unicode has 0–50, the others are digits the painters draw a circle around. */
 function circled(n: number): string {
   if (n === 0) return '\u24EA';
@@ -200,7 +206,8 @@ export function mapSymbolChars(text: string, table: SymbolTable): string {
   const joined = text.replace(CIRCLED_PAIR, (pair) => {
     const [tens, units] = Array.from(pair, (ch) => ch.codePointAt(0)! & 0xff);
     return circled((tens - 0x88) * 10 + units - 0x92);
-  });
+  }).replace(SQUARED_PAIR, (_, tens: string, units: string) =>
+    `${(tens.codePointAt(0)! - 0xf02b9) * 10 + units.codePointAt(0)! - 0xf02c3}\u20DE`);
   if (!PUA_RE.test(joined)) return joined;
   return joined.replace(PUA_GLOBAL_RE, (ch) => {
     const cp = ch.codePointAt(0)!;

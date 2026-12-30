@@ -158,8 +158,16 @@ export function normalizeCaps(raw: unknown): InlineStyle['caps'] {
   return raw === 'all' || raw === 'small' ? raw : undefined;
 }
 
+/** Longer than four font names and their separators. */
+const MAX_HANGUL_FACES = 300;
+
+/** An `InlineStyle.hangulFaces` value that can be one, or `undefined`. */
+export function normalizeHangulFaces(raw: unknown): string | undefined {
+  return typeof raw === 'string' && raw.length <= MAX_HANGUL_FACES && raw.includes('|') ? raw : undefined;
+}
+
 /**
- * The `letterSpacing` / `wordSpacing` / `charScale` / `caps` run attributes. The
+ * The `letterSpacing` / `wordSpacing` / `charScale` / `caps` / `hangulFaces` run attributes. The
  * spacings (points) are kept only when finite and clamped to
  * ±`MAX_FONT_SIZE`, so a corrupt value cannot overflow a line's measured
  * width; the others go through their own normalizers. Shared by the
@@ -167,8 +175,8 @@ export function normalizeCaps(raw: unknown): InlineStyle['caps'] {
  */
 export function parseSpacingAttrs(
   attrs: Record<string, string>,
-): Pick<InlineStyle, 'letterSpacing' | 'wordSpacing' | 'charScale' | 'caps'> {
-  const out: Pick<InlineStyle, 'letterSpacing' | 'wordSpacing' | 'charScale' | 'caps'> = {};
+): Pick<InlineStyle, 'letterSpacing' | 'wordSpacing' | 'charScale' | 'caps' | 'hangulFaces'> {
+  const out: Pick<InlineStyle, 'letterSpacing' | 'wordSpacing' | 'charScale' | 'caps' | 'hangulFaces'> = {};
   if ('letterSpacing' in attrs) {
     const v = Number(attrs.letterSpacing);
     if (Number.isFinite(v) && v !== 0) out.letterSpacing = clampSpacing(v);
@@ -183,6 +191,8 @@ export function parseSpacingAttrs(
   }
   const caps = normalizeCaps(attrs.caps);
   if (caps !== undefined) out.caps = caps;
+  const hangulFaces = normalizeHangulFaces(attrs.hangulFaces);
+  if (hangulFaces !== undefined) out.hangulFaces = hangulFaces;
   return out;
 }
 
@@ -456,6 +466,7 @@ function bandOneBlock(block: Record<string, unknown>, depth: number): void {
       if (charScale === undefined) delete inlineStyle.charScale;
       else inlineStyle.charScale = charScale;
       if (normalizeCaps(inlineStyle.caps) === undefined) delete inlineStyle.caps;
+      if (normalizeHangulFaces(inlineStyle.hangulFaces) === undefined) delete inlineStyle.hangulFaces;
       bandRunExtras(inlineStyle);
       const image = asRecord(inlineStyle.image);
       if (
@@ -479,6 +490,11 @@ function bandOneBlock(block: Record<string, unknown>, depth: number): void {
     table.rowHeights = (table.rowHeights as unknown[]).map((height) =>
       normalizeRowHeight(asFiniteNumber(height)),
     );
+  }
+  if (table.anchorHeight !== undefined) {
+    const anchorHeight = normalizeRowHeight(asFiniteNumber(table.anchorHeight));
+    if (anchorHeight === undefined) delete table.anchorHeight;
+    else table.anchorHeight = anchorHeight;
   }
   if (Array.isArray(table.columnWidths)) {
     // Capped on count as well as magnitude, and an unusable ratio becomes 0

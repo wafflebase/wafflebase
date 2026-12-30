@@ -62,6 +62,7 @@ import {
   normalizeColumnRatio,
   bandRunExtras,
   normalizeCaps,
+  normalizeHangulFaces,
   normalizeCharScale,
   normalizeFontSize,
   normalizeLineHeight,
@@ -1276,6 +1277,7 @@ function bandSlideBlockNumerics(block: Record<string, unknown>): void {
       normalizeRowHeight(asFiniteNumber(height)),
     );
   }
+  reread(table, 'anchorHeight', (v) => normalizeRowHeight(asFiniteNumber(v)));
   if (Array.isArray(table.columnWidths)) {
     // Capped on count as well as magnitude: the length is
     // `computeTableLayout`'s `numCols`, which allocates a cell per
@@ -1314,6 +1316,10 @@ function bandSlideParagraph(block: Record<string, unknown>): void {
     reread(record, 'numbering', (v) => (isListNumbering(v) ? v : undefined));
     reread(record, 'startAt', normalizeListStart);
     reread(record, 'sizeShare', asFiniteNumber);
+    reread(record, 'textRoom', (v) => {
+      const room = asFiniteNumber(v);
+      return room !== undefined && room > 0 ? room : undefined;
+    });
   }
 }
 
@@ -1504,6 +1510,7 @@ function normalizeSlideInlines(
     if (charScale === undefined) delete style.charScale;
     else style.charScale = charScale;
     if (normalizeCaps(style.caps) === undefined) delete style.caps;
+    if (normalizeHangulFaces(style.hangulFaces) === undefined) delete style.hangulFaces;
     bandRunExtras(style);
     // An inline image's height becomes its line's height too
     // (`measureSegments`), so the band the readers apply to the pair belongs

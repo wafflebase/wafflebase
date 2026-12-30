@@ -1,9 +1,10 @@
+import { hangulPaging } from '../../../src/view/header-footer-layout.js';
 import { blockTextIndents, listMarkerX } from '../../../src/model/list-geometry.js';
 import { describe, it, expect, vi } from 'vitest';
-import type { HwpMasterPage, HwpPageDef, HwpShape } from '../../../src/import/hwp/ir.js';
+import type { HwpMasterPage, HwpObjectPosition, HwpPageDef, HwpParagraph, HwpSection, HwpShape } from '../../../src/import/hwp/ir.js';
 import { mapPageSetup } from '../../../src/import/hwp/hwp-to-document.js';
 import { docsFirstBaseline } from '../../../src/import/hwp/master-page.js';
-import { resolvePageSetup } from '../../../src/model/types.js';
+import { resolvePageSetup, type Block } from '../../../src/model/types.js';
 import { computeLayout } from '../../../src/view/layout.js';
 import { bodyPageSetup } from '../../../src/view/header-footer-layout.js';
 import { paginateLayout } from '../../../src/view/pagination.js';
@@ -66,7 +67,7 @@ describe('block kinds', () => {
     expect(doc.blocks[0]).toMatchObject({ type: 'list-item', listKind: 'ordered', listLevel: 0 });
     expect(doc.blocks[1]).toMatchObject({ type: 'list-item', listKind: 'unordered', listLevel: 2 });
     // The margins are Hangul's own, not those the editor gives a level.
-    expect(doc.blocks.map((b) => b.marker)).toEqual([{ marginLevel: 0 }, { marginLevel: 2 }]);
+    expect(doc.blocks.map((b) => b.marker)).toEqual([{ marginLevel: 0 }, { marginLevel: 2, char: '●' }]);
   });
 
   it('puts the text of a list item at its own indent, not at the built-in one', async () => {
@@ -78,6 +79,24 @@ describe('block kinds', () => {
     // Number at 10 px, text of every line at 25 px.
     expect(blockTextIndents(doc.blocks[0])).toEqual({ marginLeft: 25, textIndent: 0 });
     expect(listMarkerX(doc.blocks[0])).toBe(10);
+  });
+
+  it.each([['-', 1], ['■', 1.5]])('starts the text half an em after the bullet %s, whatever the indent', async (char, room) => {
+    for (const indent of [0, -3000, -300]) {
+      const { doc } = await run(makeDoc({
+        bullets: [{ char }],
+        paraShapes: [paraShape({ headingType: 'bullet', headingRefId: 0, marginLeft: 750, indent })],
+        sections: [section([para([text('one')])])],
+      }));
+      const [block] = doc.blocks;
+      const { marginLeft, textIndent } = blockTextIndents(block);
+      const em = block.inlines[0].style.fontSize! * 96 / 72;
+      expect(block.marker!.char).toBe(char);
+      expect(listMarkerX(block)).toBeCloseTo(10, 1);
+      expect(marginLeft + textIndent).toBeCloseTo(10 + room * em, 1);
+      // The other lines keep the indent of the file, if it has one.
+      expect(marginLeft).toBeCloseTo(10 + (indent === 0 ? room * em : -indent / 75), 1);
+    }
   });
 
   it('hangs the text of a list item after its marker when the file sets no indent', async () => {
@@ -203,7 +222,6 @@ describe('sections and page setup', () => {
 
     it('is still reported for what the model does not keep', async () => {
       const other: [string, HwpPageDef | undefined, unknown[]][] = [
-        ['side margins', { ...low, marginLeft: 1000 }, LOW],
         ['paper', { ...low, height: 70000 }, [undefined, undefined]],
         ['orientation', { ...low, landscape: true }, [undefined, undefined]],
         ['no page', undefined, [undefined, undefined]],
@@ -217,6 +235,26 @@ describe('sections and page setup', () => {
       // After one on other paper the document's own margins hold again.
       const { doc } = await run(makeDoc({ sections: sections(A4, low, { ...low, height: 70000 }) }));
       expect(marks(doc)[4]).toEqual(FIRST);
+    });
+
+    it('is set in from the text of the widest section', async () => {
+      const wide: HwpPageDef = { ...A4, marginLeft: A4.marginLeft - 1500, marginRight: A4.marginRight - 3000 };
+      const table = control({ kind: 'table', rowCount: 1, colCount: 1, placement: 'inline', cells: [cell(0, 0, 'a')] });
+      const ir = makeDoc({ sections: [
+        section([para([text('a')]), para([table])], { pageDef: A4, headers: [{ kind: 'header', apply: 'both', paragraphs: [para([text('h')])] }] }),
+        section([para([text('b')]), para([table])], { pageDef: wide }),
+      ] });
+      const { doc } = await run(ir);
+      expect(doc.pageSetup!.margins).toMatchObject({ left: px(wide.marginLeft), right: px(wide.marginRight) });
+      const sides = ({ style }: Block) => [style.marginLeft, style.marginRight ?? 0];
+      expect(sides(doc.blocks[0])).toEqual([20, 40]);
+      expect(sides(doc.header!.blocks[0])).toEqual([20, 40]);
+      expect(doc.blocks[1].style.marginLeft).toBe(20);
+      expect(sides(doc.blocks[3])).toEqual([0, 0]);
+      expect(doc.blocks[4].style.marginLeft).toBe(0);
+      // Both tables stay as wide as they are.
+      const [first, second] = [1, 4].map((i) => doc.blocks[i].tableData!.columnWidths[0]);
+      expect(first).toBeCloseTo(second, 5);
     });
 
     it('is not reported for the rounding of its lengths', async () => {
@@ -286,6 +324,39 @@ describe('sections and page setup', () => {
     expect(report.evenOddHeaderFooterDropped).toBe(0);
     expect(report.floatingObjectsInlined).toBe(0);
     expect(report.notices()).toEqual([]);
+  });
+
+  it('keeps the headers of odd and even pages', async () => {
+    const hf = (kind: 'header' | 'footer', apply: 'even' | 'odd', t: string) => ({ kind, apply, paragraphs: [para([text(t)])] });
+    const { doc, report } = await run(makeDoc({ sections: [section([para([text('body')])], {
+      pageDef: A4, headers: [hf('header', 'even', 'E'), hf('header', 'odd', 'O')], footers: [hf('footer', 'odd', 'F')],
+    })] }));
+    expect([doc.header, doc.evenHeader, doc.footer].map((r) => blockText(r!.blocks[0]))).toEqual(['O', 'E', 'F']);
+    // Even pages have no footer.
+    expect(doc.evenFooter!.blocks.map(blockText)).toEqual(['']);
+    expect(report.evenOddHeaderFooterDropped).toBe(0);
+  });
+
+  it('leaves out of the first page what it hides', async () => {
+    const hf = (kind: 'header' | 'footer') => ({ kind, apply: 'both' as const, paragraphs: [para([text(kind)])] });
+    const line = (top: number) => ({ top, count: 1, left: 0, width: 30000 });
+    const docOf = async (paragraphs: HwpParagraph[], extra: Partial<HwpSection> = {}) =>
+      (await run(makeDoc({ sections: [section(paragraphs, { pageDef: A4, headers: [hf('header')], pageNumberPosition: 'bottom', ...extra })] }))).doc;
+    const hides = { header: true, pageNumber: true } as const;
+    const onFirst = await docOf([para([text('a')]), para([text('b')], { hides })]);
+    expect(onFirst.header!.blocks.map(blockText)).toEqual(['header']);
+    expect(onFirst.firstHeader!.blocks.map(blockText)).toEqual(['']);
+    expect(onFirst.footer!.blocks).toHaveLength(1);
+    expect(onFirst.firstFooter!.blocks.map(blockText)).toEqual(['']);
+    expect((await docOf([para([text('a')])], { hidesFirst: { header: true } })).firstHeader).toBeDefined();
+    // A later page can not be told from the others.
+    for (const later of [
+      [para([text('a')]), para([text('b')], { breakBefore: 'page', hides })],
+      [para([text('a')], { laidOut: line(500) }), para([text('b')], { laidOut: line(0), hides })],
+    ]) {
+      const doc = await docOf(later);
+      expect([doc.firstHeader, doc.firstFooter]).toEqual([undefined, undefined]);
+    }
   });
 
   it('counts one dropped header per other page kind that has content', async () => {
@@ -482,6 +553,23 @@ describe('sections and page setup', () => {
     });
   });
 
+  it('puts the page number below a footer of the file, but not next to one of its own', async () => {
+    const lines = async (inlines: Parameters<typeof para>[0], hidesFirst?: { footer?: true; pageNumber?: true }) => {
+      const { doc } = await run(makeDoc({
+        sections: [section([para([text('x')])], {
+          pageDef: A4, pageNumberPosition: 'bottom', footers: [{ kind: 'footer', apply: 'both', paragraphs: [para(inlines)] }],
+          ...(hidesFirst && { hidesFirst }),
+        })],
+      }));
+      const shown = (blocks?: Block[]) => blocks?.map((b) => b.inlines.map((i) => (i.style.pageNumber ? '[n]' : i.text)).join(''));
+      return [shown(doc.footer?.blocks), shown(doc.firstFooter?.blocks)];
+    };
+    const [[own, number]] = await lines([text('foot')]) as string[][];
+    expect([own, number]).toEqual(['foot', expect.stringContaining('[n]')]);
+    expect(await lines([text('foot')], { pageNumber: true })).toEqual([[own, number], [own]]);
+    expect(await lines([text('foot')], { footer: true })).toEqual([[own, number], [number]]);
+  });
+
   it('synthesizes a page-number footer from pageNumberPosition', async () => {
     const ir = makeDoc({
       sections: [section([para([text('x')])], { pageDef: A4, pageNumberPosition: 'bottom', pageNumberAlign: 'right' })],
@@ -491,6 +579,20 @@ describe('sections and page setup', () => {
     const block = doc.footer!.blocks[0];
     expect(block.style.alignment).toBe('right');
     expect(block.inlines[0]).toMatchObject({ text: '#', style: { pageNumber: true } });
+  });
+
+  it('gives the page number no room of the body where it fits below it', async () => {
+    const pagings = async (...bottoms: number[]) => {
+      const sections = bottoms.map((marginBottom) => section([para([text('x')], { hides: { pageNumber: true } })], {
+        pageDef: { ...A4, marginBottom, marginFooter: 0 }, pageNumberPosition: 'bottom',
+      }));
+      const { doc } = await run(makeDoc({ sections }));
+      // The first page hides it, and keeps the room of the others.
+      return [doc.footer!, doc.firstFooter!].map(({ blocks }) => blocks.map(hangulPaging));
+    };
+    // 5 mm hold the text of its line, if not all of the line.
+    for (const enough of [[4252], [1417], [4252, 1417]]) expect(await pagings(...enough)).toEqual([[true], [true]]);
+    for (const low of [[0], [850], [4252, 850]]) expect(await pagings(...low)).toEqual([[false], [false]]);
   });
 
   it('draws the page-number dash and prefix/suffix around the field', async () => {
@@ -531,6 +633,12 @@ describe('symbol characters', () => {
     expect(blockText(doc.blocks[0])).toBe('1\u20DE 20\u20DE \u{F02C5}');
   });
 
+  it('joins the tens and the units of a boxed number', async () => {
+    const numbers = '\u{F02BA}\u{F02C3} \u{F02BB}\u{F02C4} \u{F02C2}\u{F02CC}';
+    const { doc } = await run(makeDoc({ sections: [section([para([text(numbers)])])] }));
+    expect(blockText(doc.blocks[0])).toBe('10\u20DE 21\u20DE 99\u20DE');
+  });
+
   it('decodes the circled numbers Hangul builds from digits', async () => {
     const numbers = '\u{F0288}\u{F0291} \u{F0289}\u{F0292} \u{F028A}\u{F0293} \u{F028D}\u{F0292} \u{F028D}\u{F0293}';
     const { doc } = await run(makeDoc({ sections: [section([para([text(numbers)])])] }));
@@ -551,6 +659,16 @@ describe('symbol characters', () => {
     expect(doc.blocks[0].style).toMatchObject({ tabStops: [{ pos: 200, align: 'right', leader: 'dot' }], defaultTab: 53.33 });
     expect(doc.blocks[1].style).not.toHaveProperty('tabStops');
     expect(doc.blocks[1].style).not.toHaveProperty('defaultTab');
+  });
+
+  it('takes a tab to the right edge where the paragraph says so', async () => {
+    const ir = makeDoc({ sections: [section([para([text('a'), { kind: 'tab' }, text('b')])], { pageDef: A4 })] });
+    ir.paraShapes[0].autoTabRight = true;
+    const { doc } = await run(ir);
+    const { paperSize, margins } = doc.pageSetup!;
+    const [stop] = doc.blocks[0].style.tabStops!;
+    expect(stop.align).toBe('right');
+    expect(stop.pos).toBeCloseTo(paperSize.width - margins.left - margins.right, 0);
   });
 
   it('gives dingbat arrows, typed or decoded, to the symbol font', async () => {
@@ -728,7 +846,7 @@ describe('pictures', () => {
     expect(imgs[1].cropRight).toBeUndefined();
   });
 
-  it('clamps wide pictures to the content width preserving aspect', async () => {
+  it('keeps the size of a wide picture, which runs over to the right', async () => {
     const ir = makeDoc({
       binData: new Map([['1', bin(PNG_BYTES)]]),
       sections: [section([para([pic('1', { width: 72000, height: 36000 })])], { pageDef: A4 })],
@@ -736,8 +854,44 @@ describe('pictures', () => {
     const { doc } = await run(ir, { imageUploader: async () => 'u' });
     const img = doc.blocks[0].inlines[0].style.image!;
     const content = 794 - 2 * (8504 / 75);
-    expect(img.width).toBe(Math.round(content));
-    expect(img.height).toBe(Math.round(Math.round(content) / 2));
+    expect([img.width, img.height]).toEqual([960, 480]);
+    expect(doc.blocks[0].style.marginRight).toBeCloseTo(content - 960, 1);
+  });
+
+  it('cuts a picture wider than its cell at the edge of the cell', async () => {
+    const wide = control({ kind: 'picture', binDataId: '1', width: 9000, height: 3000, placement: 'inline' });
+    const table = control({ kind: 'table', rowCount: 1, colCount: 1, placement: 'inline', cells: [
+      cell(0, 0, '', { width: 7500, padding: [300, 300, 0, 0], paragraphs: [para([wide])] }),
+    ] });
+    const ir = makeDoc({ binData: new Map([['1', bin(PNG_BYTES)]]), sections: [section([para([table])], { pageDef: A4 })] });
+    const { doc } = await run(ir, { imageUploader: async () => 'u' });
+    const [block] = doc.blocks[0].tableData!.rows[0].cells[0].blocks;
+    // 100 px of cell less 4 of padding on the left; the picture is 120 wide.
+    expect(block.inlines[0].style.image).toMatchObject({ width: 96, height: 40, cropRight: expect.closeTo(0.2) });
+    expect(block.style.marginRight).toBe(-4);
+  });
+
+  it('turns a picture in the box it takes', async () => {
+    const ir = makeDoc({ binData: new Map([['1', bin(PNG_BYTES)]]), sections: [section([para([pic('1', { rotation: -90 })])])] });
+    const { doc } = await run(ir, { imageUploader: async () => 'u' });
+    expect(doc.blocks[0].inlines[0].style.image).toMatchObject({ width: 192, height: 96, rotation: 270 });
+  });
+
+  it('places a picture in front of the text above its paragraph', async () => {
+    const position = { wrap: 'front', vertRelTo: 'para', horzRelTo: 'column', vertAlign: 'top', horzAlign: 'left', vertOffset: -750, horzOffset: 0 } as HwpObjectPosition;
+    const ir = makeDoc({ binData: new Map([['1', bin(PNG_BYTES)]]), sections: [section([para([pic('1', { placement: 'floating', position }), text('a')])])] });
+    const { doc } = await run(ir, { imageUploader: async () => 'u' });
+    expect(doc.blocks[0].inlines[0].style.image!.float!.y).toBe(-10);
+  });
+
+  it('keeps the look of a heading and a link that Hangul does not dress up', async () => {
+    const ir = makeDoc({
+      paraShapes: [paraShape({ headingType: 'outline', headingLevel: 1 })],
+      sections: [section([para([text('head'), text('link', 0, 'https://a.example')])])],
+    });
+    const { doc } = await run(ir);
+    expect(doc.blocks[0]).toMatchObject({ type: 'heading', headingLevel: 2 });
+    expect(doc.blocks[0].inlines.map(({ style }) => [style.bold, style.underline])).toEqual([[false, undefined], [false, false]]);
   });
 
   it('converts BMP and WMF via convertImage, skips them without one, never decodes EPS', async () => {

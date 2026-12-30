@@ -381,6 +381,7 @@ describe('copy path integrity', () => {
     table.tableData!.rows[1].exactHeight = true;
     table.tableData!.keepTogether = true;
     table.tableData!.cellLayout = 'hwp';
+    table.tableData!.anchorHeight = 13.5;
     const para = (id: string): Block => ({
       id, type: 'paragraph', inlines: [{ text: id, style: {} }], style: EMPTY_BLOCK_STYLE,
     });
@@ -398,6 +399,7 @@ describe('copy path integrity', () => {
     expect(td.rows.map((r) => r.exactHeight)).toEqual([undefined, true]);
     expect(td.keepTogether).toBe(true);
     expect(td.cellLayout).toBe('hwp');
+    expect(td.anchorHeight).toBe(13.5);
     editor.dispose();
   });
 

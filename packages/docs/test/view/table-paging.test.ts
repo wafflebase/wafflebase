@@ -341,7 +341,53 @@ describe('a Hangul row at the end of a page', () => {
 
   it('moves whole when all that is left to split is blank', () => {
     // Its line ends 10 px above the page's end; the row itself does not fit.
-    expect(rows(paginate(hangul([ROOM - 30, 40, 40])))).toEqual([[0], [1, 2]]);
+    expect(rows(paginate(hangul([ROOM - 20, 30, 30])))).toEqual([[0], [1, 2]]);
+    // A higher one stays, but not with a cell merged over it.
+    expect(rows(paginate(hangul([ROOM - 30, 40, 40])))).toEqual([[0, 1], [2]]);
+    const merged = hangul([ROOM - 30, 40, 40], ({ rows: [, { cells: [from] }, { cells: [under] }] }) => {
+      from.rowSpan = 2;
+      under.colSpan = 0;
+    });
+    expect(rows(paginate(merged))).toEqual([[0], [1, 2]]);
+  });
+
+  it('stays when it is the last one and less than a line of blank does not fit', () => {
+    const end = (over: number, change?: (data: TableData) => void) =>
+      paginate(hangul([ROOM - 40, 40 + over], change)).pages.map(({ lines }) => lines.map((line) => line.rowSplitHeight));
+    expect(end(16)).toEqual([[undefined, 40]]);
+    expect(end(16.5)).toEqual([[undefined], [undefined]]);
+    // What is at the bottom or centred is there of what is left.
+    const at = (verticalAlign: 'middle' | 'bottom') =>
+      paginate(hangul([ROOM - 40, 46], (data) => { data.rows[1].cells[0].style.verticalAlign = verticalAlign; }))
+        .pages.map(({ lines }) => lines.map((line) => line.rowSplitOffset))[0][1];
+    expect(at('bottom')).toBeCloseTo(6);
+    expect(at('middle')).toBe(0);
+    // All its text has to fit, also that of a cell merged down to it.
+    const block = createTableBlock(2, 2);
+    Object.assign(block.tableData!, { cellLayout: 'hwp', rowHeights: [ROOM - 40, 43] });
+    const [[merged, side], [covered, last]] = block.tableData!.rows.map((row) => row.cells);
+    for (const c of [merged, side, covered, last]) Object.assign(c, { blocks: paras(1), style: { padding: 0, paddingY: 0 } });
+    Object.assign(merged, { rowSpan: 2 });
+    covered.colSpan = 0;
+    expect(paginate(block).pages).toHaveLength(1);
+    merged.style.verticalAlign = 'bottom';
+    expect(paginate(block).pages).toHaveLength(2);
+    // Its box, drawn with the rows above, would not move up with a row that does.
+    const pages = (rowSpan: number) => {
+      const two = createTableBlock(3, 2);
+      Object.assign(two.tableData!, { cellLayout: 'hwp', rowHeights: [ROOM - 70, 20, 60] });
+      const [, [first], [under, low]] = two.tableData!.rows.map((row) => row.cells);
+      for (const { cells } of two.tableData!.rows) {
+        for (const c of cells) Object.assign(c, { blocks: paras(1), style: { padding: 0, paddingY: 0 } });
+      }
+      first.rowSpan = rowSpan;
+      first.style.verticalAlign = 'middle';
+      if (rowSpan > 1) under.colSpan = 0;
+      for (const c of [under, low]) c.style.verticalAlign = 'bottom';
+      return paginate(two).pages.length;
+    };
+    expect(pages(1)).toBe(1);
+    expect(pages(2)).toBe(2);
   });
 
   it('takes the heading above it along', () => {
@@ -420,8 +466,22 @@ describe('a Hangul table a little taller than the page', () => {
 
   it('is split when it would run further, or may be', () => {
     expect(paginate(hangul([ROOM - 40, 40 + slack + DEFAULT_CELL_STYLE.padding! + 1])).pages).toHaveLength(2);
-    expect(paginate(hangul([ROOM - 40, 45], false)).pages).toHaveLength(2);
+    expect(paginate(hangul([ROOM - 40, 60], false)).pages).toHaveLength(2);
     expect(paginate(table([ROOM - 40, 45], (data) => { data.keepTogether = true; })).pages).toHaveLength(2);
+  });
+});
+
+describe('a Hangul table that is one character', () => {
+  it('takes what is kept with it to the page it is whole on', () => {
+    const pages = (cellLayout: 'hwp' | 'word') => {
+      const [heading] = paras(1);
+      heading.style.keepNext = true;
+      // Room for the heading and the first row, not for the second.
+      const kept = table([20, ROOM / 2], (data) => { data.keepTogether = true; data.cellLayout = cellLayout; });
+      return paginate(table([ROOM - 100]), heading, kept).pages.map(({ lines }) => lines.map((line) => line.blockIndex));
+    };
+    expect(pages('hwp')).toEqual([[0], [1, 2, 2]]);
+    expect(pages('word')).toEqual([[0, 1], [2, 2]]);
   });
 });
 
@@ -443,7 +503,7 @@ describe('the room above a Hangul table', () => {
 
   it('goes to the next page with the table, and not to those it continues on', () => {
     expect(tops(paginate(...paras(1), spaced([ROOM - 20], together)))).toEqual([0, 5]);
-    expect(tops(paginate(...paras(1), spaced([ROOM - 20])))).toEqual([0, 5]);
+    expect(tops(paginate(...paras(1), spaced([ROOM - 8])))).toEqual([0, 5]);
     expect(tops(paginate(spaced([ROOM - 20, 40])))).toEqual([5, 0]);
   });
 

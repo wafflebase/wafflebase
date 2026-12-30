@@ -472,7 +472,7 @@ describe('header/footer positioning', () => {
     const pageY = getPageYOffset(pl, 0);
     const pageHeight = pl.pages[0].height;
     const footerHeight = 20;
-    const y = getFooterYStart(pl, 0, footerHeight, 48);
+    const y = getFooterYStart(pl, 0, { blocks: [], totalHeight: footerHeight }, 48);
     expect(y).toBe(pageY + pageHeight - 48 - footerHeight);
   });
 

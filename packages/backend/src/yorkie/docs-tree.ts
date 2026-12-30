@@ -36,6 +36,8 @@ import {
   docsTreeToDocument,
   type DocsTreeNode,
   MAX_TABLE_NESTING_DEPTH,
+  normalizeHangulFaces,
+  normalizeRowHeight,
   parseCellLayout,
   serializeRowFlags,
   serializeCropAttrs,
@@ -94,6 +96,11 @@ function serializeInlineStyle(
   setIfDefined(attrs, 'letterSpacing', style.letterSpacing);
   setIfDefined(attrs, 'wordSpacing', style.wordSpacing);
   setIfDefined(attrs, 'charScale', style.charScale);
+  setIfDefined(
+    attrs,
+    'hangulFaces',
+    normalizeHangulFaces(style.hangulFaces),
+  );
   setIfDefined(attrs, 'caps', style.caps);
   if (style.fontFamily !== undefined) attrs.fontFamily = style.fontFamily;
   // Backend persists docs colors as raw hex strings. Theme-bound
@@ -190,6 +197,10 @@ export function buildBlockNode(block: DocsBlock, depth: number): ElementNode {
         .join(',');
     }
     if (block.tableData.keepTogether) tableAttrs.keepTogether = 'true';
+    const anchorHeight = normalizeRowHeight(block.tableData.anchorHeight);
+    if (anchorHeight !== undefined) {
+      tableAttrs.anchorHeight = String(anchorHeight);
+    }
     const cellLayout = parseCellLayout(block.tableData.cellLayout);
     if (cellLayout) tableAttrs.cellLayout = cellLayout;
     return {

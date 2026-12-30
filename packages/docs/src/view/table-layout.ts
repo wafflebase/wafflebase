@@ -10,7 +10,7 @@ import { applyAlignment, assignLineHeights, distributeLine, lastLetterSpacing, l
 import { ptToPx, Theme } from './theme.js';
 import type { TextMeasurer } from './measurer.js';
 import { pushContentDown, rowBorderRoom } from './word-rows.js';
-import { cellLinesHeight, cellPaddingY, computeCellLineLayouts, getBlockIndexForLine } from './table-geometry.js';
+import { alignedDrop, cellLinesHeight, cellPaddingY, computeCellLineLayouts, getBlockIndexForLine } from './table-geometry.js';
 
 export interface LayoutTableCell {
   lines: LayoutLine[];
@@ -324,7 +324,7 @@ function trimTrailingLineGap(line: LayoutLine | undefined): void {
 }
 
 /** A line's tallest font size or inline image, in px. */
-function lineContentHeight(line: LayoutLine): number {
+export function lineContentHeight(line: LayoutLine): number {
   let content = line.maxFontSizePx ?? 0;
   for (const run of line.runs) {
     if (run.imageHeight !== undefined) content = Math.max(content, run.imageHeight);
@@ -770,17 +770,21 @@ export function canSplitAfter(block: Block | undefined, count: number, total: nu
 }
 
 /**
- * The text lines of one cell as `[top, bottom]` from the row's top, nested
- * tables included. A nested row's own end is a zero-height entry: a place to
+ * The text lines of one cell as `[top, bottom]`, where they are drawn, nested
+ * tables included; `rowTop` is that of the cell's row, one of `rowHeights`. A nested row's own end is a zero-height entry: a place to
  * split that no line covers.
  */
 function cellLineBoxes(
   cell: LayoutTableCell,
   cellData: TableCell | undefined,
   rowTop: number,
+  row: number,
+  rowHeights: readonly number[],
   out: Array<[number, number]>,
 ): void {
-  const padding = cellPaddingY(cellData);
+  // A line of a merged cell that a page end cuts is drawn again on the next page (`isLineInBand`).
+  const drop = (cellData?.rowSpan ?? 1) > 1 ? 0 : alignedDrop(cell.lines, cellData, row, rowHeights);
+  const padding = cellPaddingY(cellData) + drop;
   cell.lines.forEach((line, li) => {
     const top = rowTop + padding + line.y;
     const nested = line.nestedTable;
@@ -803,7 +807,7 @@ function cellLineBoxes(
       // Never split, and lines past its end do not show.
       if (rows?.[r]?.exactHeight) out.push([nestedTop, nestedTop + nested.rowHeights[r]]);
       else cells.forEach((inner, c) => {
-        if (!inner.merged) cellLineBoxes(inner, rows?.[r]?.cells[c], nestedTop, out);
+        if (!inner.merged) cellLineBoxes(inner, rows?.[r]?.cells[c], nestedTop, r, nested.rowHeights, out);
       });
       const end = nestedTop + nested.rowHeights[r];
       out.push([end, end]);
@@ -811,11 +815,32 @@ function cellLineBoxes(
   });
 }
 
+/** Where the lines of a row start and end, from the row's top, those of cells merged into it from above included. */
+export function rowContentSpan(layout: LayoutTable, rowIndex: number, tableData?: TableData): [start: number, end: number] {
+  let start = Infinity;
+  let end = 0;
+  for (let r = 0; r <= rowIndex; r++) {
+    layout.cells[r]?.forEach((cell, c) => {
+      const data = tableData?.rows[r]?.cells[c];
+      if (cell.merged || r + (data?.rowSpan ?? 1) <= rowIndex) return;
+      const places = computeCellLineLayouts(cell.lines, data, r, layout.rowYOffsets, layout.rowHeights);
+      cell.lines.forEach((line, i) => {
+        if (!places[i]) return;
+        const top = places[i].runLineY - layout.rowYOffsets[rowIndex];
+        start = Math.min(start, top);
+        // The gap below the last line needs no room.
+        end = Math.max(end, top + (lineContentHeight(line) || line.height));
+      });
+    });
+  }
+  return [Math.max(0, Math.min(start, end)), end];
+}
+
 /** The least height of a row that a page may end after. */
 export function firstRowFragment(layout: LayoutTable, rowIndex: number, tableData?: TableData): number {
   const boxes: Array<[number, number]> = [];
   layout.cells[rowIndex]?.forEach((cell, c) => {
-    if (!cell.merged) cellLineBoxes(cell, tableData?.rows[rowIndex]?.cells[c], 0, boxes);
+    if (!cell.merged) cellLineBoxes(cell, tableData?.rows[rowIndex]?.cells[c], 0, rowIndex, layout.rowHeights, boxes);
   });
   boxes.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   let end = 0;
@@ -850,7 +875,7 @@ export function findRowSplitHeight(
     if (cell.merged) return;
     hasCells = true;
     const own: Array<[number, number]> = [];
-    cellLineBoxes(cell, tableData?.rows[rowIndex]?.cells[c], 0, own);
+    cellLineBoxes(cell, tableData?.rows[rowIndex]?.cells[c], 0, rowIndex, layout.rowHeights, own);
     let last = 0;
     let allFit = true;
     for (const box of own) {

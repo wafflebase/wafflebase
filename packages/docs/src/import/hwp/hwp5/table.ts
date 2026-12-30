@@ -12,6 +12,8 @@ import { HwpImportError } from '../limits.js';
 import { readCommonObjAttr, splitLists, type BodyEnv, type SubList } from './body-common.js';
 import { ByteReader, TAG, type HwpRecordNode } from './records.js';
 
+const CAPTION_SIDES = ['left', 'right', 'top', 'bottom'] as const;
+
 export function parseTable(node: HwpRecordNode, env: BodyEnv, depth: number): HwpTable {
   const r = new ByteReader(node.data);
   r.skip(4);
@@ -31,10 +33,14 @@ export function parseTable(node: HwpRecordNode, env: BodyEnv, depth: number): Hw
   const children = node.children;
   const tableIdx = children.findIndex((c) => c.tag === TAG.TABLE);
   let tablePadding: [number, number, number, number] | undefined;
+  let repeatHeader = false;
   if (tableIdx >= 0) {
     const t = new ByteReader(children[tableIdx].data);
-    // Attribute bits 0–1: page-break policy (0 none, 1 cell, 2 split).
-    const pageBreakBits = t.u32() & 0x3;
+    // Attribute bits 0–1: page-break policy (0 none, 1 cell, 2 split); bit 2:
+    // the header cells repeat on every page.
+    const tableAttr = t.u32();
+    repeatHeader = (tableAttr & 0x4) !== 0;
+    const pageBreakBits = tableAttr & 0x3;
     table.pageBreak = pageBreakBits === 0 ? 'none' : pageBreakBits === 1 ? 'cell' : 'split';
     table.rowCount = t.u16();
     table.colCount = t.u16();
@@ -59,13 +65,21 @@ export function parseTable(node: HwpRecordNode, env: BodyEnv, depth: number): Hw
   const caption = before[0];
   if (caption) {
     table.caption = parseCaption(caption, env, depth);
+    // After the list header: side (bits 0–1), width, gap (rhwp (MIT) `parse_caption`).
+    const c = new ByteReader(caption.header.data);
+    c.skip(8);
+    if (c.remaining >= 10) {
+      table.captionSide = CAPTION_SIDES[c.u32() & 3];
+      c.u32(); // width
+      table.captionGap = c.i16();
+    }
   }
   const cellLists = tableIdx < 0 ? lists : splitLists(children.slice(tableIdx + 1));
   for (const list of cellLists) {
     if (table.cells.length >= env.read.limits.maxTableCells) {
       throw new HwpImportError('limit', 'Table has too many cells');
     }
-    table.cells.push(parseCell(list, env, depth, tablePadding));
+    table.cells.push(parseCell(list, env, depth, repeatHeader, tablePadding));
   }
   // The mapper allocates rowCount × colCount grid slots, grown to cover
   // every span. Like the HWPX reader (rhwp (MIT) `clamp_declared_row_count`),
@@ -92,6 +106,7 @@ function parseCell(
   list: SubList,
   env: BodyEnv,
   depth: number,
+  repeatHeader: boolean,
   tablePadding?: [number, number, number, number],
 ): HwpTableCell {
   const r = new ByteReader(list.header.data);
@@ -103,7 +118,8 @@ function parseCell(
   const colSpan = Math.max(1, r.u16());
   const rowSpan = Math.max(1, r.u16());
   const width = r.u32();
-  const height = r.u32();
+  // A file can hold a height below 0, which is none.
+  const height = Math.max(0, r.i32());
   const ownPadding: [number, number, number, number] = [r.i16(), r.i16(), r.i16(), r.i16()];
   // Bit 0 ("안 여백 지정"): the cell uses its own margins. When it is off,
   // Hangul still stores a value here but lays the cell out with the
@@ -126,6 +142,8 @@ function parseCell(
   };
   // Likewise in the upper half: bits 3–4 of 표 67, 1 = letter spacing keeps one line.
   if (((attr >>> 19) & 3) === 1) cell.oneLine = true;
+  // Bit 2 ("제목 셀").
+  if (repeatHeader && (cellFlags & 0x0004) !== 0) cell.repeats = true;
   if (borderFill > 0) cell.borderFillId = borderFill - 1;
   return cell;
 }

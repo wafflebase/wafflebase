@@ -3,7 +3,7 @@
  * between the paragraph decoder and the control decoders (which recurse
  * into paragraph lists), sub-list grouping and the common object header.
  */
-import type { HwpObjectPosition, HwpParagraph, HwpPlacement, HwpSection } from '../ir.js';
+import type { HwpHidden, HwpObjectPosition, HwpParagraph, HwpPlacement, HwpSection, HwpTextWrap } from '../ir.js';
 import type { HwpReadContext } from '../limits.js';
 import { ByteReader, TAG, type HwpRecordNode } from './records.js';
 
@@ -13,6 +13,8 @@ export interface BodyEnv {
   section: HwpSection;
   /** True once the first `secd` has been applied. */
   sectionDefSeen: boolean;
+  /** What the paragraph of the body being read hides on its page. */
+  hides?: HwpHidden;
   /** Decode the PARA_HEADER nodes among `nodes` at nesting `depth`. */
   parseParagraphs(nodes: HwpRecordNode[], depth: number): HwpParagraph[];
 }
@@ -72,10 +74,13 @@ const HORZ_REL: readonly HwpObjectPosition['horzRelTo'][] = ['paper', 'page', 'c
 const VERT_ALIGN: readonly HwpObjectPosition['vertAlign'][] = ['top', 'center', 'bottom', 'inside', 'outside'];
 const HORZ_ALIGN: readonly HwpObjectPosition['horzAlign'][] = ['left', 'center', 'right', 'inside', 'outside'];
 
+const TEXT_WRAP: readonly HwpTextWrap[] = ['beside', 'topBottom', 'behind', 'front'];
+
 /**
  * `r` positioned right after the 4-byte control id. Attribute bits (표 70):
  * 0 treat-as-char, 3–4 vertical relative-to, 5–7 vertical alignment, 8–9
- * horizontal relative-to, 10–12 horizontal alignment. Offsets are signed.
+ * horizontal relative-to, 10–12 horizontal alignment, 13 kept in the text
+ * area, 21–23 text wrap. Offsets are signed.
  * Ported from rhwp (MIT) `parse_common_obj_attr`.
  */
 export function readCommonObjAttr(r: ByteReader): CommonObjAttr {
@@ -84,12 +89,12 @@ export function readCommonObjAttr(r: ByteReader): CommonObjAttr {
   const horzOffset = r.i32();
   const width = r.u32();
   const height = r.u32();
-  r.i32(); // z-order
+  const zOrder = r.i32();
   const outerMargin: CommonObjAttr['outerMargin'] = [r.i16(), r.i16(), r.i16(), r.i16()];
   r.u32(); // instance id
   let description = '';
   if (r.remaining >= 4) r.i32(); // prevent page break
-  if (r.remaining >= 2) description = r.hwpString();
+  if (r.remaining >= 2) description = r.hwpString().replace(/\r\n?/g, '\n');
   const inline = (attr & 1) !== 0;
   const common: CommonObjAttr = { placement: inline ? 'inline' : 'floating', width, height, description, outerMargin };
   if (!inline) {
@@ -100,7 +105,11 @@ export function readCommonObjAttr(r: ByteReader): CommonObjAttr {
       vertRelTo: VERT_REL[(attr >>> 3) & 0x03],
       vertAlign: VERT_ALIGN[(attr >>> 5) & 0x07] ?? 'top',
       vertOffset,
+      inPage: ((attr >>> 13) & 1) !== 0,
+      zOrder,
     };
+    const wrap = TEXT_WRAP[(attr >>> 21) & 0x07];
+    if (wrap) common.position.wrap = wrap;
   }
   return common;
 }

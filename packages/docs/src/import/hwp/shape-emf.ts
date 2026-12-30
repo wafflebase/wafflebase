@@ -24,6 +24,9 @@ export interface DrawingEmf {
   /** Picture size (HWPUNIT): the frame plus any stroke / arrowhead overhang. */
   width: number;
   height: number;
+  /** Where the picture starts in the coordinates of the drawing (HWPUNIT). */
+  left: number;
+  top: number;
 }
 
 interface Box {
@@ -108,7 +111,7 @@ export function drawingToEmf(items: readonly HwpDrawItem[], frame?: { width: num
     if (item.stroke) w.record(40, [1]);
     if (item.fill) w.record(40, [2]);
   }
-  return { bytes: w.finish(width, height), width, height };
+  return { bytes: w.finish(width, height), width, height, left, top };
 }
 
 // ── Arrowheads ─────────────────────────────────────────────────────────

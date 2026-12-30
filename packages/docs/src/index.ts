@@ -66,6 +66,7 @@ export {
   TABLE_ROW_FLAGS,
   serializeRowFlags,
   parseRowFlags,
+  parseAnchorHeight,
   parseCellLayout,
   AUTHORED_SPACING_ATTRS,
   AUTHORED_SPACING_FIELDS,
@@ -113,6 +114,7 @@ export {
   MAX_TABLE_COLUMNS,
   MAX_COLUMN_RATIO,
   normalizeCaps,
+  normalizeHangulFaces,
   normalizeCharScale,
   normalizeFontSize,
   normalizeLineHeight,
@@ -329,5 +331,5 @@ export type { TextColumns } from './view/flow-lines.js';
 export { lineTextX } from './view/bidi-line.js';
 export { bulletPictureBox } from './view/bullet-picture.js';
 
-export { IMAGE_CROP_ATTRS, normalizeCrop, parseCropAttrs, serializeCropAttrs } from './model/image-crop.js';
+export { IMAGE_CROP_ATTRS, normalizeCrop, normalizeRotation, parseCropAttrs, serializeCropAttrs, turnedSize } from './model/image-crop.js';
 export { IMAGE_FLOAT_ATTRS, normalizeFloat, parseFloatAttrs, serializeFloatAttrs } from './model/image-float.js';

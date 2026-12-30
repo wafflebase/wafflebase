@@ -9,7 +9,7 @@ import { readRunExtras, RUN_EXTRAS } from '../model/run-extras.js';
 import { normalizeFloat } from '../model/image-float.js';
 import { normalizeListLevel } from '../model/list-level.js';
 import { isListNumbering, normalizeListStart } from '../model/list-numbering.js';
-import { BLOCK_STYLE_FLAGS, parseCellLayout, parseRowFlags } from '../model/crdt-attrs.js';
+import { BLOCK_STYLE_FLAGS, parseAnchorHeight, parseCellLayout, parseRowFlags } from '../model/crdt-attrs.js';
 import { readDefaultTab, readTabStops } from '../model/tab-stops.js';
 // The bands the CRDT read boundaries apply to the same fields. This
 // sanitizer is the other *producer* of them, so it has to agree: a value it
@@ -22,6 +22,7 @@ import {
   clampSpacing,
   normalizeCaps,
   normalizeCharScale,
+  normalizeHangulFaces,
   normalizeLineHeight,
   normalizeLineHeightPt,
   normalizeSpaceSqueeze,
@@ -177,6 +178,8 @@ function sanitizeInlineStyle(value: unknown): InlineStyle {
   if (charScale !== undefined) style.charScale = charScale;
   const caps = normalizeCaps(value.caps);
   if (caps !== undefined) style.caps = caps;
+  const hangulFaces = normalizeHangulFaces(value.hangulFaces);
+  if (hangulFaces !== undefined) style.hangulFaces = hangulFaces;
   Object.assign(style, readRunExtras(value));
   // `fontSize` needs more than finiteness: it becomes its line's height, a
   // table cell's line heights are summed into the row height, and the
@@ -294,6 +297,8 @@ function sanitizeMarker(value: unknown): BlockMarker | undefined {
   if (value.startAt !== undefined) marker.startAt = normalizeListStart(value.startAt);
   const sizeShare = asNumber(value.sizeShare);
   if (sizeShare !== undefined) marker.sizeShare = sizeShare;
+  const textRoom = asNumber(value.textRoom);
+  if (textRoom !== undefined && textRoom > 0) marker.textRoom = textRoom;
   const src = isRecord(value.image) ? asString(value.image.src) : undefined;
   if (src) marker.image = { src };
   return Object.keys(marker).length > 0 ? marker : undefined;
@@ -390,6 +395,7 @@ function sanitizeTableData(value: unknown, depth: number): TableData | undefined
   for (let c = 0; c < cols; c++) columnWidths.push(asNumber(rawWidths[c]) ?? 1 / cols);
   const table: TableData = { rows, columnWidths };
   if (value.keepTogether === true) table.keepTogether = true;
+  Object.assign(table, parseAnchorHeight(value.anchorHeight));
   const cellLayout = parseCellLayout(value.cellLayout);
   if (cellLayout) table.cellLayout = cellLayout;
   if (Array.isArray(value.rowHeights)) {

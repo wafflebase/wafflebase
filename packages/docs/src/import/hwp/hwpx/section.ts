@@ -12,6 +12,8 @@ import {
   type HwpCellZone,
   type HwpControl,
   type HwpHeaderFooter,
+  type HwpHidden,
+  hiddenParts,
   type HwpInline,
   type HwpMasterPage,
   type HwpObjectPosition,
@@ -25,10 +27,16 @@ import {
   type HwpTableCell,
   type HwpTablePageBreak,
   type HwpTextBoxFrame,
+  hasTable,
   laidOutBottom,
+  laidOutLines,
+  type HwpTextWrap,
+  noteHidden,
+  pushBesideHidden,
 } from '../ir.js';
 import { checkDepth, HwpImportError, type HwpReadContext } from '../limits.js';
-import { shapeDrawing, shapeOutline } from './drawing.js';
+import { memberBox } from '../drawing.js';
+import { shapeDrawing, shapeMatrix, shapeOutline } from './drawing.js';
 import { resolveId, type HwpxHeader } from './header.js';
 import {
   attr,
@@ -75,9 +83,13 @@ const SILENT_ELEMENTS = new Set([
   'bookmark',
   'newNum',
   'pageNumCtrl',
-  'pageHiding',
   'indexmark',
   'colPr',
+]);
+
+/** Controls that show nothing where they stand, yet are a character there. */
+const HIDDEN_CONTROLS = new Set([
+  'header', 'footer', 'pageNum', 'fieldBegin', 'bookmark', 'newNum', 'pageNumCtrl', 'pageHiding', 'indexmark',
 ]);
 
 /** Strip C0 controls (tab handled separately) from source text. */
@@ -91,6 +103,8 @@ interface FieldFrame {
 /** Accumulates one paragraph's inline sequence, merging adjacent text. */
 class InlineBuilder {
   readonly inlines: HwpInline[] = [];
+  /** Whether a control that shows nothing came right before. */
+  private hidden = false;
 
   constructor(readonly fields: FieldFrame[]) {}
 
@@ -114,7 +128,14 @@ class InlineBuilder {
   }
 
   push(inline: HwpInline): void {
-    this.inlines.push(inline);
+    pushBesideHidden(this.inlines, inline, this.hidden);
+    this.hidden = false;
+  }
+
+  /** A control that shows nothing. */
+  hide(): void {
+    this.hidden = true;
+    noteHidden(this.inlines);
   }
 }
 
@@ -124,6 +145,8 @@ export class SectionReader {
   outlineShapeIdRef?: string;
   /** Manifest ids of the section's master pages (`hp:secPr > hp:masterPage@idRef`). */
   readonly masterPageRefs: string[] = [];
+  /** What the paragraph of the body being read hides on its page. */
+  private hides: HwpHidden | undefined;
   private sawSecPr = false;
   private sawColPr = false;
 
@@ -210,10 +233,31 @@ export class SectionReader {
       const runShape = resolveId(this.header.maps.charPr, attr(firstRun, 'charPrIDRef'));
       if (runShape !== undefined) para.charShapeId = runShape;
     }
+    // The mark has the look of the last run, which holds nothing else when its own differs.
+    const lastRun = children(p, 'run').at(-1);
+    const markShape = lastRun && resolveId(this.header.maps.charPr, attr(lastRun, 'charPrIDRef'));
+    if (markShape !== undefined) para.markCharShapeId = markShape;
     const lines = child(p, 'linesegarray');
     const bottom = lines && laidOutBottom(
       children(lines, 'lineseg').map((line) => [intAttr(line, 'vertpos', 0), intAttr(line, 'vertsize', 0)] as const));
     if (bottom !== undefined) para.laidOutBottom = bottom;
+    const laidOut = lines && laidOutLines(children(lines, 'lineseg').map((line) => [
+      signedAttr(line, 'vertpos', 0), signedAttr(line, 'horzpos', 0), signedAttr(line, 'horzsize', 0),
+    ] as const));
+    if (laidOut) para.laidOut = laidOut;
+    if (lines && laidOut && hasTable(para)) {
+      laidOut.sizes = children(lines, 'lineseg').map((line) => [signedAttr(line, 'vertpos', 0), signedAttr(line, 'vertsize', 0), signedAttr(line, 'spacing', 0)] as const);
+    }
+    // Controls count for more than one character, and not all of them are kept.
+    const plain = para.inlines.every(({ kind }) => kind === 'text' || kind === 'lineBreak')
+      && children(p, 'run').every((run) => elementChildren(run).every((c) => localName(c) === 't'));
+    if (lines && laidOut && plain) {
+      para.lines = children(lines, 'lineseg').map((line) => ({ start: intAttr(line, 'textpos', 0), width: signedAttr(line, 'horzsize', 0) }));
+    }
+    if (depth === 0 && this.hides) {
+      para.hides = this.hides;
+      this.hides = undefined;
+    }
     return para;
   }
 
@@ -232,12 +276,16 @@ export class SectionReader {
   private item(el: Element, cs: number, b: InlineBuilder, depth: number): void {
     const name = localName(el);
     const report = this.ctx.report;
+    if (HIDDEN_CONTROLS.has(name)) b.hide();
     switch (name) {
       case 't':
         this.textElement(el, cs, b);
         return;
       case 'secPr':
         this.secPr(el);
+        return;
+      case 'pageHiding':
+        this.hides = { ...this.hides, ...hiddenParts(boolAttr(el, 'hideHeader'), boolAttr(el, 'hideFooter'), boolAttr(el, 'hidePageNum')) };
         return;
       case 'colPr':
         if (!this.sawColPr) {
@@ -362,6 +410,11 @@ export class SectionReader {
       const id = attr(ref, 'idRef');
       if (id) this.masterPageRefs.push(id);
     }
+    const visibility = child(el, 'visibility');
+    if (visibility && boolAttr(visibility, 'hideFirstEmptyLine')) this.section.hideEmptyAtPageTop = true;
+    const hidden = visibility && hiddenParts(
+      boolAttr(visibility, 'hideFirstHeader'), boolAttr(visibility, 'hideFirstFooter'), boolAttr(visibility, 'hideFirstPageNum'));
+    if (hidden) this.section.hidesFirst = hidden;
     const pagePr = child(el, 'pagePr');
     if (pagePr) {
       const margin = child(pagePr, 'margin');
@@ -531,7 +584,8 @@ export class SectionReader {
           rowSpan: Math.max(1, intAttr(span, 'rowSpan', 1)),
           colSpan: Math.max(1, intAttr(span, 'colSpan', 1)),
           width: intAttr(size, 'width', 0),
-          height: intAttr(size, 'height', 0),
+          // Below 0 it is none; the old format wrote that as 32 bits without a sign.
+          height: Math.max(0, intAttr(size, 'height', 0) | 0),
           verticalAlign: verticalAlignOf(sub ? attr(sub, 'vertAlign') : undefined),
           paragraphs: sub ? this.paragraphList(sub, depth + 1) : [],
         };
@@ -542,10 +596,10 @@ export class SectionReader {
         const margin = boolAttr(tc, 'hasMargin') ? child(tc, 'cellMargin') : (tableMargin ?? child(tc, 'cellMargin'));
         if (margin) {
           cell.padding = [
-            intAttr(margin, 'left', 0),
-            intAttr(margin, 'right', 0),
-            intAttr(margin, 'top', 0),
-            intAttr(margin, 'bottom', 0),
+            Math.max(0, signedAttr(margin, 'left', 0)),
+            Math.max(0, signedAttr(margin, 'right', 0)),
+            Math.max(0, signedAttr(margin, 'top', 0)),
+            Math.max(0, signedAttr(margin, 'bottom', 0)),
           ];
         }
         cells.push(cell);
@@ -573,15 +627,8 @@ export class SectionReader {
     };
     const position = positionOf(el);
     if (position) table.position = position;
-    const outMargin = child(el, 'outMargin');
-    if (outMargin) {
-      table.outerMargin = [
-        intAttr(outMargin, 'left', 0),
-        intAttr(outMargin, 'right', 0),
-        intAttr(outMargin, 'top', 0),
-        intAttr(outMargin, 'bottom', 0),
-      ];
-    }
+    const outerMargin = outerMarginOf(el);
+    if (outerMargin) table.outerMargin = outerMargin;
     const pageBreak = pageBreakOf(attr(el, 'pageBreak'));
     if (pageBreak) table.pageBreak = pageBreak;
     const bf = resolveId(this.header.maps.borderFill, attr(el, 'borderFillIDRef'));
@@ -600,7 +647,13 @@ export class SectionReader {
       table.height = intAttr(sz, 'height', 0);
     }
     const caption = this.caption(el, depth);
-    if (caption) table.caption = caption;
+    if (caption) {
+      const cap = child(el, 'caption')!;
+      const side = attr(cap, 'side')?.toLowerCase();
+      table.caption = caption;
+      if (side === 'left' || side === 'right' || side === 'top' || side === 'bottom') table.captionSide = side;
+      table.captionGap = intAttr(cap, 'gap', 0);
+    }
     return table;
   }
 
@@ -615,17 +668,19 @@ export class SectionReader {
       height: size.height,
       placement: placementOf(el),
     };
+    const position = positionOf(el);
+    if (position) pic.position = position;
+    const outerMargin = outerMarginOf(el);
+    if (outerMargin) pic.outerMargin = outerMargin;
+    // `hp:sz` is that of the turned picture. A negative height in `hp:curSz`
+    // alone is no flip: Hangul draws such pictures upright.
+    const rotation = signedAttr(child(el, 'rotationInfo'), 'angle', 0);
+    if (rotation) pic.rotation = rotation;
     const crop = cropOf(el);
     if (crop) pic.crop = crop;
     const comment = child(el, 'shapeComment');
     const alt = comment && textOf(comment).trim();
     if (alt) pic.alt = alt;
-    const wrap = attr(el, 'textWrap')?.toUpperCase();
-    const position = positionOf(el);
-    if (position && (wrap === 'BEHIND_TEXT' || wrap === 'IN_FRONT_OF_TEXT')) {
-      pic.layer = wrap === 'BEHIND_TEXT' ? 'behind' : 'front';
-      pic.position = position;
-    }
     const caption = this.caption(el, depth);
     if (caption) pic.caption = caption;
     return pic;
@@ -644,6 +699,8 @@ export class SectionReader {
     };
     const position = positionOf(el);
     if (position) shape.position = position;
+    const outerMargin = outerMarginOf(el);
+    if (outerMargin) shape.outerMargin = outerMargin;
     const drawText = child(el, 'drawText');
     if (drawText) {
       const paras = this.subListParagraphs(drawText, depth);
@@ -659,7 +716,7 @@ export class SectionReader {
         ];
       }
     }
-    if (!shape.textParagraphs) {
+    if (name !== 'textart') {
       const drawing = shapeDrawing(el, size.width, size.height, this.ctx.limits.maxDrawingPoints);
       if (drawing) shape.drawing = drawing;
     }
@@ -667,7 +724,17 @@ export class SectionReader {
       const kids: HwpControl[] = [];
       for (const c of elementChildren(el)) {
         const control = this.object(c, depth + 1);
-        if (control) kids.push(control);
+        if (!control) continue;
+        if (control.kind === 'picture' || control.kind === 'shape') {
+          const org = child(c, 'orgSz');
+          const box = memberBox(
+            shapeMatrix(c, control.width, control.height),
+            intAttr(org, 'width', 0) || control.width,
+            intAttr(org, 'height', 0) || control.height,
+          );
+          Object.assign(control, box);
+        }
+        kids.push(control);
       }
       if (kids.length > 0) shape.children = kids;
     }
@@ -715,6 +782,10 @@ const POS_HORZ_REL: Record<string, HwpObjectPosition['horzRelTo']> = {
   COLUMN: 'column',
   PARA: 'para',
 };
+const TEXT_WRAP: Record<string, HwpTextWrap> = {
+  SQUARE: 'beside', TIGHT: 'beside', THROUGH: 'beside',
+  TOP_AND_BOTTOM: 'topBottom', BEHIND_TEXT: 'behind', IN_FRONT_OF_TEXT: 'front',
+};
 const POS_ALIGN = new Set(['TOP', 'CENTER', 'BOTTOM', 'LEFT', 'RIGHT', 'INSIDE', 'OUTSIDE']);
 
 /**
@@ -728,6 +799,7 @@ function positionOf(el: Element): HwpObjectPosition | undefined {
   const up = (name: string) => (attr(pos, name) ?? '').toUpperCase();
   const vAlign = POS_ALIGN.has(up('vertAlign')) ? up('vertAlign') : 'TOP';
   const hAlign = POS_ALIGN.has(up('horzAlign')) ? up('horzAlign') : 'LEFT';
+  const wrap = TEXT_WRAP[(attr(el, 'textWrap') ?? '').toUpperCase()];
   return {
     horzRelTo: POS_HORZ_REL[up('horzRelTo')] ?? 'para',
     horzAlign: (hAlign === 'TOP' || hAlign === 'BOTTOM' ? 'left' : hAlign.toLowerCase()) as HwpObjectPosition['horzAlign'],
@@ -735,7 +807,16 @@ function positionOf(el: Element): HwpObjectPosition | undefined {
     vertRelTo: POS_VERT_REL[up('vertRelTo')] ?? 'para',
     vertAlign: (vAlign === 'LEFT' || vAlign === 'RIGHT' ? 'top' : vAlign.toLowerCase()) as HwpObjectPosition['vertAlign'],
     vertOffset: signedAttr(pos, 'vertOffset', 0),
+    inPage: boolAttr(pos, 'flowWithText'),
+    zOrder: signedAttr(el, 'zOrder', 0),
+    ...(wrap && { wrap }),
   };
+}
+
+/** `hp:outMargin` of an object. */
+function outerMarginOf(el: Element): [number, number, number, number] | undefined {
+  const m = child(el, 'outMargin');
+  return m && [intAttr(m, 'left', 0), intAttr(m, 'right', 0), intAttr(m, 'top', 0), intAttr(m, 'bottom', 0)];
 }
 
 /** `hp:drawText` → the box's inner margins (`hp:textMargin`), alignment and outline. */

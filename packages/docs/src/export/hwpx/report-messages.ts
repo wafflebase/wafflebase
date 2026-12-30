@@ -11,7 +11,6 @@ export const hwpxExportMessages = defineMessages<{
     notices: {
       imagesSkipped: (n) => `${n} image(s) could not be loaded`,
       unsupportedImages: (n) => `${n} image(s) in a format Hangul cannot open skipped`,
-      imageRotations: (n) => `${n} rotated image(s) written upright`,
       firstPageRegions: (n) => `${n} first-page header/footer(s) dropped`,
       pageMarginChanges: (n) => `${n} change(s) of page margins ignored`,
       linksDropped: (n) => `${n} link(s) reduced to text`,
@@ -26,7 +25,6 @@ export const hwpxExportMessages = defineMessages<{
     notices: {
       imagesSkipped: (n) => `이미지 ${n}개 불러오지 못함`,
       unsupportedImages: (n) => `한글에서 열 수 없는 형식의 이미지 ${n}개 제외`,
-      imageRotations: (n) => `회전한 이미지 ${n}개 회전 없이 저장`,
       firstPageRegions: (n) => `첫 쪽 전용 머리말·꼬리말 ${n}개 제외`,
       pageMarginChanges: (n) => `문서 중간의 쪽 여백 변경 ${n}곳 무시`,
       linksDropped: (n) => `링크 ${n}개 텍스트로 변환`,

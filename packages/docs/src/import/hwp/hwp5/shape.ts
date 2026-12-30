@@ -17,6 +17,7 @@ import {
   ellipsePath,
   hasExtent,
   linePath,
+  memberBox,
   polygonPath,
   rectPath,
   renderingMatrix,
@@ -64,6 +65,8 @@ interface ComponentInfo {
   originalHeight: number;
   currentWidth: number;
   currentHeight: number;
+  /** Clockwise, in degrees. */
+  rotation: number;
   /** Original → displayed (top level) or → group (child) coordinates. */
   matrix: Matrix;
   stroke?: HwpShapeStroke;
@@ -91,12 +94,14 @@ function readComponent(data: Uint8Array): ComponentInfo {
     originalHeight: r.u32(),
     currentWidth: r.u32(),
     currentHeight: r.u32(),
+    rotation: 0,
     matrix: IDENTITY,
   };
   const fallback = sizeMatrix(info.originalWidth, info.originalHeight, info.currentWidth, info.currentHeight);
   info.matrix = fallback;
   r.u32(); // flip (already folded into the matrices)
-  r.skip(2 + 8); // rotation angle, rotation centre (likewise)
+  info.rotation = r.remaining >= 2 ? r.i16() : 0; // in the matrices too
+  r.skip(8); // rotation centre
   if (r.remaining < 2 + 48) return info;
   const pairCount = r.u16();
   const matrix = () => [r.f64(), r.f64(), r.f64(), r.f64(), r.f64(), r.f64()] as const;
@@ -215,7 +220,7 @@ export function parseGso(node: HwpRecordNode, env: BodyEnv, depth: number): HwpC
   }
   const control = decodeComponent(
     children[rootIdx],
-    { width: common.width, height: common.height, placement: common.placement, position: common.position },
+    { width: common.width, height: common.height, placement: common.placement, position: common.position, outerMargin: common.outerMargin },
     env,
     depth,
   );
@@ -233,6 +238,8 @@ interface Frame {
   placement: HwpPlacement;
   /** Top-level objects only: a group member sits where its group puts it. */
   position?: HwpObjectPosition;
+  outerMargin?: [number, number, number, number];
+  offset?: readonly [number, number];
 }
 
 function decodeComponent(sc: HwpRecordNode, frame: Frame, env: BodyEnv, depth: number): HwpControl {
@@ -268,14 +275,16 @@ function decodeComponent(sc: HwpRecordNode, frame: Frame, env: BodyEnv, depth: n
     placement: frame.placement,
   };
   if (frame.position) shape.position = frame.position;
+  if (frame.outerMargin) shape.outerMargin = frame.outerMargin;
+  if (frame.offset) shape.offset = frame.offset;
   if (isContainer) {
     shape.children = childNodes.map((child) => {
       const ci = readComponent(child.data);
       return decodeComponent(
         child,
         {
-          width: ci.currentWidth || ci.originalWidth,
-          height: ci.currentHeight || ci.originalHeight,
+          // The stored sizes are from before the group was last resized.
+          ...memberBox(ci.matrix, ci.originalWidth || ci.currentWidth, ci.originalHeight || ci.currentHeight),
           placement: frame.placement,
         },
         env,
@@ -292,7 +301,7 @@ function decodeComponent(sc: HwpRecordNode, frame: Frame, env: BodyEnv, depth: n
       shape.textBox = readTextBoxFrame(textBox.header.data, info);
     }
   }
-  if (typeNode && !shape.textParagraphs) {
+  if (typeNode) {
     const drawing = decodeDrawing(typeNode, info, env);
     if (drawing) shape.drawing = drawing;
   }
@@ -341,6 +350,10 @@ function decodePicture(data: Uint8Array, info: ComponentInfo, frame: Frame): Hwp
     height: frame.height || info.currentHeight,
     placement: frame.placement,
   };
+  if (info.rotation) picture.rotation = info.rotation;
+  if (frame.position) picture.position = frame.position;
+  if (frame.outerMargin) picture.outerMargin = frame.outerMargin;
+  if (frame.offset) picture.offset = frame.offset;
   const crop = cropInsets(left, top, right, bottom, info);
   if (crop) picture.crop = crop;
   // The record's original size is the object's, not the image's: when the

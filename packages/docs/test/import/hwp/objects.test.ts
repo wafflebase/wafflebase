@@ -1,0 +1,737 @@
+import { describe, it, expect } from 'vitest';
+import type { Block, Inline } from '../../../src/model/types.js';
+import type { HwpControl, HwpObjectPosition, HwpPageDef, HwpPicture, HwpShape, HwpTable } from '../../../src/import/hwp/ir.js';
+import { memberBox } from '../../../src/import/hwp/drawing.js';
+import { PNG_BYTES, bin, blockText, cell, charShape, control, makeDoc, para, paraShape, run, section, text } from './map-fixtures.js';
+
+/** 75 HWP units are 1 px. */
+const PX = 75;
+/** Text of the fixtures is 10 pt, with a pitch of 160 %. */
+const FONT = 1000 / PX;
+const PITCH = FONT * 1.6;
+
+const at = (patch: Partial<HwpObjectPosition> = {}): HwpObjectPosition => ({
+  horzRelTo: 'column', horzAlign: 'left', horzOffset: 0, vertRelTo: 'para', vertAlign: 'top', vertOffset: 0, wrap: 'topBottom', ...patch,
+});
+const picture = (width: number, height: number, position?: HwpObjectPosition, extra: Partial<HwpPicture> = {}): HwpPicture => ({
+  kind: 'picture', binDataId: '1', width: width * PX, height: height * PX, placement: position ? 'floating' : 'inline',
+  ...(position && { position }), ...extra,
+});
+const textBox = (width: number, height: number, content: string, extra: Partial<HwpShape> = {}): HwpShape => ({
+  kind: 'shape', shapeType: 'rect', width: width * PX, height: height * PX, placement: 'inline', textParagraphs: [para([text(content)])],
+  textBox: { marginLeft: 2 * PX, marginRight: 2 * PX, marginTop: PX, marginBottom: PX, verticalAlign: 'top' },
+  ...extra,
+});
+const group = (width: number, height: number, children: HwpControl[], extra: Partial<HwpShape> = {}): HwpShape => ({
+  kind: 'shape', shapeType: 'container', width: width * PX, height: height * PX, placement: 'inline', children, ...extra,
+});
+const laidOut = (top: number, left = 0, width = 624) => ({ top: top * PX, count: 1, left: left * PX, width: width * PX });
+
+const floats = (b: Block): Inline[] => b.inlines.filter((i) => i.style.image?.float);
+const inLine = (b: Block): Inline[] => b.inlines.filter((i) => i.style.image && !i.style.image.float);
+/** A4 with margins of 1 inch. */
+const A4 = {
+  width: 59528, height: 84188, landscape: false, marginLeft: 7200, marginRight: 7200, marginTop: 7200, marginBottom: 7200,
+  marginHeader: 0, marginFooter: 0, marginGutter: 0,
+};
+const map = async (paragraphs: ReturnType<typeof para>[], shapes = [paraShape({})], pageDef?: HwpPageDef) => {
+  const { doc, report } = await run(
+    makeDoc({ binData: new Map([['1', bin(PNG_BYTES)]]), paraShapes: shapes, sections: [section(paragraphs, { pageDef })] }),
+    { imageUploader: async () => 'u' },
+  );
+  return { blocks: doc.blocks, report };
+};
+
+describe('memberBox', () => {
+  it('is what a turned and scaled object covers in its group', () => {
+    expect(memberBox([2, 0, 10, 0, 3, 20], 100, 50)).toEqual({ offset: [10, 20], width: 200, height: 150 });
+    // A quarter turn swaps the sides and puts the origin right.
+    expect(memberBox([0, -1, 50, 1, 0, 0], 100, 50)).toEqual({ offset: [0, 0], width: 50, height: 100 });
+  });
+});
+
+describe('floating pictures', () => {
+  it('gives one the text goes above and below its height, offset and margins, and no line', async () => {
+    const { blocks, report } = await map([
+      para([control(picture(200, 100, at({ vertOffset: 10 * PX, horzOffset: 30 * PX }), { outerMargin: [0, 0, 2 * PX, 5 * PX] }))]),
+      para([text('after')]),
+    ]);
+    expect(blocks.map(blockText)).toEqual(['\uFFFC', 'after']);
+    expect(blocks[0].style).toMatchObject({ marginTop: 12, marginBottom: 5, marginLeft: 30, lineHeight: 1 });
+    expect(inLine(blocks[0])[0].style.image).toMatchObject({ width: 200, height: 100 });
+    expect(report.floatingObjectsInlined).toBe(0);
+  });
+
+  it('puts it before the text of its paragraph, or after when its offset leaves room for the line', async () => {
+    const above = await map([para([text('own'), control(picture(200, 100, at()))])]);
+    expect(above.blocks.map(blockText)).toEqual(['\uFFFC', 'own']);
+    const below = await map([para([text('own'), control(picture(200, 100, at({ vertOffset: 30 * PX })))])]);
+    expect(below.blocks.map(blockText)).toEqual(['own', '\uFFFC']);
+    expect(below.blocks[1].style.marginTop).toBeCloseTo(30 - PITCH, 1);
+  });
+
+  it('keeps several of one paragraph where they are in the room of the lowest', async () => {
+    const { blocks } = await map([para([
+      control(picture(100, 40, at({ horzOffset: 300 * PX, vertOffset: 5 * PX }))),
+      control(picture(200, 100, at())),
+    ])]);
+    expect(blocks).toHaveLength(1);
+    expect(inLine(blocks[0])[0].style.image).toMatchObject({ width: 200, height: 100 });
+    expect(floats(blocks[0])[0].style.image).toMatchObject({ width: 100, float: { x: 300, y: 5 } });
+  });
+
+  it('leaves the empty line when that is no lower', async () => {
+    const { blocks } = await map([para([control(picture(100, 10, at({ vertOffset: 2 * PX })))])]);
+    expect(blocks).toHaveLength(1);
+    expect(inLine(blocks[0])).toHaveLength(0);
+    expect(blocks[0].style.lineHeight).not.toBe(1);
+    expect(floats(blocks[0])[0].style.image!.float).toEqual({ x: 0, y: 2 });
+  });
+
+  it('gives those over or behind the text no room, the lower in the stack first', async () => {
+    const { blocks, report } = await map([para([
+      text('text'),
+      control(picture(100, 100, at({ wrap: 'front', zOrder: 9 }))),
+      control(picture(200, 90, at({ wrap: 'behind', zOrder: 3, horzOffset: 7 * PX, vertOffset: 8 * PX }))),
+    ])]);
+    expect(blocks).toHaveLength(1);
+    expect(floats(blocks[0]).map((i) => i.style.image!.float)).toEqual([{ x: 7, y: 8, behind: true }, { x: 0, y: 0 }]);
+    expect(blockText(blocks[0])).toBe('\uFFFC\uFFFCtext');
+    expect(report.floatingObjectsInlined).toBe(0);
+  });
+
+  it('counts one of a file that does not say how the text goes around it', async () => {
+    const { blocks, report } = await map([para([text('a'), control(picture(50, 50, at({ wrap: undefined })))])]);
+    expect(blockText(blocks[0])).toBe('a\uFFFC');
+    expect(report.floatingObjectsInlined).toBe(1);
+  });
+
+  it('moves one kept on the page up until its bottom is on it', async () => {
+    const pageDef = {
+      width: 700 * PX, height: 1000 * PX, landscape: false,
+      marginLeft: 50 * PX, marginRight: 50 * PX, marginTop: 50 * PX, marginBottom: 50 * PX, marginHeader: 0, marginFooter: 0, marginGutter: 0,
+    };
+    const top = async (inPage: boolean) => {
+      const { doc } = await run(makeDoc({
+        binData: new Map([['1', bin(PNG_BYTES)]]),
+        sections: [section([para([control(picture(200, 820, at({ vertOffset: 40 * PX, inPage })))], { laidOut: laidOut(60) })],
+          { pageDef })],
+      }), { imageUploader: async () => 'u' });
+      return doc.blocks[0].style.marginTop;
+    };
+    // 900 px of text area, less the 60 above it and its own 820.
+    expect(await top(true)).toBe(20);
+    expect(await top(false)).toBe(40);
+  });
+});
+
+describe('pictures with text beside them', () => {
+  const beside = at({ wrap: 'beside', horzOffset: 424 * PX });
+
+  it('indents the lines Hangul set next to one', async () => {
+    const { blocks } = await map([
+      para([text('own'), control(picture(200, 100, beside))], { laidOut: laidOut(0, 0, 424) }),
+      para([text('next')], { laidOut: laidOut(21, 0, 424) }),
+      para([text('below')], { laidOut: laidOut(105) }),
+    ]);
+    expect(blocks.map((b) => b.style.marginRight ?? 0)).toEqual([200, 200, 0]);
+    expect(floats(blocks[0])[0].style.image!.float).toEqual({ x: 424, y: 0 });
+  });
+
+  it('gives one that leaves no room beside it the room of one with text above and below', async () => {
+    const { blocks } = await map([para([control(picture(615, 100, at({ wrap: 'beside' })))]), para([text('next')])]);
+    expect(blocks.map(blockText)).toEqual(['\uFFFC', 'next']);
+    expect(inLine(blocks[0])).toHaveLength(1);
+    // Of the height of the picture alone.
+    expect(blocks[0].style.lineHeight).toBe(1);
+  });
+});
+
+describe('floating tables', () => {
+  const table = (position: HwpObjectPosition): HwpTable => ({
+    kind: 'table', rowCount: 1, colCount: 1, width: 300 * PX, height: 60 * PX, placement: 'floating', position, cells: [cell(0, 0, 'cell', { height: 60 * PX })],
+  });
+
+  it('takes its offset as room above it', async () => {
+    const { blocks, report } = await map([para([control(table(at({ vertOffset: 25 * PX })))]), para([text('x')])]);
+    expect(blocks.map((b) => b.type)).toEqual(['table', 'paragraph']);
+    expect(blocks[0].style.marginTop).toBe(25);
+    expect(report.floatingObjectsInlined).toBe(0);
+  });
+
+  it('takes the empty lines Hangul laid beside it', async () => {
+    const { blocks } = await map([
+      para([control(table(at({ wrap: 'beside' })))], { laidOut: laidOut(0) }),
+      ...[20, 40, 60].map((top) => para([], { laidOut: laidOut(top) })),
+      para([text('x')], { laidOut: laidOut(70) }),
+    ]);
+    expect(blocks.map((b) => b.type)).toEqual(['table', 'paragraph', 'paragraph']);
+    expect(blocks[0].style.marginBottom).toBe(0);
+  });
+});
+
+describe('text boxes', () => {
+  it('becomes a table of one cell with its size, frame and margins, whose text can be edited', async () => {
+    const { blocks, report } = await map([para([control(textBox(300, 80, 'boxed', {
+      textBox: { marginLeft: 4 * PX, marginRight: 4 * PX, marginTop: 3 * PX, marginBottom: 3 * PX, verticalAlign: 'middle',
+        fill: '#ffee00', stroke: { color: '#ff0000', width: 75, lineType: 'solid' } },
+    }))])]);
+    expect(blocks[0].type).toBe('table');
+    const { rows, columnWidths } = blocks[0].tableData!;
+    const [only] = rows[0].cells;
+    expect(columnWidths).toHaveLength(1);
+    expect(blockText(only.blocks[0])).toBe('boxed');
+    expect(only.style).toMatchObject({ backgroundColor: '#ffee00', verticalAlign: 'middle' });
+    expect(only.style.borderTop).toMatchObject({ color: '#ff0000', style: 'solid' });
+    expect(blocks[0].tableData!.rowHeights).toEqual([80]);
+    expect(report.textBoxesFlattened).toBe(0);
+  });
+
+  it('stands beside the pictures of its line', async () => {
+    const { blocks } = await map([para([control(textBox(300, 40, 'boxed')), control(picture(100, 30))])]);
+    // The document ends in a paragraph.
+    expect(blocks.map((b) => b.type)).toEqual(['table', 'paragraph']);
+    const [first] = blocks[0].tableData!.rows[0].cells;
+    expect(blockText(first.blocks[0])).toBe('\uFFFCboxed');
+    expect(floats(first.blocks[0])[0].style.image!.float).toMatchObject({ x: 300, behind: true });
+  });
+});
+
+describe('a text box over the free end of a line of pictures', () => {
+  const beside = (patch: Partial<HwpObjectPosition>, laid = laidOut(100)) => map([para([
+    control(textBox(200, 80, 'boxed', { placement: 'floating', position: at({ wrap: 'front', horzOffset: 250 * PX, ...patch }) })),
+    control(picture(240, 150)),
+  ], { laidOut: laid })], undefined, A4);
+  const texts = ({ blocks }: Awaited<ReturnType<typeof beside>>) => blocks.map((b) => (b.type === 'table' ? 'table' : blockText(b)));
+
+  it('is one group with them', async () => {
+    const result = await beside({ vertOffset: 20 * PX });
+    expect(texts(result)).toEqual(['table', '']);
+    const { rows, rowHeights } = result.blocks[0].tableData!;
+    expect(rowHeights).toEqual([150]);
+    const [line] = rows[0].cells[0].blocks;
+    expect(blockText(line)).toBe('\uFFFCboxed');
+    expect(line.style).toMatchObject({ marginLeft: 252, marginTop: 21 });
+    expect(floats(line)[0].style.image).toMatchObject({ width: 240, float: { x: 0, y: -21 } });
+    // The same place, counted from the paper.
+    const onPaper = await beside({ vertRelTo: 'paper', vertOffset: 7200 + 120 * PX, horzRelTo: 'paper', horzOffset: 7200 + 250 * PX });
+    expect(onPaper.blocks[0].tableData!.rows[0].cells[0].blocks[0].style).toMatchObject({ marginLeft: 252, marginTop: 21 });
+  });
+
+  it('leaves a picture with a caption alone', async () => {
+    const { blocks } = await map([para([
+      control(textBox(200, 80, 'boxed', { placement: 'floating', position: at({ wrap: 'front', horzOffset: 250 * PX }) })),
+      control(picture(240, 150, undefined, { caption: [para([text('caption')])] })),
+    ], { laidOut: laidOut(100) })], undefined, A4);
+    expect(blocks.map((b) => (b.type === 'table' ? '' : blockText(b)))).toContain('caption');
+  });
+
+  it('stays apart when it covers them or ends below them', async () => {
+    for (const patch of [{ horzOffset: 200 * PX }, { vertOffset: 90 * PX }, { vertOffset: -50 * PX }]) {
+      const { blocks } = await beside(patch);
+      expect(blocks.some((b) => b.type === 'paragraph' && inLine(b).length === 1)).toBe(true);
+    }
+  });
+});
+
+describe('a drawing over an empty cell', () => {
+  const chart = (position: HwpObjectPosition) => group(300, 90, [
+    picture(300, 80, undefined, { offset: [0, 10 * PX] }), textBox(60, 20, 'unit', { offset: [0, 0] }),
+  ], { placement: 'floating', position });
+  const reserved = (extra: Partial<HwpTable> = {}): HwpTable => ({
+    kind: 'table', rowCount: 2, colCount: 1, width: 400 * PX, height: 140 * PX, placement: 'inline', ...extra,
+    cells: [cell(0, 0, '', { width: 400 * PX, height: 100 * PX, paragraphs: [para([])] }), cell(1, 0, 'title', { width: 400 * PX, height: 40 * PX })],
+  });
+  const first = (blocks: Block[]) => blocks.find((b) => b.type === 'table')!.tableData!.rows[0].cells[0].blocks;
+
+  it('is what the cell holds', async () => {
+    const { blocks } = await map([para([control(chart(at({ wrap: 'front', vertOffset: 5 * PX }))), control(reserved())])], undefined, A4);
+    expect(blocks.map((b) => b.type)).toEqual(['table', 'paragraph']);
+    const [inner] = first(blocks);
+    expect(blockText(inner.tableData!.rows[0].cells[0].blocks[0])).toContain('unit');
+  });
+
+  it('is found below the text of its paragraph when the table says how far down it is', async () => {
+    const inText = (extra: Partial<HwpTable>) => map([para([
+      text('text'), control(chart(at({ wrap: 'front', vertOffset: 55 * PX }))), control(reserved(extra)),
+    ])], undefined, A4);
+    const { blocks } = await inText({ placement: 'floating', position: at({ vertOffset: 50 * PX }) });
+    expect(blocks.map((b) => b.type)).toEqual(['paragraph', 'table', 'paragraph']);
+    expect(first(blocks)[0].type).toBe('table');
+    expect((await inText({})).blocks.filter((b) => b.type === 'table')).toHaveLength(2);
+  });
+
+  it('gives each of two cells its own', async () => {
+    const at2 = (top: number) => control(chart(at({ wrap: 'front', vertOffset: top * PX })));
+    const two = reserved({ rowCount: 2, height: 200 * PX });
+    two.cells = [0, 1].map((r) => cell(r, 0, '', { width: 400 * PX, height: 100 * PX, paragraphs: [para([])] }));
+    const { blocks } = await map([para([at2(105), at2(5), control(two)])], undefined, A4);
+    expect(blocks.map((b) => b.type)).toEqual(['table', 'paragraph']);
+    expect(blocks[0].tableData!.rows.map((r) => r.cells[0].blocks[0].type)).toEqual(['table', 'table']);
+  });
+
+  it('stays apart when it is not within the cell or the text goes around it', async () => {
+    for (const position of [at({ wrap: 'front', vertOffset: 30 * PX }), at({ wrap: 'topBottom' })]) {
+      const { blocks } = await map([para([control(chart(position)), control(reserved())])], undefined, A4);
+      expect(blocks.filter((b) => b.type === 'table')).toHaveLength(2);
+    }
+  });
+});
+
+it('starts a table in the gap below the text above it', async () => {
+  const room = async (offset: number) => {
+    const { blocks } = await map([para([text('title'), control({
+      kind: 'table', rowCount: 1, colCount: 1, width: 300 * PX, height: 60 * PX, placement: 'floating', outerMargin: [0, 0, 4 * PX, 4 * PX],
+      position: at({ vertOffset: offset * PX }), cells: [cell(0, 0, 'x', { height: 60 * PX })],
+    })], { laidOut: laidOut(0) })]);
+    return blocks.find((b) => b.type === 'table')!.style.marginTop;
+  };
+  // The text is 13.3 px high and its line 21.3.
+  expect(await room(19)).toBeCloseTo(19 + 4 - PITCH, 1);
+  expect(await room(14)).toBe(0);
+  expect(await room(30)).toBeCloseTo(30 + 4 - PITCH, 1);
+});
+
+describe('the line of a table that is a character', () => {
+  const table = (extra: Partial<HwpTable> = {}) => control({
+    kind: 'table', rowCount: 1, colCount: 1, width: 300 * PX, height: 60 * PX, placement: 'inline', cells: [cell(0, 0, 'x', { height: 60 * PX })], ...extra,
+  });
+  const lines = (...sizes: [number, number, number][]) => ({
+    laidOut: { top: sizes[0][0] * PX, count: sizes.length, left: 0, width: 600 * PX, sizes: sizes.map((line) => line.map((v) => v * PX) as [number, number, number]) },
+  });
+  const rooms = async (inlines: Parameters<typeof para>[0], sizes: Parameters<typeof lines>) => {
+    const { blocks } = await map([para(inlines, lines(...sizes))]);
+    return blocks.filter((b) => b.type === 'table').map(({ style }) => [style.marginTop, Math.round(style.marginBottom)]);
+  };
+
+  it('has the gap the file has below it, which may be of a smaller character', async () => {
+    expect(await rooms([table()], [[0, 60, 5]])).toEqual([[0, 5]]);
+    expect(await rooms([table(), table()], [[0, 60, 5], [65, 60, 12]])).toEqual([[0, 5], [0, 12]]);
+    // Nor does one no page can have.
+    for (const gap of [-1e7, 1e7, NaN, -Infinity]) expect(await rooms([table()], [[0, 60, gap]])).toEqual([[0, 8]]);
+    // A record of something else does not count.
+    expect(await rooms([table()], [[0, 80, 5]])).toEqual([[0, 8]]);
+  });
+
+  it('is followed by the blanks that had no room on it, and starts below those before it', async () => {
+    expect(await rooms([table(), text('  ')], [[0, 60, 5], [65, 13, 8]])).toEqual([[0, 26]]);
+    expect(await rooms([text('  '), table()], [[0, 13, 8], [21, 60, 5]])).toEqual([[21, 5]]);
+    // Hangul may record both over each other.
+    expect(await rooms([table({ hiddenAfter: true, width: 700 * PX })], [[0, 60, 5], [2, 60, 5]])).toEqual([[0, 7]]);
+    // What is a block of its own has its room already.
+    expect(await rooms([table(), { kind: 'lineBreak' }], [[0, 60, 5], [65, 13, 8]])).toEqual([[0, 5]]);
+    expect(await rooms([{ kind: 'lineBreak' }, table()], [[0, 13, 8], [21, 60, 5]])).toEqual([[0, 5]]);
+    expect(await rooms([control(picture(300, 100)), table()], [[0, 100, 8], [108, 60, 5]])).toEqual([[0, 5]]);
+    expect(await rooms([control(picture(300, 100)), text('  '), table()], [[0, 100, 8], [108, 13, 8], [129, 60, 5]])).toEqual([[0, 5]]);
+    // The rest may be on the next page.
+    expect(await rooms([table(), text('  ')], [[800, 60, 5], [0, 13, 8]])).toEqual([[0, 5]]);
+  });
+});
+
+describe('the paragraphs after a table with text above and below', () => {
+  const lineAt = (top: number) => ({ laidOut: { top: top * PX, count: 1, left: 0, width: 600 * PX } });
+  // Both have 4 px above them. The recorded line is below that, the table is not.
+  const after = async (...rest: ReturnType<typeof para>[]) => (await map([
+    para([control({
+      kind: 'table', rowCount: 1, colCount: 1, width: 300 * PX, height: 100 * PX, placement: 'floating',
+      position: at(), cells: [cell(0, 0, 'x', { height: 100 * PX })],
+    })], { paraShapeId: 1, ...lineAt(4) }), ...rest,
+  ], [paraShape({}), paraShape({ spacingBefore: 4 * PX })])).blocks;
+
+  it('keep an empty line that starts at its bottom', async () => {
+    const blocks = await after(para([], lineAt(100)), para([text('next')], lineAt(110)));
+    expect(blocks.map((b) => (b.type === 'table' ? 'table' : blockText(b)))).toEqual(['table', '', 'next']);
+  });
+
+  it('do not add the spacing above them to its room', async () => {
+    const top = async (y: number) => (await after(para([text('next')], { paraShapeId: 1, ...lineAt(y) }))).at(-1)!.style.marginTop;
+    expect(await top(100)).toBe(0);
+    // The next page starts with it.
+    expect(await top(0)).toBe(4);
+  });
+
+  it('are at its bottom too when text stands above it', async () => {
+    const { blocks } = await map([
+      para([text('title'), control({
+        kind: 'table', rowCount: 1, colCount: 1, width: 300 * PX, height: 100 * PX, placement: 'floating',
+        position: at({ vertOffset: 40 * PX }), cells: [cell(0, 0, 'x', { height: 100 * PX })],
+      })], lineAt(0)),
+      para([text('next')], { paraShapeId: 1, ...lineAt(140) }),
+    ], [paraShape({}), paraShape({ spacingBefore: 4 * PX })]);
+    expect(blocks.map((b) => b.type)).toEqual(['paragraph', 'table', 'paragraph']);
+    expect(blocks[2].style.marginTop).toBe(0);
+  });
+
+  it('keep the empty line after a table that ends on the next page', async () => {
+    const { blocks } = await map([
+      para([control({
+        kind: 'table', rowCount: 1, colCount: 1, width: 300 * PX, height: 5000 * PX, placement: 'floating',
+        position: at({}), cells: [cell(0, 0, 'x', { height: 5000 * PX })],
+      })], lineAt(60)),
+      para([], lineAt(500)),
+      para([text('next')], lineAt(520)),
+    ], undefined, A4);
+    expect(blocks.map((b) => b.type)).toEqual(['table', 'paragraph', 'paragraph']);
+  });
+
+  it('keep the part of their spacing that goes below it', async () => {
+    const { blocks } = await map([
+      para([text('title'), control({
+        kind: 'table', rowCount: 1, colCount: 1, width: 300 * PX, height: 5 * PX, placement: 'floating',
+        position: at({ vertOffset: 22 * PX }), cells: [cell(0, 0, 'x', { height: 5 * PX })],
+      })], lineAt(0)),
+      para([text('next')], { paraShapeId: 1, ...lineAt(61) }),
+    ], [paraShape({}), paraShape({ spacingBefore: 40 * PX })]);
+    expect(blocks[blocks.length - 1].style.marginTop).toBeCloseTo(PITCH + 40 - 27, 1);
+  });
+
+  it('come after the line of its own paragraph where that is below it', async () => {
+    const table = control({
+      kind: 'table', rowCount: 1, colCount: 1, width: 300 * PX, height: 100 * PX, placement: 'floating', position: at(), cells: [cell(0, 0, 'x', { height: 100 * PX })],
+    });
+    const below = async (...paras: ReturnType<typeof para>[]) => {
+      const { blocks } = await map(paras);
+      return Math.round(blocks.filter((b) => b.type === 'table').at(-1)!.style.marginBottom);
+    };
+    const filled = (top: number) => ({ laidOut: lineAt(top).laidOut, laidOutBottom: (top + FONT) * PX });
+    expect(await below(para([table], lineAt(100)), para([text('next')], lineAt(100 + PITCH)))).toBe(Math.round(PITCH));
+    expect(await below(para([text('a')], filled(10)), para([table], lineAt(140)), para([text('next')], lineAt(140 + PITCH)))).toBe(Math.round(PITCH));
+    // The table starts above the spacing, and the line may be recorded below that only.
+    const spaced = await map([para([table], { paraShapeId: 1, ...lineAt(60) }), para([text('next')], lineAt(60 + PITCH))], [paraShape({}), paraShape({ spacingBefore: 60 * PX })]);
+    expect(spaced.blocks.find((b) => b.type === 'table')!.style.marginBottom).toBe(0);
+    // Here it is beside the table, or right after a paragraph before it.
+    expect(await below(para([table], lineAt(0)), para([text('next')], lineAt(100)))).toBe(0);
+    expect(await below(para([text('a')], filled(100)), para([table], lineAt(100 + PITCH)), para([text('next')], lineAt(100 + 2 * PITCH)))).toBe(0);
+    // What is above it is the table of the paragraph before.
+    expect(await below(para([table], filled(0)), para([table], lineAt(130)), para([text('next')], lineAt(230)))).toBe(0);
+  });
+
+  it('are measured from the lowest of the tables', async () => {
+    const table = (height: number) => control({
+      kind: 'table', rowCount: 1, colCount: 1, width: 200 * PX, height: height * PX, placement: 'floating',
+      position: at({ vertOffset: 14 * PX }), cells: [cell(0, 0, 'x', { height: height * PX })],
+    });
+    for (const heights of [[100, 3], [3, 100]]) {
+      const { blocks } = await map([
+        para([text('title'), ...heights.map(table)], lineAt(0)), para([text('next')], { paraShapeId: 1, ...lineAt(114) }),
+      ], [paraShape({}), paraShape({ spacingBefore: 40 * PX })]);
+      expect(blocks[blocks.length - 1].style.marginTop).toBe(0);
+    }
+  });
+
+  it('are measured from where each of the tables is laid out', async () => {
+    const table = (offset: number) => control({
+      kind: 'table', rowCount: 1, colCount: 1, width: 300 * PX, height: 10 * PX, placement: 'floating',
+      position: at({ vertOffset: offset * PX }), cells: [cell(0, 0, 'x', { height: 10 * PX })],
+    });
+    const { blocks } = await map([
+      para([text('title'), table(30), table(40)], lineAt(0)), para([text('next')], { paraShapeId: 1, ...lineAt(75) }),
+    ], [paraShape({}), paraShape({ spacingBefore: 25 * PX })]);
+    expect(blocks[blocks.length - 1].style.marginTop).toBe(0);
+  });
+
+  it('are no lower than the text for a thin table within its line', async () => {
+    const { blocks } = await map([
+      para([text('title'), control({
+        kind: 'table', rowCount: 1, colCount: 1, width: 300 * PX, height: 3 * PX, placement: 'floating',
+        position: at({ vertOffset: 14 * PX }), cells: [cell(0, 0, 'x', { height: 3 * PX })],
+      })], lineAt(0)),
+      para([text('next')], { paraShapeId: 1, ...lineAt(21) }),
+    ], [paraShape({}), paraShape({})]);
+    expect(blocks[blocks.length - 1].style.marginTop).toBe(0);
+  });
+
+  it('keep their spacing when the text goes on below it', async () => {
+    const { blocks } = await map([
+      para([text('one two three '.repeat(20)), control({
+        kind: 'table', rowCount: 1, colCount: 1, width: 300 * PX, height: 100 * PX, placement: 'floating',
+        position: at({ vertOffset: 25 * PX }), cells: [cell(0, 0, 'x', { height: 100 * PX })],
+      })], { laidOut: { ...laidOut(0), count: 3 } }),
+      para([text('next')], { paraShapeId: 1, ...lineAt(187) }),
+    ], [paraShape({}), paraShape({ spacingBefore: 20 * PX })]);
+    expect(blocks[blocks.length - 1].style.marginTop).toBe(20);
+  });
+
+  it('take no line of blanks a table stands over with them', async () => {
+    const { blocks } = await map([
+      para([text('   '), control({
+        kind: 'table', rowCount: 1, colCount: 1, width: 300 * PX, height: 100 * PX, placement: 'floating',
+        position: at({ wrap: 'front' }), cells: [cell(0, 0, 'x', { height: 100 * PX })],
+      })]), para([text('next')]),
+    ]);
+    expect(blocks.map((b) => b.type)).toEqual(['table', 'paragraph']);
+  });
+
+  it('keep underlined blanks, which are a line to write on', async () => {
+    const { doc } = await run(makeDoc({
+      charShapes: [charShape({ underline: 'bottom' })],
+      sections: [section([para([text('      ', 0), control({
+        kind: 'table', rowCount: 1, colCount: 1, width: 300 * PX, height: 100 * PX, placement: 'floating',
+        position: at({ wrap: 'front', horzOffset: 200 * PX }), cells: [cell(0, 0, 'x', { height: 100 * PX })],
+      })]), para([text('next')])])],
+    }));
+    expect(doc.blocks.some((b) => b.inlines.some((i) => i.style.underline && i.text.trim() === ''))).toBe(true);
+    // Next to a table in the line they would be lines above and below it, which Hangul has not.
+    const beside = await run(makeDoc({
+      charShapes: [charShape({ underline: 'bottom' })],
+      sections: [section([para([text('  '), control({
+        kind: 'table', rowCount: 1, colCount: 1, width: 60 * PX, height: 20 * PX, placement: 'inline', cells: [cell(0, 0, 'x')],
+      }), text('  ')])])],
+    }));
+    expect(beside.doc.blocks.flatMap((b) => b.inlines).map((i) => i.text).join('')).toBe('');
+  });
+
+  it('measure how far a table goes from where its line is recorded, and by the lowest', async () => {
+    const table = (height: number) => control({
+      kind: 'table', rowCount: 1, colCount: 1, width: 300 * PX, height: height * PX, placement: 'floating',
+      position: at({}), cells: [cell(0, 0, 'x', { height: height * PX })],
+    });
+    const emptyLines = async (heights: number[], top: number, spacingBefore = 0) => {
+      const { blocks } = await map([
+        para(heights.map(table), lineAt(top)), para([], { paraShapeId: 1, ...lineAt(top + 100) }), para([], { paraShapeId: 1, ...lineAt(top + 200) }),
+        para([text('next')], { paraShapeId: 1, ...lineAt(top + 300) }),
+      ], [paraShape({ spacingBefore: spacingBefore * PX }), paraShape({})], A4);
+      return blocks.filter((b) => b.type === 'paragraph' && blockText(b) === '').length;
+    };
+    // The page has room for 930 px.
+    expect(await emptyLines([850], 60)).toBe(0);
+    expect(await emptyLines([890], 60, 40)).toBe(0);
+    expect(await emptyLines([1000, 50], 100)).toBe(2);
+    expect(await emptyLines([50, 1000], 100)).toBe(2);
+  });
+
+  it('keep a number, though there is nothing behind it', async () => {
+    const { blocks } = await map([para([text('  '), control({
+      kind: 'table', rowCount: 1, colCount: 1, width: 300 * PX, height: 100 * PX, placement: 'floating',
+      position: at({ wrap: 'front' }), cells: [cell(0, 0, 'x', { height: 100 * PX })],
+    })])], [paraShape({ headingType: 'number' })]);
+    expect(blocks.some((b) => b.type === 'list-item')).toBe(true);
+  });
+
+  it('measure a table against the page of its own section', async () => {
+    const wide = { ...A4, width: A4.height, height: A4.width };
+    const table = control({
+      kind: 'table', rowCount: 1, colCount: 1, width: 300 * PX, height: 300 * PX, placement: 'floating',
+      position: at({}), cells: [cell(0, 0, 'x', { height: 300 * PX })],
+    });
+    const after = async (first: HwpPageDef) => {
+      const { doc } = await run(makeDoc({ sections: [
+        section([para([text('first')])], { pageDef: first }),
+        section([para([table], lineAt(400)), para([], lineAt(500)), para([], lineAt(600)), para([text('next')], lineAt(720))], { pageDef: A4 }),
+      ] }));
+      const at = doc.blocks.findIndex((b) => b.type === 'table');
+      return doc.blocks.slice(at + 1).findIndex((b) => blockText(b) === 'next');
+    };
+    expect(await after(wide)).toBe(await after(A4));
+  });
+
+  it('take no line for an indent that leaves none', async () => {
+    const indent = async (width: number, first = 100, marginLeft = 0) => {
+      const { blocks } = await map([para([control({
+        kind: 'table', rowCount: 1, colCount: 1, width: width * PX, height: 60 * PX, placement: 'inline',
+        cells: [cell(0, 0, '', { width: width * PX, height: 60 * PX, paragraphs: [para([text('x')], { paraShapeId: 1 })] })],
+      })])], [paraShape({}), paraShape({ indent: first * PX, marginLeft: marginLeft * PX })]);
+      return blocks.find((b) => b.type === 'table')!.tableData!.rows[0].cells[0].blocks[0].style.textIndent;
+    };
+    expect(await indent(80)).toBe(0);
+    expect(await indent(300)).toBe(100);
+    // One that hangs starts the line further left.
+    expect(await indent(40, -20, 45)).toBe(-20);
+  });
+
+  it('keep the width of a table that is wider than the text of its cell', async () => {
+    const inner = async (width: number) => {
+      const table = (w: number, extra: object) => control({
+        kind: 'table', rowCount: 1, colCount: 1, width: w * PX, height: 60 * PX, placement: 'inline',
+        cells: [cell(0, 0, 'x', { width: w * PX, height: 60 * PX, padding: [7 * PX, 7 * PX, 0, 0], ...extra })],
+      });
+      const { blocks } = await map([para([table(300, { paragraphs: [para([table(width, {})])] })])]);
+      const outer = blocks.find((b) => b.type === 'table')!.tableData!.rows[0].cells[0];
+      return outer.blocks.find((b) => b.type === 'table')!.tableData!.columnWidths[0] * 286;
+    };
+    expect(await inner(290)).toBeCloseTo(290, 1);
+    // Not past the edge of the cell.
+    expect(await inner(400)).toBeCloseTo(293, 1);
+  });
+
+  it('keep the place of a picture that is above their text', async () => {
+    const [, first] = await after(para([control(picture(50, 20, at({ vertOffset: 3 * PX }))), text('next')], { paraShapeId: 1, ...lineAt(100) }));
+    expect(first.inlines[0].style.image).toBeDefined();
+    expect(first.style.marginTop).toBe(3);
+  });
+});
+
+describe('a small box in a line of text', () => {
+  const label = (width: number, height: number, extra: Partial<HwpShape> = {}) => map([para([
+    text('before '), control(textBox(width, height, 'label', {
+      textBox: { marginLeft: 0, marginRight: 0, marginTop: 0, marginBottom: 0, verticalAlign: 'middle', fill: '#ffee00' }, ...extra,
+    })), text(' after'),
+  ])]);
+
+  it('is a run of that line with its fill and its width', async () => {
+    const { blocks } = await label(FONT * 5, 20);
+    expect(blocks).toHaveLength(1);
+    const run = blocks[0].inlines.find((i) => i.style.backgroundColor)!;
+    expect(run.style.backgroundColor).toBe('#ffee00');
+    // Five letters of half an em each, and as much room beside them.
+    expect(run.text).toBe('\u00A0\u00A0label\u00A0\u00A0\u00A0');
+    expect(blockText(blocks[0])).toBe(`before ${run.text} after`);
+  });
+
+  it('is a table when it has a caption or a link, which a run would lose', async () => {
+    const table = (extra: Partial<HwpTable>, href?: string): HwpTable => ({
+      kind: 'table', rowCount: 1, colCount: 1, width: 100 * PX, height: 20 * PX, placement: 'inline', ...extra,
+      cells: [cell(0, 0, '', { paragraphs: [para([{ ...text('label'), ...(href && { href }) }])] })],
+    });
+    const types = async (t: HwpTable) => (await map([para([text('before '), control(t), text(' after')])])).blocks.map((b) => b.type);
+    expect(await types(table({}))).toEqual(['paragraph']);
+    expect(await types(table({ caption: [para([text('caption')])] }))).toContain('table');
+    expect(await types(table({}, 'https://example.com/'))).toContain('table');
+  });
+
+  it('cuts a picture at the edge of the cell, whatever margin its paragraph has', async () => {
+    for (const marginRight of [0, -40 * PX]) {
+      const { blocks } = await map([para([control({
+        kind: 'table', rowCount: 1, colCount: 1, width: 300 * PX, height: 200 * PX, placement: 'inline',
+        cells: [cell(0, 0, '', { width: 300 * PX, height: 200 * PX, paragraphs: [para([control(picture(320, 100))], { paraShapeId: 1 })] })],
+      })])], [paraShape({}), paraShape({ marginRight })]);
+      const [inner] = blocks.find((b) => b.type === 'table')!.tableData!.rows[0].cells[0].blocks;
+      expect(inner.inlines[0].style.image!.width).toBeLessThanOrEqual(300);
+    }
+  });
+
+  it('cuts a picture at the edge among text, and where it is centred', async () => {
+    for (const [align, inlines] of [['center', []], ['left', [text('x')]]] as const) {
+      const { blocks } = await map([para([control({
+        kind: 'table', rowCount: 1, colCount: 1, width: 300 * PX, height: 200 * PX, placement: 'inline',
+        cells: [cell(0, 0, '', { width: 300 * PX, height: 200 * PX, paragraphs: [para([control(picture(320, 100)), ...inlines], { paraShapeId: 1 })] })],
+      })])], [paraShape({}), paraShape({ marginRight: -40 * PX, align })]);
+      const [{ inlines: [shown], style }] = blocks.find((b) => b.type === 'table')!.tableData!.rows[0].cells[0].blocks;
+      expect(shown.style.image!.width).toBeLessThanOrEqual(300);
+      expect(style.marginRight! < -10).toBe(align === 'left');
+    }
+  });
+
+  it('leaves a paragraph its own margin, for the pictures next to one that is cut', async () => {
+    const { blocks } = await map([para([control({
+      kind: 'table', rowCount: 1, colCount: 1, width: 300 * PX, height: 200 * PX, placement: 'inline',
+      cells: [cell(0, 0, '', { width: 300 * PX, height: 200 * PX, paragraphs: [para([control(picture(320, 100)), control(picture(15, 15))], { paraShapeId: 1 })] })],
+    })])], [paraShape({}), paraShape({ marginRight: -40 * PX })]);
+    const [inner] = blocks.find((b) => b.type === 'table')!.tableData!.rows[0].cells[0].blocks;
+    expect(inner.style.marginRight).toBe(-40);
+  });
+
+  it('cuts a picture that has an equation behind it', async () => {
+    const { blocks } = await map([para([control({
+      kind: 'table', rowCount: 1, colCount: 1, width: 300 * PX, height: 200 * PX, placement: 'inline',
+      cells: [cell(0, 0, '', { width: 300 * PX, height: 200 * PX, paragraphs: [para([control(picture(400, 100)), control({ kind: 'equation', script: 'x' } as HwpControl)])] })],
+    })])]);
+    const [inner] = blocks.find((b) => b.type === 'table')!.tableData!.rows[0].cells[0].blocks;
+    expect(inner.inlines[0].style.image!.width).toBeLessThanOrEqual(300);
+  });
+
+  it('is its picture when it holds nothing else', async () => {
+    const holding = async (height: number, extra: Partial<HwpTable> = {}) => (await map([para([
+      text('before '),
+      control({
+        kind: 'table', rowCount: 1, colCount: 1, width: 60 * PX, height: height * PX, placement: 'inline', ...extra,
+        cells: [cell(0, 0, '', { paragraphs: [para([control(picture(60, height))])] })],
+      }),
+      text(' after'),
+    ])])).blocks;
+    const blocks = await holding(20);
+    expect(blocks).toHaveLength(1);
+    expect(inLine(blocks[0]).find((i) => i.style.image)!.style.image).toMatchObject({ width: 60, height: 20 });
+    expect((await holding(200)).map((b) => b.type)).toContain('table');
+    expect((await holding(20, { caption: [para([text('caption')])] })).map((b) => b.type)).toContain('table');
+  });
+
+  it('may have text that starts left of its cell', async () => {
+    // The cell's room is for its text, which a picture's cut would shorten.
+    const { blocks } = await map([para([control({
+      kind: 'table', rowCount: 1, colCount: 1, width: 300 * PX, height: 200 * PX, placement: 'inline',
+      cells: [cell(0, 0, '', { height: 200 * PX, paragraphs: [
+        para([text('wide')], { paraShapeId: 1 }),
+        para([text('beside '), control(picture(30, 10))], { paraShapeId: 1 }),
+      ] })],
+    })])], [paraShape({}), paraShape({ marginLeft: -20 * PX, marginRight: -20 * PX })]);
+    const inner = blocks.find((b) => b.type === 'table')!.tableData!.rows[0].cells[0].blocks;
+    expect(inner).toHaveLength(2);
+    for (const { style } of inner) expect(style).toMatchObject({ marginLeft: -20, marginRight: -20 });
+  });
+
+  it('is a table when it is higher than two lines, wider than half of one, or floats', async () => {
+    for (const { blocks } of [await label(60, 40), await label(400, 20),
+      await label(60, 20, { placement: 'floating', position: at() })]) {
+      expect(blocks.some((b) => b.type === 'table')).toBe(true);
+    }
+  });
+});
+
+describe('groups', () => {
+  it('has its pictures where they are in it, in the room of the group', async () => {
+    const { blocks } = await map([para([control(group(400, 100, [
+      picture(400, 100, undefined, { offset: [0, 0] }),
+      picture(80, 40, undefined, { offset: [300 * PX, 20 * PX] }),
+    ]))])]);
+    expect(blocks).toHaveLength(1);
+    expect(inLine(blocks[0])[0].style.image).toMatchObject({ width: 400, height: 100 });
+    expect(floats(blocks[0])[0].style.image).toMatchObject({ width: 80, height: 40, float: { x: 300, y: 20 } });
+  });
+
+  it('has its text boxes as columns when side by side, over its pictures', async () => {
+    const { blocks, report } = await map([para([control(group(400, 100, [
+      picture(400, 100, undefined, { offset: [0, 0] }),
+      textBox(100, 40, 'left', { offset: [20 * PX, 10 * PX] }),
+      textBox(150, 40, 'right', { offset: [200 * PX, 30 * PX] }),
+    ]))])]);
+    // The document ends in a paragraph.
+    expect(blocks.map((b) => b.type)).toEqual(['table', 'paragraph']);
+    const { cells } = blocks[0].tableData!.rows[0];
+    expect(cells.map((c) => blockText(c.blocks[0]))).toEqual(['\uFFFCleft', 'right']);
+    // The box's own place and inner margin.
+    expect(cells[0].blocks[0].style).toMatchObject({ marginLeft: 22, marginTop: 11 });
+    expect(cells[1].blocks[0].style).toMatchObject({ marginLeft: 2, marginTop: 31 });
+    expect(floats(cells[0].blocks[0])[0].style.image).toMatchObject({ width: 400, float: { x: 0, y: -11, behind: true } });
+    expect(report.textBoxesFlattened).toBe(0);
+  });
+
+  it('puts only the text boxes that overlap in one column, each where it is', async () => {
+    const { blocks } = await map([para([control(group(400, 300, [
+      textBox(100, 40, 'a', { offset: [0, 0] }),
+      textBox(150, 40, 'b', { offset: [200 * PX, 0] }),
+      textBox(100, 40, 'label', { offset: [60 * PX, 100 * PX] }),
+      textBox(150, 40, 'c', { offset: [200 * PX, 200 * PX] }),
+    ]))])]);
+    const { cells } = blocks[0].tableData!.rows[0];
+    expect(cells.map((c) => c.blocks.map(blockText))).toEqual([['a', 'label'], ['b', 'c']]);
+    // Below the line of the box above, whose pitch it takes up.
+    expect(cells[0].blocks[1].style.marginTop).toBeCloseTo(100 - PITCH, 1);
+    expect(cells[1].blocks[1].style.marginTop).toBeCloseTo(200 - PITCH, 1);
+  });
+});
+
+describe('a text box at the end of a page', () => {
+  it('stays with its line unless it is kept in the text area or has text beside it', async () => {
+    const anchor = async (patch: Partial<HwpObjectPosition>, width = 300) => {
+      const { blocks } = await map([para([control(textBox(width, 60, 'box', { placement: 'floating', position: at(patch) }))])]);
+      return blocks.find((b) => b.type === 'table')!.tableData!.anchorHeight;
+    };
+    for (const wrap of ['topBottom', 'front', 'behind'] as const) expect(await anchor({ wrap })).toBeCloseTo(FONT, 1);
+    expect(await anchor({ wrap: 'front', inPage: true })).toBeUndefined();
+    expect(await anchor({ wrap: 'beside' })).toBeUndefined();
+    // As wide as the page it has none.
+    expect(await anchor({ wrap: 'beside' }, 620)).toBeCloseTo(FONT, 1);
+  });
+
+  it('stays where its paragraph starts above a line that is only a table, and below a line of text', async () => {
+    const box = (vertOffset: number) => control(textBox(300, 60, 'box', { placement: 'floating', position: at({ vertOffset: vertOffset * PX }) }));
+    const title = control({ kind: 'table', rowCount: 1, colCount: 1, width: 400 * PX, height: 40 * PX, placement: 'inline', cells: [cell(0, 0, 'title')] });
+    const anchor = async (...inlines: Parameters<typeof para>[0]) => (await map([para(inlines)])).blocks
+      .find((b) => b.type === 'table' && blockText(b.tableData!.rows[0].cells[0].blocks[0]) === 'box')!.tableData!.anchorHeight;
+    expect(await anchor(box(0), title)).toBe(1);
+    expect(await anchor(box(30), title)).toBeUndefined();
+    expect(await anchor(text('line'), box(30))).toBeDefined();
+    expect(await anchor(text('line'), box(0))).toBeUndefined();
+  });
+});

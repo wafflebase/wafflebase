@@ -22,6 +22,7 @@
 import type { Block, BlockStyle } from '../../model/types.js';
 import { docsSingleLineMetrics } from '../../view/font-metrics.js';
 import { hwpUnitToPx } from '../units.js';
+import { percentPitchPt } from './map-style.js';
 import type { HwpControl, HwpPageDef, HwpParagraph, HwpParaShape, HwpShape } from './ir.js';
 
 /** A master-page paragraph and the text box holding it (none = the page's own). */
@@ -97,7 +98,7 @@ export interface BoxRect {
  * and paragraph = the body horizontally and the paper vertically. The first
  * page is odd, so inside/outside read as left/right (top/bottom).
  */
-export function boxRect(box: HwpShape, paper: PaperFrame): BoxRect | undefined {
+export function boxRect(box: Pick<HwpShape, 'width' | 'height' | 'placement' | 'position'>, paper: PaperFrame): BoxRect | undefined {
   const pos = box.position;
   if (!pos || box.placement === 'inline') return undefined;
   const width = hwpUnitToPx(box.width);
@@ -187,7 +188,7 @@ export function hangulLinePitch(ps: HwpParaShape, size: number): number {
     case 'betweenLines':
       return size + hwpUnitToPx(ps.lineSpacing);
     default:
-      return (size * (ps.lineSpacing || 100)) / 100;
+      return percentPitchPt(size * (72 / 96), ps.lineSpacing || 100) * (96 / 72);
   }
 }
 

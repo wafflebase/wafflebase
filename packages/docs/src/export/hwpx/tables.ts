@@ -46,6 +46,10 @@ export interface CharShape {
   font: string;
   /** Face of Korean, Chinese and Japanese characters, when it is another. */
   eastAsianFont?: string;
+  /** Face of symbols, when it is not `font`. */
+  symbolFont?: string;
+  /** `eastAsianFont` is one of Hangul's own outline fonts (HFT). */
+  hft?: boolean;
   /** 1/100 pt. */
   height: number;
   color: string;
@@ -70,7 +74,7 @@ export interface ParaShape {
   heading: { type: 'NONE' | 'OUTLINE' | 'NUMBER' | 'BULLET'; idRef: number; level: number };
   /** Lines may break between any two Korean syllables. */
   breakSyllables: boolean;
-  breakLatin: boolean;
+  breakLatin: boolean; oneLine: boolean;
   /** Percent of its spaces a line may give up to hold more text. */
   condense: number;
   widowOrphan: boolean;
@@ -154,10 +158,10 @@ export class HeaderTables {
     this.numbering();
   }
 
-  private font(face: string): number {
+  private font(face: string, type = 'TTF'): number {
     const serif = SERIF_NAME.test(face) && !/sans/i.test(face);
     // 한양 faces are in the format of Hangul's own.
-    return this.fonts.id((id) => el('hh:font', { id, face, type: face.startsWith('한양') ? 'HFT' : 'TTF', isEmbedded: 0 },
+    return this.fonts.id((id) => el('hh:font', { id, face, type: face.startsWith('한양') ? 'HFT' : type, isEmbedded: 0 },
       // What stands in on a machine without the face: Hangul's own pair.
       el('hh:substFont', { face: serif ? '함초롬바탕' : '함초롬돋움', type: 'TTF', isEmbedded: 0, binaryItemIDRef: '' })
       + el('hh:typeInfo', {
@@ -168,7 +172,8 @@ export class HeaderTables {
 
   charPr(shape: CharShape): number {
     const font = this.font(shape.font);
-    const eastAsian = shape.eastAsianFont ? this.font(shape.eastAsianFont) : font;
+    const eastAsian = shape.eastAsianFont ? this.font(shape.eastAsianFont, shape.hft ? 'HFT' : 'TTF') : font;
+    const symbol = shape.symbolFont ? this.font(shape.symbolFont) : font;
     return this.charPrs.id((id) => el('hh:charPr', {
       id,
       height: shape.height,
@@ -178,7 +183,7 @@ export class HeaderTables {
       useKerning: 0,
       symMark: 'NONE',
       borderFillIDRef: TEXT_BORDER_ID,
-    }, el('hh:fontRef', { ...perScript(font), hangul: eastAsian, hanja: eastAsian, japanese: eastAsian })
+    }, el('hh:fontRef', { ...perScript(font), hangul: eastAsian, hanja: eastAsian, japanese: eastAsian, symbol })
       + el('hh:ratio', perScript(shape.ratio))
       + el('hh:spacing', perScript(shape.spacing))
       + el('hh:relSz', perScript(100))
@@ -207,7 +212,7 @@ export class HeaderTables {
         keepWithNext: shape.keepWithNext ? 1 : 0,
         keepLines: shape.keepLines ? 1 : 0,
         pageBreakBefore: 0,
-        lineWrap: 'BREAK',
+        lineWrap: shape.oneLine ? 'SQUEEZE' : 'BREAK',
       })
       + el('hh:autoSpacing', { eAsianEng: 0, eAsianNum: 0 })
       + switched(UNIT_CASE_NS, spacingXml(shape, 1), spacingXml(shape, 2))

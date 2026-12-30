@@ -1,4 +1,4 @@
-import { laidOutBottom, type HwpInline, type HwpParagraph, type HwpSection } from '../ir.js';
+import { hasTable, laidOutBottom, laidOutLines, noteHidden, pushBesideHidden, type HwpInline, type HwpParagraph, type HwpSection } from '../ir.js';
 import { checkDepth, type HwpReadContext } from '../limits.js';
 import type { BodyEnv } from './body-common.js';
 import { decodeControl, readCtrlId } from './controls.js';
@@ -57,14 +57,17 @@ function readCharShapes(data: Uint8Array | undefined): Array<[number, number]> {
   return out;
 }
 
-/** PARA_LINE_SEG: 36 bytes a line, of which the top and height of each. */
-function readLines(data: Uint8Array): Array<[number, number]> {
+/** PARA_LINE_SEG: 36 bytes a line, of which the top, height, left edge and width of each, where its text starts, and the gap below. */
+function readLines(data: Uint8Array): Array<[number, number, number, number, number, number]> {
   const r = new ByteReader(data);
-  const out: Array<[number, number]> = [];
+  const out: Array<[number, number, number, number, number, number]> = [];
   while (r.remaining >= 36) {
-    r.u32(); // text position
-    out.push([r.i32(), r.i32()]);
-    r.skip(24);
+    const start = r.u32();
+    const [top, height] = [r.i32(), r.i32()];
+    r.skip(8); // text height, baseline
+    const gap = r.i32();
+    out.push([top, height, r.i32(), r.i32(), start, gap]);
+    r.skip(4); // flags
   }
   // A cut record does not say where the paragraph ends.
   return r.remaining > 0 ? [] : out;
@@ -131,6 +134,12 @@ function parseParagraph(
     }
   };
 
+  /** Whether a control that shows nothing came right before. */
+  let hidden = false;
+  const hide = () => {
+    hidden = true;
+    noteHidden(inlines);
+  };
   let next = 0;
   const tokens = textData ? decodeParaText(textData) : [];
   for (const t of tokens) {
@@ -153,11 +162,16 @@ function parseParagraph(
         const id = readCtrlId(ctrl);
         if (isFieldCtrlId(id)) {
           openField(fields, ctrl, id, env);
+          hide();
         } else {
-          for (const inline of decodeControl(ctrl, env, depth, shapeAt(t.pos))) {
+          const decoded = decodeControl(ctrl, env, depth, shapeAt(t.pos));
+          for (const inline of decoded) {
             if (inline.kind === 'text') addText(t.pos, inline.text);
-            else inlines.push(inline);
+            else pushBesideHidden(inlines, inline, hidden);
           }
+          // The definitions of the section and its columns take no place.
+          if (decoded.length > 0) hidden = false;
+          else if (id !== 'secd' && id !== 'cold') hide();
         }
         break;
       }
@@ -176,8 +190,22 @@ function parseParagraph(
   if (shapes.length > 0 && !para.inlines.some((i) => i.kind === 'text')) {
     para.charShapeId = shapes[0][1];
   }
-  const bottom = lineData && laidOutBottom(readLines(lineData));
+  // The mark is the last character, so the last shape is its own.
+  if (shapes.length > 0) para.markCharShapeId = shapes[shapes.length - 1][1];
+  const lines = lineData ? readLines(lineData) : [];
+  const bottom = lineData && laidOutBottom(lines.map(([top, height]) => [top, height] as const));
   if (bottom !== undefined) para.laidOutBottom = bottom;
+  const laidOut = laidOutLines(lines.map(([top, , left, width]) => [top, left, width] as const));
+  if (laidOut) para.laidOut = laidOut;
+  if (laidOut && hasTable(para)) laidOut.sizes = lines.map(([top, height, , , , gap]) => [top, height, gap] as const);
+  // Controls count for more than one character, and not all of them are kept.
+  if (laidOut && tokens.every(({ kind }) => kind === 'text' || kind === 'lineBreak')) {
+    para.lines = lines.map(([, , , width, start]) => ({ start, width }));
+  }
+  if (depth === 0 && env.hides) {
+    para.hides = env.hides;
+    env.hides = undefined;
+  }
   // 표 61 break type: 0x01 section, 0x02 multi-column, 0x04 page, 0x08 column.
   // A section break (0x01) is implied by the section boundary itself.
   if (breakType & 0x04) para.breakBefore = 'page';

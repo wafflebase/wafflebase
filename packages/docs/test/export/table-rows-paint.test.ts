@@ -113,6 +113,20 @@ describe('header rows and rows of an exact height in a PDF', () => {
     expect(pages[1].operators.some((op) => op.startsWith('W'))).toBe(true);
   });
 
+  it('draws the top rule of a last row that a page cuts at its top', async () => {
+    const { doc, layout } = lay();
+    const page = (await PDFDocument.create()).addPage([600, 800]);
+    const ys: number[] = [];
+    vi.spyOn(page, 'drawLine').mockImplementation(({ start, end }) => { if (start.y === end.y) ys.push(800 - start.y); });
+    // The last row, at 840, starts 6 px down in what is left of the page, which is at 100.
+    paintTableRows(page, doc.blocks[0].tableData!, layout.blocks[0].layoutTable!, 0, 100 - 846, 800, {
+      renderStartRow: 2, pageStartRow: 2, endRowIndex: 3, extent: { top: 0, bottom: 870 },
+      clip: { x: 0, y: 100, width: 800, height: 24 },
+    }, () => {});
+    expect(Math.min(...ys)).toBeCloseTo(75);
+    expect(Math.max(...ys)).toBeCloseTo(93);
+  });
+
   it('tells the text painter where an exact row ends', async () => {
     const { doc, layout } = lay();
     const page = (await PDFDocument.create()).addPage([600, 800]);

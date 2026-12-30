@@ -339,7 +339,7 @@ export function buildParagraphPropertiesXml(
   // Without a numbering there is no marker to hang.
   if (style.textIndent < 0 && (list || !opts?.listItem)) indParts.push(`w:hanging="${pxToTwips(-style.textIndent)}"`);
   if (style.textIndent > 0 || (list && style.textIndent === 0)) indParts.push(`w:firstLine="${pxToTwips(style.textIndent)}"`);
-  if (style.marginLeft > 0 || list) indParts.push(`w:left="${pxToTwips(style.marginLeft)}"`);
+  if (style.marginLeft || list) indParts.push(`w:left="${pxToTwips(style.marginLeft)}"`);
   const right = pxToTwips(style.marginRight ?? 0);
   if (Number.isFinite(right) && right !== 0) indParts.push(`w:right="${right}"`);
   if (indParts.length > 0) parts.push(`<w:ind ${indParts.join(' ')}/>`);

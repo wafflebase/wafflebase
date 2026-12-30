@@ -607,7 +607,7 @@ function computeHFTableCellCaretPixel(
   const { margins } = paginatedLayout.pageSetup;
   const baseY = region === 'header'
     ? getHeaderYStart(paginatedLayout, activePageIndex, hf.marginFromEdge)
-    : getFooterYStart(paginatedLayout, activePageIndex, hfLayout.totalHeight, hf.marginFromEdge);
+    : getFooterYStart(paginatedLayout, activePageIndex, hfLayout, hf.marginFromEdge);
 
   return {
     x: pageX + margins.left + tl.columnXOffsets[col] + padding + cursorXInCell,
@@ -692,7 +692,7 @@ export function computeHFCursorPixel(
     if (region === 'header') {
       baseY = getHeaderYStart(paginatedLayout, activePageIndex, hf.marginFromEdge);
     } else {
-      baseY = getFooterYStart(paginatedLayout, activePageIndex, hfLayout.totalHeight, hf.marginFromEdge);
+      baseY = getFooterYStart(paginatedLayout, activePageIndex, hfLayout, hf.marginFromEdge);
     }
 
     return {
@@ -733,7 +733,7 @@ function computeHFTableCellSelectionRects(
   const { margins } = paginatedLayout.pageSetup;
   const baseY = region === 'header'
     ? getHeaderYStart(paginatedLayout, activePageIndex, hf.marginFromEdge)
-    : getFooterYStart(paginatedLayout, activePageIndex, hfLayout.totalHeight, hf.marginFromEdge);
+    : getFooterYStart(paginatedLayout, activePageIndex, hfLayout, hf.marginFromEdge);
 
   const cellInfo = anchorCell ?? focusCell;
   if (!cellInfo) return rects;
@@ -931,7 +931,7 @@ function mapHFLayoutRects(
   const { margins } = paginatedLayout.pageSetup;
   const baseY = region === 'header'
     ? getHeaderYStart(paginatedLayout, activePageIndex, hf.marginFromEdge)
-    : getFooterYStart(paginatedLayout, activePageIndex, hfLayout.totalHeight, hf.marginFromEdge);
+    : getFooterYStart(paginatedLayout, activePageIndex, hfLayout, hf.marginFromEdge);
   return layoutRects.map((r) => ({
     x: pageX + margins.left + r.x,
     y: baseY + r.y,
@@ -1776,7 +1776,7 @@ export function initialize(
     dirtyBlockIds = opts?.keepDirty ? (priorDirty ?? new Set()) : undefined;
 
     // Header/footer layouts
-    regionLayouts = reflow ? {} : layoutRegions(doc.document, (blocks) => computeLayout(
+    regionLayouts = reflow ? {} : layoutRegions(doc.document, pageSetup.margins, (blocks) => computeLayout(
       blocks,
       measurer,
       contentWidth,
@@ -4185,8 +4185,9 @@ export function initialize(
           backgroundColor: s.backgroundColor,
           superscript: s.superscript,
           subscript: s.subscript,
-          // The three go together: an HWP import sizes the spacings for the scale.
+          // The four go together: an HWP import sizes the spacings for the scale and the faces.
           charScale: s.charScale,
+          hangulFaces: s.hangulFaces,
           caps: s.caps,
           letterSpacing: s.letterSpacing,
           wordSpacing: s.wordSpacing,

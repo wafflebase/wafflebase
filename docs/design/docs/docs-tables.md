@@ -79,6 +79,7 @@ interface TableData {
   columnWidths: number[];              // Shares of the text width; sum = 1.0 unless imported from DOCX/HWP
   rowHeights?: (number | undefined)[]; // Optional per-row pixel heights (row resize)
   keepTogether?: boolean;              // Never split across pages when it fits one
+  anchorHeight?: number;               // Hangs on a line this high (px), into the bottom margin (HWP imports only)
   cellLayout?: 'hwp' | 'word';         // Whose rules size the cells (imports only)
 }
 
@@ -194,6 +195,7 @@ doc (root)
 - `cols` — comma-separated proportional widths (`"0.5,0.5"`).
 - `rowHeights` — comma-separated pixel heights, empty for auto.
 - `keepTogether` — `"true"` when set; absent otherwise.
+- `anchorHeight` — pixels; absent otherwise.
 - `cellLayout` — `"hwp"` or `"word"` when set; absent otherwise.
 
 **Row-level attributes** (on each `row` node):

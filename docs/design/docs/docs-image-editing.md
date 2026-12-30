@@ -433,15 +433,18 @@ them through the same upload helper.
 `getOrLoadImage` and `drawImage` (fixed in 2026-04-12). The additions
 are:
 
-- **Rotation** — wrap the `drawImage` call in `ctx.save()` /
+- **Rotation** (done for imports, `drawCropped`) — `width` and `height` are
+  those of the box the turned picture takes on the page, and the picture in it
+  is as large as fits (`turnedSize`). So a quarter turn made in the editor has
+  to swap them. Wrap the `drawImage` call in `ctx.save()` /
   `ctx.translate(cx, cy)` / `ctx.rotate(rad)` / `ctx.translate(-cx, -cy)`
   / `ctx.restore()`.
 - **Crop** — use the 9-arg `drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh)`
   form with `sx/sy/sw/sh` derived from `cropLeft/Right/Top/Bottom *
   naturalWidth/Height`.
-- The bounding box used for hit testing and the handle overlay must
-  account for rotation (take the axis-aligned bounding box of the
-  rotated rect).
+- The box used for hit testing and the handle overlay is `width` × `height`,
+  which has the turned picture in it already. A crop drag, once there is one,
+  has to turn its axes.
 
 ## Collaboration (Yorkie)
 

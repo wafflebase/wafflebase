@@ -63,7 +63,7 @@ function matrixOf(el: Element | undefined): Matrix {
 }
 
 /** `hp:renderingInfo`: `transMatrix`, then `scaMatrix` / `rotMatrix` pairs. */
-function shapeMatrix(el: Element, width: number, height: number): Matrix {
+export function shapeMatrix(el: Element, width: number, height: number): Matrix {
   const org = child(el, 'orgSz');
   const fallback = sizeMatrix(intAttr(org, 'width', 0), intAttr(org, 'height', 0), width, height);
   const info = child(el, 'renderingInfo');

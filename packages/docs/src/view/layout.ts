@@ -32,7 +32,7 @@ import { decimalLead, hasRtlText, lineLevels, orderLine } from './bidi-line.js';
 import { centerLines, columnWidth, flowColumns, type FlowedColumns, type TextColumns } from './flow-lines.js';
 import { canBreakBefore, canSplitWord, lastOpening, HANGING, type CjkBreaks } from './line-break.js';
 import { boxedSpans, measureDrawnText, type VerticalGlyphs } from './drawn-text.js';
-import { hangulPieces, isFixedSpace, withHangulWidth, withWordWidths } from './word-widths.js';
+import { authoredSpacing, hangulPieces, isFixedSpace, withHangulWidth, withWordWidths } from './word-widths.js';
 
 const scriptFaces = ({ eaFontFamily: ea, csFontFamily: cs }: ResolvedFont): string =>
   ea || cs ? `|${ea ?? ''}|${cs ?? ''}` : '';
@@ -823,7 +823,9 @@ export function computeLayout(
           distributeLine(lines[li], width);
         } else {
           const hang = effectiveBlock.style.hangulWidths && alignment !== 'justify' ? lastLetterSpacing(lines[li]) : 0;
-          applyAlignment(lines[li], width + hang, alignment, isLast);
+          // Hangul spreads only the lines that wrap by themselves.
+          const ends = isLast || (effectiveBlock.style.hangulWidths === true && lines[li].runs[lines[li].runs.length - 1]?.text === '\n');
+          applyAlignment(lines[li], width + hang, alignment, ends);
         }
       }
       if (rtl) mirrorEdges(block, lines, availableWidth);
@@ -1051,9 +1053,9 @@ export function layoutBlock(
   // takes room when the spacing is negative, except where the paragraph ends.
   // The author's spacing only: what `withHangulWidth` adds is the width of the
   // character itself, which the painted face lacks.
-  const tracking = ({ inlineIndex }: MeasuredSegment, ends: boolean) => {
-    const { letterSpacing = 0, superscript, subscript } = inlines[inlineIndex].style;
-    const width = ptToPx(letterSpacing) * (superscript || subscript ? 0.6 : 1);
+  const tracking = ({ inlineIndex, text }: MeasuredSegment, ends: boolean) => {
+    const { style } = inlines[inlineIndex];
+    const width = ptToPx(authoredSpacing(style, text[trimmedLength(text) - 1])) * (style.superscript || style.subscript ? 0.6 : 1);
     return ends ? Math.max(0, width) : width;
   };
 
@@ -1313,8 +1315,9 @@ export function layoutBlock(
       unitWidth += segments[end].width;
     }
     // Hangul lets all of its spaces hang, also where their formatting changes.
-    // A fixed-width one does only where the paragraph ends.
-    const fixedEnd = fit && end === segments.length - 1 && isFixedSpace(segments[end].text);
+    // A fixed-width one does only where the paragraph ends, or a line break does.
+    const lastOfText = end === segments.length - 1 || !!segments[end + 1].softBreak;
+    const fixedEnd = fit && lastOfText && isFixedSpace(segments[end].text);
     let hanging = fixedEnd ? segments[end].width : segments[end].trailingWidth;
     let inked = end;
     while (fit && inked > si && trimmedLength(segments[inked].text) === 0) hanging += segments[--inked].trailingWidth;
@@ -1357,7 +1360,7 @@ export function layoutBlock(
 
   if (oneLine) {
     const room = (i: number) => lineAlignWidth(maxWidth, block.style, i);
-    if (lines.some((line, i) => line.width * MAX_SQUEEZE > Math.max(0, room(i)))) {
+    if (lines.some((line, i) => (line.width - trailingSpaceWidth(line)) * MAX_SQUEEZE > Math.max(0, room(i)))) {
       return layoutBlock(
         { ...block, style: { ...block.style, oneLine: undefined } }, measurer, maxWidth, composingContext, docStyles, surface,
         breakCjkBySyllable, vertical, hyphenDigits, minSlice,
@@ -1550,6 +1553,7 @@ function assignExactLineHeights(
   for (const line of lines) {
     let height = pitch;
     let lift = 0;
+    const fontSize = getLineMaxFontSizePx(line, block, docStyles);
     for (const run of line.runs) {
       if (descentShare && run.imageHeight === undefined && !run.floating) {
         const size = ptToPx(run.inline.style.fontSize ?? Theme.defaultFontSize);
@@ -1557,9 +1561,11 @@ function assignExactLineHeights(
       }
       if (run.imageHeight !== undefined && run.imageHeight > height) height = run.imageHeight;
     }
+    // In Hangul a pitch below the size also pulls up what follows a picture.
+    if (block.style.hangulWidths && height > fontSize) height += Math.min(0, pitch - fontSize);
     line.y = blockY;
     line.height = height;
-    line.maxFontSizePx = getLineMaxFontSizePx(line, block, docStyles);
+    line.maxFontSizePx = fontSize;
     line.baseline = height - pitch * (1 - EXACT_BASELINE_RATIO) - lift;
     blockY += height;
   }
@@ -1604,7 +1610,7 @@ function assignFontRelativeLineHeights(
   let blockY = 0;
   const mark = normalizeFontSize(block.style.markFontSize);
   const hangul = block.style.hangulWidths ? tallestStyle(block) : undefined;
-  for (const line of lines) {
+  for (const [index, line] of lines.entries()) {
     let above = 0;
     let below = 0;
     let maxFontSize = 0;
@@ -1630,6 +1636,14 @@ function assignFontRelativeLineHeights(
       above = m.above * maxFontSize;
       below = m.below * maxFontSize;
     }
+    if (block.style.hangulWidths && mark !== undefined && index === lines.length - 1 && ptToPx(mark) > maxFontSize) {
+      // In Hangul the mark is a character of the last line.
+      maxFontSize = ptToPx(mark);
+      const { fontFamily } = hangul ?? block.inlines[0]?.style ?? {};
+      const m = metricsFor(fontFamily ?? Theme.defaultFontFamily, block.style.namedFontLines);
+      above = m.above * maxFontSize;
+      below = m.below * maxFontSize;
+    }
     // A host function returning a degenerate line (it cannot here, but the
     // seam is public) falls back to the font's own height rather than
     // dividing by zero below.
@@ -1645,10 +1659,16 @@ function assignFontRelativeLineHeights(
     // baseline moves down with it. The spacing goes below the content, so an
     // image line at Double keeps the same gap under it a text line does.
     let content = glyphBox;
+    let tallest = 0;
     for (const run of line.runs) {
-      if (run.imageHeight !== undefined && run.imageHeight > content) content = run.imageHeight;
+      if (run.imageHeight === undefined) continue;
+      tallest = Math.max(tallest, run.imageHeight);
+      if (run.imageHeight > content) content = run.imageHeight;
     }
-    const lineHeight = Math.max(content + (spaced - glyphBox), minHeight);
+    // Hangul's gap is the pitch less the size of the text, below a picture too.
+    const lineHeight = block.style.hangulWidths
+      ? Math.max(content, Math.max(tallest, maxFontSize) + (spaced - maxFontSize), minHeight)
+      : Math.max(content + (spaced - glyphBox), minHeight);
     line.y = blockY;
     line.height = lineHeight;
     line.maxFontSizePx = maxFontSize;

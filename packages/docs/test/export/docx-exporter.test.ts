@@ -677,6 +677,27 @@ describe('DocxExporter', () => {
     expect(mediaFiles[0]).toMatch(/\.jpg$/);
   });
 
+  it('turns a picture about the middle of the box it takes', async () => {
+    const image = { src: 'https://example.com/a.png', width: 100, height: 200, rotation: 90, float: { x: 10, y: 20 } };
+    const png = new Uint8Array(24);
+    png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    png.set([0, 0, 0, 40, 0, 0, 0, 10], 16);
+    const xmlOf = async (over: object) => {
+      const doc: Document = { blocks: [{ id: 'b', type: 'paragraph', inlines: [{ text: '\uFFFC', style: { image: { ...image, ...over } } }], style: { ...DEFAULT_BLOCK_STYLE } }] };
+      const blob = await DocxExporter.export(doc, async () => new Blob([png], { type: 'image/png' }));
+      const JSZip = (await import('jszip')).default;
+      return (await JSZip.loadAsync(await blob.arrayBuffer())).file('word/document.xml')!.async('string');
+    };
+    const quarter = await xmlOf({});
+    expect(quarter).toContain('<a:xfrm rot="5400000"><a:off x="0" y="0"/><a:ext cx="1905000" cy="952500"/>');
+    expect(quarter).toContain('<wp:extent cx="1905000" cy="952500"/><wp:effectExtent l="0" t="476250" r="0" b="476250"/>');
+    expect(quarter.match(/<wp:posOffset>(-?\d+)/g)).toEqual(['<wp:posOffset>-381000', '<wp:posOffset>666750']);
+    // Between the quarters it keeps the shape of the source, 4 to 1.
+    const [, cx, cy] = /<a:ext cx="(\d+)" cy="(\d+)"/.exec(await xmlOf({ rotation: 45 }))!;
+    expect(Number(cx) / Number(cy)).toBeCloseTo(4, 3);
+    expect(await xmlOf({ rotation: undefined })).not.toMatch(/rot=|effectExtent/);
+  });
+
   it('should package header/footer images with part-scoped rels', async () => {
     // Header/footer blocks with image inlines must be accompanied by
     // media files in the zip AND their own part-scoped .rels files

@@ -73,7 +73,7 @@ function layOut(doc: DocsDocument): Laid {
       { ...DOCS_LAYOUT_OPTIONS, surface: "light" },
     ).layout;
   const body = lay(doc.blocks);
-  const regions = layoutRegions(doc, lay);
+  const regions = layoutRegions(doc, setup.margins, lay);
   const paginated = paginateLayout(body, pushPageMargins(doc, setup, regions));
   return { body, regions, paginated };
 }

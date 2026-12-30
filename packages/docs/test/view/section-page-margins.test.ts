@@ -5,9 +5,9 @@ import { DocxExporter } from '../../src/export/docx-exporter.js';
 import { DocxImporter } from '../../src/import/docx-importer.js';
 import { parseBlockStyleAttrs, serializeBlockStyleAttrs } from '../../src/model/crdt-attrs.js';
 import { createBlock, DEFAULT_PAGE_SETUP, type Block, type Document } from '../../src/model/types.js';
-import { bodyPageSetup } from '../../src/view/header-footer-layout.js';
+import { bodyPageSetup, layoutRegions, pushPageMargins, regionOnPage } from '../../src/view/header-footer-layout.js';
 import { computeLayout, DOCS_LAYOUT_OPTIONS } from '../../src/view/layout.js';
-import { pageMargins, paginateLayout } from '../../src/view/pagination.js';
+import { getFooterYStart, getPageYOffset, pageMargins, paginateLayout } from '../../src/view/pagination.js';
 import { stubMeasurer } from './_stub-measurer.js';
 
 const measurer = stubMeasurer(10);
@@ -40,6 +40,42 @@ describe('page margins of a section', () => {
   it('make room for the header of the page', () => {
     const header = { blocks: lines(4), marginFromEdge: 48 };
     expect(pages({ blocks: lines(1, { pageTop: 28, pageBottom: 28 }), header })).toEqual([[128, 28, 1]]);
+  });
+
+  describe('and the footer', () => {
+    const hangul = { hangulWidths: true, spacingOverflow: true };
+    /** Bottom margin of each page, and how far up from its end the footer starts. */
+    const footers = (footer: Block[], own: Partial<Block['style']>, more: Partial<Document> = {}) => {
+      const doc: Document = { blocks: [...lines(1), createBlock('page-break'), ...lines(1, own)], footer: { blocks: footer, marginFromEdge: 48 }, ...more };
+      const lay = (blocks: Block[]) => computeLayout(blocks, measurer, 624, undefined, undefined, undefined, undefined, DOCS_LAYOUT_OPTIONS).layout;
+      const layouts = layoutRegions(doc, DEFAULT_PAGE_SETUP.margins, lay);
+      const paginated = paginateLayout(lay(doc.blocks), pushPageMargins(doc, DEFAULT_PAGE_SETUP, layouts));
+      return paginated.pages.map((page, i) => {
+        const { layout, marginFromEdge } = regionOnPage(doc, layouts, 'footer', i)!;
+        const y = getFooterYStart(paginated, i, layout, marginFromEdge) - getPageYOffset(paginated, i);
+        return [Math.round(pageMargins(paginated, i).bottom), Math.round(page.height - y)];
+      });
+    };
+    const low = { pageTop: 28, pageBottom: 28 };
+
+    it('let one of Hangul stand lower, from the end of the body', () => {
+      expect(footers(lines(1, hangul), low)).toEqual([[96, 68], [28, 28]]);
+      // Its first lines show, not the middle ones.
+      expect(footers(lines(5, hangul), low)).toEqual([[96, 96], [28, 28]]);
+    });
+
+    it('are pushed by any other, which keeps its place however tall it is', () => {
+      expect(footers(lines(1), low)).toEqual([[96, 68], [68, 68]]);
+      const [[bottom, start]] = footers(lines(1), {}, { firstFooter: { blocks: lines(80), marginFromEdge: 48 } });
+      expect(start).toBe(48 + 80 * 20);
+      expect(bottom).toBeLessThan(start);
+    });
+
+    it('tell a table on the page how far it may hang', () => {
+      const doc = { footer: { blocks: lines(1, hangul), marginFromEdge: 48 } };
+      const { footerAt } = bodyPageSetup(doc, DEFAULT_PAGE_SETUP, measurer, DOCS_LAYOUT_OPTIONS);
+      expect([footerAt!(1, 96), footerAt!(1, 28)]).toEqual([68, 28]);
+    });
   });
 
   it('are ignored where no page could have them', () => {

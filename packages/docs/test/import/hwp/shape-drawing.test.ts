@@ -253,7 +253,8 @@ describe('mapper: drawing objects', () => {
     expect(uploads).toEqual(['shape-1.png']);
     expect(blockText(doc.blocks[0])).toBe('as-is\uFFFCto-be');
     const image = doc.blocks[0].inlines.find((i) => i.style.image)!.style.image!;
-    expect(image).toMatchObject({ src: 'https://img/arrow', width: 46, height: 40 });
+    // Its own size: the outline makes the picture 46 × 40, for which a line has no room in Hangul.
+    expect(image).toMatchObject({ src: 'https://img/arrow', width: 45, height: 39 });
     expect(report.shapes).toBe(0);
     expect(report.unsupportedImages).toBe(0);
   });
@@ -341,6 +342,7 @@ describe('HWP 5.0 fill and group details', () => {
       ]);
     const group = gsoShape(fullComponent('$con', { ow: 2000, oh: 1000, cw: 4000, ch: 2000 }), [member(0), member(2000)], 4000, 2000);
     expect(group).toMatchObject({ shapeType: 'container', width: 4000, height: 2000 });
+    expect(group.children).toMatchObject([0, 2000].map((x) => ({ offset: [x, 0], width: 2000, height: 2000 })));
     const paths = group.children!.map((c) => (c.kind === 'shape' ? c.drawing![0].path : []));
     expect(paths).toEqual([
       [['M', 0, 0], ['L', 2000, 0], ['L', 2000, 2000], ['L', 0, 2000], ['Z']],

@@ -11,6 +11,7 @@
  * `parse_column_def_ctrl`).
  */
 import type {
+  HwpHidden,
   HwpInline,
   HwpMasterPage,
   HwpPageApply,
@@ -18,13 +19,19 @@ import type {
   HwpPageNumberDecoration,
   HwpSection,
 } from '../ir.js';
+import { hiddenParts } from '../ir.js';
 import { readCommonObjAttr, splitLists, type BodyEnv } from './body-common.js';
 import { ByteReader, TAG, ctrlIdToString, type HwpRecordNode } from './records.js';
 import { parseGso } from './shape.js';
 import { parseTable } from './table.js';
 
 /** Controls with nothing to import (navigation marks, page toggles, hidden notes). */
-const SILENT = new Set(['bokm', 'idxm', 'pghd', 'pgct', 'nwno', 'tcmt']);
+const SILENT = new Set(['bokm', 'idxm', 'pgct', 'nwno', 'tcmt']);
+
+/** 표 147: bit 0 header, 1 footer, 5 page number; the others are not read at all. */
+function hiddenPartsOf(bits: number): HwpHidden | undefined {
+  return hiddenParts((bits & 0x01) !== 0, (bits & 0x02) !== 0, (bits & 0x20) !== 0);
+}
 
 export function readCtrlId(node: HwpRecordNode): string {
   return node.data.byteLength >= 4 ? ctrlIdToString(new ByteReader(node.data).u32()) : '';
@@ -45,11 +52,18 @@ export function decodeControl(
       if (!env.sectionDefSeen) {
         env.sectionDefSeen = true;
         const flags = r.remaining >= 4 ? r.u32() : 0;
+        if (flags & (1 << 19)) section.hideEmptyAtPageTop = true;
+        // 표 130: the same bits as those of `pghd`.
+        const hidden = hiddenPartsOf(flags);
+        if (hidden) section.hidesFirst = hidden;
         const pageDef = node.children.find((c) => c.tag === TAG.PAGE_DEF);
         if (pageDef) section.pageDef = readPageDef(pageDef.data);
         const masterPages = readMasterPages(node, flags, env, depth);
         if (masterPages.length > 0) section.masterPages = masterPages;
       }
+      return [];
+    case 'pghd':
+      env.hides = { ...env.hides, ...hiddenPartsOf(r.remaining >= 4 ? r.u32() : 0) };
       return [];
     case 'cold': {
       const count = (r.u16() >>> 2) & 0xff;

@@ -109,7 +109,7 @@ export function capIndents(blocks: Block[], contentWidth: number): Block[] {
     if (block.tableData) return fillColumn(block);
     const { marginLeft, textIndent } = blockTextIndents(block);
     const marginRight = block.style.marginRight ?? 0;
-    if (marginLeft <= max && textIndent <= max && marginRight >= 0 && marginRight <= max) return block;
+    if (marginLeft >= 0 && marginLeft <= max && textIndent <= max && marginRight >= 0 && marginRight <= max) return block;
     const own = block.style.marginLeft ?? 0;
     return {
       ...block,

@@ -1,8 +1,8 @@
-import { visibleRight } from './visible-right.js';
+import { hangingBottom, visibleRight } from './visible-right.js';
 import { drawCropped } from '../model/image-crop.js';
 import { CanvasTextMeasurer } from './canvas-measurer.js';
 import type { RegionSide } from '../model/page-regions.js';
-import { layoutForPage, type regionOnPage } from './header-footer-layout.js';
+import { layoutForPage, runsOver, type regionOnPage } from './header-footer-layout.js';
 import type { TextMeasurer } from './measurer.js';
 import { isMarkerCollapsed, listMarkerText, listMarkerX } from '../model/list-geometry.js';
 import type { PaginatedLayout, LayoutPage } from './pagination.js';
@@ -331,7 +331,7 @@ export class DocCanvas {
       const headerFloats = header
         ? region(header.layout, getHeaderYStart(paginatedLayout, page.pageIndex, header.marginFromEdge)) : [];
       const footerFloats = footer
-        ? region(footer.layout, getFooterYStart(paginatedLayout, page.pageIndex, footer.layout.totalHeight, footer.marginFromEdge)) : [];
+        ? region(footer.layout, getFooterYStart(paginatedLayout, page.pageIndex, footer.layout, footer.marginFromEdge)) : [];
       const regionFloats = [...headerFloats, ...footerFloats];
       paintLayer(regionFloats, true);
       paintLayer(floats, true, bodyDimmed);
@@ -348,7 +348,7 @@ export class DocCanvas {
         const headerY = getHeaderYStart(paginatedLayout, page.pageIndex, hfMargin);
         // These margins already make room for the header (`pushPageMargins`),
         // so this cuts only one too tall for the page.
-        const headerClipHeight = Math.max(0, margins.top - hfMargin);
+        const headerClipHeight = Math.max(0, (runsOver(headerLayout) ? page.height : margins.top) - hfMargin);
 
         this.ctx.save();
         this.ctx.beginPath();
@@ -394,10 +394,9 @@ export class DocCanvas {
       // Draw footer
       if (footer) {
         const { layout: footerLayout, marginFromEdge: fMargin } = footer;
-        const footerTotalH = footerLayout.totalHeight;
-        const footerY = getFooterYStart(paginatedLayout, page.pageIndex, footerTotalH, fMargin);
+        const footerY = getFooterYStart(paginatedLayout, page.pageIndex, footerLayout, fMargin);
         const footerClipY = pageY + page.height - margins.bottom;
-        const footerClipHeight = Math.max(0, margins.bottom - fMargin);
+        const footerClipHeight = Math.max(0, margins.bottom - (runsOver(footerLayout) ? 0 : fMargin));
 
         this.ctx.save();
         this.ctx.beginPath();
@@ -448,7 +447,7 @@ export class DocCanvas {
       const shown = new Set(page.lines.map((pl) => layout?.blocks[pl.blockIndex]).filter((b) => b !== undefined));
       const bodyWidth = Math.min(page.width, visibleRight(contentX, contentWidth, shown) - pageX);
 
-      // Clip to the content's height, and to its width on the right.
+      // Clip to the content's height and what hangs below it, and to its width on the right.
       this.ctx.save();
       if (editContext === 'header' || editContext === 'footer') {
         this.ctx.globalAlpha = Theme.headerFooterDimAlpha;
@@ -458,7 +457,9 @@ export class DocCanvas {
       // on the edge of the content.
       const hangul = tableRanges.some((tr) => tr.layoutBlock.block.tableData!.cellLayout === 'hwp');
       const pixels = hangul ? devicePixels(this.ctx) : undefined;
-      const content = [pageX, contentY, bodyWidth, contentHeight] as const;
+      const contentBottom = margins.top + contentHeight;
+      const shownBottom = Math.min(page.height, hangingBottom(contentBottom, page.lines, layout?.blocks ?? []));
+      const content = [pageX, contentY, bodyWidth, contentHeight + shownBottom - contentBottom] as const;
       this.ctx.rect(...(pixels ? coverPixels(pixels, ...content) : content));
       this.ctx.clip();
 

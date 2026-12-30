@@ -1061,6 +1061,27 @@ describe('render_preview SVG renderer', () => {
       expect(under).toBeLessThan(back.indexOf('Body'));
     });
 
+    it('turns a picture in the box it takes, in the line or floating', () => {
+      for (const float of [undefined, { x: 100, y: 60 }]) {
+        const holder = para('Body');
+        holder.inlines.push({
+          text: '\uFFFC',
+          style: {
+            image: { src: 'x', width: 40, height: 90, rotation: 90, float },
+          },
+        });
+        const { svg } = renderPreviewSvg(
+          'doc',
+          { blocks: [holder] },
+          { format: 'svg' },
+          svgOnly,
+        );
+        expect(svg).toMatch(
+          /<g transform="rotate\(90 [^"]*"><g><rect [^>]*width="90"[^>]*height="40"/,
+        );
+      }
+    });
+
     it('paints text without a color white on a dark fill', () => {
       const shaded = para('Shaded');
       shaded.inlines[0].style = { backgroundColor: '#000000' };
