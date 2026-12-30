@@ -267,7 +267,7 @@ export class SectionWriter {
       );
       // A picture is a character in Hangul: it has the look of the text beside
       // it, and a line of pictures only is as high as the text it would have.
-      for (const inline of inlines) if (inline.style.image) inline.style = { ...(first ?? font), image: inline.style.image };
+      for (const inline of inlines) if (inline.style.image) inline.style = { ...(first ?? font), href: inline.style.href, image: inline.style.image };
       const heading = this.heading(block) ?? this.listHeading(block, numbering?.id, at);
       const shape = paraShape(block, spacing, font, this.tables.tabPr(tabStops(block.style)), heading);
       if (block.type === 'horizontal-rule') shape.borderFillId = this.tables.borderFill(RULE_BORDER);

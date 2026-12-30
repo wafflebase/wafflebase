@@ -26,6 +26,19 @@ describe('flattenCharString', () => {
 });
 
 describe('CffSubset', () => {
+  it('stops at a glyph that grows without end', () => {
+    // Each calls the next eight times; the last draws.
+    const calls = (n: number) => [...Array(8).fill([139 - 107 + n, 10]).flat(), 11];
+    const subrs = [...Array.from({ length: 8 }, (_, i) => calls(i + 1)), [...Array(8).fill([139, 22]).flat(), 11]];
+    expect(() => flattenCharString(Uint8Array.from([139 - 107, 10, 14]), [], bytes(subrs))).toThrow(/too long/);
+  });
+
+  it('draws the missing glyph for one the font does not have', () => {
+    const subset = subsettingFontkit().create(openType()).createSubset() as unknown as CffSubset;
+    subset.includeGlyph(9999);
+    expect(() => subset.encode()).not.toThrow();
+  });
+
   it('keeps every outline when glyphs of two font dictionaries take turns', () => {
     const original = fontkit.create(openType());
     const subset = subsettingFontkit().create(openType()).createSubset() as unknown as CffSubset;

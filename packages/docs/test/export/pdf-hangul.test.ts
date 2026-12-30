@@ -68,10 +68,14 @@ describe('PDF of a document imported from Hangul', () => {
     await expect(exported([block(symbol, {}, true)], ['symbols-2', 'symbols', 'math'])).resolves.toBeDefined();
   });
 
-  it('numbers a list with circled numbers without failing', async () => {
-    await expect(exported([block('a', {}, false, {
-      type: 'list-item', listKind: 'ordered', listLevel: 0, marker: { numbering: 'circleNumDbPlain' },
-    } as Partial<Block>)])).resolves.toBeDefined();
+  it('draws the circled number of a list in a Korean font', async () => {
+    const item = { type: 'list-item', listKind: 'ordered', listLevel: 0, marker: { numbering: 'circleNumDbPlain' } } as Partial<Block>;
+    const drawn = vi.spyOn(PDFPage.prototype, 'drawText');
+    expect((await exported([block('a', {}, false)])).loaded).toEqual([]);
+    expect(drawn.mock.calls.map(([text]) => text)).toEqual(['a']);
+    drawn.mockClear();
+    expect((await exported([block('a', {}, false, item)])).loaded).toContain('kr-sans-regular');
+    expect(drawn.mock.calls.map(([text]) => text).sort()).toEqual(['a', '\u2460']);
   });
 
   it('draws characters without a glyph as what looks the same, or not at all', () => {
@@ -83,6 +87,9 @@ describe('PDF of a document imported from Hangul', () => {
   it('is told by the scan, in table cells and page regions too', () => {
     const scan = (doc: Partial<Document>) => scanFontsUsed({ blocks: [], ...doc } as Document).hangul;
     expect(scan({ blocks: [block('a', {}, false)] })).toBeUndefined();
+    const cell = { blocks: [block('a', {}, true)], style: {} };
+    const table = { type: 'table', tableData: { columnWidths: [1], rows: [{ cells: [cell] }] } } as Partial<Block>;
+    expect(scan({ blocks: [block('', {}, false, table)] })).toBe(true);
     expect(scan({ footer: { blocks: [block('a', {}, true)], marginFromEdge: 10 } })).toBe(true);
   });
 });

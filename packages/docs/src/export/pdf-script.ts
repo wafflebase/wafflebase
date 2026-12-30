@@ -14,9 +14,11 @@
 // The U+2018–U+201E quote block is enumerated as U+2018–U+201A and
 // U+201C–U+201E so U+201B (reversed-9 quote) is *excluded*: CP1252 has no
 // slot for it, so the StandardFonts throw on it — it must route to the
-// embedded Korean font instead. Keep this in sync with `pdf-fonts.ts`.
-const LATIN_SAFE_CHARS = '\\u0000-\\u00FF\\u0152\\u0153\\u0160\\u0161\\u017D\\u017E\\u0192\\u02C6\\u02DC\\u2013\\u2014\\u2018-\\u201A\\u201C-\\u201E\\u2020-\\u2022\\u2026\\u2030\\u2039\\u203A\\u20AC\\u2122';
-const NEEDS_CJK_FONT = new RegExp(`[^${LATIN_SAFE_CHARS}]`);
+// embedded Korean font instead.
+/** What WinAnsi has beyond Latin-1. */
+export const LATIN_SPECIAL_CHARS = '\\u0152\\u0153\\u0160\\u0161\\u017D\\u017E\\u0192\\u02C6\\u02DC\\u2013\\u2014\\u2018-\\u201A\\u201C-\\u201E\\u2020-\\u2022\\u2026\\u2030\\u2039\\u203A\\u20AC\\u2122';
+const LATIN_SAFE_CHARS = `\\u0000-\\u00FF${LATIN_SPECIAL_CHARS}`;
+export const NEEDS_CJK_FONT = new RegExp(`[^${LATIN_SAFE_CHARS}]`);
 const SCRIPT_SPLIT = new RegExp(
   `[^${LATIN_SAFE_CHARS}]+|[${LATIN_SAFE_CHARS}]+`,
   'g',

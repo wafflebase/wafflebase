@@ -22,6 +22,8 @@ const OP = {
 const FIRST_CUSTOM_SID = 391;
 /** Calls nest at most this deep (Type 2 charstring format, appendix B). */
 const MAX_SUBR_DEPTH = 10;
+/** Most bytes of one glyph, which the format bounds at 65,535. */
+const MAX_CHAR_STRING = 65_535;
 
 type Dict = Map<number, Uint8Array>;
 
@@ -179,6 +181,8 @@ export function flattenCharString(code: Uint8Array, globalSubrs: Uint8Array[], l
       at += length;
     };
     while (at < bytes.length && !ended) {
+      // Subroutines that call each other several times over double at each depth.
+      if (out.length > MAX_CHAR_STRING) throw new Error('CFF: glyph too long');
       const b0 = bytes[at];
       if (b0 >= 32 || b0 === 28) {
         stack.push(out.length);
@@ -318,7 +322,8 @@ export class CffSubset {
 
   /** The glyph's number in the subset. */
   includeGlyph(glyph: number | { id: number }): number {
-    const gid = typeof glyph === 'number' ? glyph : glyph.id;
+    const asked = typeof glyph === 'number' ? glyph : glyph.id;
+    const gid = asked < this.font.charStrings.length ? asked : 0;
     let id = this.ids.get(gid);
     if (id === undefined) {
       id = this.gids.length;

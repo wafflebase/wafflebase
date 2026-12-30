@@ -45,7 +45,7 @@ import {
   paintTableRows,
   type CellRect,
 } from './pdf-table-painter.js';
-import { visibleRight } from '../view/doc-canvas.js';
+import { visibleRight } from '../view/visible-right.js';
 import { drawPlacedText } from './pdf-page.js';
 import type { EmbeddedImage } from './pdf-image-painter.js';
 import { tabLeaderText } from '../view/tab-leader.js';

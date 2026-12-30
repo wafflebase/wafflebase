@@ -50,8 +50,9 @@ statically.
 - Server-side PDF generation (entirely client-side).
 - PDF/A, PDF/UA, or other certified PDF standards.
 - PDF form fields, digital signatures, comments, redlines, or attachments.
-- A general-purpose font library — only Noto Sans KR, Noto Serif KR, and
-  pdf-lib's standard 14 fonts (Helvetica, Times, Courier).
+- A general-purpose font library — only Noto Sans KR, Noto Serif KR,
+  pdf-lib's standard 14 fonts (Helvetica, Times, Courier), and the Noto
+  symbol, math and SC faces for characters the Korean ones lack.
 - Italic Korean glyphs from a true italic font — Noto KR has no italic
   variant; `italic: true` on a Korean run is rendered as oblique
   (skewed regular).

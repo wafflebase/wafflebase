@@ -2,3 +2,18 @@
 
 - Some official PDFs are printed two or four pages to a sheet. Page counts then
   look doubled; the ratio of the line pitches (0.5) tells them apart.
+- One area per agent, each on its own copy of the same commit, merged by file
+  with a three-way merge, worked: the areas together gained more than the sum of
+  each (118 → 188 of 241 page counts; alone 123, 130 and 139), as one wrong line
+  hides what another rule wins.
+- A round trip measured only by page layout says nothing about links or other
+  attributes that take no room. Compare the models too.
+
+## Self-review of the exports
+
+- Round 1: blocked on the link of a picture lost in HWPX (fixed) and a test that
+  only asked for no exception (now asks what is drawn). Also fixed: the PDF
+  painter pulled in the canvas renderer, no bound on the size of a glyph. Not
+  taken: "a one-sided page margin is dropped without a word" (the editor ignores
+  one too, `ownMargins`), "lists start over in a new section" (they do after any
+  page break, `computeListCounters`).

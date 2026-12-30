@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { visibleRight } from '../../src/view/doc-canvas.js';
+import { visibleRight } from '../../src/view/visible-right.js';
 import type { LayoutTable } from '../../src/view/table-layout.js';
 import { createBlock } from '../../src/model/types.js';
 

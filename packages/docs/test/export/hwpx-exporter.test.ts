@@ -797,6 +797,15 @@ describe('HWPX images', () => {
     expect(images[0].alt).toBe('A cat\nasleep');
   });
 
+  it('keeps the link of a picture', async () => {
+    const linked = picture();
+    linked.inlines[0].style.href = 'https://example.com';
+    const { section } = await open([linked]);
+    const [begin] = all(section, 'hp:fieldBegin');
+    expect(begin.getAttribute('type')).toBe('HYPERLINK');
+    expect(all(section, 'hp:pic')).toHaveLength(1);
+  });
+
   it('keeps the pitch of a line with only a picture in it', async () => {
     const line = picture();
     Object.assign(line.style, { hangulWidths: true, lineHeight: 0.55, lineHeightPt: 21.6, authoredLineHeight: true });
