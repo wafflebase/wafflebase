@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { applyAlignment, computeLayout, distributeLine, endsText, layoutBlock } from '../../src/view/layout.js';
+import { applyAlignment, computeLayout, DOCS_LAYOUT_OPTIONS, distributeLine, endsText, layoutBlock } from '../../src/view/layout.js';
 import { advanceWidth, type ResolvedFont, type TextMeasurer } from '../../src/view/measurer.js';
 import { createBlock, type Block, type BlockStyle, type InlineStyle } from '../../src/model/types.js';
 import { deserializeBlocks, serializeBlocks } from '../../src/view/clipboard.js';
@@ -36,6 +36,36 @@ const block = (texts: string[], style: Partial<BlockStyle>, inline: InlineStyle 
 const lay = (text: string | string[], room: number, style: Partial<BlockStyle>, inline?: InlineStyle, measurer = face()) =>
   layoutBlock(block([text].flat(), style, inline), measurer, room);
 const wrap = (...args: Parameters<typeof lay>) => lay(...args).map((l) => l.runs.map((r) => r.text).join(''));
+
+describe('the baseline of a Hangul document', () => {
+  const lines = (style: Partial<BlockStyle>, inlines: Block['inlines']) => {
+    const b = { ...block([], style), inlines };
+    return computeLayout([b], face(), 100, undefined, undefined, undefined, undefined, DOCS_LAYOUT_OPTIONS).layout.blocks[0].lines;
+  };
+  const text = { text: '가나', style: { fontSize: 7.5, fontFamily: 'Test Face' } };
+  const picture = { text: '\uFFFC', style: { image: { src: 'p', width: 20, height: 40 } } };
+
+  it('is 85 % down the text, however far the next line is', () => {
+    for (const lineHeight of [0.9, 1.4, 2]) {
+      expect(lines({ hangulWidths: true, spacingOverflow: true, lineHeight }, [text])[0].baseline).toBeCloseTo(8.5, 6);
+    }
+  });
+
+  it('is 85 % down a picture on the line', () => {
+    expect(lines({ hangulWidths: true, spacingOverflow: true, lineHeight: 1.4 }, [picture, text])[0].baseline).toBeCloseTo(34, 6);
+  });
+
+  it('has a picture lower than the text stand on the bottom of the text', () => {
+    const low = { text: '\uFFFC', style: { image: { src: 'p', width: 8, height: 8 } } };
+    expect(lines({ hangulWidths: true, spacingOverflow: true, lineHeight: 1.4 }, [text, low])[0].textHeight).toBeCloseTo(10, 6);
+  });
+
+  it('stays that of the font in documents imported before', () => {
+    const old = lines({ hangulWidths: true, lineHeight: 1.4 }, [text])[0].baseline;
+    expect(old).toBeCloseTo(lines({ lineHeight: 1.4 }, [text])[0].baseline!, 6);
+    expect(old).not.toBeCloseTo(8.5, 1);
+  });
+});
 
 describe('BlockStyle.spaceSqueeze', () => {
   const text = '가나 다라마';

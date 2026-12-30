@@ -267,6 +267,13 @@ describe('readHwpx header: border fills and styles', () => {
     expect(doc.borderFills[1].fillColor).toBeUndefined();
   });
 
+  it('reads the picture stretched over a cell', async () => {
+    const fill = (id: number, mode: string) =>
+      `<hh:borderFill id="${id}"><hc:fillBrush><hc:imgBrush mode="${mode}"><hc:img binaryItemIDRef="image1"/></hc:imgBrush></hc:fillBrush></hh:borderFill>`;
+    const doc = await read({ header: { borderFills: fill(1, 'TOTAL') + fill(2, 'TILE') } });
+    expect(doc.borderFills.map((bf) => bf.fillPicture)).toEqual(['image1', undefined]);
+  });
+
   it('reads diagonals only where both a shape and a line are given', async () => {
     const fill = (id: number, slash: string, backSlash: string, line: string, attrs = '') => `
       <hh:borderFill id="${id}" ${attrs}>

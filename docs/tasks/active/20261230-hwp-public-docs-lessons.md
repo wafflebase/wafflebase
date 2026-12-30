@@ -151,6 +151,15 @@
 - The corpus score did not move while the last word of justified paragraphs with
   blanks behind it was spread over the line. A new way to end a line needs tests
   for what asks "is this the last line", not only for where it ends.
-- More exact is not closer by itself. The true paper width was right on paper and
-  cost four documents their page count. Measure a correction like a new rule, and
-  drop it when it breaks about as much as it fixes.
+- Count what a measurement covers before drawing on it. The line ends of 243
+  HWPX files were missing from "6,060 line ends", and the half that was there
+  said to drop a correction that the whole says to keep.
+- When Hangul goes both ways on the same widths, stop looking for the rule and
+  look for the answer: the file had it recorded.
+- A score sees what it measures and nothing else. Ours took the middle of a line
+  box, so text 6 px low in every press release passed unseen for the whole task.
+  Compare what is drawn, too.
+- Time an import on the longest file at hand, not only on the corpus: a search of
+  40 layouts per paragraph cost nothing in press releases and 31 s in a book.
+- What a check lays out has to be what the page lays out. The line fit left out
+  the marker of list items and so moved lines that were right.

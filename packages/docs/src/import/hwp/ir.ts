@@ -205,6 +205,8 @@ export interface HwpBorderFill {
   centerLine?: boolean;
   /** Solid fill (face) color; undefined = no fill. */
   fillColor?: string;
+  /** Key into `HwpDocument.binData` of a picture stretched over the whole of it. */
+  fillPicture?: string;
 }
 
 export interface HwpBinData {

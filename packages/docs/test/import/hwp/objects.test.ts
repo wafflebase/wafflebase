@@ -1,7 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import type { Block, Inline } from '../../../src/model/types.js';
-import type { HwpControl, HwpObjectPosition, HwpPageDef, HwpPicture, HwpShape, HwpTable } from '../../../src/import/hwp/ir.js';
+import type {
+  HwpBorder, HwpBorderFill, HwpControl, HwpObjectPosition, HwpPageDef, HwpParagraph, HwpPicture, HwpShape, HwpTable,
+} from '../../../src/import/hwp/ir.js';
 import { memberBox } from '../../../src/import/hwp/drawing.js';
+import { recordFit } from '../../../src/import/hwp/recorded-lines.js';
+import { computeLayout, DOCS_LAYOUT_OPTIONS } from '../../../src/view/layout.js';
+import { computeCellLineLayouts } from '../../../src/view/table-geometry.js';
 import { PNG_BYTES, bin, blockText, cell, charShape, control, makeDoc, para, paraShape, run, section, text } from './map-fixtures.js';
 
 /** 75 HWP units are 1 px. */
@@ -878,5 +883,107 @@ describe('a text box at the end of a page', () => {
     expect(await anchor(box(30), title)).toBeUndefined();
     expect(await anchor(text('line'), box(30))).toBeDefined();
     expect(await anchor(text('line'), box(0))).toBeUndefined();
+  });
+});
+
+describe('a cell filled with a picture', () => {
+  const mapped = async (verticalAlign: 'top' | 'middle' | 'bottom', paragraphs: HwpParagraph[]) => {
+    const line: HwpBorder = { type: 'none', widthMm: 0.1 };
+    const fill: HwpBorderFill = { left: line, right: line, top: line, bottom: line, fillPicture: '1' };
+    const table: HwpTable = {
+      kind: 'table', rowCount: 1, colCount: 1, placement: 'inline', width: 15000, height: 7500,
+      cells: [cell(0, 0, '', { width: 15000, height: 7500, borderFillId: 0, verticalAlign, padding: [750, 750, 375, 375], paragraphs })],
+    };
+    const { doc } = await run(
+      makeDoc({ borderFills: [fill], binData: new Map([['1', bin(PNG_BYTES)]]), sections: [section([para([control(table)])])] }),
+      { imageUploader: async () => 'u' },
+    );
+    return doc.blocks.find((b) => b.type === 'table')!.tableData!.rows[0].cells[0].blocks[0].inlines;
+  };
+  const words = [{ ...para([text('제목')]), laidOutBottom: 1000 }];
+
+  it('has it behind its text, as large as the cell', async () => {
+    const [picture, words_] = await mapped('top', words);
+    expect(picture.style.image).toMatchObject({ src: 'u', width: 200, height: 100, float: { x: -10, y: -5, behind: true } });
+    expect(words_.text).toBe('제목');
+  });
+
+  it('has it at the top of the cell wherever the text is', async () => {
+    // 90 px of room for text 13.33 px high.
+    expect((await mapped('middle', words))[0].style.image!.float!.y).toBeCloseTo(-5 - 76.67 / 2, 1);
+    expect((await mapped('bottom', words))[0].style.image!.float!.y).toBeCloseTo(-5 - 76.67, 1);
+  });
+
+  it('keeps it without any text', async () => {
+    expect((await mapped('top', [para([])]))[0].style.image).toMatchObject({ src: 'u' });
+  });
+});
+
+describe('a cell filled with a picture, laid out by us', () => {
+  const none: HwpBorder = { type: 'none', widthMm: 0.1 };
+  const fill: HwpBorderFill = { left: none, right: none, top: none, bottom: none, fillPicture: '1' };
+  /** The filled cell, and where the layout has its top left corner from what the picture hangs on. */
+  const mapped = async (paragraphs: HwpParagraph[], verticalAlign: 'top' | 'middle' | 'bottom', shapes = [paraShape({})], height = 7500) => {
+    const table: HwpTable = {
+      kind: 'table', rowCount: 1, colCount: 1, placement: 'inline', width: 15000, height,
+      cells: [cell(0, 0, '', { width: 15000, height, borderFillId: 0, verticalAlign, padding: [750, 750, 375, 375], paragraphs })],
+    };
+    const { doc } = await run(
+      makeDoc({ borderFills: [fill], paraShapes: shapes, binData: new Map([['1', bin(PNG_BYTES)]]), sections: [section([para([control(table)])])] }),
+      { imageUploader: async () => 'u' },
+    );
+    const block = doc.blocks.find((b) => b.type === 'table')!;
+    const { layoutTable } = computeLayout([block], recordFit().measurers[0], 624, undefined, undefined, undefined, undefined, DOCS_LAYOUT_OPTIONS).layout.blocks[0];
+    const own = block.tableData!.rows[0].cells[0];
+    const { lines, blockBoundaries } = layoutTable!.cells[0][0];
+    const at = own.blocks.findIndex((b) => b.inlines.some((i) => i.style.image?.float?.behind));
+    const [line] = computeCellLineLayouts(lines, own, 0, layoutTable!.rowYOffsets, layoutTable!.rowHeights).slice(blockBoundaries[at]);
+    const image = own.blocks[at].inlines[0].style.image!;
+    return { image, top: line.runLineY + image.float!.y, height: layoutTable!.rowHeights[0], own };
+  };
+
+  it('has it at the top of the cell with spacing above the text, whatever height the file recorded', async () => {
+    const spaced = [paraShape({ spacingBefore: 1500 })];
+    for (const align of ['top', 'middle', 'bottom'] as const) {
+      expect((await mapped([para([text('제목')])], align, spaced)).top).toBeCloseTo(0, 1);
+      expect((await mapped([{ ...para([text('제목')]), laidOutBottom: 5000 }], align)).top).toBeCloseTo(0, 1);
+    }
+  });
+
+  it('has it as high as a row that the text makes higher', async () => {
+    const { image, height } = await mapped(Array.from({ length: 9 }, () => para([text('줄')])), 'top');
+    expect(height).toBeGreaterThan(150);
+    expect(image.height).toBe(Math.round(height));
+  });
+
+  it('hangs it on the text behind a table that comes first', async () => {
+    const inner: HwpTable = { kind: 'table', rowCount: 1, colCount: 1, placement: 'inline', width: 7500, height: 1500, cells: [cell(0, 0, '안')] };
+    const { top, own } = await mapped([para([control(inner)]), para([text('뒤')])], 'top');
+    expect(own.blocks[0].type).toBe('table');
+    expect(own.blocks[1].inlines[0].style.image).toBeDefined();
+    expect(top).toBeCloseTo(0, 1);
+  });
+});
+
+describe('a picture in the top margin', () => {
+  const heights = async (vertOffset: number, top: number) => {
+    const picture = control({
+      kind: 'picture', binDataId: '1', width: 6000, height: 3000, placement: 'floating',
+      position: { horzRelTo: 'column', horzAlign: 'left', horzOffset: 0, vertRelTo: 'para', vertAlign: 'top', vertOffset, wrap: 'topBottom' },
+    });
+    const { doc } = await run(
+      makeDoc({ binData: new Map([['1', bin(PNG_BYTES)]]), sections: [section([{ ...para([picture, text('본문')]), laidOut: { top, count: 1, left: 0, width: 40000 } }])] }),
+      { imageUploader: async () => 'u' },
+    );
+    return doc.blocks.map((b) => b.inlines[0].style.image?.float?.y);
+  };
+
+  it('takes no room above the first paragraph of a page', async () => {
+    expect(await heights(-3500, 0)).toEqual([-46.67]);
+  });
+
+  it('takes it where it reaches down to the text, or text is above', async () => {
+    expect(await heights(-2000, 0)).toHaveLength(2);
+    expect(await heights(-3500, 1600)).toHaveLength(2);
   });
 });

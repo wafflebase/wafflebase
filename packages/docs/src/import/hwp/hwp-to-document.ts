@@ -27,6 +27,7 @@ import { FOOTNOTE_TEXT, footnoteFormat, footnoteIds, footnoteReference } from '.
 import { lineBaselineY } from '../../view/theme.js';
 import {
   DEFAULT_BLOCK_STYLE,
+  DEFAULT_CELL_STYLE,
   DEFAULT_INLINE_STYLE,
   PAPER_SIZES,
   clampImageToWidth,
@@ -41,7 +42,9 @@ import {
 import { regionsOf, type RegionKey } from '../../model/page-regions.js';
 import { cloneBlockWithFreshIds } from '../../store/block-helpers.js';
 import { BUILTIN_STYLES, blockStyleId } from '../../model/named-styles.js';
+import { computeLayout, DOCS_LAYOUT_OPTIONS } from '../../view/layout.js';
 import { ownMargins } from '../../view/section-setup.js';
+import { computeCellLineLayouts } from '../../view/table-geometry.js';
 import { isTurned, SectionMargins } from '../section-margins.js';
 import { MAX_TABLE_NESTING_DEPTH } from '../../model/table-nesting.js';
 import { SYMBOL_FONT } from '../../model/symbol-font.js';
@@ -85,6 +88,7 @@ import { mapTable } from './map-table.js';
 import { mapSymbolChars, symbolRuns, symbolTableFor } from './symbol-chars.js';
 import { equationToRuns } from './equation.js';
 import { plainBoldFaces } from './bold-face.js';
+import { fitToRecord, recordFit } from './recorded-lines.js';
 import { countPoints } from './drawing.js';
 import {
   floatInline, intoEmptyCells, isObject, MIN_BESIDE, layerOf, startsBeside, topInParagraph,
@@ -328,7 +332,11 @@ function collectImages(
         break;
       }
       case 'table':
-        for (const cell of c.cells) visitParas(cell.paragraphs);
+        for (const cell of c.cells) {
+          const fill = ir.borderFills[cell.borderFillId ?? -1]?.fillPicture;
+          if (fill) ids.push(fill);
+          visitParas(cell.paragraphs);
+        }
         visitParas(c.caption);
         break;
       case 'footnote':
@@ -881,6 +889,8 @@ class HwpMapper {
     return mapSymbolChars(bullet?.char || '\u25CF', symbolTableFor(this.ir, shape));
   }
 
+  private readonly recordFit = recordFit();
+
   /** `endsCell`: nothing follows the paragraph in its table cell. */
   mapParagraph(own: HwpParagraph, ctx: ParaContext, endsCell = false, next?: HwpParagraph): Block[] {
     const p = ctx.body ? this.withFilledCells(own) : own;
@@ -1339,6 +1349,8 @@ class HwpMapper {
     if (last && emittedText && last.type !== 'table' && last.type !== 'page-break' && (markSize > lastSize || alone)) {
       last.style.markFontSize = markSize;
     }
+    const record = p.lines?.map((line) => line.start) ?? p.laidOut?.count;
+    if (last && emittedText && record && out.length === start + 1) fitToRecord(last, record, ctx.width, this.recordFit);
     placeCollected();
     this.objectsOf = { beside, bottom: frameBottom, above: freeAbove, tableTop, clears, clearsTo, textBelow };
     out.push(...after);
@@ -1593,23 +1605,63 @@ class HwpMapper {
     return pos.horzAlign === 'right' || pos.horzAlign === 'outside' ? right - width - offset : left + offset;
   }
 
+  /**
+   * Put the picture a cell is filled with, by the id of its first block, behind
+   * its text: the model has no such fill. Where the text is in the cell, and how
+   * large that is, comes from laying the table out.
+   */
+  private fillCells(block: Block, fills: ReadonlyMap<unknown, string>, width: number): void {
+    const filled = block.tableData!.rows.flatMap((row, r) => row.cells.flatMap((cell, c) => {
+      const src = fills.get(cell.blocks[0]?.id);
+      if (!src) return [];
+      if (cell.blocks.every((b) => b.type === 'table')) cell.blocks.unshift(pictureBlock(undefined, width, []));
+      return [{ src, cell, r, c }];
+    }));
+    const table = computeLayout([block], this.recordFit.measurers[0], width, undefined, undefined, undefined, undefined, DOCS_LAYOUT_OPTIONS)
+      .layout.blocks[0].layoutTable!;
+    const sum = (sizes: number[], from: number, count = 1) => Math.round(sizes.slice(from, from + count).reduce((a, b) => a + b, 0));
+    for (const { src, cell, r, c } of filled) {
+      const { lines, blockBoundaries } = table.cells[r][c];
+      const at = cell.blocks.findIndex((b) => b.type !== 'table');
+      const line = computeCellLineLayouts(lines, cell, r, table.rowYOffsets, table.rowHeights)[blockBoundaries[at]];
+      const holder = cell.blocks[at];
+      const image = { src, width: sum(table.columnPixelWidths, c, cell.colSpan), height: sum(table.rowHeights, r, cell.rowSpan) };
+      const picture = floatInline(
+        { image, x: -(cell.style.padding ?? DEFAULT_CELL_STYLE.padding ?? 0), y: table.rowYOffsets[r], below: 0, behind: true },
+        line.runLineY, fontOf(holder.inlines[0]?.style ?? {}),
+      );
+      holder.inlines = [picture, ...holder.inlines.filter(({ text }) => text.length > 0)];
+    }
+  }
+
   private mapTableOrFlatten(table: HwpTable, ctx: ParaContext, placeTable: (width: number) => number): Block[] {
     if (ctx.tableDepth < MAX_TABLE_NESTING_DEPTH) {
-      return [
-        mapTable(
-          table,
-          {
-            borderFills: this.ir.borderFills,
-            report: this.report,
-            width: ctx.width,
-            maxWidth: ctx.width + (ctx.tableDepth === 0 ? this.pageRight : ctx.cellPadding ?? 0),
-            placeTable,
-            mapCellParagraphs: (paras, depth, width, cellPadding) =>
-              this.mapParagraphs(paras, { tableDepth: depth, width, cellPadding, body: false, headerFooter: ctx.headerFooter, note: ctx.note }),
+      /** The picture each cell is filled with, by the paragraphs of the cell and then by its first block. */
+      const fills = new Map<unknown, string>();
+      for (const { borderFillId, paragraphs } of table.cells) {
+        const id = this.ir.borderFills[borderFillId ?? -1]?.fillPicture;
+        const src = id && this.images.get(id);
+        if (src) fills.set(paragraphs, src);
+      }
+      const block = mapTable(
+        table,
+        {
+          borderFills: this.ir.borderFills,
+          report: this.report,
+          width: ctx.width,
+          maxWidth: ctx.width + (ctx.tableDepth === 0 ? this.pageRight : ctx.cellPadding ?? 0),
+          placeTable,
+          mapCellParagraphs: (paras, depth, width, cellPadding) => {
+            const blocks = this.mapParagraphs(paras, { tableDepth: depth, width, cellPadding, body: false, headerFooter: ctx.headerFooter, note: ctx.note });
+            const fill = fills.get(paras);
+            if (fill && blocks[0]) fills.set(blocks[0].id, fill);
+            return blocks;
           },
-          ctx.tableDepth,
-        ),
-      ];
+        },
+        ctx.tableDepth,
+      );
+      if (fills.size > 0) this.fillCells(block, fills, ctx.width);
+      return [block];
     }
     // Past the editor's nesting cap: keep the text, lose the grid.
     this.report.nestedTablesFlattened++;
@@ -2134,6 +2186,9 @@ export function mapPageSetup(pd: HwpPageDef): PageSetup {
   const portraitW = Math.min(w, h);
   const portraitH = Math.max(w, h);
   const paperSize: PaperSize = matchPaper(portraitW, portraitH);
+  // The paper is in whole px. What that adds is not for the text, which would
+  // take a syllable more on a line that is full to the last unit.
+  const extra = (orientation === 'landscape' ? paperSize.height : paperSize.width) - effW;
   return resolvePageSetup({
     paperSize,
     orientation,
@@ -2141,7 +2196,7 @@ export function mapPageSetup(pd: HwpPageDef): PageSetup {
       top: round2(hwpUnitToPx(pd.marginTop + pd.marginHeader)),
       bottom: round2(hwpUnitToPx(pd.marginBottom + pd.marginFooter)),
       left: round2(hwpUnitToPx(pd.marginLeft + pd.marginGutter)),
-      right: round2(hwpUnitToPx(pd.marginRight)),
+      right: Math.max(0, round2(hwpUnitToPx(pd.marginRight) + extra)),
     },
   });
 }

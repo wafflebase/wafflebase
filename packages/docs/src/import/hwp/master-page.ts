@@ -21,6 +21,7 @@
  */
 import type { Block, BlockStyle } from '../../model/types.js';
 import { docsSingleLineMetrics } from '../../view/font-metrics.js';
+import { hangulPaging } from '../../view/header-footer-layout.js';
 import { hwpUnitToPx } from '../units.js';
 import { fontHeightEm, percentPitchPt } from './map-style.js';
 import type { HwpControl, HwpPageDef, HwpParagraph, HwpParaShape, HwpShape } from './ir.js';
@@ -207,7 +208,7 @@ export function hangulLineGap(ps: HwpParaShape, sizePx: number, family: string |
 /**
  * The docs layout's first baseline below a block's top (px): its top
  * margin plus the font's `above` share of a single line, squeezed when the
- * spacing is under 1.0 (`assignFontRelativeLineHeights`).
+ * spacing is under 1.0, or where Hangul has it (`assignFontRelativeLineHeights`).
  */
 export function docsFirstBaseline(block: Block): number {
   const run = block.inlines[0]?.style;
@@ -216,7 +217,8 @@ export function docsFirstBaseline(block: Block): number {
   const single = (m.above + m.below) * size || size;
   const spaced = Math.max(single * Math.max(0, block.style.lineHeight || 1), size);
   const squeeze = Math.min(1, spaced / single);
-  return (block.style.marginTop ?? 0) + m.above * size * squeeze;
+  const baseline = hangulPaging(block) ? size * HWP_BASELINE_RATIO : m.above * size * squeeze;
+  return (block.style.marginTop ?? 0) + baseline;
 }
 
 /** True when the box would show a line or a non-white fill on the page. */

@@ -114,6 +114,22 @@ describe('HWP5 DocInfo decoding', () => {
     expect(parseBorderFill(none).fillColor).toBeUndefined();
   });
 
+  it('reads the picture stretched over a cell, behind the other fills it follows', () => {
+    const fill = (type: number) => payload().u16(0).bytes(new Uint8Array(30)).u32(type);
+    const picture = (w: ReturnType<typeof payload>, mode = 5) => parseBorderFill(w.u8(mode).u8(0).u8(0).u8(0).u16(7).build()).fillPicture;
+    expect(picture(fill(2))).toBe('7');
+    expect(picture(fill(3).u32(0x00ffffff).u32(0).i32(-1))).toBe('7');
+    const gradient = (colors: number) => {
+      const w = fill(6).u8(1).bytes(new Uint8Array(16)).u32(colors);
+      return w.bytes(new Uint8Array((colors > 2 ? 4 * colors : 0) + 4 * colors));
+    };
+    expect(picture(gradient(2))).toBe('7');
+    expect(picture(gradient(3))).toBe('7');
+    // Tiled, or cut off.
+    expect(picture(fill(2), 0)).toBeUndefined();
+    expect(parseBorderFill(fill(2).u8(5).build()).fillPicture).toBeUndefined();
+  });
+
   it('reads cell diagonals from the shape bits and the diagonal line', () => {
     const fill = (attr: number, type: number) =>
       parseBorderFill(payload().u16(attr).bytes(new Uint8Array(24)).u8(type).u8(5).u32(0x00b2b2b2).u32(0).build());

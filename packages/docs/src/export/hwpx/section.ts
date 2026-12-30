@@ -196,6 +196,8 @@ export class SectionWriter {
       : { betweenNotes: 283, belowLine: 567, aboveLine: 850 };
     // `WIDELY` is Hangul's portrait; the size stays that of the upright sheet.
     const [width, height] = (landscape ? [page.height, page.width] : [page.width, page.height]).map(paperLength);
+    // The text keeps its width: what the sheet has less than ours, the margin loses.
+    const right = Math.max(0, pxToHwpUnit(margins.right) - pxToHwpUnit(page.width) + paperLength(page.width));
     const secPr = el('hp:secPr', {
       id: '', textDirection: 'HORIZONTAL', spaceColumns: 1134, tabStop: 8000, tabStopVal: 4000,
       tabStopUnit: 'HWPUNIT', outlineShapeIDRef: OUTLINE_NUMBERING_ID, memoShapeIDRef: 0,
@@ -211,7 +213,7 @@ export class SectionWriter {
         landscape: landscape ? 'NARROWLY' : 'WIDELY', width, height, gutterType: 'LEFT_ONLY',
       }, el('hp:margin', {
         header: header.band, footer: footer.band, gutter: 0,
-        left: pxToHwpUnit(margins.left), right: pxToHwpUnit(margins.right), top: header.edge, bottom: footer.edge,
+        left: pxToHwpUnit(margins.left), right, top: header.edge, bottom: footer.edge,
       }))
       + note('footNotePr', { length: -1 }, footnoteSpacing, 'EACH_COLUMN', this.noteSuffix())
       + note('endNotePr', { length: 14692344 }, { betweenNotes: 0, belowLine: 567, aboveLine: 850 }, 'END_OF_DOCUMENT')

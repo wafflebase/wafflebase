@@ -365,6 +365,14 @@ Checked by rendering samples side by side with rhwp's SVG export:
   Where the margin is lower than the line, it comes up over the end of the
   table; a click there is still one in the table.
 
+- **Picture as the fill of a cell** (`fillCells`). Ministries set their
+  letterhead so. The model has no such fill: it becomes a picture behind the text
+  of the cell's first paragraph. Its place and size come from laying the finished
+  table out, not from the file, whose text may be of another height. It does not
+  follow a cell that is edited to another size. Only one stretched to the
+  cell (57 of 58 in the corpus); a tiled one is left out.
+- **Logo in the top margin** (`inTopMargin`). One that text goes above and below,
+  but that ends above the first paragraph of its page, takes no room.
 - **Cell without a border fill.** It has no lines and no fill in Hangul, also
   where the table names one, which is not a default for its cells.
 
@@ -693,6 +701,11 @@ left below it (`hangulPageEnd`): of 672 page ends in the corpus with no object
 around, none with room moved and one that fit exactly did. A4 is 1122.5 px high
 in Hangul, half a px less than ours.
 
+The baseline is 85 % down the text, or down the picture, of a line, whatever the
+font (`HANGUL_BASELINE_RATIO`; 73,382 of the 76,059 lines the HWPX files record),
+and the spacing is below. By the font's own line, press releases had their text
+6 px low. Documents imported before keep that: only `hangulPaging` ones follow.
+
 The gap below a table in the line is that of the largest character on its line.
 The file records each line with its height and gap (`HwpLaidOut.sizes`, kept
 next to tables only), so the table takes them from the line as high as itself,
@@ -921,6 +934,18 @@ below is laid out exactly as before.
 - **Latin break unit** (`BlockStyle.breakLatin`). With 글자 a line may break
   between and beside Latin letters and digits, also inside a Korean word that
   itself stays whole: `제12조제3|항`.
+- **The width of the text** is that of the file to a hundredth of a px. The paper
+  is in whole px, and what that adds comes off the right margin
+  (`mapPageSetup`); HWPX export takes it back.
+- **The recorded lines** (`recorded-lines.ts`). Hangul fills one line 0.3 px too
+  far and leaves the same out of another. Where the file records other lines
+  than ours and moving the right edge by up to 0.5 px gives them, the paragraph
+  gets that `marginRight`, which may be a little negative. It only compares lines
+  that do not depend on the font of the reader: two made-up faces have to agree.
+  Beside a picture only the number of lines is recorded, and compared. The
+  search is bounded: most paragraphs that differ do so for another reason, which
+  the two ends of the range tell, and a document gets 300,000 characters of
+  layout (`MAX_LAID_OUT`). Without that a 500-page book took 31 s to import.
 - **A lone word** may pass the line by 2 % (`FACE_SLACK`) before it is broken
   inside: marks of the web face can be a little wider than the author's.
 

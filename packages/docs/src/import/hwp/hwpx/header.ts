@@ -407,6 +407,10 @@ function parseBorderFill(el: Element): HwpBorderFill {
   const win = brush ? child(brush, 'winBrush') : undefined;
   const face = win ? parseColor(attr(win, 'faceColor')) : undefined;
   if (face) bf.fillColor = face;
+  const picture = brush ? child(brush, 'imgBrush') : undefined;
+  const image = picture && /^(TOTAL|ZOOM)$/i.test(attr(picture, 'mode') ?? '') ? child(picture, 'img') : undefined;
+  const id = image && attr(image, 'binaryItemIDRef');
+  if (id) bf.fillPicture = id;
   return bf;
 }
 

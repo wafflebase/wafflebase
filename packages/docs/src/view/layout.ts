@@ -27,7 +27,8 @@ import { kerningOf } from '../model/run-extras.js';
 import { tabRuler, type TabRuler, type TabStop } from '../model/tab-stops.js';
 import { Theme, lineContentBottom, ptToPx } from './theme.js';
 import type { ResolvedFont, TextMeasurer } from './measurer.js';
-import { computeTableLayout, type LayoutTable } from './table-layout.js';
+import { computeTableLayout, HANGUL_BASELINE_RATIO, type LayoutTable } from './table-layout.js';
+import { hangulPaging } from './header-footer-layout.js';
 import { docsSingleLineMetrics, namedDescentShare } from './font-metrics.js';
 import type { SingleLineMetricsFn } from '../model/line-metrics.js';
 import { decimalLead, hasRtlText, lineLevels, orderLine } from './bidi-line.js';
@@ -1685,6 +1686,9 @@ function tallestStyle(block: Block): InlineStyle | undefined {
  * its own default theme, and what must not happen is a line shorter than the
  * glyphs of its tallest font (characters of adjacent lines would overlap).
  *
+ * In a Hangul document the baseline is where Hangul has it, whatever the font:
+ * 85 % down the text or the picture on the line.
+ *
  * `minHeight` (px) is `BlockStyle.minLineHeightPt`: what a line lacks of it is
  * spacing like any other and goes below the content.
  */
@@ -1761,8 +1765,11 @@ function assignFontRelativeLineHeights(
     line.y = blockY;
     line.height = lineHeight;
     line.maxFontSizePx = maxFontSize;
-    line.baseline = above * squeeze + (content - glyphBox);
-    line.textHeight = content;
+    line.baseline = hangulPaging(block)
+      ? Math.max(tallest, maxFontSize) * HANGUL_BASELINE_RATIO
+      : above * squeeze + (content - glyphBox);
+    // A picture stands on this: in Hangul on the bottom of the text, not of the font's line.
+    line.textHeight = hangulPaging(block) ? Math.max(tallest, maxFontSize) : content;
     blockY += lineHeight;
   }
 }

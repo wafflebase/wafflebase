@@ -57,33 +57,52 @@ their own input.
 | HWPX export, forms | 157 of 159 | 159 of 159 |
 | PDF export: page count of the editor, all documents | 1 failed | 536 of 536 |
 
-By a score of page count, line breaks and places (0 to 100), 361 of the 536
-documents import better than before by more than a point, 170 within one and 5
+By a score of page count, line breaks and places (0 to 100), 364 of the 536
+documents import better than before by more than a point, 170 within one and 2
 worse. None that had the page count of the PDF lost it.
 
 ### Lines against the record of Hangul
 
-Many files record where Hangul ended each line. Of 6,060 such line ends 5,823
-(96 %) are where the import puts them. In 2,252 of these the PDF has another
-one, so a line score against the PDF counts them as wrong: the PDF was made with
-other fonts than the file. 65 (1.1 %) are where the file and the PDF agree and
-the import does not.
+Many files record where Hangul ended each line. The import puts 12,947 of 13,367
+such line ends (97 %) where the record has them. In 3,545 of these the PDF has
+another one, so a line score against the PDF counts them as wrong: the PDF was
+made with other fonts than the file. 85 (0.6 %) are where the file and the PDF
+agree and the import does not; on the way they were 175, and in the HWPX files
+alone 1,277 before this work.
 
-They were 77. Counting which pairs of characters Hangul never breaks between, or
-breaks where the import could not, found four rules, now in `docs-hwp-import.md`
-("Where a line ends"). For what is left no rule was found. Many miss by 0.03 to
-0.16 pt in 휴먼명조, 바탕 and 돋움, where Hangul goes both ways with the same face
-and size: other widths, other roundings and other tolerances all get as many
-wrong. The rest are far off in the record too, or have a character of unknown
-width.
+Rules for where a line may break took the first part (`docs-hwp-import.md`,
+"Where a line ends"). For the rest there is no rule to find in the widths: Hangul
+takes a line that is 0.3 px too long and refuses another that is 0.1 px too long,
+with the same face and size. So the import asks the record
+(`import/hwp/recorded-lines.ts`): where the right edge of a paragraph moved by up
+to 0.5 px gives the recorded lines, it moves. With it came the exact width of the
+text: A4 is 793.7 px and our paper 794, which gave every line 0.3 px too much.
 
-Tried and dropped:
+The first counts covered the HWP5 files only: the script that read the records
+skipped the 243 HWPX ones. By those counts the exact width looked like a draw (13
+fixed, 10 broken) and was dropped; the HWPX files have it 53 to 18.
 
-- The exact paper width. A4 is 793.7 px and our paper 794, so body text has 22
-  HWPUNIT (0.22 pt) too much room. Taking them off the right margin fixes 13 of
-  the 65 and breaks 10 others, and four documents lose the page count of their
-  PDF. Lines that are 4 to 30 HWPUNIT too long are taken by Hangul about as often
-  as they are refused, whatever its version.
+### Where the text stands
+
+The scores compare the middle of the line box, so they never saw where in it the
+text is. Compared by the baselines of 29,932 lines in the exported and the
+official PDFs:
+
+| | Before | Now |
+|---|---|---|
+| Press releases, first set: median offset, lines within 2 px | 6.1 px, 37 % | 0.6 px, 92 % |
+| Press releases, second set | 6.0 px, 34 % | 0.6 px, 84 % |
+| Forms | 0.1 px, 97 % | 0.1 px, 97 % |
+
+With that offset gone, what was left showed two more faults: logos in the top
+margin pushed the page down (5 documents), and pictures that fill a cell were
+lost without a notice (34 documents, most of them letterheads). Some 17 official
+PDFs are off by 13 to 19 px both ways at once: their printer's margin, not ours.
+
+### Lines without a rule
+
+Looked at without result:
+
 - What the lines that end early have in common. Of 5,147 lines that end before a
   syllable, 5.2 % had more than 60 HWPUNIT left for it. With another character
   shape at the break it is 3.1 %, with mixed sizes 1.9 %, between a digit and its

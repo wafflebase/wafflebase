@@ -338,7 +338,7 @@ export function lineContentHeight(line: LayoutLine): number {
  * (rhwp `baseline_distance_hwp`: `round(line_height × 0.85)`, the line
  * height being the tallest font size, gap excluded).
  */
-const HANGUL_BASELINE_RATIO = 0.85;
+export const HANGUL_BASELINE_RATIO = 0.85;
 
 /**
  * Hangul puts a line's baseline 0.85 × its tallest font size below the

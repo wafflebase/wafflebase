@@ -4,8 +4,9 @@ import { describe, it, expect, vi } from 'vitest';
 import type { HwpMasterPage, HwpObjectPosition, HwpPageDef, HwpParagraph, HwpSection, HwpShape } from '../../../src/import/hwp/ir.js';
 import { mapPageSetup } from '../../../src/import/hwp/hwp-to-document.js';
 import { docsFirstBaseline } from '../../../src/import/hwp/master-page.js';
-import { resolvePageSetup, type Block } from '../../../src/model/types.js';
-import { computeLayout } from '../../../src/view/layout.js';
+import { recordFit } from '../../../src/import/hwp/recorded-lines.js';
+import { getEffectiveDimensions, resolvePageSetup, type Block } from '../../../src/model/types.js';
+import { computeLayout, DOCS_LAYOUT_OPTIONS } from '../../../src/view/layout.js';
 import { bodyPageSetup } from '../../../src/view/header-footer-layout.js';
 import { paginateLayout } from '../../../src/view/pagination.js';
 import { docsSingleLineMetrics } from '../../../src/view/font-metrics.js';
@@ -163,6 +164,19 @@ describe('sections and page setup', () => {
     expect(setup.margins.top).toBeCloseTo((5668 + 4252) / 75, 1);
   });
 
+  it('keeps the width of the text, which the paper in whole px does not have', () => {
+    const room = (pd: HwpPageDef) => {
+      const setup = mapPageSetup(pd);
+      return (getEffectiveDimensions(setup).width - setup.margins.left - setup.margins.right) * 75;
+    };
+    const sides = A4.marginLeft + A4.marginGutter + A4.marginRight;
+    // A4 is 793.7 px wide and the paper 794: 22 HWP units more, the syllable that just fits.
+    expect(Math.abs(room(A4) - (A4.width - sides))).toBeLessThan(1);
+    expect(Math.abs(room({ ...A4, landscape: true }) - (A4.height - sides))).toBeLessThan(1);
+    expect(Math.abs(room({ ...A4, width: 36020, height: 50000 }) - (36020 - sides))).toBeLessThan(1);
+    expect(mapPageSetup({ ...A4, width: 36040, marginRight: 0 }).margins.right).toBeGreaterThanOrEqual(0);
+  });
+
   it('maps landscape and custom sizes', () => {
     const land = mapPageSetup({ ...A4, landscape: true });
     expect(land.orientation).toBe('landscape');
@@ -254,7 +268,7 @@ describe('sections and page setup', () => {
         section([para([text('b')]), para([table])], { pageDef: wide }),
       ] });
       const { doc } = await run(ir);
-      expect(doc.pageSetup!.margins).toMatchObject({ left: px(wide.marginLeft), right: px(wide.marginRight) });
+      expect(doc.pageSetup!.margins).toMatchObject({ left: px(wide.marginLeft), right: expect.closeTo((wide.marginRight + 22) / 75, 1) });
       const sides = ({ style }: Block) => [style.marginLeft, style.marginRight ?? 0];
       expect(sides(doc.blocks[0])).toEqual([20, 40]);
       expect(sides(doc.header!.blocks[0])).toEqual([20, 40]);
@@ -864,7 +878,7 @@ describe('pictures', () => {
     });
     const { doc } = await run(ir, { imageUploader: async () => 'u' });
     const img = doc.blocks[0].inlines[0].style.image!;
-    const content = 794 - 2 * (8504 / 75);
+    const content = (59528 - 2 * 8504) / 75;
     expect([img.width, img.height]).toEqual([960, 480]);
     expect(doc.blocks[0].style.marginRight).toBeCloseTo(content - 960, 1);
   });
@@ -1058,5 +1072,14 @@ describe('places and heights of a paragraph\'s own', () => {
     }), { imageUploader: async () => 'https://x/y.png' });
     const tops = doc.blocks.flatMap((b) => b.inlines).flatMap(({ style }) => (style.image?.float ? [style.image.float.y] : []));
     expect(tops).toEqual([96, 48]);
+  });
+});
+
+describe('docsFirstBaseline', () => {
+  it('is where the layout has it', async () => {
+    const { doc } = await run(makeDoc({ sections: [section([para([text('가나다')])])] }));
+    const [block] = doc.blocks;
+    const [{ y, lines }] = computeLayout([block], recordFit().measurers[0], 600, undefined, undefined, undefined, undefined, DOCS_LAYOUT_OPTIONS).layout.blocks;
+    expect(docsFirstBaseline(block)).toBeCloseTo(y + lines[0].y + lines[0].baseline!, 2);
   });
 });

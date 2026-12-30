@@ -41,6 +41,11 @@ export function topInParagraph({ position, outerMargin }: HwpObjectBox, over = f
   return Math.max(over ? -Infinity : 0, hwpUnitToPx(position.vertOffset)) + hwpUnitToPx(outerMargin?.[2] ?? 0);
 }
 
+/** Whether it ends above a paragraph that is the first of its page: letterheads have a logo there. */
+function inTopMargin({ position, height = 0, outerMargin }: HwpObjectBox, own: HwpParagraph): boolean {
+  return own.laidOut?.top === 0 && position?.vertAlign === 'top' && position.vertOffset + height + (outerMargin?.[3] ?? 0) <= 0;
+}
+
 /** `left` is where the object starts in text `width` px wide, and `next` the paragraph after its own. */
 export function layerOf(
   object: HwpObjectBox, left: number, width: number, own: HwpParagraph, next: HwpParagraph | undefined, hasText: boolean,
@@ -49,7 +54,7 @@ export function layerOf(
   if (placement === 'inline' || !pos?.wrap) return 'text';
   if (pos.wrap === 'front' || pos.wrap === 'behind' || pos.vertRelTo !== 'para') return 'over';
   // A line drawn across the text keeps nothing clear.
-  if (pos.wrap === 'topBottom') return hwpUnitToPx(object.height ?? 0) < 1 ? 'over' : 'block';
+  if (pos.wrap === 'topBottom') return hwpUnitToPx(object.height ?? 0) < 1 || inTopMargin(object, own) ? 'over' : 'block';
   const objectWidth = hwpUnitToPx(object.width ?? 0);
   if (Math.max(left, width - left - objectWidth) < MIN_BESIDE) return 'block';
   if (hasText) return 'over';
