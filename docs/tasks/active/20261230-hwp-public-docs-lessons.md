@@ -17,3 +17,11 @@
   taken: "a one-sided page margin is dropped without a word" (the editor ignores
   one too, `ownMargins`), "lists start over in a new section" (they do after any
   page break, `computeListCounters`).
+- Round 2: blocked on a clip that lost its rectangle but not its `W n` when a
+  number was not one (fixed: all of the call goes, except `q` and `Q`) and again
+  on lists that start over in a new section, disputed as in round 1. Also fixed:
+  what a header loses was counted once a section, letters without any room were
+  not narrowed, a dash pattern with `NaN` passed.
+- Text extraction says nothing about ink. `▴` was in the text of every PDF and
+  drawn in none: fontkit halves the glyph offsets of a TrueType subset, which
+  breaks those after a glyph of odd length. Look at a rendered page as well.

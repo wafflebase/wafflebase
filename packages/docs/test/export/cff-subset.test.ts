@@ -1,3 +1,5 @@
+// @vitest-environment node
+import * as fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import fontkit from '@pdf-lib/fontkit';
 import { PDFDocument, PDFName, PDFRawStream, decodePDFRawStream } from 'pdf-lib';
@@ -66,5 +68,54 @@ describe('CffSubset', () => {
     expect(text).toContain('<0041>');
     expect(text).toContain('<005A>');
     expect(text).not.toContain('<0042>');
+  });
+});
+
+/** `font` with a byte more after each glyph, which makes offsets odd. */
+function withOddGlyphs(font: Uint8Array): Uint8Array {
+  const view = new DataView(font.buffer, font.byteOffset, font.byteLength);
+  const entry = new Map<string, number>();
+  for (let i = 0; i < view.getUint16(4); i++) entry.set(String.fromCharCode(...font.subarray(12 + 16 * i, 16 + 16 * i)), 12 + 16 * i);
+  const at = (tag: string) => view.getUint32(entry.get(tag)! + 8);
+  const glyphs = view.getUint32(entry.get('loca')! + 12) / 2 - 1;
+  const loca = new DataView(new ArrayBuffer(4 * (glyphs + 1)));
+  const glyf: number[] = [];
+  for (let gid = 0; gid < glyphs; gid++) {
+    const [from, to] = [0, 2].map((next) => 2 * view.getUint16(at('loca') + 2 * gid + next));
+    if (to > from) glyf.push(...font.subarray(at('glyf') + from, at('glyf') + to), 0);
+    loca.setUint32(4 * (gid + 1), glyf.length);
+  }
+  const out = new Uint8Array(font.length + loca.byteLength + glyf.length);
+  out.set(font);
+  out.set(new Uint8Array(loca.buffer), font.length);
+  out.set(glyf, font.length + loca.byteLength);
+  const write = new DataView(out.buffer);
+  const place = (tag: string, offset: number, length: number) => {
+    write.setUint32(entry.get(tag)! + 8, offset);
+    write.setUint32(entry.get(tag)! + 12, length);
+  };
+  place('loca', font.length, loca.byteLength);
+  place('glyf', font.length + loca.byteLength, glyf.length);
+  write.setUint16(at('head') + 50, 1);
+  return out;
+}
+
+describe('subset of a TrueType font', () => {
+  it('keeps glyphs of odd length', async () => {
+    const odd = withOddGlyphs(fs.readFileSync(new URL('./fixtures/fonts/test-cjk.ttf', import.meta.url)));
+    const font = subsettingFontkit().create(odd);
+    const subset = font.createSubset();
+    const chars = ['가', '나', '다'];
+    const ids = chars.map((char) => subset.includeGlyph(font.glyphForCodePoint(char.codePointAt(0)!)));
+    const written = await new Promise<Uint8Array>((resolve) => {
+      const parts: Uint8Array[] = [];
+      subset.encodeStream().on('data', (part: Uint8Array) => parts.push(part)).on('end', () => resolve(Buffer.concat(parts)));
+    });
+    // Its own tables only: no `cmap`, so by number.
+    const read = fontkit.create(written);
+    chars.forEach((char, i) => {
+      expect(ids[i]).not.toBe(0);
+      expect(read.getGlyph(ids[i]).path.toSVG()).toBe(outline(font, char));
+    });
   });
 });

@@ -918,6 +918,16 @@ describe('HWPX losses and defaults', () => {
     expect(document.pageSetup!.margins).toMatchObject({ top: 60, bottom: 70 });
   });
 
+  it('counts what a header loses once, however many sections repeat it', async () => {
+    const { report } = await open({
+      blocks: [
+        para('a', {}, { pageTop: 60, pageBottom: 70 }), block({ type: 'page-break' }), para('b', {}, { pageTop: 120, pageBottom: 70 }),
+      ],
+      header: { blocks: [para('head', { href: 'javascript:x' })], marginFromEdge: 40 },
+    });
+    expect(report.notices()).toEqual([{ kind: 'linksDropped', count: 1 }]);
+  });
+
   it('reads a rule back as one', async () => {
     const { document } = await reimport([para('a'), block({ type: 'horizontal-rule', inlines: [] }), para('b')]);
     expect(document.blocks.map((b) => b.type)).toEqual(['paragraph', 'horizontal-rule', 'paragraph']);

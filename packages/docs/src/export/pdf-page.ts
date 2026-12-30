@@ -1,5 +1,5 @@
 import {
-  PDFFont, PDFHexString, PDFName, PDFNumber, PDFOperator, PDFOperatorNames, PDFPage, rgb,
+  PDFFont, PDFHexString, PDFImage, PDFName, PDFNumber, PDFOperator, PDFOperatorNames, PDFPage, rgb,
   beginText, endText, popGraphicsState, pushGraphicsState,
   setCharacterSqueeze, setFillingColor, setFontAndSize, setTextMatrix,
 } from 'pdf-lib';
@@ -17,7 +17,7 @@ function fontKeyOf(page: PDFPage, font: PDFFont): PDFName {
 
 const isFinitePoint = (value: unknown): boolean =>
   typeof value === 'number' ? Number.isFinite(value)
-    : value === null || typeof value !== 'object' || Array.isArray(value) || value instanceof PDFFont
+    : value === null || typeof value !== 'object' || value instanceof PDFFont || value instanceof PDFImage
       || Object.values(value).every(isFinitePoint);
 
 /**
@@ -33,8 +33,11 @@ export function skipUnplaceable(page: PDFPage): PDFPage {
     };
   }
   const push = page.pushOperators;
+  // A path without its rectangle would clip everything away, so all of a call
+  // goes but what saves and restores the state, which other calls count on.
   page.pushOperators = (...operators) =>
-    push.apply(page, operators.filter((op) => !/NaN|Infinity/.test(op.toString())));
+    push.apply(page, operators.some((op) => /NaN|Infinity/.test(op.toString()))
+      ? operators.filter((op) => /^[qQ]$/.test(op.toString())) : operators);
   // pdf-lib gives a font another name each time a page goes back to it.
   page.setFont = (font) => {
     Object.assign(page, { font, fontKey: fontKeyOf(page, font) });
@@ -137,7 +140,7 @@ export function drawPlacedText(
       continue;
     }
     const own = room - letterSpacing * chars.length;
-    const narrower = own > 0 && own < drawn ? Math.max(own / drawn, NARROWEST) : 1;
+    const narrower = own < drawn ? Math.max(own / drawn, NARROWEST) : 1;
     rescale(charScale * narrower);
     const spread = (room - drawn * narrower) / chars.length;
     let at = from;

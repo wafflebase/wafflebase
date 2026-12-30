@@ -95,16 +95,18 @@ export class SectionWriter {
       if (key.startsWith('first') && !isEmpty(region)) this.report.firstPageRegions++;
     }
     return this.sections(setup.margins, page.height).map(({ margins, blocks }, i) => {
-      const preamble = [
-        this.sectionProperties(margins, page, setup.orientation === 'landscape', i === 0),
-        this.regions(width, margins),
-      ].filter((run) => run !== '');
+      const counted = { ...this.report };
+      const regions = this.regions(width, margins);
+      // Every section repeats them; what they lose counts once.
+      if (i > 0) Object.assign(this.report, counted);
+      const preamble = [this.sectionProperties(margins, page, setup.orientation === 'landscape', i === 0), regions]
+        .filter((run) => run !== '');
       const body = this.blocks(blocks, { width, fills: [], body: true, overhang: margins.right }, preamble);
       return XML_DECLARATION + `<hs:sec ${CONTENT_NAMESPACES}>${body}</hs:sec>`;
     });
   }
 
-  /** A section begins on a new page, so it stands for the page break before it. */
+  /** A section begins on a new page, so it stands for the page break before it, which ends a numbered list as well. */
   private sections(margins: Margins, pageHeight: number): { margins: Margins; blocks: Block[] }[] {
     const sections = [{ margins, blocks: [] as Block[] }];
     this.doc.blocks.forEach((block, i) => {

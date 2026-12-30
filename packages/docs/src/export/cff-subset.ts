@@ -350,6 +350,26 @@ export class CffSubset {
   }
 }
 
+/** What fontkit's subset of a TrueType font keeps while it is written. */
+interface TrueTypeSubset {
+  loca: { version?: number };
+  _addGlyph(gid: number): number;
+}
+
+/**
+ * Fontkit writes the offsets of glyphs halved, which takes a byte off those
+ * after a glyph of odd length, and they are not drawn. So they are written whole.
+ */
+function wholeOffsets<T>(subset: T): T {
+  const own = subset as unknown as TrueTypeSubset;
+  const add = own._addGlyph;
+  own._addGlyph = function (this: TrueTypeSubset, gid) {
+    this.loca.version = 1;
+    return add.call(this, gid);
+  };
+  return subset;
+}
+
 /**
  * Fontkit for `PDFDocument.registerFontkit`, with this subsetter for CFF fonts.
  * The glyphs of the keys of `readAs` are copied and searched as its values.
@@ -363,7 +383,8 @@ export const subsettingFontkit = ({ readAs = {} }: { readAs?: Record<string, str
       if (glyph.id !== 0) glyph.codePoints = [stored.codePointAt(0)!];
     }
     const cff = cffTableOf(data);
-    if (cff) font.createSubset = () => new CffSubset(cff) as unknown as ReturnType<typeof font.createSubset>;
+    const createSubset = font.createSubset.bind(font);
+    font.createSubset = () => (cff ? new CffSubset(cff) as unknown as ReturnType<typeof createSubset> : wholeOffsets(createSubset()));
     return font;
   },
 }) as Fontkit;

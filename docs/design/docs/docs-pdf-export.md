@@ -455,6 +455,7 @@ async function exportPdf(doc, title) {
 | Font fetch fails         | Throw with clear message; toast prompts user to check network   |
 | Image fetch fails        | Match DOCX behavior — throw, unless the caller passed `onImageError` (see below) |
 | Number that is not one (`NaN`) | The draw is skipped, as a canvas does (`skipUnplaceable`) |
+| Glyphs of a TrueType face after one of odd length are not drawn (fontkit halves their offsets) | `subsettingFontkit` has the offsets written whole |
 | Image pdf-lib cannot read | Decoded by the browser and embedded as PNG; the bytes decide the format, not the stated type |
 | Empty document           | Single empty PDF page (matches DOCX)                            |
 | Unsupported image format | Convert to PNG via Canvas; if conversion fails, throw (same opt-out) |

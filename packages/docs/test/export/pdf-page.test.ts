@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { PDFDocument, PDFHexString, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
+import {
+  PDFContentStream, PDFDocument, PDFHexString, StandardFonts, clip, endPath, popGraphicsState, pushGraphicsState, rectangle, rgb,
+  type PDFFont, type PDFPage,
+} from 'pdf-lib';
 import { drawPlacedText, skipUnplaceable } from '../../src/export/pdf-page.js';
 
 const WIDTHS: Record<string, number> = { m: 0.9, i: 0.3, ' ': 0.25, '\u3010': 1, '\u3011': 1 };
@@ -62,6 +65,10 @@ describe('drawPlacedText', () => {
     expect(second.x).toBeCloseTo(5, 1);
   });
 
+  it('narrows no further than half, also without any room', () => {
+    expect(placed('mm', [2, 4], 1, 2)[0].scale).toBe(0.5);
+  });
+
   it('goes back to the scale of the run after a narrowed word', () => {
     expect(placed('m가', [4, 14], 0.8).map((c) => c.scale)).toEqual([expect.closeTo(0.8 * (4 / 7.2), 3), 0.8]);
   });
@@ -92,6 +99,15 @@ describe('skipUnplaceable', () => {
     expect(page.node.Contents()).toBeUndefined();
     page.drawText('a', { x: 0, y: 0, size: 10, font });
     expect(page.node.Contents()).toBeDefined();
+  });
+
+  it('leaves out the whole path of a clip that has no place, and keeps the state in balance', async () => {
+    const page = skipUnplaceable((await PDFDocument.create()).addPage());
+    page.pushOperators(pushGraphicsState(), rectangle(0, 0, NaN, 1), clip(), endPath());
+    page.pushOperators(popGraphicsState());
+    page.drawLine({ start: { x: 0, y: 0 }, end: { x: 1, y: 1 }, dashArray: [NaN, 2] });
+    const written = (page.node.Contents() as unknown as { get(i: number): never }).get(0);
+    expect((page.doc.context.lookup(written) as PDFContentStream).getContentsString().trim().split(/\s+/)).toEqual(['q', 'Q']);
   });
 
   it('names a font once a page, however often the page goes back to it', async () => {
