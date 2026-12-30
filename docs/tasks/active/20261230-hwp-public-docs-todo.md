@@ -40,10 +40,10 @@ their own input.
 
 | | Before | After |
 |---|---|---|
-| Import: page count of the PDF, public documents | 189 of 377 | 370 of 377 |
+| Import: page count of the PDF, public documents | 189 of 377 | 372 of 377 |
 | of these the 136 set aside | 71 | 135 |
 | Import: page count of the PDF, forms | 157 of 159 | 159 of 159 |
-| HWPX export, imported again: same page count, public documents | 362 of 377 | 375 of 377 |
+| HWPX export, imported again: same page count, public documents | 362 of 377 | 377 of 377 |
 | HWPX export, forms | 157 of 159 | 159 of 159 |
 | PDF export: page count of the editor, all documents | 1 failed | 536 of 536 |
 
@@ -53,14 +53,20 @@ worse. None that had the page count of the PDF lost it.
 
 ## Left over
 
-- 7 public page counts are still off. Six are of the model: footnotes at the
-  end of the document, and sections with their own margins or orientation. One
-  has a table in front of the text beside pictures.
+- 5 public page counts are still off:
+  - 156362343-1 and 156563973-1: footnotes stand at the end of the document.
+    Both are right with the notes left out.
+  - 156305254-1: not tried, but likely its paper: 16 of its 19 pages are
+    landscape. Leaving its note out changes nothing.
+  - 118500-1: a footnote for one page, and lines Hangul keeps by narrowing the
+    letters, not only the spaces. No rule was found for it: 32 documents break
+    a word that does not fit its line, 7 narrow one, and 3 do both.
+  - 156481792-1: a table in front of the text stands beside the pictures of the
+    next paragraph. The only one like it in the corpus; the two would have to
+    overlap.
 - The documents that got worse keep their page count. Known causes: a line that
   Hangul moves on for 0.05 px, 300 spaces behind a table that it wraps into a
   line of their own, and room for a footnote on its page.
-- A sheet is whole px, so A4 gives a line 0.3 px too much. Taking that off the
-  margins makes more lines right and still costs four page counts: left as it is.
 - Footnotes stand at the end of the document, which can take a page more.
 - Labels of a picture in front of the text: a group with a text box becomes a
   table and takes the room of the picture. Drawing only the picture over the

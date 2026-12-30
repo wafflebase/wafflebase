@@ -116,3 +116,13 @@
   documents until what stood above the first paragraph was right as well.
 - Compare the place of the first paragraph too, not only the steps from one to
   the next. An error above it is the same in all of them, and shows in none.
+- Check the cause of what is called a limit before writing it down. "Six need a
+  change of the model" was a guess from a list: two of them had no footnote and
+  no other paper, and were off for a page number that pushed the body up. Take
+  the suspected cause out and measure, or count it in the file.
+- Count each document once: "36 documents" added two lists that shared some, and
+  was 32.
+- Text that stops pushing the body can leave the paper instead: try the change
+  with no margin at all, not only on the corpus, which has none like that.
+- Read the log of a background run, not its exit code: that was the one of the
+  last command, `echo`, and hid a browser lane that had failed.

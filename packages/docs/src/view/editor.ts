@@ -607,7 +607,7 @@ function computeHFTableCellCaretPixel(
   const { margins } = paginatedLayout.pageSetup;
   const baseY = region === 'header'
     ? getHeaderYStart(paginatedLayout, activePageIndex, hf.marginFromEdge)
-    : getFooterYStart(paginatedLayout, activePageIndex, hfLayout.totalHeight, hf.marginFromEdge);
+    : getFooterYStart(paginatedLayout, activePageIndex, hfLayout, hf.marginFromEdge);
 
   return {
     x: pageX + margins.left + tl.columnXOffsets[col] + padding + cursorXInCell,
@@ -692,7 +692,7 @@ export function computeHFCursorPixel(
     if (region === 'header') {
       baseY = getHeaderYStart(paginatedLayout, activePageIndex, hf.marginFromEdge);
     } else {
-      baseY = getFooterYStart(paginatedLayout, activePageIndex, hfLayout.totalHeight, hf.marginFromEdge);
+      baseY = getFooterYStart(paginatedLayout, activePageIndex, hfLayout, hf.marginFromEdge);
     }
 
     return {
@@ -733,7 +733,7 @@ function computeHFTableCellSelectionRects(
   const { margins } = paginatedLayout.pageSetup;
   const baseY = region === 'header'
     ? getHeaderYStart(paginatedLayout, activePageIndex, hf.marginFromEdge)
-    : getFooterYStart(paginatedLayout, activePageIndex, hfLayout.totalHeight, hf.marginFromEdge);
+    : getFooterYStart(paginatedLayout, activePageIndex, hfLayout, hf.marginFromEdge);
 
   const cellInfo = anchorCell ?? focusCell;
   if (!cellInfo) return rects;
@@ -931,7 +931,7 @@ function mapHFLayoutRects(
   const { margins } = paginatedLayout.pageSetup;
   const baseY = region === 'header'
     ? getHeaderYStart(paginatedLayout, activePageIndex, hf.marginFromEdge)
-    : getFooterYStart(paginatedLayout, activePageIndex, hfLayout.totalHeight, hf.marginFromEdge);
+    : getFooterYStart(paginatedLayout, activePageIndex, hfLayout, hf.marginFromEdge);
   return layoutRects.map((r) => ({
     x: pageX + margins.left + r.x,
     y: baseY + r.y,

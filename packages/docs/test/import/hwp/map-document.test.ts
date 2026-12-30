@@ -1,3 +1,4 @@
+import { hangulPaging } from '../../../src/view/header-footer-layout.js';
 import { blockTextIndents, listMarkerX } from '../../../src/model/list-geometry.js';
 import { describe, it, expect, vi } from 'vitest';
 import type { HwpMasterPage, HwpObjectPosition, HwpPageDef, HwpParagraph, HwpSection, HwpShape } from '../../../src/import/hwp/ir.js';
@@ -578,6 +579,20 @@ describe('sections and page setup', () => {
     const block = doc.footer!.blocks[0];
     expect(block.style.alignment).toBe('right');
     expect(block.inlines[0]).toMatchObject({ text: '#', style: { pageNumber: true } });
+  });
+
+  it('gives the page number no room of the body where it fits below it', async () => {
+    const pagings = async (...bottoms: number[]) => {
+      const sections = bottoms.map((marginBottom) => section([para([text('x')], { hides: { pageNumber: true } })], {
+        pageDef: { ...A4, marginBottom, marginFooter: 0 }, pageNumberPosition: 'bottom',
+      }));
+      const { doc } = await run(makeDoc({ sections }));
+      // The first page hides it, and keeps the room of the others.
+      return [doc.footer!, doc.firstFooter!].map(({ blocks }) => blocks.map(hangulPaging));
+    };
+    // 5 mm hold the text of its line, if not all of the line.
+    for (const enough of [[4252], [1417], [4252, 1417]]) expect(await pagings(...enough)).toEqual([[true], [true]]);
+    for (const low of [[0], [850], [4252, 850]]) expect(await pagings(...low)).toEqual([[false], [false]]);
   });
 
   it('draws the page-number dash and prefix/suffix around the field', async () => {

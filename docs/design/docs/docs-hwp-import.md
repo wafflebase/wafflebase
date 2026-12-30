@@ -468,6 +468,11 @@ Checked by rendering samples side by side with rhwp's SVG export:
   side of type none changes nothing (rhwp `apply_cellzone_border_fill`). Its
   fill goes to covered cells without one. A diagonal over a whole zone is
   dropped. HWP5's field order (rows first) is rhwp's; no file of ours has one.
+- **Room of the page number.** The synthesized footer is marked as Hangul text,
+  so it takes no room of the body, unless the bottom margin of some section
+  could not hold its text. On a page with a low bottom margin a footer of such
+  text starts at the end of the body (`footerFromEdge`), not over it. Any other
+  footer still pushes the body up.
 - **Page-number decoration.** The 쪽 번호 매기기 control carries the number
   format and decoration characters: HWP5 `pgnp` (표 149: WCHAR user
   symbol, prefix, suffix, dash after the attribute word), HWPX

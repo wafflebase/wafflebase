@@ -67,8 +67,8 @@ export function ownMargins({ style: { pageTop: top, pageBottom: bottom } }: { st
 export interface BodyPageSetup extends PageSetup {
   /** `own` are the margins the blocks on the page ask for (`BlockStyle.pageTop`). */
   marginsAt?: (pageIndex: number, own?: OwnMargins) => PageMargins;
-  /** How far up from the bottom edge of a page its footer reaches; absent without footers. */
-  footerAt?: (pageIndex: number) => number;
+  /** How far up from the bottom edge of a page with that bottom margin its footer reaches; absent without footers. */
+  footerAt?: (pageIndex: number, bottom: number) => number;
 }
 
 type Regions = Pick<Document, RegionKey>;
@@ -118,6 +118,14 @@ export function runsOver(layout: Pick<DocumentLayout, 'blocks'>): boolean {
   return layout.blocks.some(({ block }) => isHangulText(block));
 }
 
+/**
+ * How far up from the bottom edge of a page with that `bottom` margin a footer
+ * ends. One that does not push the body starts below it, however low that is.
+ */
+export function footerFromEdge(footer: Pick<DocumentLayout, 'blocks' | 'totalHeight'>, marginFromEdge: number, bottom: number): number {
+  return runsOver(footer) ? Math.min(marginFromEdge, bottom - footer.totalHeight) : marginFromEdge;
+}
+
 /** `layout` if it pushes the body. */
 function pushing(layout: DocumentLayout | undefined): DocumentLayout | undefined {
   return layout && runsOver(layout) ? undefined : layout;
@@ -140,9 +148,9 @@ export function pushPageMargins(doc: Regions & Partial<Pick<Document, 'blocks'>>
     const page = own ? { ...setup, margins: { ...setup.margins, ...own } } : setup;
     return pushBodyMargins(page, header, pushing(header?.layout), footer, pushing(footer?.layout));
   };
-  const footerAt = (pageIndex: number) => {
+  const footerAt = (pageIndex: number, bottom: number) => {
     const footer = regionOnPage(doc, layouts, 'footer', pageIndex);
-    return footer ? footer.marginFromEdge + footer.layout.totalHeight : 0;
+    return footer ? footerFromEdge(footer.layout, footer.marginFromEdge, bottom) + footer.layout.totalHeight : 0;
   };
   const hasFooter = layouts.footer || layouts.firstFooter || layouts.evenFooter;
   const odd: BodyPageSetup = hasFooter ? { ...at(2), footerAt } : at(2);

@@ -331,7 +331,7 @@ export class DocCanvas {
       const headerFloats = header
         ? region(header.layout, getHeaderYStart(paginatedLayout, page.pageIndex, header.marginFromEdge)) : [];
       const footerFloats = footer
-        ? region(footer.layout, getFooterYStart(paginatedLayout, page.pageIndex, footer.layout.totalHeight, footer.marginFromEdge)) : [];
+        ? region(footer.layout, getFooterYStart(paginatedLayout, page.pageIndex, footer.layout, footer.marginFromEdge)) : [];
       const regionFloats = [...headerFloats, ...footerFloats];
       paintLayer(regionFloats, true);
       paintLayer(floats, true, bodyDimmed);
@@ -394,8 +394,7 @@ export class DocCanvas {
       // Draw footer
       if (footer) {
         const { layout: footerLayout, marginFromEdge: fMargin } = footer;
-        const footerTotalH = footerLayout.totalHeight;
-        const footerY = getFooterYStart(paginatedLayout, page.pageIndex, footerTotalH, fMargin);
+        const footerY = getFooterYStart(paginatedLayout, page.pageIndex, footerLayout, fMargin);
         const footerClipY = pageY + page.height - margins.bottom;
         const footerClipHeight = Math.max(0, margins.bottom - (runsOver(footerLayout) ? 0 : fMargin));
 

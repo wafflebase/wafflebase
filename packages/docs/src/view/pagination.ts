@@ -3,7 +3,7 @@ import { getEffectiveDimensions, PAPER_SIZES } from '../model/types.js';
 import type { EditContext } from '../model/document.js';
 import type { DocumentLayout, LayoutBlock, LayoutLine, LayoutRun } from './layout.js';
 import { canSplitAfter, findRowSplitHeight, lineContentHeight, rowContentSpan } from './table-layout.js';
-import { hangulPaging, ownMargins, type BodyPageSetup, type OwnMargins } from './header-footer-layout.js';
+import { footerFromEdge, hangulPaging, ownMargins, type BodyPageSetup, type OwnMargins } from './header-footer-layout.js';
 import { fitsBelowHeader, headerRowCount, rowsKeptHeight, staysWhole, type RepeatedRows } from './table-paging.js';
 import { cellPaddingY } from './table-geometry.js';
 import { findPositionAtPixel } from './find-position-at-pixel.js';
@@ -377,15 +377,15 @@ export function paginateLayout(
         && currentY - marginTop + rowsHeight <= contentHeight + margins.bottom;
       if (hangs) currentY = Math.min(currentY, contentHeight + margins.bottom - rowsHeight);
       if (td?.keepTogether && !isPageTop && !hangs) {
-        const overhang = tableOverhang(
-          td, topRoom + rowsHeight, nextHeight, marginsOf(pages.length + 1).bottom, pageSetup.footerAt?.(pages.length + 1));
+        const { bottom } = marginsOf(pages.length + 1);
+        const overhang = tableOverhang(td, topRoom + rowsHeight, nextHeight, bottom, pageSetup.footerAt?.(pages.length + 1, bottom));
         if (currentY + rowsHeight > contentHeight && topRoom + rowsHeight <= nextHeight + overhang) {
           startNewPage();
           currentY += topRoom;
         }
       }
       const overhang = hangs ? rowsHeight : isPageTop
-        ? tableOverhang(td, topRoomIn(contentHeight) + rowsHeight, contentHeight, margins.bottom, pageSetup.footerAt?.(pages.length)) : 0;
+        ? tableOverhang(td, topRoomIn(contentHeight) + rowsHeight, contentHeight, margins.bottom, pageSetup.footerAt?.(pages.length, margins.bottom)) : 0;
       const headerRows = headerRowCount(td);
       let headerHeight = 0;
       for (let r = 0; r < headerRows; r++) headerHeight += tl.rowHeights[r];
@@ -678,12 +678,13 @@ export function getHeaderYStart(
 export function getFooterYStart(
   paginatedLayout: PaginatedLayout,
   pageIndex: number,
-  footerHeight: number,
+  footer: Pick<DocumentLayout, 'blocks' | 'totalHeight'>,
   marginFromEdge: number,
 ): number {
   const pageY = getPageYOffset(paginatedLayout, pageIndex);
-  const pageHeight = paginatedLayout.pages[pageIndex]?.height ?? 0;
-  return pageY + pageHeight - marginFromEdge - footerHeight;
+  const page = paginatedLayout.pages[pageIndex];
+  const { bottom } = page?.margins ?? paginatedLayout.pageSetup.margins;
+  return pageY + (page?.height ?? 0) - footerFromEdge(footer, marginFromEdge, bottom) - footer.totalHeight;
 }
 
 // ---------------------------------------------------------------------------

@@ -242,6 +242,31 @@ describe('PdfExporter (header/footer/page-number)', () => {
     expect(page.find((t) => t.text === 'body')!.y).toBeLessThan(Math.min(...heads));
   });
 
+  it('lets a Hangul footer stand lower on a page with a low bottom margin', async () => {
+    const foot = { ...para('foot', { underline: true }), style: { ...DEFAULT_BLOCK_STYLE, spacingOverflow: true, hangulWidths: true } };
+    foot.inlines.push({ text: '\uFFFC', style: { image: { src: 'data:,', width: 10, height: 10, float: { x: 0, y: 0 } } } } as never);
+    const lines = vi.spyOn(PDFPage.prototype, 'drawLine');
+    const floats = vi.spyOn(PdfPainter as unknown as { headerFooterFloats(): { y: number }[] }, 'headerFooterFloats');
+    const picture = () => (floats.mock.results[0].value as { y: number }[])[0].y;
+    const pictures: number[] = [];
+    const at = async (style: object) => {
+      lines.mockClear();
+      floats.mockClear();
+      const body = { ...para('body'), style: { ...DEFAULT_BLOCK_STYLE, ...style } };
+      await PdfExporter.export({ blocks: [body], footer: { blocks: [foot], marginFromEdge: 60 } }, { ...exportOpts(), imageFetcher: async () => new Blob([TEST_PNG], { type: 'image/png' }) });
+      expect(lines).toHaveBeenCalledOnce();
+      pictures.push(picture());
+      return lines.mock.calls[0][0].start.y;
+    };
+    const [usual, low] = [await at({}), await at({ pageTop: 28, pageBottom: 40 })];
+    lines.mockRestore();
+    floats.mockRestore();
+    // Its picture goes with the text: px down, where the text is pt up.
+    expect((pictures[1] - pictures[0]) * 0.75).toBeCloseTo(usual - low);
+    expect(low).toBeLessThan(usual - 20);
+    expect(low).toBeGreaterThan(0);
+  });
+
   it('cuts a header and footer too tall for the page where the body starts and ends', async () => {
     const ops: string[] = [];
     const spy = vi.spyOn(PDFPage.prototype, 'pushOperators').mockImplementation((...list) => { ops.push(...list.map(String)); });

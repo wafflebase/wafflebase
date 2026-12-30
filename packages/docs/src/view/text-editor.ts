@@ -5808,7 +5808,7 @@ export class TextEditor {
       if (regionAt(pageIndex) !== regionAt(this.doc.editPageIndex)) pageIndex = this.doc.editPageIndex;
       baseY = side === 'header'
         ? getHeaderYStart(paginatedLayout, pageIndex, hf.marginFromEdge)
-        : getFooterYStart(paginatedLayout, pageIndex, hfLayout.totalHeight, hf.marginFromEdge);
+        : getFooterYStart(paginatedLayout, pageIndex, hfLayout, hf.marginFromEdge);
       hfLayout = layoutForPage(hfLayout, pageIndex + 1, this.getMeasurer());
     }
 

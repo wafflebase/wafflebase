@@ -22,8 +22,10 @@ import type {
   PageSetup,
   PaperSize,
 } from '../../model/types.js';
+import { lineBaselineY } from '../../view/theme.js';
 import {
   DEFAULT_BLOCK_STYLE,
+  DEFAULT_INLINE_STYLE,
   PAPER_SIZES,
   clampImageToWidth,
   generateBlockId,
@@ -159,6 +161,10 @@ function textBlock(type: Block['type'], inlines: Inline[], style: BlockStyle): B
 function ruleBlock(type: 'page-break' | 'horizontal-rule'): Block {
   return { id: generateBlockId(), type, inlines: [], style: { ...DEFAULT_BLOCK_STYLE } };
 }
+
+const NUMBER_PX = DEFAULT_INLINE_STYLE.fontSize! * (96 / 72);
+/** How far down (px) in its line the text of a page number ends. The spacing below that may be off the paper. */
+const NUMBER_ROOM = lineBaselineY(0, NUMBER_PX * DEFAULT_BLOCK_STYLE.lineHeight, NUMBER_PX) + 0.12 * NUMBER_PX;
 
 function emptyParagraph(): Block {
   return textBlock('paragraph', [{ text: '', style: {} }], { ...DEFAULT_BLOCK_STYLE });
@@ -377,6 +383,8 @@ class HwpMapper {
   private contentHeight = Infinity;
   /** The same of the section's own page, which the places the file records are on. */
   private recordedHeight = Infinity;
+  /** The lowest bottom margin (px) of any section. */
+  private lowestMargin = Infinity;
   /** Page margins (px) beside that content. */
   private pageLeft = 96;
   private pageRight = 96;
@@ -408,6 +416,9 @@ class HwpMapper {
       const own = sides[i] ?? pageSetup?.margins;
       return { left: own ? own.left - pageSetup!.margins.left : 0, right: own ? own.right - pageSetup!.margins.right : 0 };
     };
+    if (pageSetup) {
+      this.lowestMargin = Math.min(...ir.sections.map(({ pageDef }) => sectionSetup(pageDef, pageSetup).margins.bottom));
+    }
     const enter = (i: number) => {
       if (!pageSetup) return;
       const { width, height } = getEffectiveDimensions(pageSetup);
@@ -504,13 +515,19 @@ class HwpMapper {
       }
     }
     const wanted = kind === 'header' ? 'top' : 'bottom';
+    // As the text of a footer, the number takes no room of the body. Where it does not fit below it, it has to.
+    const fits = kind === 'footer' && this.lowestMargin >= NUMBER_ROOM;
+    const paging = fits ? { hangulWidths: true, spacingOverflow: true } : {};
     // Hangul draws it at the end of the area whatever is there; here it is a line below that.
     const number = (content: Block[]) => (section.pageNumberPosition === wanted && !content.some(hasPageNumber)
       ? [textBlock('paragraph', pageNumberInlines(section.pageNumberDecoration), {
         ...DEFAULT_BLOCK_STYLE,
         alignment: section.pageNumberAlign ?? 'center',
+        ...paging,
       })] : []);
-    const region = (content: Block[]): HeaderFooter => ({ blocks: content.length > 0 ? content : [emptyParagraph()], marginFromEdge: edge });
+    const region = (content: Block[]): HeaderFooter => ({
+      blocks: content.length > 0 ? content : [{ ...emptyParagraph(), style: { ...DEFAULT_BLOCK_STYLE, ...paging } }], marginFromEdge: edge,
+    });
     const out: Partial<Pick<Document, RegionKey>> = {};
     const numbered = number(blocks);
     if (blocks.length + numbered.length > 0) out[kind] = region([...blocks, ...numbered]);

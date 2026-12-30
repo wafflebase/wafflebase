@@ -40,8 +40,8 @@ describe('pushBodyMargins', () => {
     const footer = { ...at, blocks: paras('f', 2) };
     const setup = bodyPageSetup(
       { footer, firstFooter: { ...at, blocks: [] } }, DEFAULT_PAGE_SETUP, measurer, DOCS_LAYOUT_OPTIONS);
-    expect(setup.footerAt!(0)).toBe(0);
-    expect(setup.footerAt!(1)).toBeCloseTo(48 + lay(footer.blocks).totalHeight);
+    expect(setup.footerAt!(0, 96)).toBe(0);
+    expect(setup.footerAt!(1, 96)).toBeCloseTo(48 + lay(footer.blocks).totalHeight);
   });
 
   it('starts the body where the header ends, and ends it where the footer starts', () => {

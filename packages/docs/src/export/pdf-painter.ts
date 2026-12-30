@@ -14,7 +14,7 @@ import { normalizeListLevel } from '../model/list-level.js';
 import type { LayoutPage, PageLine } from '../view/pagination.js';
 import { floatsInRegion, floatsOnPage, type PlacedFloat } from '../view/floats.js';
 import type { DocumentLayout, LayoutBlock, LayoutLine, LayoutRun } from '../view/layout.js';
-import { runsOver, type regionOnPage } from '../view/header-footer-layout.js';
+import { footerFromEdge, runsOver, type regionOnPage } from '../view/header-footer-layout.js';
 import type { LayoutTable, LayoutTableCell } from '../view/table-layout.js';
 import {
   computeCellLineLayouts,
@@ -405,7 +405,7 @@ export class PdfPainter {
     // file, where each page is its own coordinate space. The canvas
     // formula collapses to:
     //   header page-local Y = marginFromEdge
-    //   footer page-local Y = pageHeight - marginFromEdge - footer.layout.totalHeight
+    //   footer page-local Y = `footerTop`
     PdfPainter.paintHeaderFooter(
       page, layoutPage, pageSetup, pageHeightPt, fonts, ctx,
     );
@@ -476,7 +476,7 @@ export class PdfPainter {
     return [
       ...(header ? floatsInRegion(header.layout.blocks, margins.left, header.marginFromEdge, 0) : []),
       ...(footer
-        ? floatsInRegion(footer.layout.blocks, margins.left, layoutPage.height - footer.marginFromEdge - footer.layout.totalHeight, 0)
+        ? floatsInRegion(footer.layout.blocks, margins.left, footerTop(layoutPage, footer, margins), 0)
         : []),
     ];
   }
@@ -536,8 +536,7 @@ export class PdfPainter {
     }
 
     if (footer) {
-      const regionTopPx = pageHeightPx - footer.marginFromEdge
-        - footer.layout.totalHeight;
+      const regionTopPx = footerTop(layoutPage, footer, margins);
       const bodyBottomPx = pageHeightPx - margins.bottom;
       const cut = regionTopPx < bodyBottomPx - 0.01;
       if (cut) PdfPainter.clipBand(page, bodyBottomPx, pageHeightPx, pageHeightPt);
@@ -1285,6 +1284,12 @@ function paintUnderlineStrokes(
       }));
     }
   }
+}
+
+/** Where on its page a footer starts, as on the canvas. */
+function footerTop(page: LayoutPage, { layout, marginFromEdge }: NonNullable<ReturnType<typeof regionOnPage>>, margins: PageSetup['margins']): number {
+  const { bottom } = page.margins ?? margins;
+  return page.height - footerFromEdge(layout, marginFromEdge, bottom) - layout.totalHeight;
 }
 
 /** `ctx` for content that is cut off at `bottomPx`, if it is. */
