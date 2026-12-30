@@ -44,7 +44,7 @@ function paraShapePayload(o: {
 
 describe('HWP5 DocInfo decoding', () => {
   it('reads the tab stops of a paragraph shape, stored at twice their place', () => {
-    const tabs = payload().u32(0).u32(3)
+    const tabs = payload().u32(2).u32(3)
       .u32(20000).u8(1).u8(3).u16(0)
       .u32(8000).u8(0).u8(0).u16(0)
       .u32(30000).u8(9).u8(9).u16(0)
@@ -60,6 +60,8 @@ describe('HWP5 DocInfo decoding', () => {
     expect(info.paraShapes.map((ps) => ps.tabStops)).toEqual([undefined, [
       { pos: 10000, align: 'right', leader: 'dot' }, { pos: 4000, align: 'left' }, { pos: 15000, align: 'left' },
     ]]);
+    // Bit 1: a tab after the last stop goes to the right edge.
+    expect(info.paraShapes.map((ps) => ps.autoTabRight)).toEqual([undefined, true]);
   });
 
   it('reads whether lines are as high as their font', () => {
@@ -83,6 +85,13 @@ describe('HWP5 DocInfo decoding', () => {
     expect(info.fontFaces[2]).toEqual([]);
     expect(info.fontFaces[3]).toEqual([{ name: 'MS Mincho' }]);
     expect(info.fontFaces[6]).toEqual([{ name: 'User' }]);
+  });
+
+  it('tells Hangul\'s own outline fonts from the others', () => {
+    // Bits 0-1 of the attributes: 1 TrueType, 2 HFT.
+    const faces = [1, 2].map((attr) => encodeRecord(TAG.FACE_NAME, 1, payload().u8(attr).hwpString('휴먼명조').build()));
+    const stream = concatBytes([encodeRecord(TAG.ID_MAPPINGS, 0, idMappings({ fonts: [2, 0, 0, 0, 0, 0, 0] })), ...faces]);
+    expect(decodeDocInfo(parseRecords(stream, createHwpReadContext())).fontFaces[0]).toEqual([{ name: '휴먼명조' }, { name: '휴먼명조', hft: true }]);
   });
 
   it('decodes border fills (interleaved lines, width ladder, solid fill)', () => {
@@ -178,7 +187,7 @@ describe('HWP5 DocInfo decoding', () => {
   });
 
   it('decodes para shapes (align, heading, ids, margins, line spacing)', () => {
-    const attr1 = (3 << 2) | (2 << 23) | (2 << 25) | (1 << 17) | (1 << 19) | 1; // center, number, level 2, fixed
+    const attr1 = (3 << 2) | (2 << 23) | (2 << 25) | (7 << 16) | (1 << 19) | 1; // center, number, level 2, fixed
     const ps = parseParaShape(paraShapePayload({ attr1, lineSpacing: 1500, numbering: 2, borderFill: 1 }));
     expect(ps).toEqual({
       align: 'center',
@@ -193,7 +202,9 @@ describe('HWP5 DocInfo decoding', () => {
       headingLevel: 2,
       headingRefId: 1,
       borderFillId: 0,
+      widowOrphan: true,
       keepWithNext: true,
+      keepLines: true,
       pageBreakBefore: true,
     });
 

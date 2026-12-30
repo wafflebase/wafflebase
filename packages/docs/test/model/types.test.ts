@@ -254,6 +254,10 @@ describe('inlineStylesEqual', () => {
     expect(inlineStylesEqual({ subscript: true }, { subscript: true })).toBe(true);
   });
 
+  it('should detect hangulFaces difference', () => {
+    expect(inlineStylesEqual({ hangulFaces: 'A|B|C|D' }, {})).toBe(false);
+  });
+
   it('should detect charScale difference', () => {
     expect(inlineStylesEqual({ charScale: 0.9 }, {})).toBe(false);
     expect(inlineStylesEqual({ charScale: 0.9 }, { charScale: 0.9 })).toBe(true);

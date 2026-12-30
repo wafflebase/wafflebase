@@ -62,6 +62,7 @@ import {
   normalizeColumnRatio,
   bandRunExtras,
   normalizeCaps,
+  normalizeHangulFaces,
   normalizeCharScale,
   normalizeFontSize,
   normalizeLineHeight,
@@ -1314,6 +1315,7 @@ function bandSlideParagraph(block: Record<string, unknown>): void {
     reread(record, 'numbering', (v) => (isListNumbering(v) ? v : undefined));
     reread(record, 'startAt', normalizeListStart);
     reread(record, 'sizeShare', asFiniteNumber);
+    reread(record, 'textRoom', asFiniteNumber);
   }
 }
 
@@ -1504,6 +1506,7 @@ function normalizeSlideInlines(
     if (charScale === undefined) delete style.charScale;
     else style.charScale = charScale;
     if (normalizeCaps(style.caps) === undefined) delete style.caps;
+    if (normalizeHangulFaces(style.hangulFaces) === undefined) delete style.hangulFaces;
     bandRunExtras(style);
     // An inline image's height becomes its line's height too
     // (`measureSegments`), so the band the readers apply to the pair belongs

@@ -43,8 +43,8 @@ function authoredShift(block: Block): number | undefined {
  * - List item: its own margin plus one `LIST_INDENT_PX` step per level.
  * - List item with authored margins (`BlockMarker.marginLevel`): the margin
  *   alone. The negative indent places the marker, so the first line starts at
- *   the margin like every other line. An indent that leaves no gutter puts the
- *   text one em after the marker.
+ *   the margin like every other line, or `BlockMarker.textRoom` after the
+ *   marker. An indent that leaves no gutter puts the text one em after it.
  */
 export function blockTextIndents(block: Block): { marginLeft: number; textIndent: number } {
   const marginLeft = block.style.marginLeft ?? 0;
@@ -58,9 +58,11 @@ export function blockTextIndents(block: Block): { marginLeft: number; textIndent
     };
   }
   const em = markerFontSize(block) * PX_PER_PT;
+  const room = block.marker?.textRoom;
+  const hanging = typeof room === 'number' && room > 0 ? textIndent + Math.min(room, 4) * em : 0;
   return {
     marginLeft: Math.max(0, marginLeft + shift),
-    textIndent: textIndent < 0 ? 0 : textIndent + em,
+    textIndent: textIndent < 0 ? hanging : textIndent + em,
   };
 }
 

@@ -121,6 +121,30 @@ function assertReferences(header: globalThis.Document, section: globalThis.Docum
   }
 }
 
+describe('what an import from Hangul has', () => {
+  const HANGUL = { hangulWidths: true, spacingOverflow: true, authoredMarginTop: true, authoredMarginBottom: true };
+
+  it('keeps a pitch below the font size, the mark of a paragraph and hidden empty lines', async () => {
+    const { document: doc } = await reimport([
+      para('close', { fontSize: 10 }, { ...HANGUL, lineHeightPt: 7 }),
+      para('mark', { fontSize: 10 }, { ...HANGUL, markFontSize: 20 }),
+      para('', { fontSize: 10 }, { ...HANGUL, hideAtPageTop: true }),
+    ]);
+    expect(doc.blocks[0].style.lineHeightPt).toBe(7);
+    expect(doc.blocks[1].style.markFontSize).toBe(20);
+    expect(doc.blocks[2].style.hideAtPageTop).toBe(true);
+  });
+
+  it('keeps how far the next line comes up over a table', async () => {
+    const table = (marginBottom: number) => block({
+      type: 'table', inlines: [], tableData: { rows: [{ cells: [cell('x')] }], columnWidths: [1], keepTogether: true, cellLayout: 'hwp' },
+    }, { ...HANGUL, marginBottom });
+    const bottom = async (px: number) => (await reimport([table(px), para('after')])).document.blocks[0].style.marginBottom;
+    expect(await bottom(-4)).toBeCloseTo(-4, 0);
+    expect(await bottom(6)).toBeCloseTo(6, 0);
+  });
+});
+
 const everything = (): Document => ({
   blocks: [
     block({ type: 'title', inlines: [run('Title')] }),
@@ -340,6 +364,23 @@ describe('HWPX page', () => {
     expect(all(xml, 'hp:header').map((h) => h.getAttribute('applyPageType'))).toEqual(['ODD']);
   });
 
+  it('reads the headers of even pages and a bare first page back', async () => {
+    const region = (value: string) => ({ blocks: [para(value)], marginFromEdge: 48 });
+    const { document } = await reimport({
+      blocks: [para('x')], header: region('odd'), evenHeader: region('even'), firstHeader: region(''), footer: region('f'), evenFooter: region(''),
+    });
+    const texts = (key: 'header' | 'evenHeader' | 'firstHeader' | 'footer' | 'evenFooter') => document[key]!.blocks.map(text);
+    expect([texts('header'), texts('evenHeader'), texts('firstHeader'), texts('footer'), texts('evenFooter')])
+      .toEqual([['odd'], ['even'], [''], ['f'], ['']]);
+    expect(document.firstFooter).toBeUndefined();
+  });
+
+  it('names the faces of the text around symbols for them', async () => {
+    const symbol = para('\u279c', { fontFamily: 'Noto Sans Symbols 2', hangulFaces: '맑은 고딕|맑은 고딕|맑은 고딕|맑은 고딕' }, { hangulWidths: true });
+    const { document } = await reimport([symbol]);
+    expect(document.blocks[0].inlines[0].style).toMatchObject(symbol.inlines[0].style);
+  });
+
   it('round-trips page setup, headers, footers and page numbers', async () => {
     const pageSetup = { paperSize: { name: 'A4', width: 794, height: 1123 }, orientation: 'landscape' as const, margins: { top: 96, bottom: 72, left: 48, right: 24 } };
     const { document } = await reimport({ ...everything(), pageSetup });
@@ -399,6 +440,25 @@ describe('HWPX text', () => {
     expect(b.style.superscript).toBe(true);
     expect(c.style.subscript).toBe(true);
     expect(d.style.letterSpacing).toBeCloseTo(1);
+  });
+
+  it('gives back the faces an HWP import named, and the letter spacing without their widths', async () => {
+    const hangulFaces = 'Noto Serif KR|휴먼명조|HCI Poppy|한양신명조|+';
+    // 1.05 em a syllable at 자간 -10 %: 1.05 × 0.9 - 1.
+    const source = para('가 1', { fontFamily: 'Noto Serif KR', fontSize: 10, bold: true, letterSpacing: -0.55, hangulFaces }, { hangulWidths: true });
+    const { header, section } = await open([source]);
+    const ref = all(section, 'hp:run').at(-1)!.getAttribute('charPrIDRef');
+    const shape = all(header, 'hh:charPr').find((e) => e.getAttribute('id') === ref)!;
+    expect(num(all(shape, 'hh:spacing')[0], 'hangul')).toBe(-10);
+    const { style } = (await reimport([source])).document.blocks[0].inlines[0];
+    expect(style).toMatchObject({ fontFamily: 'Noto Serif KR', hangulFaces, letterSpacing: -0.55 });
+    // 한양견고딕 is painted bold for its weight, and is not bold in the file.
+    const heavy = { fontFamily: 'Gothic A1', fontSize: 10, bold: true, hangulFaces: 'Gothic A1|한양견고딕|한양견고딕|한양중고딕' };
+    expect(all(await shapeOf(heavy), 'hh:bold')).toHaveLength(0);
+    expect(all(await shapeOf({ ...heavy, hangulFaces: `${heavy.hangulFaces}|+` }), 'hh:bold')).toHaveLength(1);
+    // Not for a run given another font since.
+    const other = await shapeOf({ fontFamily: 'Arial', fontSize: 10, letterSpacing: -1, hangulFaces });
+    expect(num(all(other, 'hh:spacing')[0], 'hangul')).toBe(-10);
   });
 
   it('keeps the kind of space of a run with letter spacing', async () => {
@@ -661,6 +721,28 @@ describe('HWPX tables', () => {
     expect(num(all(section, 'hp:outMargin')[0], 'bottom')).toBe(0);
   });
 
+  it('round-trips a box that hangs into the bottom margin', async () => {
+    const { document } = await reimport([para('above'), table({ keepTogether: true, anchorHeight: 20 }), para('below')]);
+    expect(document.blocks.find((b) => b.type === 'table')!.tableData).toMatchObject({ keepTogether: true, anchorHeight: 20 });
+  });
+
+  it('round-trips a bullet and where its text starts', async () => {
+    const bullet = (textIndent: number, textRoom?: number) => {
+      const b = item('text', 'unordered', 0, { marker: { char: '-', marginLevel: 0, ...(textRoom && { textRoom }) } });
+      Object.assign(b.style, { marginLeft: 60, textIndent });
+      b.inlines[0].style = { fontSize: 12 };
+      return b;
+    };
+    const { document } = await reimport([bullet(-16), bullet(-40, 1)]);
+    const [own, hanging] = document.blocks;
+    expect([own.marker, hanging.marker]).toEqual([{ char: '-', marginLevel: 0 }, { char: '-', marginLevel: 0, textRoom: 1 }]);
+    for (const [b, start] of [[own, 60], [hanging, 36]] as const) {
+      const { marginLeft, textIndent } = blockTextIndents(b);
+      expect(marginLeft).toBeCloseTo(60, 0);
+      expect(marginLeft + textIndent).toBeCloseTo(start, 0);
+    }
+  });
+
   it('round-trips lines closer than their font is high', async () => {
     const { document } = await reimport([para('가', { fontSize: 10 }, { lineHeightPt: 9 })]);
     expect(document.blocks[0].style.lineHeightPt).toBe(9);
@@ -850,7 +932,25 @@ describe('HWPX images', () => {
     const [pos] = all(section, 'hp:pos');
     expect(all(section, 'hp:pic')[0].getAttribute('textWrap')).toBe('BEHIND_TEXT');
     expect([num(pos, 'treatAsChar'), num(pos, 'horzOffset'), num(pos, 'vertOffset')]).toEqual([0, 750, 1500]);
-    expect(report.imageRotations).toBe(1);
+    expect(report.notices()).toEqual([]);
+  });
+
+  it('turns a picture around the middle of its box', async () => {
+    const { section } = await open([picture({ rotation: 90 })]);
+    const [pic] = all(section, 'hp:pic');
+    const size = (name: string) => all(pic, name).map((e) => [num(e, 'width'), num(e, 'height')])[0];
+    expect([size('hp:sz'), size('hp:curSz')]).toEqual([[7500, 3750], [3750, 7500]]);
+    const [info] = all(pic, 'hp:rotationInfo');
+    expect(['angle', 'centerX', 'centerY'].map((name) => num(info, name))).toEqual([90, 3750, 1875]);
+    const [matrix] = all(pic, 'hc:rotMatrix');
+    const [e1, e2, e3, e4, e5, e6] = [1, 2, 3, 4, 5, 6].map((n) => num(matrix, `e${n}`));
+    // The top left corner of the picture is at the top right of the box.
+    expect([e3, e6]).toEqual([7500, 0]);
+    expect([e1 * 3750 + e2 * 7500 + e3, e4 * 3750 + e5 * 7500 + e6]).toEqual([0, 3750]);
+    const { document } = await reimport([picture({ rotation: 90 }), picture({ rotation: 30 })]);
+    expect(document.blocks.map((b) => b.inlines[0].style.image)).toMatchObject([
+      { width: 100, height: 50, rotation: 90 }, { width: 100, height: 50, rotation: 30 },
+    ]);
   });
 });
 

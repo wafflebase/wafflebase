@@ -84,6 +84,17 @@ describe('parseSection paragraphs', () => {
     ]);
   });
 
+  it('keeps the char shape of the paragraph mark, which is the last one', () => {
+    const { section } = decode([para(['ab'], { charShapes: [[0, 5], [2, 6]] })]);
+    expect(section.paragraphs[0].markCharShapeId).toBe(6);
+  });
+
+  it('reads that a page does not start with empty lines', () => {
+    const of = (flags: number) => decode([para([EXT(2, 'secd')], { controls: [ctrl('secd', new W().u32(flags).zeros(20).done())] })]).section;
+    expect(of(1 << 19).hideEmptyAtPageTop).toBe(true);
+    expect(of(0)).not.toHaveProperty('hideEmptyAtPageTop');
+  });
+
   it('decodes line breaks, nbsp and empty paragraphs', () => {
     const { section } = decode([para(['a', { ctrl: 10 }, 'b', { ctrl: 30 }, 'c']), para([])]);
     expect(section.paragraphs[0].inlines).toEqual([
@@ -163,6 +174,16 @@ describe('where Hangul laid a paragraph out', () => {
     expect(lined([100, 1000], [1700, 1200])).toBe(2900);
   });
 
+  it('starts with its first line, and is as wide as the narrowest', () => {
+    const w = new W();
+    for (const [top, left, width] of [[100, 0, 48000], [1700, 300, 31000]]) {
+      w.u32(0).i32(top).i32(1000).zeros(12).i32(left).i32(width).u32(0);
+    }
+    const p = para(['x']);
+    p.children!.push(rec(TAG.PARA_LINE_SEG, w.done()));
+    expect(decode([p]).section.paragraphs[0].laidOut).toEqual({ top: 100, count: 2, left: 300, width: 31000 });
+  });
+
   it('is not known without lines, or over a page end', () => {
     expect(lined()).toBeUndefined();
     expect(lined([90000, 1000], [0, 1000])).toBeUndefined();
@@ -235,7 +256,7 @@ describe('parseSection section controls', () => {
     expect(section.pageNumberAlign).toBe('center');
     expect(section.pageNumberDecoration).toEqual({ dash: '-' });
     expect(section.headers).toEqual([
-      { kind: 'header', apply: 'both', paragraphs: [{ paraShapeId: 0, styleId: 0, inlines: [{ kind: 'text', charShapeId: 0, text: 'Head' }] }] },
+      { kind: 'header', apply: 'both', paragraphs: [{ paraShapeId: 0, styleId: 0, markCharShapeId: 0, inlines: [{ kind: 'text', charShapeId: 0, text: 'Head' }] }] },
     ]);
     expect(section.footers[0].apply).toBe('odd');
     expect(section.footers[0].paragraphs[0].inlines).toEqual([
@@ -326,7 +347,7 @@ describe('parseSection section controls', () => {
     const [, fn, eq] = section.paragraphs[0].inlines;
     expect(fn).toEqual({
       kind: 'control',
-      control: { kind: 'footnote', paragraphs: [{ paraShapeId: 0, styleId: 0, inlines: [{ kind: 'text', charShapeId: 0, text: 'note' }] }] },
+      control: { kind: 'footnote', paragraphs: [{ paraShapeId: 0, styleId: 0, markCharShapeId: 0, inlines: [{ kind: 'text', charShapeId: 0, text: 'note' }] }] },
     });
     expect(eq).toEqual({
       kind: 'control',
@@ -416,6 +437,41 @@ describe('parseSection table grid bounds', () => {
   });
 });
 
+describe('parseSection header rows', () => {
+  it('repeats the title cells of a table that repeats them', () => {
+    const repeats = (attr: number) => {
+      const title = cellHeader({ col: 0, row: 0 });
+      title.data[6] |= 4;
+      const tbl = ctrl('tbl ', commonAttr({ width: 2000, height: 1000 }).done(), [
+        tableRecord(2, 1, 0, attr), title, para(['head']), cellHeader({ col: 0, row: 1 }), para(['x']),
+      ]);
+      const { section } = decode([para([EXT(11, 'tbl ')], { controls: [tbl] })]);
+      return (onlyControl(section.paragraphs[0].inlines) as HwpTable).cells.map((c) => c.repeats);
+    };
+    expect(repeats(4)).toEqual([true, undefined]);
+    expect(repeats(0)).toEqual([undefined, undefined]);
+  });
+});
+
+describe('parseSection hidden page parts', () => {
+  it('gives them to the paragraph of the body, from a table too', () => {
+    const hide = (bits: number) => ctrl('pghd', new W().u32(bits).done());
+    const tbl = ctrl('tbl ', commonAttr({ width: 2000, height: 1000 }).done(), [
+      tableRecord(1, 1, 0), cellHeader({ col: 0, row: 0 }), para([EXT(21, 'pghd')], { controls: [hide(0x22)] }),
+    ]);
+    const { section, ctx } = decode([
+      para([EXT(21, 'pghd'), 'a'], { controls: [hide(0x01)] }), para(['b']), para([EXT(11, 'tbl ')], { controls: [tbl] }),
+    ]);
+    expect(section.paragraphs.map((p) => p.hides)).toEqual([{ header: true }, undefined, { footer: true, pageNumber: true }]);
+    expect(ctx.report.hasNotices()).toBe(false);
+  });
+
+  it('reads those of the first page of a section', () => {
+    const { section } = decode([para([EXT(2, 'secd')], { controls: [ctrl('secd', new W().u32(0x21).zeros(20).done())] })]);
+    expect(section.hidesFirst).toEqual({ header: true, pageNumber: true });
+  });
+});
+
 describe('parseSection cell zones', () => {
   const zonesOf = (zones?: number[][], record = (r: RecSpec) => r) => {
     const tbl = ctrl('tbl ', commonAttr({ width: 2000, height: 1000 }).done(), [
@@ -474,6 +530,18 @@ describe('parseSection table cell padding', () => {
 });
 
 describe('parseSection tables', () => {
+  it('notes hidden controls beside a table, but not the section and column definitions', () => {
+    const tbl = () => ctrl('tbl ', commonAttr({ treatAsChar: true }).done(), [tableRecord(1, 1, 0), cellHeader({ col: 0, row: 0 }), para(['x'])]);
+    const mark = () => ctrl('bokm', new W().done());
+    const of = (texts: Parameters<typeof para>[0], controls: RecSpec[]) =>
+      onlyControl(decode([para(texts, { controls })]).section.paragraphs[0].inlines) as HwpTable;
+    const [T, B] = [EXT(11, 'tbl '), EXT(22, 'bokm')];
+    expect(of([B, T], [mark(), tbl()]).hiddenBefore).toBe(true);
+    expect(of([T, B], [tbl(), mark()])).toMatchObject({ hiddenAfter: true });
+    const secd = of([EXT(2, 'secd'), T], [ctrl('secd', new W().zeros(24).done()), tbl()]);
+    expect(secd).not.toHaveProperty('hiddenBefore');
+  });
+
   it('decodes cells with spans, nested tables and a caption', () => {
     const inner = ctrl('tbl ', commonAttr({ treatAsChar: true }).done(), [
       tableRecord(1, 1, 0),
@@ -481,7 +549,7 @@ describe('parseSection tables', () => {
       para(['inner']),
     ]);
     const outer = ctrl('tbl ', commonAttr({ width: 2000, height: 1000, attr: (2 << 3) | (2 << 8), horzOffset: 700, vertOffset: 300, outerMargin: [140, 283, 150, 300] }).done(), [
-      listHeader(1, 0, new W().u32(3).u32(0).i16(0).u32(0).done()),
+      listHeader(1, 0, new W().u32(2).u32(0).i16(850).u32(0).done()),
       para(['Caption']),
       tableRecord(2, 2, 3),
       cellHeader({ col: 0, row: 0, colSpan: 2, borderFill: 2, vAlign: 1 }),
@@ -503,6 +571,7 @@ describe('parseSection tables', () => {
     expect(table.outerMargin).toEqual([140, 283, 150, 300]);
     expect(table.width).toBe(2000);
     expect(table.caption?.[0].inlines).toEqual([{ kind: 'text', charShapeId: 0, text: 'Caption' }]);
+    expect(table).toMatchObject({ captionSide: 'top', captionGap: 850 });
     expect(table.cells).toHaveLength(3);
     expect(table.cells[0]).toMatchObject({
       row: 0,
@@ -548,7 +617,7 @@ describe('parseSection tables', () => {
 
 describe('parseSection drawing objects', () => {
   it('decodes a picture with crop, alt text and caption', () => {
-    const gso = ctrl('gso ', commonAttr({ treatAsChar: true, width: 3000, height: 2000, description: 'logo' }).done(), [
+    const gso = ctrl('gso ', commonAttr({ treatAsChar: true, width: 3000, height: 2000, description: 'logo\r\nsmall' }).done(), [
       listHeader(1, 0, new W().u32(3).u32(0).i16(0).u32(0).done()),
       para(['Figure']),
       rec(TAG.SHAPE_COMPONENT, shapeComponent('$pic', { ow: 1000, oh: 800 }), [
@@ -557,9 +626,18 @@ describe('parseSection drawing objects', () => {
     ]);
     const { section } = decode([para([EXT(11, 'gso ')], { controls: [gso] })]);
     const pic = onlyControl(section.paragraphs[0].inlines) as HwpPicture;
-    expect(pic).toMatchObject({ kind: 'picture', binDataId: '2', width: 3000, height: 2000, placement: 'inline', alt: 'logo' });
+    expect(pic).toMatchObject({ kind: 'picture', binDataId: '2', width: 3000, height: 2000, placement: 'inline', alt: 'logo\nsmall' });
     expect(pic.crop).toEqual({ left: 0.1, top: 0, right: 0, bottom: 0.25 });
     expect(pic.caption?.[0].inlines).toEqual([{ kind: 'text', charShapeId: 0, text: 'Figure' }]);
+  });
+
+  it('reads the angle of a turned picture', () => {
+    const shape = new W().id('$pic').id('$pic').i32(0).i32(0).u16(0).u16(1).u32(1000).u32(800).u32(1000).u32(800).u32(0).i16(90).i32(0).i32(0).done();
+    const gso = ctrl('gso ', commonAttr({ width: 800, height: 1000 }).done(), [
+      rec(TAG.SHAPE_COMPONENT, shape, [rec(TAG.SHAPE_COMPONENT_PICTURE, pictureRecord(1))]),
+    ]);
+    const { section } = decode([para([EXT(11, 'gso ')], { controls: [gso] })]);
+    expect(onlyControl(section.paragraphs[0].inlines)).toMatchObject({ width: 800, height: 1000, rotation: 90 });
   });
 
   it('keeps the raw crop rect when its space does not match the original size', () => {
@@ -601,15 +679,16 @@ describe('parseSection drawing objects', () => {
     expect(a.textParagraphs?.[0].inlines).toEqual([{ kind: 'text', charShapeId: 0, text: 'boxed' }]);
     expect(b.shapeType).toBe('container');
     expect(b.children).toEqual([
-      { kind: 'shape', shapeType: 'ellipse', width: 100, height: 50, placement: 'floating' },
-      { kind: 'picture', binDataId: '5', width: 70, height: 60, placement: 'floating' },
+      { kind: 'shape', shapeType: 'ellipse', width: 100, height: 50, placement: 'floating', offset: [0, 0] },
+      { kind: 'picture', binDataId: '5', width: 70, height: 60, placement: 'floating', offset: [0, 0] },
     ]);
   });
 
   it('decodes a floating text box position and frame', () => {
     // vertRelTo paper (0), vertAlign top; horzRelTo page (1 << 8), horzAlign
-    // right (2 << 10); offsets are signed.
-    const attr = (1 << 8) | (2 << 10);
+    // right (2 << 10), kept on the page (1 << 13), text above and below
+    // (1 << 21); offsets are signed.
+    const attr = (1 << 8) | (2 << 10) | (1 << 13) | (1 << 21);
     const margins = new W().i16(141).i16(283).i16(510).i16(-1).done();
     const box = ctrl('gso ', commonAttr({ attr, width: 20160, height: 3166, vertOffset: 2477, horzOffset: -300 }).done(), [
       rec(TAG.SHAPE_COMPONENT, shapeComponent('$rec'), [
@@ -631,6 +710,9 @@ describe('parseSection drawing objects', () => {
       vertRelTo: 'paper',
       vertAlign: 'top',
       vertOffset: 2477,
+      wrap: 'topBottom',
+      inPage: true,
+      zOrder: 0,
     });
     expect(a.textBox).toEqual({ marginLeft: 141, marginRight: 283, marginTop: 510, marginBottom: -1, verticalAlign: 'middle' });
     // An inline object has no position.

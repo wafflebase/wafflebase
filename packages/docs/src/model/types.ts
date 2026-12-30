@@ -113,6 +113,11 @@ export interface BlockMarker {
    */
   marginLevel?: number;
   /**
+   * With `marginLevel` and a hanging indent: the first line's text starts this
+   * far after the left edge of the marker, in em, not at `marginLeft` (Hangul).
+   */
+  textRoom?: number;
+  /**
    * Numbering scheme of an ordered item, by its OOXML name (`alphaUcPeriod`;
    * see `model/list-numbering.ts`). Items that have one also count as
    * PowerPoint does: a deeper paragraph does not restart the list. Absent
@@ -236,7 +241,9 @@ export interface BlockStyle {
   /**
    * Font size of the paragraph mark in points: that of the empty line after a
    * line break at the end. An empty paragraph has the size on its inline
-   * instead. `0` means none; patches use it to clear the field.
+   * instead. With `hangulWidths` it is the size of the mark at the end of the
+   * last line, which it may raise. `0` means none; patches use it to clear the
+   * field.
    */
   markFontSize?: number;
   /**
@@ -254,10 +261,16 @@ export interface BlockStyle {
   wordTabs?: boolean;
   /**
    * The space that `lineHeight` puts under a line may go over the end of the
-   * page: a line fits where its text does, as in Word. Only the DOCX import
-   * writes it, so that stored documents keep their page breaks.
+   * page: a line fits where its text does, as in Word. Only the DOCX and Hangul
+   * imports write it, so that stored documents keep their page breaks. With
+   * `hangulWidths` pages follow Hangul (`hangulPaging`).
    */
   spacingOverflow?: boolean;
+  /**
+   * While the paragraph is empty it does not open a page: it takes no room at
+   * the end of the one before, up to two in a row (Hangul's 빈 줄 감추기).
+   */
+  hideAtPageTop?: boolean;
   /** At least two lines of the paragraph stay together at either end of a page. */
   widowControl?: boolean;
   /** The paragraph stays on the page of what follows it. */
@@ -335,7 +348,11 @@ export interface ImageData {
   height: number;
   alt?: string;
 
-  /** Clockwise rotation in degrees, normalized to [0, 360). Default 0. */
+  /**
+   * Clockwise rotation in degrees, normalized to [0, 360). Default 0. `width`
+   * and `height` stay those of the box the turned picture takes on the page
+   * (`turnedSize`).
+   */
   rotation?: number;
   /** Fraction of natural width hidden on the left edge. 0..1. Default 0. */
   cropLeft?: number;
@@ -409,6 +426,13 @@ export interface InlineStyle extends RunExtras {
    * `letterSpacing` / `wordSpacing`, which stay absolute points.
    */
   charScale?: number;
+  /**
+   * The faces an HWP file names for the run, which no reader need have: layout
+   * gives their digits, marks and symbols the widths Hangul does. Written and
+   * read by `view/hangul-faces.ts`; it counts only while `fontFamily` is the
+   * one the import chose for them.
+   */
+  hangulFaces?: string;
   /**
    * Draw letters as capitals: `'all'` at full size, `'small'` with the
    * lower-case ones at 80 % (OOXML `@cap`, `w:caps` / `w:smallCaps`). The text
@@ -518,6 +542,7 @@ export const CLEAR_INLINE_STYLE: Partial<InlineStyle> = {
   letterSpacing: undefined,
   wordSpacing: undefined,
   charScale: undefined,
+  hangulFaces: undefined,
   caps: undefined,
   fontSize: undefined,
   fontFamily: undefined,
@@ -761,6 +786,7 @@ export function inlineStylesEqual(a: InlineStyle, b: InlineStyle): boolean {
     a.letterSpacing === b.letterSpacing &&
     a.wordSpacing === b.wordSpacing &&
     a.charScale === b.charScale &&
+    a.hangulFaces === b.hangulFaces &&
     a.caps === b.caps &&
     a.fontSize === b.fontSize &&
     a.fontFamily === b.fontFamily &&
@@ -914,6 +940,13 @@ export interface TableData {
    * splitting. HWP treat-as-char tables and "나누지 않음" tables set it.
    */
   keepTogether?: boolean;
+  /**
+   * With `keepTogether`: the table hangs on an empty line this high (px), and
+   * is on the page of that line even where it runs into the bottom margin, as a
+   * floating text box in Hangul that need not stay in the text area. What
+   * follows goes on the next page. Set by the HWP importer.
+   */
+  anchorHeight?: number;
   /**
    * Size cells the way Hangul does (set by the HWP importer, whose stored
    * row heights are Hangul's own results): a stored row height is not

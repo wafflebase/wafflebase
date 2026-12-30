@@ -319,6 +319,29 @@ describe('PdfPainter inline styles', () => {
     expect(styled.byteLength).toBeGreaterThan(plain.byteLength);
   });
 
+  it('marks a run of a Hangul import over the height of its line, as the canvas does', async () => {
+    const pdfDoc = await PDFDocument.create();
+    pdfDoc.registerFontkit(fontkit);
+    const page = pdfDoc.addPage([600, 800]);
+    const box = vi.spyOn(page, 'drawRectangle').mockImplementation(() => {});
+    vi.spyOn(page, 'drawText').mockImplementation(() => {});
+    const fonts = await PdfPainter.embedAllFonts(pdfDoc, fontsForTest());
+    const run = { x: 0, width: 40, text: 'a', charOffsets: [40], inline: { text: 'a', style: { fontSize: 15, backgroundColor: '#0000ff' } } };
+    (PdfPainter as unknown as { paintRun: (...args: unknown[]) => void }).paintRun(
+      page, run, 0, 100, 40, undefined, 800, fonts, { imageMap: new Map(), hangul: true },
+    );
+    expect(box.mock.calls[0][0]).toMatchObject({ y: expect.closeTo(800 - 105), height: expect.closeTo(30) });
+  });
+
+  it('draws the header before the body, as the canvas does', async () => {
+    const drawn: string[] = [];
+    const drawText = vi.spyOn(PDFPage.prototype, 'drawText').mockImplementation((t) => { drawn.push(t); });
+    const block = (text: string): Block => ({ id: generateBlockId(), type: 'paragraph', inlines: [{ text, style: {} }], style: { ...DEFAULT_BLOCK_STYLE } });
+    await PdfExporter.export({ blocks: [block('body')], header: { blocks: [block('head')], marginFromEdge: 48 } }, { fonts: fontsForTest(), measurer: stubMeasurer() });
+    drawText.mockRestore();
+    expect(drawn.join(' ')).toMatch(/head.*body/);
+  });
+
   it('draws strike line for strikethrough runs', async () => {
     const plain = await renderWithStyle({});
     const styled = await renderWithStyle({ strikethrough: true });

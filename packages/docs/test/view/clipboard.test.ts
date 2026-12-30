@@ -367,6 +367,7 @@ describe('clipboard payload validation', () => {
     table.tableData!.rows[1].exactHeight = true;
     table.tableData!.keepTogether = true;
     table.tableData!.cellLayout = 'hwp';
+    table.tableData!.anchorHeight = 13.5;
 
     const td = deserializeBlocks(serializeBlocks([table]))[0].tableData!;
     expect(td.rows[0].cantSplit).toBeUndefined();
@@ -375,6 +376,7 @@ describe('clipboard payload validation', () => {
     expect(td.rows.map((r) => r.exactHeight)).toEqual([undefined, true]);
     expect(td.keepTogether).toBe(true);
     expect(td.cellLayout).toBe('hwp');
+    expect(td.anchorHeight).toBe(13.5);
   });
 
   it('drops a non-boolean cantSplit / keepTogether and an unknown cellLayout', () => {
@@ -478,6 +480,8 @@ describe('clipboard payload validation', () => {
       expect(styleOf({ charScale: 0.9 }).charScale).toBe(0.9);
       expect(styleOf({ charScale: 1e9 }).charScale).toBe(6);
       expect('charScale' in styleOf({ charScale: -1 })).toBe(false);
+      expect(styleOf({ hangulFaces: 'A|B|C|D' }).hangulFaces).toBe('A|B|C|D');
+      expect('hangulFaces' in styleOf({ hangulFaces: 5 })).toBe(false);
     });
 
     // The *other* paste path into the same field. `text/html` off the system

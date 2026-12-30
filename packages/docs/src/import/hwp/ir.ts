@@ -53,6 +53,8 @@ export interface HwpFontFace {
   name: string;
   /** Substitute font name the file declares, if any. */
   altName?: string;
+  /** One of Hangul's own outline fonts (HFT), which it widens when bold. */
+  hft?: boolean;
 }
 
 export interface HwpCharShape {
@@ -127,7 +129,13 @@ export interface HwpParaShape {
   fontLineHeight?: boolean;
   /** Tab stops, from the left edge of the column in HWPUNIT. Hangul has more every 40 pt. */
   tabStops?: TabStop[];
+  /** A tab after the last stop goes to the right edge (문단 오른쪽 끝 자동 탭). */
+  autoTabRight?: true;
+  /** 외톨이줄 보호: no line of it is alone at either end of a page. */
+  widowOrphan?: boolean;
   keepWithNext?: boolean;
+  /** 문단 보호: its lines stay on one page. */
+  keepLines?: boolean;
   pageBreakBefore?: boolean;
 }
 
@@ -259,6 +267,10 @@ export interface HwpSection {
   pageDef?: HwpPageDef;
   /** Column count of the section's first column definition (1 = single). */
   columnCount?: number;
+  /** 빈 줄 감추기: a page does not start with an empty paragraph, up to two of them. */
+  hideEmptyAtPageTop?: true;
+  /** What its first page leaves out. */
+  hidesFirst?: HwpHidden;
   headers: HwpHeaderFooter[];
   footers: HwpHeaderFooter[];
   /** Master pages in stored order (later ones of a kind replace earlier). */
@@ -306,6 +318,11 @@ export interface HwpParagraph {
    * often 1 pt empty paragraphs.
    */
   charShapeId?: number;
+  /**
+   * Char shape of the paragraph mark (문단 끝), where the file says. Hangul
+   * counts it as a character: the last line is at least as high as the mark.
+   */
+  markCharShapeId?: number;
   /** Page/column break recorded on the paragraph itself. */
   breakBefore?: 'page' | 'column';
   /**
@@ -314,6 +331,44 @@ export interface HwpParagraph {
    * document is laid out anew. Absent when not recorded, or cut by a page.
    */
   laidOutBottom?: number;
+  /** Its lines as Hangul last laid them out. As above, only a hint. */
+  laidOut?: HwpLaidOut;
+  /**
+   * Where each of these lines starts in the text and how wide it is (HWPUNIT),
+   * its indent included. Only of paragraphs of nothing but text and line breaks.
+   */
+  lines?: readonly { start: number; width: number }[];
+  /** What the page it is on leaves out (감추기), here or in an object of it. */
+  hides?: HwpHidden;
+}
+
+/** What one page does not show. */
+export interface HwpHidden {
+  header?: true;
+  footer?: true;
+  /** The number of "쪽 번호 매기기". */
+  pageNumber?: true;
+}
+
+export function hiddenParts(header: boolean, footer: boolean, pageNumber: boolean): HwpHidden | undefined {
+  if (!header && !footer && !pageNumber) return undefined;
+  return { ...(header && { header }), ...(footer && { footer }), ...(pageNumber && { pageNumber }) };
+}
+
+export interface HwpLaidOut {
+  /** Top of the first line in its list, or on its page (HWPUNIT). */
+  top: number;
+  count: number;
+  /** The narrowest line: where it starts in the column and how wide it is (HWPUNIT). */
+  left: number;
+  width: number;
+}
+
+/** `HwpParagraph.laidOut` of the lines a file records, as [top, left, width]. */
+export function laidOutLines(lines: readonly (readonly [number, number, number])[]): HwpLaidOut | undefined {
+  if (lines.length === 0) return undefined;
+  const [, left, width] = lines.reduce((narrow, line) => (line[2] < narrow[2] ? line : narrow));
+  return { top: lines[0][0], count: lines.length, left, width };
 }
 
 /** `HwpParagraph.laidOutBottom` of the lines a file records, as [top, text height]. */
@@ -351,6 +406,8 @@ export interface HwpTableCell {
   width: number;
   height: number;
   borderFillId?: number;
+  /** Lines and fill of its own, not from the document's list (a text box). */
+  borderFill?: HwpBorderFill;
   verticalAlign: 'top' | 'middle' | 'bottom';
   /** Letter spacing keeps each paragraph on one line ("한 줄로 입력"). */
   oneLine?: boolean;
@@ -395,6 +452,28 @@ export interface HwpTable {
   width?: number;
   height?: number;
   caption?: HwpParagraph[];
+  /** Where the caption is, and its distance from the table (HWPUNIT). */
+  captionSide?: 'left' | 'right' | 'top' | 'bottom';
+  captionGap?: number;
+  /**
+   * A control without a look of its own (page number, bookmark, header…)
+   * stands right before or after a treat-as-char table. It is a character all
+   * the same, so beside a table too wide for the line it has a line of its own.
+   */
+  hiddenBefore?: true;
+  hiddenAfter?: true;
+}
+
+/** Add `inline`, noting in a table the hidden controls beside it: `hidden` when one came just before. */
+export function pushBesideHidden(inlines: HwpInline[], inline: HwpInline, hidden: boolean): void {
+  if (hidden && inline.kind === 'control' && inline.control.kind === 'table') inline.control.hiddenBefore = true;
+  inlines.push(inline);
+}
+
+/** Note a hidden control after the last of `inlines`. */
+export function noteHidden(inlines: readonly HwpInline[]): void {
+  const last = inlines[inlines.length - 1];
+  if (last?.kind === 'control' && last.control.kind === 'table') last.control.hiddenAfter = true;
 }
 
 export type HwpTablePageBreak = 'none' | 'cell' | 'split';
@@ -403,10 +482,12 @@ export interface HwpPicture {
   kind: 'picture';
   /** Key into `HwpDocument.binData`. */
   binDataId: string;
-  /** Displayed size (HWPUNIT). */
+  /** Displayed size (HWPUNIT): of the box a turned one takes. */
   width: number;
   height: number;
   placement: HwpPlacement;
+  /** Clockwise, in degrees. */
+  rotation?: number;
   /** Crop insets as fraction 0..1 of the original image, when known. */
   crop?: { left: number; top: number; right: number; bottom: number };
   /**
@@ -415,12 +496,14 @@ export interface HwpPicture {
    * (`cropRectToInsets`).
    */
   cropRect?: { left: number; top: number; right: number; bottom: number };
+  /** A group member's place in the outermost group's box (HWPUNIT). */
+  offset?: readonly [number, number];
+  /** Where a floating picture sits (top-level objects only). */
+  position?: HwpObjectPosition;
+  /** Space kept clear left/right/above/below it (HWPUNIT). */
+  outerMargin?: [number, number, number, number];
   alt?: string;
   caption?: HwpParagraph[];
-  /** Behind or in front of the text, which does not make room for it. */
-  layer?: 'behind' | 'front';
-  /** Where a floating picture sits; only read together with `layer`. */
-  position?: HwpObjectPosition;
 }
 
 export interface HwpEquation {
@@ -508,11 +591,15 @@ export interface HwpShape {
    * rasterizes it to an inline image; without it the shape is dropped.
    */
   drawing?: HwpDrawItem[];
+  /** A group member's place in the outermost group's box (HWPUNIT). */
+  offset?: readonly [number, number];
   /**
    * Where a floating object sits (top-level objects only; a group member's
    * place is its group's). Undefined for inline objects and old writers.
    */
   position?: HwpObjectPosition;
+  /** Space kept clear left/right/above/below it (HWPUNIT). */
+  outerMargin?: [number, number, number, number];
   /** Frame of a text box: inner margins, vertical alignment, outline/fill. */
   textBox?: HwpTextBoxFrame;
 }
@@ -530,7 +617,16 @@ export interface HwpObjectPosition {
   vertRelTo: 'paper' | 'page' | 'para';
   vertAlign: 'top' | 'center' | 'bottom' | 'inside' | 'outside';
   vertOffset: number;
+  /** How the text goes around it; absent when not recorded (HWP 3.x). */
+  wrap?: HwpTextWrap;
+  /** Kept inside the text area of the page (쪽 영역 안으로 제한). */
+  inPage?: boolean;
+  /** Stacking order among the objects of a layer, the higher on top. */
+  zOrder?: number;
 }
+
+/** 어울림 (`beside`), 자리차지 (`topBottom`), 글 뒤로, 글 앞으로. */
+export type HwpTextWrap = 'beside' | 'topBottom' | 'behind' | 'front';
 
 export interface HwpTextBoxFrame {
   /** Inner margins between the box and its text (HWPUNIT). */
@@ -565,6 +661,8 @@ export interface HwpDocument {
   bullets: HwpBullet[];
   binData: Map<string, HwpBinData>;
   sections: HwpSection[];
+  /** Hangul faces whose bold runs were not widened, as the mapper reads from the lines (`plainBoldFaces`). */
+  plainBoldFaces?: ReadonlySet<string>;
 }
 
 /** Empty per-language font table helper for readers. */
@@ -624,6 +722,9 @@ export function colorRefToHex(colorRef: number): string {
   const hex = (n: number) => n.toString(16).padStart(2, '0');
   return `#${hex(r)}${hex(g)}${hex(b)}`;
 }
+
+/** What a paragraph takes from its tab definition. */
+export type HwpTabDef = Pick<HwpParaShape, 'tabStops' | 'autoTabRight'>;
 
 /** A tab stop as both formats have it: `type` from 0 (left, right, center, decimal), `leader` a line. */
 export function hwpTabStop(pos: number, type: number, leader: HwpLineType | undefined): TabStop {

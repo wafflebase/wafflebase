@@ -26,11 +26,12 @@ import { normalizeListLevel } from '../../model/list-level.js';
 import { normalizeCellPadding } from '../../model/numeric-attrs.js';
 import { normalizeRowHeight } from '../../model/row-height.js';
 import { normalizeFloat } from '../../model/image-float.js';
-import { visiblePart } from '../../model/image-crop.js';
+import { normalizeRotation, turnedSize, visiblePart } from '../../model/image-crop.js';
 import type { StoredColor } from '../../model/color.js';
 import { cellPaddingY } from '../../view/table-geometry.js';
 import { ownMargins } from '../../view/header-footer-layout.js';
 import { pxToHwpUnit } from '../../import/units.js';
+import { imagePixelSize, sniffImage } from '../../import/hwp/images.js';
 import { safeHref } from '../../import/hwp/hwp-to-document.js';
 import type { HwpxImages } from './images.js';
 import { OrderedLists } from './lists.js';
@@ -188,7 +189,7 @@ export class SectionWriter {
       + el('hp:startNum', { pageStartsOn: 'BOTH', page: 0, pic: 0, tbl: 0, equation: 0 })
       + el('hp:visibility', {
         hideFirstHeader: hidden('firstHeader'), hideFirstFooter: hidden('firstFooter'), hideFirstMasterPage: 0,
-        border: 'SHOW_ALL', fill: 'SHOW_ALL', hideFirstPageNum: 0, hideFirstEmptyLine: 0, showLineNumber: 0,
+        border: 'SHOW_ALL', fill: 'SHOW_ALL', hideFirstPageNum: 0, hideFirstEmptyLine: this.doc.blocks.some(({ style }) => style.hideAtPageTop) ? 1 : 0, showLineNumber: 0,
       })
       + el('hp:lineNumberShape', { restartType: 0, countBy: 0, distance: 0, startNumber: 0 })
       + el('hp:pagePr', {
@@ -253,19 +254,22 @@ export class SectionWriter {
       if (block.type === 'table' && block.tableData) {
         // The paragraph a table hangs on is a line of its own in Hangul. A
         // table in the line fills it; one beside it needs it out of the way.
-        const inLine = block.tableData.keepTogether === true;
+        const { anchorHeight, keepTogether } = block.tableData;
+        const inLine = keepTogether === true && anchorHeight === undefined;
         const table = this.table(block, at, inLine);
         const left = inLine ? Math.max(0, block.style.marginLeft || 0) : 0;
-        const charPrId = inLine ? this.plainCharPr() : this.tinyCharPr();
-        if (table) emit(this.tightParaPr(left), 0, charPrId, this.run(charPrId, table + el('hp:t')));
+        const charPrId = inLine ? this.plainCharPr() : this.tinyCharPr(anchorHeight);
+        if (table) emit(this.tightParaPr(left, inLine ? block.style.marginBottom : 0), 0, charPrId, this.run(charPrId, table + el('hp:t')));
         return;
       }
       const spacing = effectiveBlockSpacing(block, this.doc.styles, { ...SPACING, prev: blocks[i - 1], next: blocks[i + 1] });
       const defaults = resolveStyleInline(blockStyleId(block), this.doc.styles);
       const inlines = block.inlines.map(({ text, style }) => ({ text, style: { ...defaults, ...style } }));
       const [first, ...others] = inlines.filter(({ style }) => !style.image).map(({ style }) => style);
+      const picture = block.inlines.find(({ style }) => style.image && style.fontSize !== undefined)?.style;
       const font = others.reduce<InlineStyle>(
-        (tallest, style) => (fontSizeOf(style) > fontSizeOf(tallest) ? style : tallest), first ?? textlessFont(block.style, defaults),
+        (tallest, style) => (fontSizeOf(style) > fontSizeOf(tallest) ? style : tallest),
+        first ?? (picture ? { ...defaults, ...picture, image: undefined } : textlessFont(block.style, defaults)),
       );
       // A picture is a character in Hangul: it has the look of the text beside
       // it, and a line of pictures only is as high as the text it would have.
@@ -276,7 +280,11 @@ export class SectionWriter {
       const runs = this.runs(inlines, at, block.style)
         || this.run(this.charPr(font, at, block.style), el('hp:t'));
       const start = this.charPr(inlines[0]?.style ?? font, at, block.style);
-      emit(this.tables.paraPr(shape), this.styleIds.get(blockStyleId(block)) ?? 0, start, runs);
+      // The paragraph mark has the look of the last run, and may make the last line higher.
+      const { markFontSize, hangulWidths } = block.style;
+      const mark = hangulWidths && markFontSize
+        ? this.run(this.charPr({ ...inlines[inlines.length - 1]?.style, image: undefined, fontSize: markFontSize }, at, block.style), el('hp:t')) : '';
+      emit(this.tables.paraPr(shape), this.styleIds.get(blockStyleId(block)) ?? 0, start, runs + mark);
     });
     if (breakBefore || out === '') emitEmpty();
     return out;
@@ -319,18 +327,21 @@ export class SectionWriter {
     return this.tables.charPr(charShape(resolveStyleInline('normal', this.doc.styles) as InlineStyle, []));
   }
 
-  /** The smallest text Hangul sets, for a paragraph that should not show. */
-  private tinyCharPr(): number {
-    return this.tables.charPr({ ...charShape(resolveStyleInline('normal', this.doc.styles) as InlineStyle, []), height: 100 });
+  /** Text `height` px high, or the smallest Hangul sets, for a paragraph that should not show. */
+  private tinyCharPr(height = 4 / 3): number {
+    const text = charShape(resolveStyleInline('normal', this.doc.styles) as InlineStyle, []);
+    return this.tables.charPr({ ...text, height: Math.max(100, pxToHwpUnit(height)) });
   }
 
-  private tightParaPr(marginLeft = 0): number {
+  /** `gap` below 0 is how far the next line comes up over a table, which has no margin for it. */
+  private tightParaPr(marginLeft = 0, gap = 0): number {
     const block = {
       id: '', type: 'paragraph', inlines: [],
       style: { alignment: 'left', lineHeight: 1, marginTop: 0, marginBottom: 0, textIndent: 0, marginLeft },
     } as Block;
     const shape = paraShape(block, { marginTop: 0, marginBottom: 0, lineHeight: 1 }, {}, 0);
-    return this.tables.paraPr({ ...shape, lineSpacing: { type: 'PERCENT', value: 100 } });
+    const size = fontSizeOf(resolveStyleInline('normal', this.doc.styles) as InlineStyle) * (96 / 72);
+    return this.tables.paraPr({ ...shape, lineSpacing: { type: 'PERCENT', value: 100 + Math.max(-100, Math.round((Math.min(0, gap || 0) / size) * 100)) } });
   }
 
   private runs(inlines: readonly Inline[], at: Container, spaces: Partial<BlockStyle>): string {
@@ -394,16 +405,26 @@ export class SectionWriter {
     const file = this.images.get(image.src);
     // `collectImages` has counted the loss.
     if (typeof file !== 'object') return '';
-    if (image.rotation) this.report.imageRotations++;
-    const width = Math.max(1, pxToHwpUnit(image.width));
-    const height = Math.max(1, pxToHwpUnit(image.height));
+    const box = { width: Math.max(1, pxToHwpUnit(image.width)), height: Math.max(1, pxToHwpUnit(image.height)) };
     // The whole picture, of which the crop shows a part, in its own size.
     const part = visiblePart(image) ?? { x: 0, y: 0, width: 1, height: 1 };
-    const fullWidth = Math.max(1, pxToHwpUnit(image.originalWidth ?? image.width / part.width));
-    const fullHeight = Math.max(1, pxToHwpUnit(image.originalHeight ?? image.height / part.height));
+    const rotation = normalizeRotation(image.rotation) ?? 0;
+    // Only an angle between the quarters needs the shape of the source.
+    const pixels = rotation % 90 !== 0 ? imagePixelSize(file.bytes, sniffImage(file.bytes)) : undefined;
+    const own = turnedSize(image, box.width, box.height, pixels ? (pixels.width * part.width) / (pixels.height * part.height) : NaN);
+    const [width, height] = [Math.max(1, Math.round(own.width)), Math.max(1, Math.round(own.height))];
+    const fullWidth = Math.max(1, image.originalWidth ? pxToHwpUnit(image.originalWidth) : Math.round(width / part.width));
+    const fullHeight = Math.max(1, image.originalHeight ? pxToHwpUnit(image.originalHeight) : Math.round(height / part.height));
     const float = normalizeFloat(image.float);
     const id = this.objectId();
-    const matrix = (name: string) => el(`hc:${name}`, { e1: 1, e2: 0, e3: 0, e4: 0, e5: 1, e6: 0 });
+    const matrix = (name: string, [e1, e2, e3, e4, e5, e6]: readonly number[] = [1, 0, 0, 0, 1, 0]) => el(`hc:${name}`, { e1, e2, e3, e4, e5, e6 });
+    // Turned about its middle, which is also that of the box.
+    const round6 = (v: number) => Math.round(v * 1e6) / 1e6;
+    const [sin, cos] = [Math.sin((rotation * Math.PI) / 180), Math.cos((rotation * Math.PI) / 180)].map(round6);
+    const turn = [
+      cos, -sin, round6((box.width - cos * width + sin * height) / 2),
+      sin, cos, round6((box.height - sin * width - cos * height) / 2),
+    ].map((v) => v || 0);
     const corner = (name: string, x: number, y: number) => el(`hc:${name}`, { x, y });
     return this.run(charPrId, el('hp:pic', {
       id, zOrder: this.objects, numberingType: 'PICTURE',
@@ -413,8 +434,8 @@ export class SectionWriter {
       + el('hp:orgSz', { width, height })
       + el('hp:curSz', { width, height })
       + el('hp:flip', { horizontal: 0, vertical: 0 })
-      + el('hp:rotationInfo', { angle: 0, centerX: Math.round(width / 2), centerY: Math.round(height / 2), rotateimage: 1 })
-      + el('hp:renderingInfo', {}, matrix('transMatrix') + matrix('scaMatrix') + matrix('rotMatrix'))
+      + el('hp:rotationInfo', { angle: Math.round(rotation), centerX: Math.round(box.width / 2), centerY: Math.round(box.height / 2), rotateimage: 1 })
+      + el('hp:renderingInfo', {}, matrix('transMatrix') + matrix('scaMatrix') + matrix('rotMatrix', turn))
       + el('hp:imgRect', {}, corner('pt0', 0, 0) + corner('pt1', width, 0) + corner('pt2', width, height) + corner('pt3', 0, height))
       + el('hp:imgClip', {
         left: Math.round(part.x * fullWidth), right: Math.round((part.x + part.width) * fullWidth),
@@ -424,7 +445,7 @@ export class SectionWriter {
       + el('hp:imgDim', { dimwidth: fullWidth, dimheight: fullHeight })
       + el('hc:img', { binaryItemIDRef: file.id, bright: 0, contrast: 0, effect: 'REAL_PIC', alpha: 0 })
       + el('hp:effects')
-      + placement(width, height, float
+      + placement(box.width, box.height, float
         ? {
           treatAsChar: 0, flowWithText: 0, allowOverlap: 1, vertRelTo: float.fromPage ? 'PAPER' : 'PARA', horzRelTo: 'COLUMN',
           vertOffset: pxToHwpUnit(float.y), horzOffset: pxToHwpUnit(float.x),
@@ -483,11 +504,11 @@ export class SectionWriter {
 
     return el('hp:tbl', {
       id: this.objectId(), zOrder: this.objects, numberingType: 'TABLE', textWrap: 'TOP_AND_BOTTOM', textFlow: 'BOTH_SIDES',
-      lock: 0, dropcapstyle: 'None', pageBreak: unsplit === rowCount ? 'TABLE' : inLine ? 'NONE' : 'CELL',
+      lock: 0, dropcapstyle: 'None', pageBreak: unsplit === rowCount ? 'TABLE' : data.keepTogether ? 'NONE' : 'CELL',
       repeatHeader: headerRows > 0 ? 1 : 0, rowCnt: rowCount, colCnt: colCount, cellSpacing: 0,
       borderFillIDRef: NO_BORDER_ID, noAdjust: 0,
     }, placement(edges[colCount], sum(rows), inLine ? IN_LINE : {
-      treatAsChar: 0, flowWithText: 1, allowOverlap: 0, vertRelTo: 'PARA', horzRelTo: 'COLUMN',
+      treatAsChar: 0, flowWithText: data.anchorHeight === undefined ? 1 : 0, allowOverlap: 0, vertRelTo: 'PARA', horzRelTo: 'COLUMN',
       vertOffset: 0, horzOffset: pxToHwpUnit(marginLeft),
     })
       + el('hp:outMargin', {

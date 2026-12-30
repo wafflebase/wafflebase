@@ -4,15 +4,16 @@ import { DEFAULT_BORDER_STYLE, DEFAULT_INLINE_STYLE, LIST_INDENT_PX } from '../.
 import { automaticColor, defaultColorResolver, resolveStoredColor, toRgbHexColor, type StoredColor } from '../../model/color.js';
 import { normalizeCharScale, normalizeFontSize, normalizeLineHeightPt, normalizeSpaceSqueeze } from '../../model/numeric-attrs.js';
 import { listMarkerRoom } from '../../import/hwp/hwp-to-document.js';
-import { authoredMarginLeft, blockTextIndents } from '../../model/list-geometry.js';
+import { authoredMarginLeft, blockTextIndents, listMarkerText } from '../../model/list-geometry.js';
 import { normalizeListLevel } from '../../model/list-level.js';
 import { readTabStops, type TabLeader } from '../../model/tab-stops.js';
 import type { BlockSpacing } from '../../model/named-styles.js';
 import { docsSingleLineMetrics } from '../../view/font-metrics.js';
 import { pointsToHwpUnit, pxToHwpUnit } from '../../import/units.js';
 import { SYMBOL_FONT } from '../../model/symbol-font.js';
-import { HALF_EM_SPACE } from '../../import/hwp/map-style.js';
-import { KOREAN_SANS_FAMILY, KOREAN_SERIF_FAMILY } from '../../import/hwp/fonts.js';
+import { HALF_EM_SPACE, HFT_NAME } from '../../import/hwp/map-style.js';
+import { isHeavyHwpFont, KOREAN_SANS_FAMILY, KOREAN_SERIF_FAMILY } from '../../import/hwp/fonts.js';
+import { parseHangulFaces, syllableEm } from '../../view/hangul-faces.js';
 import { webSpaceEm } from '../../view/word-widths.js';
 import { NO_EDGE, TEXT_BORDER_ID, type BorderFill, type CharShape, type Edge, type ParaShape, type TabStopEntry } from './tables.js';
 
@@ -152,14 +153,22 @@ export function charShape(
 ): CharShape {
   const size = fontSizeOf(style);
   const ratio = clamp(Math.round((normalizeCharScale(style.charScale) ?? 1) * 100), 50, 200);
-  const spacing = Number.isFinite(style.letterSpacing)
-    ? clamp(Math.round((style.letterSpacing! / size) * 100), -50, 50)
-    : 0;
-  const source = hangulWidths ? sourceAdvance(style, size, ratio / 100) : undefined;
+  // Symbols keep the faces of the text around them, which is what Hangul names.
+  const family = style.fontFamily === SYMBOL_FONT ? style.hangulFaces?.split('|')[0] : style.fontFamily;
+  const faces = parseHangulFaces(style.hangulFaces, family);
+  const syllable = faces ? syllableEm(faces.hangul, faces.bold) : 1;
+  // The inverse of the importer's `hangulAdvanceSpacing` for a syllable.
+  const letter = Number.isFinite(style.letterSpacing) ? style.letterSpacing! / size : 0;
+  const spacing = clamp(Math.round(((letter + ratio / 100) / syllable) * 100 - ratio), -50, 50);
+  // What was stored without its faces: they are worked out from the numbers.
+  const source = hangulWidths && !faces ? sourceAdvance(style, size, ratio / 100) : undefined;
   const color = hex(style.color)
     ?? (style.href ? LINK_COLOR : automaticColor('#000000', style.backgroundColor, ...fills).toUpperCase());
+  // The import paints 한양견고딕 bold for its weight; its `+` tells a bold one.
+  const heavyOnly = !!faces && !faces.bold && HFT_NAME.test(faces.hangul) && isHeavyHwpFont(faces.hangul);
   const shape: CharShape = {
-    font: source?.face ?? faceOf(style),
+    font: faces?.latin ?? source?.face ?? faceOf(style),
+    ...(faces && { eastAsianFont: faces.hangul, symbolFont: faces.symbol, ...(faces.bold && { hft: true }) }),
     ...(style.eaFontFamily && { eastAsianFont: faceOf({ fontFamily: style.eaFontFamily }) }),
     height: pointsToHwpUnit(size),
     color,
@@ -167,7 +176,7 @@ export function charShape(
     ratio,
     spacing: source?.spacing ?? spacing,
     fontSpaces: source?.fontSpaces ?? !hasHalfEmSpaces(style, size, ratio / 100, spacing / 100, hangulWidths),
-    bold: style.bold === true,
+    bold: style.bold === true && !heavyOnly,
     italic: style.italic === true,
   };
   if (style.underline ?? style.href !== undefined) {
@@ -198,6 +207,8 @@ const ALIGN: Record<BlockStyle['alignment'], string> = {
  */
 function lineSpacing(style: BlockStyle, lineHeight: number, font: InlineStyle): ParaShape['lineSpacing'] {
   const exact = normalizeLineHeightPt(style.lineHeightPt);
+  // Of an import from Hangul it is a pitch below the font size, which is a percentage there.
+  if (exact !== undefined && style.hangulWidths) return { type: 'PERCENT', value: clamp(Math.round((exact / fontSizeOf(font)) * 100), 0, 500) };
   if (exact !== undefined) return { type: 'FIXED', value: pointsToHwpUnit(exact) };
   const least = normalizeLineHeightPt(style.minLineHeightPt);
   if (least !== undefined) return { type: 'AT_LEAST', value: pointsToHwpUnit(least) };
@@ -227,7 +238,8 @@ export function paraShape(
     left = markerLeft(block);
     // An indent of the file's own stays; the importer's room for the marker is none.
     const own = block.marker?.marginLevel === undefined ? 0 : Math.min(0, style.textIndent || 0);
-    indent = Math.abs(own + listMarkerRoom(fontSizeOf(font))) < 0.02 ? 0 : own;
+    const bullet = heading.type === 'BULLET' ? listMarkerText(block) : undefined;
+    indent = Math.abs(own + listMarkerRoom(fontSizeOf(font), bullet)) < 0.02 ? 0 : own;
   } else if (indent < 0) {
     // Its margin is that of the first line; the others go in by the indent.
     left += indent;

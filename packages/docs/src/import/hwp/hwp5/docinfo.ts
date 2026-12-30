@@ -15,6 +15,7 @@ import {
   colorRefToHex,
   emptyFontFaces,
   hwpTabStop,
+  type HwpTabDef,
   perLang,
   type HwpAlign,
   type HwpBorder,
@@ -107,6 +108,7 @@ function parseFaceName(data: Uint8Array): HwpFontFace {
   const r = new ByteReader(data);
   const attr = r.u8();
   const face: HwpFontFace = { name: r.hwpString() };
+  if ((attr & 3) === 2) face.hft = true;
   if (attr & 0x80) {
     r.u8(); // alternate font type
     const alt = r.hwpString();
@@ -219,10 +221,10 @@ export function parseCharShape(data: Uint8Array, versionNumber = 0): HwpCharShap
 }
 
 /** TAB_DEF: a flag word, a count, then 8 bytes a stop, at twice its place like the margins. */
-function parseTabDef(data: Uint8Array): TabStop[] {
+function parseTabDef(data: Uint8Array): HwpTabDef {
   const r = new ByteReader(data);
-  if (r.remaining < 8) return [];
-  r.u32();
+  if (r.remaining < 8) return {};
+  const autoTabRight = (r.u32() & 2) !== 0;
   const count = Math.min(r.u32(), MAX_TAB_STOPS);
   const stops: TabStop[] = [];
   while (stops.length < count && r.remaining >= 8) {
@@ -231,10 +233,10 @@ function parseTabDef(data: Uint8Array): TabStop[] {
     stops.push(hwpTabStop(pos, type, BORDER_LINE_TYPES[r.u8()]));
     r.u16();
   }
-  return stops;
+  return { ...(stops.length > 0 && { tabStops: stops }), ...(autoTabRight && { autoTabRight }) };
 }
 
-export function parseParaShape(data: Uint8Array, tabDefs: readonly TabStop[][] = []): HwpParaShape {
+export function parseParaShape(data: Uint8Array, tabDefs: readonly HwpTabDef[] = []): HwpParaShape {
   const r = new ByteReader(data);
   const attr1 = r.u32();
   const marginLeft = r.i32();
@@ -278,7 +280,7 @@ export function parseParaShape(data: Uint8Array, tabDefs: readonly TabStop[][] =
     headingLevel: Math.max((attr1 >>> 25) & 0x07, tailLevel),
   };
   if ((attr1 >>> 22) & 1) ps.fontLineHeight = true;
-  if (tabDefs[tabId]?.length) ps.tabStops = tabDefs[tabId];
+  Object.assign(ps, tabDefs[tabId]);
   const ref = oneBased(numberingId);
   if (ref !== undefined && headingType !== 'none') ps.headingRefId = ref;
   const bf = oneBased(borderFillId);
@@ -287,7 +289,9 @@ export function parseParaShape(data: Uint8Array, tabDefs: readonly TabStop[][] =
   if (attr1 & (1 << 7)) ps.breakHangul = true;
   const condense = (attr1 >>> 9) & 0x7f;
   if (condense > 0) ps.condense = condense;
+  if (attr1 & (1 << 16)) ps.widowOrphan = true;
   if (attr1 & (1 << 17)) ps.keepWithNext = true;
+  if (attr1 & (1 << 18)) ps.keepLines = true;
   if (attr1 & (1 << 19)) ps.pageBreakBefore = true;
   return ps;
 }
@@ -393,7 +397,7 @@ export function decodeDocInfo(records: HwpRecord[], versionNumber = 0): Hwp5DocI
     bullets: [],
     binEntries: [],
   };
-  const tabDefs: TabStop[][] = [];
+  const tabDefs: HwpTabDef[] = [];
   let fontCounts: number[] | undefined;
   let lang = 0;
   const consumed = perLang(0);

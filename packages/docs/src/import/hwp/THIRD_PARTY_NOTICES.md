@@ -1,6 +1,7 @@
 # Third-party notices — HWP import
 
-Parts of this directory (marked "ported from rhwp (MIT)") are ported from
+Parts of this directory (marked "ported from rhwp (MIT)") and glyph widths in
+`src/view/hangul-faces.ts` are ported from
 [rhwp](https://github.com/edwardkim/rhwp), used under the MIT License:
 
 ```text

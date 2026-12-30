@@ -341,6 +341,7 @@ describe('HWP 5.0 fill and group details', () => {
       ]);
     const group = gsoShape(fullComponent('$con', { ow: 2000, oh: 1000, cw: 4000, ch: 2000 }), [member(0), member(2000)], 4000, 2000);
     expect(group).toMatchObject({ shapeType: 'container', width: 4000, height: 2000 });
+    expect(group.children).toMatchObject([0, 2000].map((x) => ({ offset: [x, 0], width: 2000, height: 2000 })));
     const paths = group.children!.map((c) => (c.kind === 'shape' ? c.drawing![0].path : []));
     expect(paths).toEqual([
       [['M', 0, 0], ['L', 2000, 0], ['L', 2000, 2000], ['L', 0, 2000], ['Z']],

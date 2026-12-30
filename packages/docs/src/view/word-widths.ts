@@ -1,5 +1,6 @@
 import type { BlockStyle, Inline, InlineStyle } from '../model/types.js';
-import { HANGUL_DOT_FACE } from './drawn-text.js';
+import { boxedSpans, HANGUL_DOT_FACE } from './drawn-text.js';
+import { hangulFaceEm, parseHangulFaces, syllableEm, type HangulFaces } from './hangul-faces.js';
 import { hangulWidth, isSerifFamily } from './fonts.js';
 import { Theme } from './theme.js';
 
@@ -98,49 +99,44 @@ export function webSpaceEm(family: string | undefined, bold: boolean, named = tr
   return own ?? FACE_SPACE_EM.get(family ?? '')?.[bold ? 1 : 0] ?? DEFAULT_SPACE_EM;
 }
 
-/**
- * Advances in em that Hangul gives the marks and digits of two proportional
- * faces, read from the glyph widths of PDF files it wrote. Web faces differ by
- * up to half an em (`√` of 돋움: 0.5, of Gothic A1: 0.77), which moves the end
- * of a line by a syllable or more. A character left out keeps its own advance.
- */
-const widths = (groups: Record<string, number>) =>
-  new Map(Object.entries(groups).flatMap(([chars, em]) => Array.from(chars, (c) => [c, em] as const)));
-const DOTUM_EM = widths({
-  '0123456789*+a': 0.583, '(),.': 0.375, '"/': 0.416, '%m': 0.916, '-': 0.589, ':': 0.339, '<>': 0.625,
-  '[]√': 0.5, '_': 0.502, '~': 0.791, '·': 0.332, '×': 0.833, '‘’': 0.291, '“”': 0.458, '•': 0.353, '■□': 0.889,
-  'bo': 0.599, 'ce': 0.558, 'g': 0.597, 'h': 0.56, 'k': 0.509, 'l': 0.23, 'n': 0.568, 'p': 0.601, 'r': 0.32,
-  's': 0.515, 't': 0.312, 'w': 0.724,
-});
-const MALGUN_EM = widths({
-  '0123456789': 0.55, '()[]': 0.304, ',.:·': 0.218, '/': 0.395, '<>=×√': 0.7, '“”': 0.378, '※': 0.8,
-  '「」': 0.57, 'g': 0.602, 'm': 0.879,
-});
 /** 한양견고딕 of most form titles, which the import maps to Gothic A1: regular, bold. */
-const HEADING_EM = [widths({ '()': 0.367, '[]': 0.338 }), widths({ '()': 0.4, '[]': 0.368 })];
+const HEADING_EM = [
+  new Map([['(', 0.367], [')', 0.367], ['[', 0.338], [']', 0.338]]),
+  new Map([['(', 0.4], [')', 0.4], ['[', 0.368], [']', 0.368]]),
+];
 
-/** The advance of `char` in em in the face `family` names, where it is known. */
+/** Faces the import keeps by name, for syllables, Latin and symbols alike. */
+const KEPT_BY_NAME = /^(?:바탕체?|돋움체?|굴림체|맑은 고딕|Batang|BatangChe|Dotum|DotumChe|GulimChe|Malgun Gothic)$/;
+
+/** Whether `family` says by itself in which faces Hangul laid a run out. */
+export const keepsHangulFaces = (family: string) => KEPT_BY_NAME.test(family);
+
+/** The faces a run was laid out in by Hangul, where the document says so. */
+function facesOf({ hangulFaces, fontFamily }: InlineStyle): HangulFaces | undefined {
+  const faces = parseHangulFaces(hangulFaces, fontFamily);
+  if (faces || !fontFamily || !KEPT_BY_NAME.test(fontFamily)) return faces;
+  return { hangul: fontFamily, latin: fontFamily, symbol: fontFamily, bold: false };
+}
+
+/**
+ * The letter spacing (pt) the author gave a run of an HWP import: without what
+ * the import added for syllables that are not 1 em wide in the face it names.
+ */
+export function authoredSpacing(style: InlineStyle): number {
+  const letter = style.letterSpacing ?? 0;
+  const faces = facesOf(style);
+  const syllable = faces ? syllableEm(faces.hangul, faces.bold) : 1;
+  if (syllable === 1) return letter;
+  const em = (style.fontSize ?? Theme.defaultFontSize) * (style.charScale ?? 1);
+  const own = (em + letter) / syllable - em;
+  return Math.abs(own) < em * 0.001 ? 0 : own;
+}
+
+/** The advance of `char` in em in a run without `hangulFaces`, where it is known. */
 function namedEm(char: string, family: string | undefined, bold: boolean): number | undefined {
   // The bullet of many forms, which Hangul takes from its own font: under half an em in web faces.
   if (char === '▪') return 1;
-  switch (family) {
-    case 'Gothic A1':
-      return HEADING_EM[bold ? 1 : 0].get(char);
-    case '돋움':
-    case 'Dotum':
-      return DOTUM_EM.get(char);
-    case '맑은 고딕':
-    case 'Malgun Gothic':
-      // Its bold is another font.
-      return bold ? undefined : MALGUN_EM.get(char);
-    case '돋움체':
-    case 'DotumChe':
-    case '굴림체':
-    case 'GulimChe':
-      return char > ' ' && char <= '~' ? 0.5 : undefined;
-    default:
-      return undefined;
-  }
+  return family === 'Gothic A1' ? HEADING_EM[bold ? 1 : 0].get(char) : undefined;
 }
 
 const BRACKET = '\\u3008-\\u3011\\u3014-\\u301B';
@@ -195,9 +191,12 @@ export function withHangulWidth(
   const { style } = inline;
   const { fontFamily } = style;
   const em = (style.fontSize ?? Theme.defaultFontSize) * (style.charScale ?? 1);
+  const faces = facesOf(style);
+  const known = (char: string) => (faces ? hangulFaceEm(char, faces) : namedEm(char, fontFamily, style.bold === true));
   const wide = WIDE.exec(text)?.[0];
   let face: string | undefined;
-  if (wide === DOT) face = HANGUL_DOT_FACE;
+  if (wide && (known(wide) ?? 1) < 0.9) face = undefined;
+  else if (wide === DOT) face = HANGUL_DOT_FACE;
   // Units also not where the painted face has them 1 em wide.
   else if (wide && (wide >= '\u3380' ? Math.abs(advance(wide, style) - 1) > 0.01 : !NARROW_BRACKETS.test(fontFamily ?? ''))) {
     face = isSerifFamily(fontFamily ?? '') ? 'Noto Serif KR' : 'Noto Sans KR';
@@ -207,15 +206,28 @@ export function withHangulWidth(
   let letters = 0;
   if (Math.abs(1 - advance('가', style)) < MAX_LACK) {
     const spacing = (style.letterSpacing ?? 0) / em;
+    // The import solved the spacing for this syllable, so that a glyph of
+    // `width` advances `width * share` with it.
+    const syllable = faces ? syllableEm(faces.hangul, faces.bold) : 1;
+    const share = (1 + spacing) / syllable;
+    const boxes = boxedSpans(text);
+    // A number in a box is drawn as one character, 1 em wide.
+    for (let i = 0; i < boxes.length; i++) lack += share - 1 - spacing;
+    letters += boxes.length;
+    let at = 0;
     for (const char of text) {
-      if (!SPACES.includes(char)) letters += 1;
+      const from = at;
+      at += char.length;
+      if (boxes.some(([start, end]) => from >= start && from < end)) continue;
+      if (SPACES.includes(char)) continue;
+      letters += 1;
       const isSyllable = char >= '\uAC00' && char <= '\uD7A3';
-      const target = isSyllable || (face && WIDE.test(char)) ? 1
-        : char === FIXED_SPACE ? FIXED_SPACE_EM : namedEm(char, fontFamily, style.bold === true);
-      if (target === undefined && (spacing === 0 || SPACES.includes(char))) continue;
+      const target = isSyllable ? syllable
+        : char === FIXED_SPACE ? FIXED_SPACE_EM
+          : known(char) ?? (face && WIDE.test(char) ? 1 : undefined);
+      if (target === undefined && spacing === 0) continue;
       const own = isSyllable ? advance('가', style) : advance(char, face ? { ...style, eaFontFamily: face } : style);
-      const width = target ?? own;
-      lack += width - own - (1 - width) * spacing;
+      lack += (target ?? own) * share - own - spacing;
     }
   }
   const spaces = count(text, SPACE);

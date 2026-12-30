@@ -76,6 +76,22 @@ describe('paginateLayout — keep-together tables', () => {
     expect(first.y).toBe(setup.margins.top);
   });
 
+  it('hangs a box that has its line on the page into the bottom margin', () => {
+    const lead = fillPage(40);
+    const placed = (rowHeight: number, anchorHeight: number) => {
+      const t = table(1, rowHeight);
+      Object.assign(t.tableData!, { keepTogether: true, anchorHeight });
+      const result = paginate([...lead, t, paragraph('next')]);
+      const row = result.pages.flatMap((p) => p.lines).find((pl) => pl.blockIndex === lead.length)!;
+      return { page: rowPages(result, lead.length)[0], next: rowPages(result, lead.length + 1)[0], bottom: row.y + rowHeight, hangs: row.hangs };
+    };
+    expect(placed(80, 13)).toMatchObject({ page: 0, next: 1, hangs: true });
+    // Never past the paper: it moves up to its line at most, or to the next page.
+    expect(placed(setup.margins.bottom + 20, 13).bottom).toBeLessThanOrEqual(pageHeight);
+    expect(placed(setup.margins.bottom + 200, 13)).toMatchObject({ page: 1, hangs: undefined });
+    expect(placed(80, 200).page).toBe(1);
+  });
+
   it('leaves a keep-together table that fits where it is', () => {
     const lead = fillPage(400);
     const t = table(4, 60);

@@ -111,7 +111,7 @@ export class PdfExporter {
     // Headers and footers do not depend on how the body is paginated: each is
     // laid out once and reused by every page that shows it (with only
     // `pageNumber` sized and substituted per page below).
-    const regionLayouts = layoutRegions(doc, (blocks) =>
+    const regionLayouts = layoutRegions(doc, setup.margins, (blocks) =>
       computeLayout(blocks, measurer, contentWidth, undefined, undefined, undefined, doc.styles, DOCS_LAYOUT_OPTIONS).layout);
     const pagination = paginateLayout(layout, pushPageMargins(doc, setup, regionLayouts));
     const regionAt = (side: RegionSide, pageIndex: number) => {

@@ -1,5 +1,5 @@
 import { defaultColorResolver } from '../model/color.js';
-import { visiblePart } from '../model/image-crop.js';
+import { normalizeRotation, turnedSize, visiblePart } from '../model/image-crop.js';
 import {
   PDFDocument, PDFPage, PDFFont, rgb,
   pushGraphicsState, popGraphicsState, concatTransformationMatrix,
@@ -14,7 +14,7 @@ import { normalizeListLevel } from '../model/list-level.js';
 import type { LayoutPage, PageLine } from '../view/pagination.js';
 import { floatsInRegion, floatsOnPage, type PlacedFloat } from '../view/floats.js';
 import type { DocumentLayout, LayoutBlock, LayoutLine, LayoutRun } from '../view/layout.js';
-import type { regionOnPage } from '../view/header-footer-layout.js';
+import { runsOver, type regionOnPage } from '../view/header-footer-layout.js';
 import type { LayoutTable, LayoutTableCell } from '../view/table-layout.js';
 import {
   computeCellLineLayouts,
@@ -387,16 +387,29 @@ export class PdfPainter {
     ctx: PaintContext,
   ): void {
     const pageHeightPt = page.getHeight();
-    const floats = [
-      ...PdfPainter.headerFooterFloats(layoutPage, pageSetup, ctx),
-      ...floatsOnPage(layoutPage, ctx.layoutBlocks ?? []),
-    ];
-    const paintFloats = (behind: boolean) => {
+    const regionFloats = PdfPainter.headerFooterFloats(layoutPage, pageSetup, ctx);
+    const bodyFloats = floatsOnPage(layoutPage, ctx.layoutBlocks ?? []);
+    const paintFloats = (floats: PlacedFloat[], behind: boolean) => {
       for (const float of floats) {
         if (float.behind === behind) PdfPainter.paintImage(page, float.run.inline.style.image!, float, pageHeightPt, ctx);
       }
     };
-    paintFloats(true);
+    // In the order of the canvas: a picture of the header is under the body's text.
+    paintFloats(regionFloats, true);
+    paintFloats(bodyFloats, true);
+
+    // Header/footer regions. Page-local Y is computed directly here
+    // because the canvas-side helpers (`getHeaderYStart` /
+    // `getFooterYStart`) return canvas-absolute coordinates that include
+    // `Theme.pageGap` between pages — that has no analog in the PDF
+    // file, where each page is its own coordinate space. The canvas
+    // formula collapses to:
+    //   header page-local Y = marginFromEdge
+    //   footer page-local Y = pageHeight - marginFromEdge - footer.layout.totalHeight
+    PdfPainter.paintHeaderFooter(
+      page, layoutPage, pageSetup, pageHeightPt, fonts, ctx,
+    );
+    paintFloats(regionFloats, false);
 
     // Cut a picture or a line's last spaces where the canvas does.
     if (ctx.hangul) {
@@ -455,18 +468,7 @@ export class PdfPainter {
 
     if (ctx.hangul) page.pushOperators(popGraphicsState());
 
-    // Header/footer regions. Page-local Y is computed directly here
-    // because the canvas-side helpers (`getHeaderYStart` /
-    // `getFooterYStart`) return canvas-absolute coordinates that include
-    // `Theme.pageGap` between pages — that has no analog in the PDF
-    // file, where each page is its own coordinate space. The canvas
-    // formula collapses to:
-    //   header page-local Y = marginFromEdge
-    //   footer page-local Y = pageHeight - marginFromEdge - footer.layout.totalHeight
-    PdfPainter.paintHeaderFooter(
-      page, layoutPage, pageSetup, pageHeightPt, fonts, ctx,
-    );
-    paintFloats(false);
+    paintFloats(bodyFloats, false);
   }
 
   private static headerFooterFloats(layoutPage: LayoutPage, { margins }: PageSetup, ctx: PaintContext): PlacedFloat[] {
@@ -524,7 +526,7 @@ export class PdfPainter {
       const regionTopPx = header.marginFromEdge;
       // The margins make room for it (`pushPageMargins`) unless it is too
       // tall for the page; then it is cut where the body starts.
-      const cut = regionTopPx + header.layout.totalHeight > margins.top + 0.01;
+      const cut = !runsOver(header.layout) && regionTopPx + header.layout.totalHeight > margins.top + 0.01;
       if (cut) PdfPainter.clipBand(page, 0, margins.top, pageHeightPt);
       PdfPainter.paintHFRegion(
         page, header.layout, margins.left, regionTopPx,
@@ -924,6 +926,21 @@ export class PdfPainter {
   ): void {
     const entry = ctx.imageMap.get(image.src);
     if (!entry) return;
+    const rotation = normalizeRotation(image.rotation);
+    if (rotation !== undefined) {
+      const shown = visiblePart(image) ?? { width: 1, height: 1 };
+      const own = turnedSize(image, box.width, box.height, (entry.width * shown.width) / (entry.height * shown.height));
+      // Around the middle of the box; an angle goes the other way with y up.
+      const [sin, cos] = [Math.sin((-rotation * Math.PI) / 180), Math.cos((-rotation * Math.PI) / 180)];
+      page.pushOperators(pushGraphicsState(), concatTransformationMatrix(
+        cos, sin, -sin, cos, px2pt(box.x + box.width / 2), pageHeightPt - px2pt(box.y + box.height / 2),
+      ));
+      PdfPainter.paintImage(
+        page, { ...image, rotation: undefined }, { x: -own.width / 2, y: -own.height / 2, ...own }, 0, ctx,
+      );
+      page.pushOperators(popGraphicsState());
+      return;
+    }
     const x = px2pt(box.x);
     const y = pageHeightPt - px2pt(box.y + box.height);
     const width = px2pt(box.width);
@@ -1100,11 +1117,14 @@ export class PdfPainter {
       // edge in page-up coordinates; the bottom sits `descent` below
       // the baseline.
       if (style.backgroundColor) {
+        // The glyphs of a Korean face are higher than that: as high as its line
+        // in a document from Hangul, as on the canvas.
+        const [top, height] = ctx.hangul ? [lineYpx, lineHeightPx] : [drawBaselineYpx - drawAscentPx, drawAscentPx + drawDescentPx];
         page.drawRectangle({
           x: px2pt(xpx),
-          y: pageHeightPt - px2pt(drawBaselineYpx + drawDescentPx),
+          y: pageHeightPt - px2pt(top + height),
           width: segWidthPt,
-          height: px2pt(drawAscentPx + drawDescentPx),
+          height: px2pt(height),
           ...fillOptions(style.backgroundColor),
         });
       }

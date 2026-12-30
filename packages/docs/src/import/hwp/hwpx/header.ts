@@ -22,6 +22,7 @@ import {
   defaultParaShape,
   emptyFontFaces,
   hwpTabStop,
+  type HwpTabDef,
   HWP_LANGS,
   type HwpAlign,
   type HwpBorder,
@@ -50,12 +51,12 @@ import {
   signedAttr,
   textOf,
 } from './xml.js';
-import { MAX_TAB_STOPS, type TabStop } from '../../../model/tab-stops.js';
+import { MAX_TAB_STOPS } from '../../../model/tab-stops.js';
 
 const TAB_TYPES = ['LEFT', 'RIGHT', 'CENTER', 'DECIMAL'];
 
 /** The stops of an `<hh:tabPr>`; which are at twice their place is as for margins, see `parseParaShape`. */
-function parseTabStops(el: Element, physicalUnits: boolean): TabStop[] {
+function parseTabDef(el: Element, physicalUnits: boolean): HwpTabDef {
   const items = (parent: Element, scale: (item: Element) => number) => children(parent, 'tabItem').slice(0, MAX_TAB_STOPS).map((item) =>
     hwpTabStop(intAttr(item, 'pos', 0) * scale(item), TAB_TYPES.indexOf(attr(item, 'type') ?? 'LEFT'), parseLineType(attr(item, 'leader') ?? 'NONE')));
   const stops = items(el, (item) => (physicalUnits && attr(item, 'unit') !== undefined ? 1 : 0.5));
@@ -65,7 +66,7 @@ function parseTabStops(el: Element, physicalUnits: boolean): TabStop[] {
     if (unitCase) stops.push(...items(unitCase, () => (physicalUnits ? 1 : 0.5)));
     else if (def) stops.push(...items(def, () => 0.5));
   }
-  return stops;
+  return { ...(stops.length > 0 && { tabStops: stops }), ...(boolAttr(el, 'autoTabRight') && { autoTabRight: true }) };
 }
 
 /** Source id attribute → 0-based IR index. */
@@ -274,6 +275,7 @@ export function parseHeader(root: Element, opts: HeaderOptions): HwpxHeader {
       const list = header.fontFaces[slot];
       for (const font of children(face, 'font')) {
         const entry: HwpFontFace = { name: attr(font, 'face') ?? '' };
+        if (attr(font, 'type')?.toUpperCase() === 'HFT') entry.hft = true;
         const subst = child(font, 'substFont');
         const alt = subst ? attr(subst, 'face') : undefined;
         if (alt) entry.altName = alt;
@@ -326,15 +328,15 @@ export function parseHeader(root: Element, opts: HeaderOptions): HwpxHeader {
   const charUnitHu = (baseCharShape && baseCharShape.height > 0 ? baseCharShape.height : 1000) / 200;
 
   const tabProps = find('tabProperties');
-  const tabStops = new Map((tabProps ? children(tabProps, 'tabPr') : []).map((el) =>
-    [attr(el, 'id') ?? '', parseTabStops(el, opts.physicalUnits === true)] as const));
+  const tabDefs = new Map((tabProps ? children(tabProps, 'tabPr') : []).map((el) =>
+    [attr(el, 'id') ?? '', parseTabDef(el, opts.physicalUnits === true)] as const));
 
   const paraProps = find('paraProperties');
   if (paraProps) {
     for (const el of children(paraProps, 'paraPr')) {
       const index = header.paraShapes.length;
       header.maps.paraPr.set(idKey(el, index), index);
-      const { shape, outlineFromSection } = parseParaShape(el, opts, charUnitHu, header.maps, bulletMap, tabStops);
+      const { shape, outlineFromSection } = parseParaShape(el, opts, charUnitHu, header.maps, bulletMap, tabDefs);
       header.paraShapes.push(shape);
       if (outlineFromSection) header.outlineParaShapes.push(index);
     }
@@ -590,7 +592,7 @@ function parseParaShape(
   charUnitHu: number,
   maps: HwpxHeader['maps'],
   bulletMap: IdMap,
-  tabStops: ReadonlyMap<string, TabStop[]>,
+  tabDefs: ReadonlyMap<string, HwpTabDef>,
 ): { shape: HwpParaShape; outlineFromSection: boolean } {
   const ps = defaultParaShape();
   let outlineFromSection = false;
@@ -612,8 +614,7 @@ function parseParaShape(
   const condense = intAttr(el, 'condense', 0);
   if (condense > 0) ps.condense = condense;
   if (boolAttr(el, 'fontLineHeight')) ps.fontLineHeight = true;
-  const tabs = tabStops.get(attr(el, 'tabPrIDRef') ?? '');
-  if (tabs?.length) ps.tabStops = tabs;
+  Object.assign(ps, tabDefs.get(attr(el, 'tabPrIDRef') ?? ''));
 
   const visit = (c: Element, branchScale: number | undefined) => {
     switch (localName(c)) {
@@ -628,7 +629,9 @@ function parseParaShape(
         // These names are the wrong way round: Hangul saves breaking between
         // syllables (HWP 5.0 bit 7 set) as KEEP_WORD (rhwp, `hwp_spec_errata`).
         if (attr(c, 'breakNonLatinWord') === 'KEEP_WORD') ps.breakHangul = true;
+        if (boolAttr(c, 'widowOrphan')) ps.widowOrphan = true;
         if (boolAttr(c, 'keepWithNext')) ps.keepWithNext = true;
+        if (boolAttr(c, 'keepLines')) ps.keepLines = true;
         if (boolAttr(c, 'pageBreakBefore')) ps.pageBreakBefore = true;
         break;
       case 'border': {

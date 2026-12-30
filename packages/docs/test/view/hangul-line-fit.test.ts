@@ -201,6 +201,11 @@ describe('BlockStyle.oneLine', () => {
     expect(() => distributeLine(line, 200_000, true)).not.toThrow();
   });
 
+  it('does not count the spaces a paragraph ends with', () => {
+    // 30 px of text fit 20 squeezed; 45 with the spaces would not.
+    expect(wrap('가나다   ', 20, { oneLine: true })).toEqual(['가나다   ']);
+  });
+
   it('keeps line breaks, and wraps text more than twice as long', () => {
     expect(wrap('가나다\n라', 25, { oneLine: true })).toEqual(['가나다\n', '라']);
     expect(wrap('가나다라마', 24, { oneLine: true })).toEqual(wrap('가나다라마', 24, {}));
@@ -303,12 +308,12 @@ describe('BlockStyle.hangulWidths', () => {
   });
 
   it('gives marks and digits the widths of the face the text names', () => {
-    // 0.583 em a digit, 0.375 a parenthesis, 0.502 an underscore.
+    // 0.583 em a digit, 0.375 a parenthesis, 0.5 an underscore.
     const dotum = (text: string, inline?: InlineStyle) =>
       width(text, { hangulWidths: true }, { fontFamily: '돋움', ...inline });
     expect(dotum('12')).toBeCloseTo(11.66);
     expect(dotum('(가)')).toBeCloseTo(17.5);
-    expect(dotum('____')).toBeCloseTo(20.08);
+    expect(dotum('____')).toBeCloseTo(20);
     expect(width('12', {}, { fontFamily: '돋움' })).toBeCloseTo(10);
     // Spacing is a percent of each advance: a tenth of a digit, not of an em.
     expect(dotum('12', { letterSpacing: 0.75 })).toBeCloseTo(11.66 * 1.1);
@@ -319,10 +324,55 @@ describe('BlockStyle.hangulWidths', () => {
     const title = (text: string, bold = false) => width(text, { hangulWidths: true }, { fontFamily: 'Gothic A1', bold });
     expect([title('[]'), title('()'), title('[]', true), title('()', true)].map((w) => Math.round(w * 100) / 100))
       .toEqual([6.76, 7.34, 7.36, 8]);
-    // The bold of Malgun Gothic is another font, whose widths we do not have.
+    // Hangul lays bold Malgun Gothic out with the widths of the regular font.
     const malgun = { fontFamily: '맑은 고딕' };
-    expect(width('12', { hangulWidths: true }, malgun)).toBeCloseTo(11);
-    expect(width('12', { hangulWidths: true }, { ...malgun, bold: true })).toBeCloseTo(10);
+    expect(width('12', { hangulWidths: true }, malgun)).toBeCloseTo(11.02);
+    expect(width('12', { hangulWidths: true }, { ...malgun, bold: true })).toBeCloseTo(11.02);
+  });
+
+  describe('InlineStyle.hangulFaces', () => {
+    const style = { hangulWidths: true };
+    const named = (hangulFaces: string, inline: InlineStyle = {}): InlineStyle =>
+      ({ fontFamily: 'Noto Serif KR', hangulFaces: `Noto Serif KR|${hangulFaces}`, ...inline });
+
+    it('takes digits and quotes from the Latin face, symbols from that of symbols', () => {
+      const mixed = named('휴먼명조|HCI Poppy|한양신명조');
+      expect(width('12', style, mixed)).toBeCloseTo(2 * 4.98);
+      expect(width('‘가’', style, mixed)).toBeCloseTo(2.77 + 10 + 2.77);
+      expect(width('□', style, mixed)).toBeCloseTo(10);
+      // The Latin glyphs of 휴먼명조 itself have wide quotes.
+      expect(width('‘가’', style, named('휴먼명조|휴먼명조|휴먼명조'))).toBeCloseTo(30);
+      expect(width('12', {}, mixed)).toBeCloseTo(10);
+    });
+
+    it('counts only while the run has the font the import gave it', () => {
+      const mixed = named('휴먼명조|HCI Poppy|한양신명조', { fontFamily: 'Test Face' });
+      expect(width('12', style, mixed)).toBeCloseTo(10);
+    });
+
+    it('widens the syllables of an emboldened outline font, and not its Latin digits', () => {
+      // The import adds the 0.05 em of a syllable as letter spacing.
+      const bold = named('휴먼명조|HCI Poppy|한양신명조|+', { bold: true, letterSpacing: 0.375 });
+      expect(width('가나', style, bold)).toBeCloseTo(21);
+      expect(width('12', style, bold)).toBeCloseTo(2 * 4.98);
+    });
+
+    it('does not take a narrow syllable for letter spacing at the end of a line', () => {
+      // 0.91 em a syllable: 18.2 + 2.56 + 18.2, of which no pixel is spacing.
+      const narrowFace = named('경기천년바탕 Regular|경기천년바탕 Regular|경기천년바탕 Regular', { letterSpacing: -0.675, wordSpacing: 0.675 });
+      const lines = (room: number) => lay('가나 다라 마', room, style, narrowFace, face(1, 0.256))
+        .map((l) => l.runs.map((r) => r.text).join(''));
+      expect(lines(39.1)).toEqual(['가나 다라 ', '마']);
+      expect(lines(38.8)[0]).toBe('가나 ');
+    });
+
+    it('sets a number in a box as one character', () => {
+      const boxed = `12${String.fromCharCode(0x20DD)}`;
+      const dotum = (letterSpacing?: number) => width(`${boxed}가`, style, named('돋움체|돋움체|돋움체', { letterSpacing }));
+      expect(dotum()).toBeCloseTo(20);
+      // A tenth of an em off each of the two.
+      expect(dotum(-0.75)).toBeCloseTo(18);
+    });
   });
 
   it('keeps a fixed-width space at a quarter em, also on a justified line', () => {

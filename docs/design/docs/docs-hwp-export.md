@@ -77,11 +77,18 @@ The sections are written first, because writing them fills the header's tables.
   come from Hangul keeps the face it names.
 - **Pictures.** One is a character with the look of the text beside it. A line
   of pictures only gets a font for which its stored pitch comes out the same.
+  A turned one has `hp:sz` of its box, `hp:curSz` of the picture itself, and the
+  angle and matrix that turn it about the middle of the box.
 - **Units.** 1 px is 75 HWPUNIT, 1 pt is 100. Paragraph lengths are written
   twice in an `hp:switch`: physical in the `HwpUnitChar` case and doubled in
   the default, which older readers take at half.
 - **Order.** Elements follow Hancom's OWPML model. `mimetype` is the first
   entry and is stored.
+- **Fonts of an HWP import.** A run with `hangulFaces` is written with the faces
+  it names for syllables, Latin and symbols, and its letter spacing without what
+  the import added for the width of a syllable. Symbols name the faces of the
+  text around them. 한양견고딕 and its like, which the
+  import paints bold for their weight, are not written as bold.
 - **Line spacing.** Hangul's percentage is of the font size, ours of the font's
   single line, so the value is solved for the same pitch with the tallest font
   of the paragraph.
@@ -109,7 +116,7 @@ The sections are written first, because writing them fills the header's tables.
 ### What is lost
 
 Reported: images that cannot be loaded or are not PNG, JPEG, GIF or BMP (the
-app converts what the browser can decode, the CLI cannot), rotation of images,
+app converts what the browser can decode, the CLI cannot),
 first-page headers with content (Hangul can only hide one, not have another),
 page margins that change where no page break is,
 other links, capitals and text effects, list markers Hangul lacks, exact row
@@ -119,15 +126,14 @@ Not reported, because the result looks the same or nearly so: two diagonals of
 a cell that differ both get the falling one's line, borders snap to
 Hangul's widths, letter spacing to whole percents within ±50, and headings lose
 no text but take Hangul's style names. On the way back through our importer a
-title or subtitle becomes a styled paragraph, and headers and footers of even
-pages are not read.
+title or subtitle becomes a styled paragraph.
 
 ### Round trip
 
 Of 400 public documents (press releases, notices and statutory forms), exported
 and imported again, all keep their page count and every line its place. The
 importer reads some things for the export's sake: pictures behind or in front
-of the text, alternative text, rows that repeat, an empty paragraph with a
+of the text, alternative text, rows that repeat, headers of even pages, an empty paragraph with a
 line under it as a rule, and, in a table without a layout of Hangul's, the
 height of a row that only merged cells cover.
 

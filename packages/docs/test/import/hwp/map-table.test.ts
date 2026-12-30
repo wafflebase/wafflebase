@@ -17,6 +17,8 @@ import {
   blockText,
   charShape,
   paraShape,
+  bin,
+  PNG_BYTES,
 } from './map-fixtures.js';
 
 function table(cells: HwpTable['cells'], extra: Partial<HwpTable> = {}): HwpTable {
@@ -439,6 +441,26 @@ describe('room above and below a table', () => {
     expect(room(doc.blocks[0])).toEqual([2, 12, true, true]);
   });
 
+  it('has the spacing of a paragraph of two tables once', async () => {
+    const { doc } = await run(makeDoc({ sections: [section([para([control(boxed()), control(boxed())])])], ...shapes }));
+    expect(doc.blocks.slice(0, 2).map(room)).toEqual([[3, 12, true, true], [2, 15, true, true]]);
+  });
+
+  it('has no line for a break beside the table, which ends the line there', async () => {
+    const kinds = async (inlines: HwpInline[]) => {
+      const { doc } = await run(makeDoc({
+        charShapes: [charShape({ height: 1000 }), charShape({ height: 2000 })],
+        sections: [section([para(inlines, { charShapeId: 0, markCharShapeId: 1 }), para([text('end')])])], ...shapes,
+      }));
+      return doc.blocks.map((b) => (b.type === 'table' ? 'T' : blockText(b) || b.inlines[0].style.fontSize));
+    };
+    const br: HwpInline = { kind: 'lineBreak' };
+    // The mark is alone on the line after it.
+    expect(await kinds([control(boxed()), br])).toEqual(['T', 20, 'end']);
+    expect(await kinds([control(boxed()), br, text('text')])).toEqual(['T', 'text', 'end']);
+    expect(await kinds([text('text'), br, control(boxed())])).toEqual(['text', 'T', 'end']);
+  });
+
   it('has no line gap at the end of a cell', async () => {
     const outer = table([{ ...cell(0, 0, ''), paragraphs: [para([control(boxed())]), para([control(boxed())])] }]);
     const { block } = await mapOne(outer, shapes);
@@ -455,9 +477,57 @@ describe('room above and below a table', () => {
     expect(room((await mapOne(math, shapes)).block.tableData!.rows[0].cells[0].blocks[0])).toEqual([3, 15, true, true]);
   });
 
-  it('is nothing without outer margins, or with a gap below zero', async () => {
+  it('is less than nothing below for a pitch under the text size', async () => {
     const { block } = await mapOne(table([cell(0, 0, 'x')]), { paraShapes: [paraShape({ lineSpacing: 50 })] });
-    expect(room(block)).toEqual([0, 0, true, true]);
+    // Half of a 10 pt line, which the next one comes up over the table.
+    expect(room(block)).toEqual([0, -6.67, true, true]);
+  });
+
+  it('has the gap of the largest text of the paragraph, its mark included', async () => {
+    const ir = makeDoc({
+      paraShapes: [paraShape({ lineSpacing: 160 })],
+      charShapes: [charShape({ height: 1000 }), charShape({ height: 2000 })],
+      sections: [section([para([control(table([cell(0, 0, 'x')]))], { charShapeId: 0, markCharShapeId: 1 })])],
+    });
+    expect((await run(ir)).doc.blocks[0].style.marginBottom).toBe(16);
+  });
+
+  it('has a line for what stands beside a table wider than its line', async () => {
+    const blockOf = async (width: number, extra: Partial<HwpTable>, before: HwpInline[] = []) => {
+      const t = table([cell(0, 0, 'x', { width })], { width, ...extra });
+      return room((await run(makeDoc({ sections: [section([para([...before, control(t)])])], paraShapes: [paraShape({ lineSpacing: 160 })] }))).doc.blocks[0]).slice(0, 2);
+    };
+    const line = 1.6 * 10 * (96 / 72);
+    const wide = 60000;
+    expect(await blockOf(wide, {})).toEqual([0, 8]);
+    expect((await blockOf(wide, { hiddenBefore: true }))[0]).toBeCloseTo(line, 1);
+    expect((await blockOf(wide, { hiddenAfter: true }))[1]).toBeCloseTo(8 + line, 1);
+    expect((await blockOf(wide, {}, [text('  ')]))[0]).toBeCloseTo(line, 1);
+    expect(await blockOf(7500, { hiddenBefore: true, hiddenAfter: true })).toEqual([0, 8]);
+  });
+});
+
+describe('caption of a table', () => {
+  const captioned = (captionSide: HwpTable['captionSide']) => table([cell(0, 0, 'x')], {
+    outerMargin: [0, 0, 150, 300], captionSide, captionGap: 750, caption: [para([text('one')]), para([text('two')])],
+  });
+  const vertical = async (side: HwpTable['captionSide']) => {
+    const ir = makeDoc({ sections: [section([para([control(captioned(side))]), para([text('next')])])], paraShapes: [paraShape({ lineSpacing: 160 })] });
+    return (await run(ir)).doc.blocks.map(({ type, style, inlines }) =>
+      [type === 'table' ? 'T' : inlines[0].text, style.marginTop, style.marginBottom, style.keepNext === true]);
+  };
+
+  // Lines of 10 pt have a gap of 8 px, which the last one of a caption goes without.
+  it('stands above it, its gap away, and stays with it', async () => {
+    expect(await vertical('top')).toEqual([
+      ['one', 2, 0, true], ['two', 0, 2, true], ['T', 0, 12, false], ['next', 0, 0, false],
+    ]);
+  });
+
+  it('stands below it', async () => {
+    expect(await vertical('bottom')).toEqual([
+      ['T', 2, 10, false], ['one', 0, 0, false], ['two', 0, 4, false], ['next', 0, 0, false],
+    ]);
   });
 });
 
@@ -663,5 +733,53 @@ describe('cell zones', () => {
     ];
     const { block } = await mapOne(table([at(0, 0), at(0, 1)], { zones }), { borderFills });
     expect(sides(block, 0, 0) + sides(block, 0, 1)).toBe('');
+  });
+});
+
+describe('a floating table further down than the text of its paragraph', () => {
+  const at = (vertOffset: number, inPage?: boolean) => ({
+    vertRelTo: 'para', horzRelTo: 'para', vertAlign: 'top', horzAlign: 'left', vertOffset, horzOffset: 0, wrap: 'topBottom', inPage,
+  }) as HwpTable['position'];
+  const blocksOf = async (vertOffset: number, tops?: [own: number, next: number]) => {
+    const t = control(table([cell(0, 0, 'x')], { placement: 'floating', position: at(vertOffset) }));
+    const laidOut = (i: 0 | 1) => tops && { laidOut: { top: tops[i], count: 1, left: 0, width: 40000 } };
+    const { doc } = await run(makeDoc({
+      sections: [section([para([text('above'), t], laidOut(0)), para([], laidOut(1)), para([text('below')])])],
+    }));
+    return doc.blocks.map((block) => (block.type === 'table' ? 'table' : blockText(block)));
+  };
+
+  it('leaves the room above it to the empty lines that fit there', async () => {
+    expect((await blocksOf(4500)).slice(0, 4)).toEqual(['above', '', 'table', 'below']);
+    expect((await blocksOf(2000)).slice(0, 4)).toEqual(['above', 'table', '', 'below']);
+  });
+
+  it('goes by the lines of the file where they say the line is below', async () => {
+    expect((await blocksOf(4500, [0, 1600]))[2]).toBe('table');
+    expect((await blocksOf(4500, [0, 6000]))[1]).toBe('table');
+  });
+
+  it('is on the page of its line only when it may leave the text area', async () => {
+    const anchorOf = async (patch: Partial<HwpTable>) => (await mapOne(table([cell(0, 0, 'x')], {
+      placement: 'floating', pageBreak: 'none', position: at(0, false), ...patch,
+    }))).block.tableData!.anchorHeight;
+    expect(await anchorOf({})).toBeCloseTo(13.33, 1);
+    expect(await anchorOf({ position: at(0, true) })).toBeUndefined();
+    expect(await anchorOf({ pageBreak: 'cell' })).toBeUndefined();
+    expect(await anchorOf({ placement: 'inline' })).toBeUndefined();
+  });
+});
+
+describe('spaces beside a drawing that is a character of its line', () => {
+  it('are on that line, not on one of their own', async () => {
+    const group = control({
+      kind: 'shape', shapeType: 'container', width: 9000, height: 3000, placement: 'inline',
+      children: [{ kind: 'picture', binDataId: '1', width: 9000, height: 3000, placement: 'inline' }],
+    });
+    const { doc } = await run(makeDoc({
+      binData: new Map([['1', bin(PNG_BYTES)]]), sections: [section([para([text(' '), group, text('  ')])])],
+    }), { imageUploader: async () => 'u' });
+    expect(doc.blocks[0].inlines.some((i) => i.style.image)).toBe(true);
+    expect(doc.blocks.map(blockText).filter((t) => / /.test(t))).toEqual([]);
   });
 });

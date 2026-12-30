@@ -99,7 +99,7 @@ describe('YorkieDocStore', () => {
       const block: Block = {
         id: generateBlockId(),
         type: 'paragraph',
-        inlines: [{ text: '약 25만', style: { letterSpacing: -1.82, wordSpacing: 4.03, charScale: 0.9 } }],
+        inlines: [{ text: '약 25만', style: { letterSpacing: -1.82, wordSpacing: 4.03, charScale: 0.9, hangulFaces: 'A|B|C|D' } }],
         style: { ...DEFAULT_BLOCK_STYLE },
       };
       store.setDocument({ blocks: [block] });
@@ -108,6 +108,7 @@ describe('YorkieDocStore', () => {
       expect(style.letterSpacing).toBe(-1.82);
       expect(style.wordSpacing).toBe(4.03);
       expect(style.charScale).toBe(0.9);
+      expect(style.hangulFaces).toBe('A|B|C|D');
     });
   });
 
@@ -3877,6 +3878,15 @@ describe('YorkieDocStore', () => {
         expect(flagged.tableData!.cellLayout).toBe(cellLayout);
       }
       expect(writeTable(() => {}).tableData!.cellLayout).toBeUndefined();
+    });
+
+    it('round-trips the line a box hangs on', () => {
+      const anchorOf = (anchorHeight?: number) => writeTable((table) => {
+        table.tableData!.anchorHeight = anchorHeight;
+      }).tableData!.anchorHeight;
+      expect(anchorOf(13.5)).toBe(13.5);
+      expect(anchorOf(-1)).toBeUndefined();
+      expect(anchorOf()).toBeUndefined();
     });
 
     it('bands a peer-written rowHeights entry, keeping its position', () => {

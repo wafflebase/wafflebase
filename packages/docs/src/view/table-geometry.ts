@@ -117,6 +117,23 @@ export function computeMergedCellLineLayouts(
   return result;
 }
 
+/** How far below the top of its cell, padding aside, a middle- or bottom-aligned cell has its first line. */
+export function alignedDrop(
+  cellLines: LayoutTableCell['lines'],
+  cell: Pick<TableCell, 'rowSpan' | 'style'> | undefined,
+  cellTopRow: number,
+  rowHeights: readonly number[],
+): number {
+  const verticalAlign = cell?.style?.verticalAlign ?? 'top';
+  if (verticalAlign === 'top') return 0;
+  let cellHeight = 0;
+  for (const height of rowHeights.slice(cellTopRow, cellTopRow + Math.max(cell?.rowSpan ?? 1, 1))) cellHeight += height;
+  // Only a row of an exact height is lower than its content, which then starts
+  // at the top: what is cut off is its end.
+  const spare = Math.max(0, cellHeight - cellPaddingY(cell) * 2 - cellLinesHeight(cellLines));
+  return verticalAlign === 'middle' ? spare / 2 : spare;
+}
+
 /**
  * Where every line of a cell is placed — the one answer the painters
  * (Canvas and PDF) and every geometry consumer (caret, selection, peer
@@ -153,13 +170,7 @@ export function computeCellLineLayouts(
     cellTopRow + 1,
     Math.min(cellTopRow + Math.max(rowSpan, 1), rowYOffsets.length),
   );
-  let cellHeight = 0;
-  for (let r = cellTopRow; r < spanEnd; r++) cellHeight += rowHeights[r] ?? 0;
-  const totalTextHeight = cellLinesHeight(cellLines);
-  // Only a row of an exact height is lower than its content, which then starts
-  // at the top: what is cut off is its end.
-  const spare = Math.max(0, cellHeight - padding * 2 - totalTextHeight);
-  const textYOffset = padding + (verticalAlign === 'middle' ? spare / 2 : spare);
+  const textYOffset = padding + alignedDrop(cellLines, cell, cellTopRow, rowHeights);
   const cellY = rowYOffsets[cellTopRow] ?? 0;
 
   return cellLines.map((line) => {

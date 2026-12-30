@@ -7,7 +7,7 @@ import { computeLayout, DOCS_LAYOUT_OPTIONS } from '../../src/view/layout.js';
 import { paginateLayout, resolveClickTarget } from '../../src/view/pagination.js';
 import { Ruler } from '../../src/view/ruler/index.js';
 import { MemDocStore } from '../../src/store/memory.js';
-import { DEFAULT_CELL_STYLE, DEFAULT_PAGE_SETUP, normalizeBlockStyle, type Block, type Inline } from '../../src/model/types.js';
+import { createTableBlock, DEFAULT_CELL_STYLE, DEFAULT_PAGE_SETUP, normalizeBlockStyle, type Block, type Inline } from '../../src/model/types.js';
 import { stubMeasurer } from './_stub-measurer.js';
 
 const CHAR = 8;
@@ -49,6 +49,24 @@ describe('pushBodyMargins', () => {
     expect(setup.margins).toEqual({ ...DEFAULT_PAGE_SETUP.margins, top: 148, bottom: 126 });
     expect(DEFAULT_PAGE_SETUP.margins.top).toBe(96);
     expect(paginateLayout(lay(paras('b', 1)), setup).pages[0].lines[0].y).toBe(148);
+  });
+
+  it('lets a header of Hangul run into the body, which keeps its place', () => {
+    const tall = paras('h', 9);
+    const setup = (style: Partial<Block['style']>) => bodyPageSetup(
+      { header: { ...at, blocks: tall.map((b) => ({ ...b, style: { ...b.style, ...style } })) } }, DEFAULT_PAGE_SETUP, measurer, DOCS_LAYOUT_OPTIONS);
+    expect(setup({ hangulWidths: true }).margins.top).toBeGreaterThan(96);
+    expect(setup({ hangulWidths: true, spacingOverflow: true }).margins.top).toBe(96);
+  });
+
+  it('knows a header of Hangul that is only a table by the text in it', () => {
+    const top = (style: Partial<Block['style']>) => {
+      const table = createTableBlock(1, 1);
+      table.tableData!.rows[0].cells[0].blocks = paras('h', 9).map((b) => ({ ...b, style: { ...b.style, ...style } }));
+      return bodyPageSetup({ header: { ...at, blocks: [table] } }, DEFAULT_PAGE_SETUP, measurer, DOCS_LAYOUT_OPTIONS).margins.top;
+    };
+    expect(top({})).toBeGreaterThan(96);
+    expect(top({ hangulWidths: true, spacingOverflow: true })).toBe(96);
   });
 
   it('takes no click for a header the reflowed view does not show', () => {

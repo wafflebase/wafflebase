@@ -11,13 +11,15 @@ import type { BlockStyle, InlineStyle } from '../../model/types.js';
 import { DEFAULT_BLOCK_STYLE } from '../../model/types.js';
 import { normalizeCharScale, normalizeFontSize, normalizeLineHeight, normalizeSpaceSqueeze } from '../../model/numeric-attrs.js';
 import { docsSingleLineMetrics } from '../../view/font-metrics.js';
-import { webSpaceEm } from '../../view/word-widths.js';
+import { formatHangulFaces, syllableEm } from '../../view/hangul-faces.js';
+import { keepsHangulFaces, webSpaceEm } from '../../view/word-widths.js';
 import { hwpHeightToPt, hwpUnitToPx } from '../units.js';
 import { isHeavyHwpFont, mapHwpFontName } from './fonts.js';
 import type { HwpCharShape, HwpDocument, HwpLineType, HwpParaShape } from './ir.js';
 
 const HANGUL = 0;
 const LATIN = 1;
+const SYMBOL = 5;
 
 function round2(v: number): number {
   return Math.round(v * 100) / 100;
@@ -106,11 +108,43 @@ export function mapCharShape(ir: HwpDocument, cs: HwpCharShape): MappedCharShape
   // HWP5 writers often store "no shade" as white rather than a none flag.
   if (cs.shadeColor && cs.shadeColor !== '#ffffff') style.backgroundColor = cs.shadeColor;
 
+  const faces = family && hangulFacesOf(ir, cs, family);
+  if (faces) style.hangulFaces = faces;
+
   if (fontSize !== undefined) {
     Object.assign(style, hangulAdvanceSpacing(ir, cs, fontSize, family, !!style.bold));
   }
 
   return { style };
+}
+
+/** Hangul's own fonts by name, for files that do not say which are. */
+export const HFT_NAME = /^(?:한양|신명 )/;
+
+/**
+ * Whether Hangul widens the syllables of a run to embolden them: it does so in
+ * its own fonts only. 휴먼명조 exists as one of them and as a TrueType font, and
+ * files often call it the latter; the Latin face of the former gives it away,
+ * unless the lines of the file say otherwise (`plainBoldFaces`).
+ */
+function isBoldHft(ir: HwpDocument, cs: HwpCharShape): boolean {
+  const face = ir.fontFaces[HANGUL]?.[cs.fontIds[HANGUL]];
+  if (!cs.bold || !face) return false;
+  const name = face.name.trim();
+  if (ir.plainBoldFaces?.has(name)) return false;
+  if (face.hft || HFT_NAME.test(name)) return true;
+  return name === '휴먼명조' && ir.fontFaces[LATIN]?.[cs.fontIds[LATIN]]?.name?.trim() === 'HCI Poppy';
+}
+
+/** `InlineStyle.hangulFaces` of a run painted in `family`; none where that names the same faces. */
+function hangulFacesOf(ir: HwpDocument, cs: HwpCharShape, family: string): string | undefined {
+  const hangulFace = ir.fontFaces[HANGUL]?.[cs.fontIds[HANGUL]];
+  const hangul = hangulFace?.name?.trim();
+  if (!hangul) return undefined;
+  const latin = ir.fontFaces[LATIN]?.[cs.fontIds[LATIN]]?.name?.trim() || hangul;
+  const symbol = ir.fontFaces[SYMBOL]?.[cs.fontIds[SYMBOL]]?.name?.trim() || hangul;
+  if (hangul === family && latin === family && symbol === family && keepsHangulFaces(family)) return undefined;
+  return formatHangulFaces(family, { hangul, latin, symbol, bold: isBoldHft(ir, cs) });
 }
 
 /** Space advance Hangul uses for every face unless 글꼴에 어울리는 빈칸 is on. */
@@ -128,16 +162,6 @@ const SOURCE_SPACE_EM = new Map<string, number>([
 ]);
 
 /**
- * Advance of a syllable, in em, in the source faces that do not give it 1:
- * 함초롬돋움 and 함초롬바탕 are narrower, and Hangul widens its own 한양 faces to embolden them
- * (both measured in the official PDFs of statutory forms).
- */
-function syllableEm(face: string, bold: boolean): number {
-  if (/^함초롬(?:돋움|바탕)/.test(face)) return 0.97;
-  return bold && /^한양/.test(face) ? 1.05 : 1;
-}
-
-/**
  * `letterSpacing` / `wordSpacing` (points) and `charScale` that advance the substituted face
  * the way Hangul lays the Hancom face out.
  *
@@ -152,9 +176,8 @@ function syllableEm(face: string, bold: boolean): number {
  * em) also lost the full syllable spacing and a −14 % line rendered 11 %
  * short; with it, the sample's lines wrap where Hangul wraps them.
  *
- * The web face's narrower syllable (0.92–0.97 em) is deliberately not made
- * up: its digits and Latin run wider than Hancom's, and padding every glyph
- * pushed mixed lines past Hangul's breaks.
+ * What the glyphs of the web face lack is made up by layout, a glyph at a
+ * time (`withHangulWidth`): it is not the same for syllables and digits.
  *
  * The half em is Hangul's layout rule, not a metric of Hancom faces: it
  * holds for Arial too. A run with 글꼴에 어울리는 빈칸 (`useFontSpace`)
@@ -173,7 +196,8 @@ function hangulAdvanceSpacing(
   const targetEm = targetSpaceEm(ir, cs, spaceEm);
   // 장평 scales every glyph, spaces included, but not the 자간 between them.
   const ratio = normalizeCharScale((cs.ratios[HANGUL] ?? 100) / 100) ?? 1;
-  const syllable = syllableEm(ir.fontFaces[HANGUL]?.[cs.fontIds[HANGUL]]?.name?.trim() ?? '', cs.bold);
+  const face = ir.fontFaces[HANGUL]?.[cs.fontIds[HANGUL]];
+  const syllable = syllableEm(face?.name?.trim() ?? '', isBoldHft(ir, cs));
   const letter = round2(fontSizePt * (syllable * (ratio + tracking) - ratio));
   const word = round2(fontSizePt * (targetEm * (ratio + tracking) - ratio * spaceEm) - letter);
   const out: Pick<InlineStyle, 'letterSpacing' | 'wordSpacing' | 'charScale'> = {};
@@ -245,7 +269,7 @@ function singleLineEm(family: string | undefined): number {
 export function hwpLineHeight(ps: HwpParaShape, font: ParagraphFont): number | undefined {
   const pitchPt = linePitchPt(ps, font);
   if (pitchPt === undefined) return undefined;
-  return normalizeLineHeight(round2(pitchPt / (fontSizePt(font) * singleLineEm(font.family))));
+  return normalizeLineHeight(Math.round((pitchPt / (fontSizePt(font) * singleLineEm(font.family))) * 1e4) / 1e4);
 }
 
 function fontSizePt(font: ParagraphFont): number {
@@ -258,6 +282,16 @@ function fontSizePt(font: ParagraphFont): number {
  */
 const FONT_HEIGHT_EM = new Map([['맑은 고딕', 1.332], ['Malgun Gothic', 1.332]]);
 
+/**
+ * Hangul's pitch at a line spacing in percent. The gap under the text is a
+ * whole multiple of 4 HWPUNIT, halves going away from zero (every one of the
+ * 19,120 line records measured).
+ */
+export function percentPitchPt(sizePt: number, percent: number): number {
+  const steps = (sizePt * (percent - 100)) / 4;
+  return sizePt + (Math.sign(steps) * Math.round(round2(Math.abs(steps))) * 4) / 100;
+}
+
 /** Hangul's pitch of a line in points, or `undefined` for none it can have. */
 function linePitchPt(ps: HwpParaShape, font: ParagraphFont): number | undefined {
   const sizePt = fontSizePt(font) * (ps.fontLineHeight ? FONT_HEIGHT_EM.get(font.family ?? '') ?? 1 : 1);
@@ -265,7 +299,7 @@ function linePitchPt(ps: HwpParaShape, font: ParagraphFont): number | undefined 
   let pitchPt: number;
   switch (ps.lineSpacingType) {
     case 'percent':
-      pitchPt = sizePt * ps.lineSpacing / 100;
+      pitchPt = percentPitchPt(sizePt, ps.lineSpacing);
       break;
     case 'fixed':
       pitchPt = valuePt;
@@ -279,7 +313,8 @@ function linePitchPt(ps: HwpParaShape, font: ParagraphFont): number | undefined 
     default:
       return undefined;
   }
-  return Number.isFinite(pitchPt) && pitchPt > 0 ? pitchPt : undefined;
+  // 0 % sets the next line on top of this one; the model has no pitch of 0.
+  return Number.isFinite(pitchPt) && pitchPt >= 0 ? Math.max(pitchPt, 0.01) : undefined;
 }
 
 /** Map one para shape onto a block style. */
@@ -293,6 +328,7 @@ export function mapParaShape(
   if (ps.breakHangul) style.breakCjk = true;
   if (ps.breakLatin) style.breakLatin = true;
   style.hangulWidths = true;
+  style.spacingOverflow = true;
   const squeeze = normalizeSpaceSqueeze(ps.condense);
   if (squeeze !== undefined) style.spaceSqueeze = squeeze;
 

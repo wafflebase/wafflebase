@@ -15,6 +15,7 @@ import {
   normalizeTableMerges,
 } from '../../model/types.js';
 import { MAX_TABLE_COLUMNS, normalizeCellPadding } from '../../model/numeric-attrs.js';
+import { visiblePart } from '../../model/image-crop.js';
 import { normalizeRowHeight } from '../../model/row-height.js';
 import { hwpUnitToPx } from '../units.js';
 import type { HwpImportReport } from './report.js';
@@ -230,6 +231,30 @@ export function deriveColumnWidths(table: HwpTable, colCount: number): number[] 
   return Array.from({ length: colCount }, (_, c) => edges[c + 1]! - edges[c]!);
 }
 
+/** Hangul shows a picture wider than its cell in full size, as far as the edge of the cell. */
+function cutAtCellEdge(blocks: Block[], width: number, padding: number): void {
+  for (const { type, style, inlines } of blocks) {
+    if (type === 'table' || !((style.marginRight ?? 0) < -padding)) continue;
+    const inner = width - style.marginLeft - style.textIndent;
+    // Pictures are whole pixels wide.
+    const room = Math.max(1, Math.floor(inner + padding));
+    let widest = 0;
+    for (const { style: { image } } of inlines) {
+      // The edges of a crop are those of the picture before it is turned.
+      if (!image || image.float) continue;
+      if (image.rotation || image.width <= room) {
+        widest = Math.max(widest, image.width);
+        continue;
+      }
+      const shown = visiblePart(image)?.width ?? 1;
+      image.cropRight = (image.cropRight ?? 0) + shown * (1 - room / image.width);
+      image.width = room;
+      widest = Math.max(widest, room);
+    }
+    style.marginRight = round2(inner - widest);
+  }
+}
+
 /** Height (px) a cell needed when Hangul laid it out; NaN when the file does not say. */
 function laidOutHeight({ paragraphs, padding }: HwpTableCell): number {
   let bottom = -Infinity;
@@ -335,7 +360,7 @@ export function mapTable(table: HwpTable, ctx: TableMapContext, depth: number): 
     const colSpan = Math.max(1, Math.min(cell.colSpan || 1, colCount - c));
     const rowSpan = Math.max(1, Math.min(cell.rowSpan || 1, rowCount - r));
     // Not the table's own, which Hangul does not draw in a cell that has none.
-    const fill = (cell.borderFillId !== undefined ? ctx.borderFills[cell.borderFillId] : undefined) ?? NO_LINES;
+    const fill = cell.borderFill ?? (cell.borderFillId !== undefined ? ctx.borderFills[cell.borderFillId] : undefined) ?? NO_LINES;
     if (fill?.centerLine) ctx.report.cellCenterLinesDropped++;
     // Per axis the mean of the two sides, which keeps their sum: HWP's row
     // heights are exactly line height + top + bottom margin.
@@ -350,6 +375,7 @@ export function mapTable(table: HwpTable, ctx: TableMapContext, depth: number): 
     const cellWidth = columnWidths.slice(c, c + colSpan).reduce((a, b) => a + b, 0) * ctx.width;
     const innerWidth = Math.max(1, cellWidth - (style.padding ?? 0) * 2);
     const blocks = ctx.mapCellParagraphs(cell.paragraphs, depth + 1, innerWidth);
+    cutAtCellEdge(blocks, innerWidth, style.padding ?? 0);
     if (cell.oneLine) for (const block of blocks) if (block.type !== 'table') block.style.oneLine = true;
     grid[r][c] = {
       blocks: blocks.length ? blocks : [emptyParagraph()],

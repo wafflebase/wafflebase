@@ -22,6 +22,7 @@ import {
 } from './types.js';
 import { defaultColorResolver } from './color.js';
 import { normalizeListLevel } from './list-level.js';
+import { normalizeRowHeight } from './row-height.js';
 import { isListNumbering, normalizeListStart } from './list-numbering.js';
 import { parseTabStops, readDefaultTab, serializeTabStops } from './tab-stops.js';
 import { normalizeFontSize, normalizeLineHeight, normalizeLineHeightPt, normalizeSpaceSqueeze } from './numeric-attrs.js';
@@ -66,9 +67,15 @@ export function parseCellLayout(raw: unknown): CellLayout | undefined {
   return raw === 'hwp' || raw === 'word' ? raw : undefined;
 }
 
+/** `TableData.anchorHeight` as stored or pasted, to spread into a table; nothing for one that is no height. */
+export function parseAnchorHeight(raw: unknown): { anchorHeight?: number } {
+  const anchorHeight = typeof raw === 'string' || typeof raw === 'number' ? normalizeRowHeight(Number(raw)) : undefined;
+  return anchorHeight === undefined ? {} : { anchorHeight };
+}
+
 /** The on/off block-style fields persisted as Tree attributes; absent is off. */
 export const BLOCK_STYLE_FLAGS = [
-  'breakCjk', 'breakLatin', 'keepWords', 'hangPunct', 'namedFontLines', 'halfEmSpaces', 'shrinkSpaces', 'hangulWidths', 'oneLine', 'wordTabs', 'spacingOverflow', 'widowControl', 'keepNext', 'keepLines',
+  'breakCjk', 'breakLatin', 'keepWords', 'hangPunct', 'namedFontLines', 'halfEmSpaces', 'shrinkSpaces', 'hangulWidths', 'oneLine', 'wordTabs', 'spacingOverflow', 'hideAtPageTop', 'widowControl', 'keepNext', 'keepLines',
 ] as const;
 
 /** The on/off fields of a table row, on its `row` node; absent is off. */
@@ -278,13 +285,14 @@ export function serializeMarkerAttrs(marker: BlockMarker | undefined): Record<st
   set('marker.numbering', marker.numbering);
   set('marker.startAt', marker.startAt);
   set('marker.sizeShare', marker.sizeShare);
+  set('marker.textRoom', marker.textRoom);
   return attrs;
 }
 
 /** Every attribute {@link serializeMarkerAttrs} may write. */
 export const MARKER_ATTRS: readonly string[] = [
   'marker.fontFamily', 'marker.fontSize', 'marker.color', 'marker.char', 'marker.marginLevel',
-  'marker.numbering', 'marker.startAt', 'marker.sizeShare',
+  'marker.numbering', 'marker.startAt', 'marker.sizeShare', 'marker.textRoom',
 ];
 
 /**
@@ -311,6 +319,8 @@ export function parseMarkerAttrs(
   if (attrs['marker.startAt']) marker.startAt = normalizeListStart(Number(attrs['marker.startAt']));
   const share = Number(attrs['marker.sizeShare']);
   if (share > 0 && Number.isFinite(share)) marker.sizeShare = share;
+  const textRoom = Number(attrs['marker.textRoom']);
+  if (textRoom > 0 && Number.isFinite(textRoom)) marker.textRoom = textRoom;
   return Object.keys(marker).length > 0 ? marker : undefined;
 }
 

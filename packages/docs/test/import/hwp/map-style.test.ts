@@ -1,9 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { mapCharShape, mapParaShape, hwpLineHeight } from '../../../src/import/hwp/map-style.js';
+import { mapCharShape, mapParaShape, hwpLineHeight, percentPitchPt } from '../../../src/import/hwp/map-style.js';
 import { mapHwpFontName } from '../../../src/import/hwp/fonts.js';
 import { docsSingleLineMetrics } from '../../../src/view/font-metrics.js';
 import { isKoreanCapableFamily } from '../../../src/view/fonts.js';
-import { perLang } from '../../../src/import/hwp/ir.js';
+import { plainBoldFaces } from '../../../src/import/hwp/bold-face.js';
+import { emptyFontFaces, perLang } from '../../../src/import/hwp/ir.js';
 import { makeDoc, charShape, paraShape, para, text, section, run, control, cell } from './map-fixtures.js';
 
 describe('mapHwpFontName', () => {
@@ -123,6 +124,24 @@ describe('mapCharShape', () => {
     expect(of('함초롬돋움').letterSpacing).toBe(-0.3);
   });
 
+  it('keeps the faces of syllables, Latin and symbols where the painted font does not tell them', () => {
+    const of = (names: string[], bold = false, hft = false) => {
+      const doc = makeDoc();
+      const [hangul, latin, symbol] = names;
+      doc.fontFaces[0] = [{ name: hangul, ...(hft && { hft }) }];
+      doc.fontFaces[1] = [{ name: latin }];
+      doc.fontFaces[5] = [{ name: symbol }];
+      return mapCharShape(doc, charShape({ height: 1000, bold })).style;
+    };
+    expect(of(['휴먼명조', 'HCI Poppy', '한양신명조']).hangulFaces).toBe('Noto Serif KR|휴먼명조|HCI Poppy|한양신명조');
+    expect(of(['맑은 고딕', '맑은 고딕', '맑은 고딕']).hangulFaces).toBeUndefined();
+    expect(of(['바탕', 'HCI Poppy', '바탕']).hangulFaces).toBe('바탕|바탕|HCI Poppy|바탕');
+    // Only Hangul's own fonts get wider when bold; 휴먼명조 is one with the Latin face of that set.
+    expect(of(['휴먼명조', 'HCI Poppy', '한양신명조'], true)).toMatchObject({ hangulFaces: 'Noto Serif KR|휴먼명조|HCI Poppy|한양신명조|+', letterSpacing: 0.5 });
+    expect(of(['휴먼명조', '휴먼명조', '휴먼명조'], true).letterSpacing).toBeUndefined();
+    expect(of(['휴먼명조', '휴먼명조', '휴먼명조'], true, true).letterSpacing).toBe(0.5);
+  });
+
   it('marks heavy display faces bold', () => {
     for (const face of ['HY헤드라인M', 'HY견고딕', '견고딕', 'HY견명조', '견명조', 'HY태고딕']) {
       const doc = makeDoc();
@@ -194,10 +213,19 @@ describe('mapParaShape', () => {
     expect(s).toMatchObject({ authoredMarginTop: true, authoredMarginBottom: true, authoredLineHeight: true });
   });
 
+  it('rounds the gap of a percentage to 4 HWPUNIT, halves away from zero', () => {
+    expect(percentPitchPt(14, 155)).toBeCloseTo(21.72, 9);
+    expect(percentPitchPt(15, 155)).toBeCloseTo(23.24, 9);
+    expect(percentPitchPt(15, 90)).toBeCloseTo(13.48, 9);
+    expect(percentPitchPt(14, 160)).toBeCloseTo(22.4, 9);
+  });
+
   it('keeps a pitch below the font size, which a multiple cannot say', () => {
     expect(mapParaShape(paraShape({ lineSpacing: 90 }), font).lineHeightPt).toBe(9);
     expect(mapParaShape(paraShape({ lineSpacingType: 'fixed', lineSpacing: 800 }), font).lineHeightPt).toBe(8);
-    for (const shape of [{ lineSpacing: 100 }, { lineSpacing: 0 }, { lineSpacingType: 'atLeast' as const, lineSpacing: 800 }]) {
+    // 0 % sets the lines on top of each other.
+    expect(mapParaShape(paraShape({ lineSpacing: 0 }), font).lineHeightPt).toBe(0.01);
+    for (const shape of [{ lineSpacing: 100 }, { lineSpacingType: 'atLeast' as const, lineSpacing: 800 }]) {
       expect(mapParaShape(paraShape(shape), font)).not.toHaveProperty('lineHeightPt');
     }
   });
@@ -335,5 +363,29 @@ describe('inline mapping through the document mapper', () => {
       expect(b.inlines[0].text).toBe('');
       expect(b.inlines[0].style.fontSize).toBe(20);
     }
+  });
+});
+
+describe('which 휴먼명조 a file was laid out with', () => {
+  /** Two lines of `n` bold syllables in `width`: each 1000 wide, or 1050 widened. */
+  const facesOf = (n: number, width?: number, hft = true) => {
+    const fontFaces = emptyFontFaces().map(() => [{ name: '휴먼명조', hft }]) as unknown as ReturnType<typeof emptyFontFaces>;
+    const lines = width === undefined ? {} : {
+      lines: [{ start: 0, width }, { start: n, width }], laidOut: { top: 0, count: 2, left: 0, width },
+    };
+    return [...plainBoldFaces(makeDoc({
+      fontFaces, charShapes: [charShape({ bold: true, height: 1000 })], paraShapes: [paraShape({ breakHangul: true })],
+      sections: [section([para([text('가'.repeat(2 * n))], lines)])],
+    }))];
+  };
+
+  it('is the plain one where only plain letters fit the lines', () => {
+    expect(facesOf(20, 20100)).toEqual(['휴먼명조']);
+    expect(facesOf(20, 21100)).toEqual([]);
+  });
+
+  it('is the one the file names when it has no lines', () => {
+    expect(facesOf(20)).toEqual([]);
+    expect(facesOf(20, undefined, false)).toEqual(['휴먼명조']);
   });
 });

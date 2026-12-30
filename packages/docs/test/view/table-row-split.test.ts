@@ -25,6 +25,22 @@ describe('findRowSplitHeight', () => {
     expect(splitH).toBeLessThanOrEqual(100);
   });
 
+  it('ends below the lines of a middle- or bottom-aligned cell where they are drawn', () => {
+    const splitAt = (verticalAlign: 'top' | 'middle' | 'bottom', available: number) => {
+      const td = createTableBlock(1, 1).tableData!;
+      const [cell] = td.rows[0].cells;
+      cell.style.verticalAlign = verticalAlign;
+      cell.blocks[0].inlines = [{ text: 'a\nb\nc', style: {} }];
+      const lines = computeTableLayout(td, 'tbl', stubCtx(), 200);
+      td.rowHeights = [lines.rowHeights[0] + 40];
+      return findRowSplitHeight(computeTableLayout(td, 'tbl', stubCtx(), 200), 0, available, td);
+    };
+    const top = splitAt('top', 60);
+    expect(top).toBeGreaterThan(0);
+    expect(splitAt('middle', 80)).toBeCloseTo(top + 20, 5);
+    expect(splitAt('bottom', 100)).toBeCloseTo(top + 40, 5);
+  });
+
   it('returns 0 for out-of-bounds row index', () => {
     const block = createTableBlock(1, 1);
     const td = block.tableData!;

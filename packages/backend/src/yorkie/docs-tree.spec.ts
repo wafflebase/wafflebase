@@ -567,6 +567,7 @@ describe('docs-tree', () => {
                 letterSpacing: -1.5,
                 wordSpacing: 2.25,
                 charScale: 0.9,
+                hangulFaces: 'A|B|C|D',
                 caps: 'all',
                 fontFamily: 'Inter',
                 color: '#222222',
@@ -649,6 +650,7 @@ describe('docs-tree', () => {
             rowHeights: [40, undefined],
             keepTogether: true,
             cellLayout: 'hwp',
+            anchorHeight: 13.5,
             rows: [
               {
                 cells: [

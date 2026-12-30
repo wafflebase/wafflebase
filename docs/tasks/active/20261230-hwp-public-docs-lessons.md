@@ -28,3 +28,14 @@
 - Text extraction says nothing about ink. `▴` was in the text of every PDF and
   drawn in none: fontkit halves the glyph offsets of a TrueType subset, which
   breaks those after a glyph of odd length. Look at a rendered page as well.
+
+## Import
+
+- The place where a row is split and the place where its lines are drawn have to
+  come from one rule. A middle-aligned cell drew its lines 6 px below where the
+  split was computed, and the page end cut through one.
+- An area that is too small shows what the rule really is. Every footer that
+  fits looks the same whether it hangs from the top of its area or stands on the
+  bottom; only the 21 that do not fit told them apart.
+- Keep one set of documents apart by not giving agents its files. A list of
+  names to leave alone was overlooked several times.

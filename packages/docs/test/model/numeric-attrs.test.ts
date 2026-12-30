@@ -107,6 +107,11 @@ describe('the CRDT read boundary bands them', () => {
     expect(inlineStyle({ fontSize: '1e9' }).fontSize).toBe(MAX_FONT_SIZE);
   });
 
+  test('hangulFaces', () => {
+    expect(inlineStyle({ hangulFaces: 'A|B|C|D' }).hangulFaces).toBe('A|B|C|D');
+    for (const bad of ['', 'A', `A|${'x'.repeat(400)}`]) expect('hangulFaces' in inlineStyle({ hangulFaces: bad })).toBe(false);
+  });
+
   test('charScale', () => {
     expect(inlineStyle({ charScale: '0.9' }).charScale).toBe(0.9);
     expect(inlineStyle({ charScale: '1e308' }).charScale).toBe(6);

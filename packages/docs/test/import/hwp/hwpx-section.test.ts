@@ -68,15 +68,16 @@ describe('readHwpx section: paragraphs and text', () => {
     expect(kinds).toEqual(['a', 'tab', 'b', 'lineBreak', 'c\u00a0d\u2007e-fgx', 'tab', 'y', 'lineBreak']);
   });
 
-  it('reads where the last line of a paragraph ended', async () => {
+  it('reads where the lines of a paragraph were', async () => {
     const lined = (lines: string) =>
       `<hp:p paraPrIDRef="0" styleIDRef="0"><hp:run charPrIDRef="0"><hp:t>x</hp:t></hp:run><hp:linesegarray>${lines}</hp:linesegarray></hp:p>`;
     const { doc } = await readSections([
-      lined('<hp:lineseg vertpos="100" vertsize="1000"/><hp:lineseg vertpos="1700" vertsize="1200"/>')
+      lined('<hp:lineseg vertpos="100" vertsize="1000" horzpos="0" horzsize="48000"/><hp:lineseg vertpos="1700" vertsize="1200" horzpos="300" horzsize="31000"/>')
       + lined('<hp:lineseg vertpos="90000" vertsize="1000"/><hp:lineseg vertpos="0" vertsize="1000"/>'),
     ]);
     const [whole, cut] = doc.sections[0].paragraphs;
     expect(whole.laidOutBottom).toBe(2900);
+    expect(whole.laidOut).toEqual({ top: 100, count: 2, left: 300, width: 31000 });
     expect(cut).not.toHaveProperty('laidOutBottom');
   });
 
@@ -243,6 +244,13 @@ describe('readHwpx section: tables', () => {
     expect(table.cells.map((c) => c.oneLine)).toEqual([undefined, true]);
   });
 
+  it('takes a cell margin below nothing, written unsigned, for none', async () => {
+    const tbl = `<hp:tbl rowCnt="1" colCnt="1" borderFillIDRef="1"><hp:sz width="2000" height="1000"/><hp:inMargin left="141" right="141" top="4294967295" bottom="4294967295"/>
+      <hp:tr>${cell(0, 0, para('A'))}</hp:tr></hp:tbl>`;
+    const { doc } = await readSections([run(tbl)]);
+    expect((controls(doc.sections[0].paragraphs[0])[0] as HwpTable).cells[0].padding).toEqual([141, 141, 0, 0]);
+  });
+
   it('reads cells with address, span, size, margins, and placement', async () => {
     const tbl = `<hp:tbl rowCnt="2" colCnt="2" borderFillIDRef="1"><hp:sz width="2000" height="1000"/>${POS_FLOAT.replace('/>', ' horzOffset="700"/>')}<hp:outMargin left="140" right="283" top="150" bottom="300"/><hp:inMargin left="141" right="141" top="141" bottom="141"/>
       <hp:tr>${cell(0, 0, para('A'), '', [2, 1])}</hp:tr>
@@ -269,6 +277,27 @@ describe('readHwpx section: tables', () => {
     ]);
   });
 
+  it('notes hidden controls beside a table, the paragraph mark, and hidden empty lines', async () => {
+    const tbl = `<hp:tbl rowCnt="1" colCnt="1"><hp:sz width="500" height="500"/>${POS_INLINE}<hp:tr>${cell(0, 0, para('x'))}</hp:tr></hp:tbl>`;
+    const mark = '<hp:ctrl><hp:bookmark name="b"/></hp:ctrl>';
+    const secPr = '<hp:secPr><hp:visibility hideFirstEmptyLine="1"/></hp:secPr>';
+    const { doc } = await readSections([`<hp:p paraPrIDRef="0" styleIDRef="0"><hp:run charPrIDRef="0">${secPr + mark + tbl}</hp:run><hp:run charPrIDRef="1">${tbl + mark}</hp:run></hp:p>`], { header: { charPrs: `${DEFAULT_CHAR_PR}<hh:charPr id="1" height="1200"/>` } });
+    const [first, second] = controls(doc.sections[0].paragraphs[0]) as HwpTable[];
+    expect([first.hiddenBefore, first.hiddenAfter]).toEqual([true, undefined]);
+    expect([second.hiddenBefore, second.hiddenAfter]).toEqual([undefined, true]);
+    expect(doc.sections[0].hideEmptyAtPageTop).toBe(true);
+    expect(doc.sections[0].paragraphs[0].markCharShapeId).toBe(1);
+  });
+
+  it('reads what a page and the first page of a section hide', async () => {
+    const secPr = '<hp:secPr><hp:visibility hideFirstHeader="1" hideFirstFooter="0" hideFirstPageNum="1"/></hp:secPr>';
+    const hide = '<hp:ctrl><hp:pageHiding hideHeader="0" hideFooter="1" hideMasterPage="1" hidePageNum="0"/></hp:ctrl>';
+    const { doc } = await readSections([run(secPr) + run(hide)]);
+    const [section] = doc.sections;
+    expect(section.hidesFirst).toEqual({ header: true, pageNumber: true });
+    expect(section.paragraphs.map((p) => p.hides)).toEqual([undefined, { footer: true }]);
+  });
+
   it('reads nested tables and captions', async () => {
     const inner = `<hp:tbl rowCnt="1" colCnt="1"><hp:sz width="500" height="500"/>${POS_INLINE}<hp:tr>${cell(0, 0, para('inner'))}</hp:tr></hp:tbl>`;
     const outer = `<hp:tbl rowCnt="1" colCnt="1"><hp:sz width="1000" height="1000"/>${POS_INLINE}<hp:caption side="BOTTOM">${subList(para('표 1'))}</hp:caption><hp:tr>${cell(0, 0, run(inner))}</hp:tr></hp:tbl>`;
@@ -276,6 +305,7 @@ describe('readHwpx section: tables', () => {
     const table = controls(doc.sections[0].paragraphs[0])[0] as HwpTable;
     expect(table.placement).toBe('inline');
     expect(text(table.caption!)).toBe('표 1');
+    expect(table).toMatchObject({ captionSide: 'bottom', captionGap: 0 });
     const nested = controls(table.cells[0].paragraphs[0])[0] as HwpTable;
     expect(nested.kind).toBe('table');
     expect(text(nested.cells[0].paragraphs)).toBe('inner');
@@ -301,6 +331,7 @@ describe('readHwpx section: pictures, equations, notes, shapes', () => {
   it('reads pictures with crop, size, placement and lazily loads bin data', async () => {
     const pic = `<hp:pic id="1" reverse="0"><hp:offset x="0" y="0"/><hp:orgSz width="4000" height="2000"/><hp:curSz width="0" height="0"/>
       <hc:img binaryItemIDRef="image1" bright="0" contrast="0" effect="REAL_PIC" alpha="0"/>
+      <hp:rotationInfo angle="90" centerX="1500" centerY="750" rotateimage="1"/>
       <hp:imgRect><hc:pt0 x="0" y="0"/></hp:imgRect>
       <hp:imgClip left="1000" right="9000" top="0" bottom="4000"/>
       <hp:imgDim dimwidth="10000" dimheight="5000"/>
@@ -319,7 +350,7 @@ describe('readHwpx section: pictures, equations, notes, shapes', () => {
       ctx,
     );
     const p = controls(doc.sections[0].paragraphs[0])[0] as HwpPicture;
-    expect(p).toMatchObject({ kind: 'picture', binDataId: 'image1', width: 3000, height: 1500, placement: 'inline' });
+    expect(p).toMatchObject({ kind: 'picture', binDataId: 'image1', width: 3000, height: 1500, rotation: 90, placement: 'inline' });
     expect(p.crop).toEqual({ left: 0.1, top: 0, right: 0.1, bottom: 0.2 });
     expect(text(p.caption!)).toBe('그림 1');
 
@@ -369,8 +400,8 @@ describe('readHwpx section: pictures, equations, notes, shapes', () => {
   });
 
   it('reads a floating text box position, margins and outline', async () => {
-    const rect = `<hp:rect id="1"><hp:sz width="20160" height="3166"/>
-      <hp:pos treatAsChar="0" vertRelTo="PAPER" horzRelTo="PAPER" vertAlign="TOP" horzAlign="CENTER" vertOffset="2477" horzOffset="4294967196"/>
+    const rect = `<hp:rect id="1" textWrap="BEHIND_TEXT" zOrder="7"><hp:sz width="20160" height="3166"/>
+      <hp:pos treatAsChar="0" flowWithText="1" vertRelTo="PAPER" horzRelTo="PAPER" vertAlign="TOP" horzAlign="CENTER" vertOffset="2477" horzOffset="4294967196"/>
       <hp:lineShape color="#FF0000" width="33" style="SOLID"/>
       <hc:fillBrush><hc:winBrush faceColor="#FFFF00"/></hc:fillBrush>
       <hp:drawText lastWidth="20160"><hp:subList vertAlign="BOTTOM">${para('notice')}</hp:subList>
@@ -385,6 +416,9 @@ describe('readHwpx section: pictures, equations, notes, shapes', () => {
       vertRelTo: 'paper',
       vertAlign: 'top',
       vertOffset: 2477,
+      wrap: 'behind',
+      inPage: true,
+      zOrder: 7,
     });
     expect(r.textBox).toMatchObject({ marginLeft: 283, marginRight: 283, marginTop: 141, marginBottom: 141, verticalAlign: 'bottom' });
     expect(r.textBox!.stroke).toMatchObject({ color: '#ff0000', width: 33 });
@@ -412,6 +446,16 @@ describe('readHwpx section: pictures, equations, notes, shapes', () => {
     expect((c.children![2] as HwpShape).children![0]).toMatchObject({ shapeType: 'line' });
     expect(a).toMatchObject({ shapeType: 'textart' });
     expect(text(a.textParagraphs!)).toBe('Word Art');
+  });
+
+  it('takes the box of a group member from its rendering matrix, not from the size it was drawn at', async () => {
+    const pic = `<hp:pic><hp:orgSz width="300" height="200"/><hp:curSz width="300" height="200"/>
+      <hp:renderingInfo><hc:transMatrix e1="1" e2="0" e3="150" e4="0" e5="1" e6="75"/>
+        <hc:scaMatrix e1="2" e2="0" e3="0" e4="0" e5="3" e6="0"/><hc:rotMatrix e1="1" e2="0" e3="0" e4="0" e5="1" e6="0"/></hp:renderingInfo>
+      <hc:img binaryItemIDRef="image9"/></hp:pic>`;
+    const { doc } = await readSections([run(`<hp:container><hp:sz width="5000" height="5000"/>${POS_INLINE}${pic}</hp:container>`)]);
+    const [c] = controls(doc.sections[0].paragraphs[0]) as HwpShape[];
+    expect(c.children![0]).toMatchObject({ width: 600, height: 600, offset: [150, 75] });
   });
 
   it('turns OLE, charts, forms and memos into unsupported controls with report counts', async () => {

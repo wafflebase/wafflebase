@@ -94,6 +94,7 @@ function serializeInlineStyle(
   setIfDefined(attrs, 'letterSpacing', style.letterSpacing);
   setIfDefined(attrs, 'wordSpacing', style.wordSpacing);
   setIfDefined(attrs, 'charScale', style.charScale);
+  setIfDefined(attrs, 'hangulFaces', style.hangulFaces);
   setIfDefined(attrs, 'caps', style.caps);
   if (style.fontFamily !== undefined) attrs.fontFamily = style.fontFamily;
   // Backend persists docs colors as raw hex strings. Theme-bound
@@ -190,6 +191,9 @@ export function buildBlockNode(block: DocsBlock, depth: number): ElementNode {
         .join(',');
     }
     if (block.tableData.keepTogether) tableAttrs.keepTogether = 'true';
+    if (block.tableData.anchorHeight !== undefined) {
+      tableAttrs.anchorHeight = String(block.tableData.anchorHeight);
+    }
     const cellLayout = parseCellLayout(block.tableData.cellLayout);
     if (cellLayout) tableAttrs.cellLayout = cellLayout;
     return {

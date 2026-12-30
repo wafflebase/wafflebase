@@ -51,6 +51,17 @@ export function sizeMatrix(originalWidth: number, originalHeight: number, width:
   return [sx, 0, 0, 0, sy, 0];
 }
 
+/** The box a `width` × `height` object covers once `m` has placed it in its group. */
+export function memberBox(m: Matrix, width: number, height: number): { offset: [number, number]; width: number; height: number } {
+  const span = (a: number, b: number, c: number) => {
+    const from = c + Math.min(0, a * width) + Math.min(0, b * height);
+    return [from, Math.abs(a * width) + Math.abs(b * height)];
+  };
+  const [x, w] = span(m[0], m[1], m[2]);
+  const [y, h] = span(m[3], m[4], m[5]);
+  return { offset: [x, y], width: w, height: h };
+}
+
 export function transformPath(path: HwpPathOp[], m: Matrix): HwpPathOp[] {
   const x = (px: number, py: number) => m[0] * px + m[1] * py + m[2];
   const y = (px: number, py: number) => m[3] * px + m[4] * py + m[5];

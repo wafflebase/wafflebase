@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import { readHwpx } from '../../../src/import/hwp/hwpx/index.js';
 import { createHwpReadContext } from '../../../src/import/hwp/index.js';
-import { createHwpx, DEFAULT_CHAR_PR, DEFAULT_PARA_PR, para } from './helpers/hwpx-builder.js';
+import { DEFAULT_FONTFACES, createHwpx, DEFAULT_CHAR_PR, DEFAULT_PARA_PR, para } from './helpers/hwpx-builder.js';
 
 async function read(opts: Parameters<typeof createHwpx>[0]) {
   return readHwpx(await createHwpx(opts), createHwpReadContext());
@@ -17,6 +17,12 @@ describe('readHwpx header: fonts and char shapes', () => {
     expect(doc.fontFaces[0][0]).toEqual({ name: '함초롬바탕' });
     expect(doc.fontFaces[1][1]).toEqual({ name: 'LATIN-Font', altName: 'Alt-LATIN' });
     expect(doc.fontFaces[6][1].name).toBe('USER-Font');
+  });
+
+  it('tells Hangul\'s own outline fonts from the others', async () => {
+    const doc = await read({ header: { fontfaces: DEFAULT_FONTFACES.replace('face="함초롬바탕" type="TTF"', 'face="명조" type="HFT"') } });
+    expect(doc.fontFaces[0][0]).toEqual({ name: '명조', hft: true });
+    expect(doc.fontFaces[1][0].hft).toBeUndefined();
   });
 
   it('reads char shape attributes and child flags', async () => {
@@ -109,19 +115,20 @@ describe('readHwpx header: para shapes', () => {
     const tabPrs = `<hh:tabPr id="0" autoTabLeft="0"/><hh:tabPr id="4">
         <hp:switch><hp:case hp:required-namespace="http://www.hancom.co.kr/hwpml/2016/HwpUnitChar">${item(5000, 'CENTER', 'DASH')}</hp:case>
         <hp:default>${item(10000, 'CENTER', 'DASH')}</hp:default></hp:switch></hh:tabPr>
-      <hh:tabPr id="5">${item(10000, 'DECIMAL', 'NONE')}</hh:tabPr>`;
+      <hh:tabPr id="5" autoTabRight="1">${item(10000, 'DECIMAL', 'NONE')}</hh:tabPr>`;
     const paraPrs = `<hh:paraPr id="0" tabPrIDRef="4"/><hh:paraPr id="1" tabPrIDRef="0"/><hh:paraPr id="2" tabPrIDRef="5"/>`;
     const doc = await read({ header: { tabPrs, paraPrs } });
     expect(doc.paraShapes.map((ps) => ps.tabStops)).toEqual([
       [{ pos: 5000, align: 'center', leader: 'dot' }], undefined, [{ pos: 5000, align: 'decimal' }],
     ]);
+    expect(doc.paraShapes.map((ps) => ps.autoTabRight)).toEqual([undefined, undefined, true]);
   });
 
   it('prefers the HwpUnitChar case (physical HWPUNIT) over default (2× scale)', async () => {
     const paraPrs = `${DEFAULT_PARA_PR}
       <hh:paraPr id="1">
         <hh:align horizontal="CENTER"/>
-        <hh:breakSetting keepWithNext="1" pageBreakBefore="1"/>
+        <hh:breakSetting widowOrphan="1" keepWithNext="1" keepLines="1" pageBreakBefore="1"/>
         <hp:switch>
           <hp:case hp:required-namespace="http://www.hancom.co.kr/hwpml/2016/HwpUnitChar">
             <hh:margin><hc:intent value="-1000" unit="HWPUNIT"/><hc:left value="1500" unit="HWPUNIT"/><hc:right value="200" unit="HWPUNIT"/><hc:prev value="300" unit="HWPUNIT"/><hc:next value="400" unit="HWPUNIT"/></hh:margin>
@@ -153,7 +160,9 @@ describe('readHwpx header: para shapes', () => {
       spacingAfter: 400,
       lineSpacingType: 'fixed',
       lineSpacing: 2000,
+      widowOrphan: true,
       keepWithNext: true,
+      keepLines: true,
       pageBreakBefore: true,
       borderFillId: 0,
     });

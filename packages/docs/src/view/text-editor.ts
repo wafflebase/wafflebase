@@ -20,7 +20,7 @@ import { layoutForPage } from './header-footer-layout.js';
 import { paginatedPixelToPosition, findPageForPosition, getPageYOffset, getPageXOffset, getHeaderYStart, getFooterYStart, getTableOriginYForPageLine, isOnHangingLine, resolveClickTarget } from './pagination.js';
 import { resolveInlineFont } from './layout.js';
 import { measureDrawnText } from './drawn-text.js';
-import { parseRowFlags } from '../model/crdt-attrs.js';
+import { parseAnchorHeight, parseRowFlags } from '../model/crdt-attrs.js';
 import { repeatedRowTarget } from './table-paging.js';
 import { NO_LINK, runExtrasEqual } from '../model/run-extras.js';
 import type { TextMeasurer } from './measurer.js';
@@ -4881,6 +4881,7 @@ export class TextEditor {
           columnWidths: [...block.tableData.columnWidths],
           ...(block.tableData.rowHeights ? { rowHeights: [...block.tableData.rowHeights] } : {}),
           ...(block.tableData.keepTogether ? { keepTogether: true } : {}),
+          ...parseAnchorHeight(block.tableData.anchorHeight),
           ...(block.tableData.cellLayout ? { cellLayout: block.tableData.cellLayout } : {}),
           rows: block.tableData.rows.map(row => ({
             ...parseRowFlags({ ...row }, true),
@@ -5267,6 +5268,7 @@ export class TextEditor {
       a.letterSpacing === b.letterSpacing &&
       a.wordSpacing === b.wordSpacing &&
       a.charScale === b.charScale &&
+      a.hangulFaces === b.hangulFaces &&
       a.caps === b.caps &&
       a.fontSize === b.fontSize &&
       a.fontFamily === b.fontFamily &&

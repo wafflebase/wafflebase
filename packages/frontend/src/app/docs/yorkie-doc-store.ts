@@ -46,6 +46,7 @@ import {
   MARKER_ATTRS,
   serializeMarkerAttrs,
   parseBlockStyleAttrs,
+  parseAnchorHeight,
   parseCellLayout,
   parseRowFlags,
   serializeRowFlags,
@@ -157,6 +158,7 @@ function serializeInlineStyle(style: InlineStyle): Record<string, string> {
   setIfDefined(attrs, 'letterSpacing', style.letterSpacing);
   setIfDefined(attrs, 'wordSpacing', style.wordSpacing);
   setIfDefined(attrs, 'charScale', style.charScale);
+  setIfDefined(attrs, 'hangulFaces', style.hangulFaces);
   setIfDefined(attrs, 'caps', style.caps);
   if (style.fontFamily !== undefined) attrs.fontFamily = style.fontFamily;
   // Yorkie attribute payload is a flat string map. Docs / sheets only
@@ -203,6 +205,7 @@ function removedInlineStyleAttrs(style: Partial<InlineStyle>): string[] {
   clear('letterSpacing', 'letterSpacing');
   clear('wordSpacing', 'wordSpacing');
   clear('charScale', 'charScale');
+  clear('hangulFaces', 'hangulFaces');
   clear('caps', 'caps');
   clear('fontFamily', 'fontFamily');
   clear('color', 'color');
@@ -441,6 +444,7 @@ function buildBlockNode(block: Block, depth: number): ElementNode {
         type: 'table',
         ...serializeTableAttrs(block.tableData.columnWidths, block.tableData.rowHeights),
         ...(block.tableData.keepTogether ? { keepTogether: 'true' } : {}),
+        ...(block.tableData.anchorHeight !== undefined && { anchorHeight: String(block.tableData.anchorHeight) }),
         ...(parseCellLayout(block.tableData.cellLayout) && { cellLayout: block.tableData.cellLayout }),
         ...serializeBlockStyle(block.style),
       },
@@ -683,6 +687,7 @@ function treeNodeToBlock(node: TreeNode, depth = 0): Block {
         columnWidths: cols,
         ...(rowHeights ? { rowHeights } : {}),
         ...(attrs.keepTogether === 'true' ? { keepTogether: true } : {}),
+        ...parseAnchorHeight(attrs.anchorHeight),
         ...(parseCellLayout(attrs.cellLayout) && { cellLayout: parseCellLayout(attrs.cellLayout) }),
       },
     };
