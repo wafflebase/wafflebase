@@ -61,10 +61,10 @@ describe('BlockStyle.spaceSqueeze', () => {
     const [line] = lay('가나 다라마\t바', 54, { spaceSqueeze: 25, defaultTab: 48 });
     expect(line.runs[0].width).toBeCloseTo(24);
     expect(line.runs[1].x).toBeCloseTo(24);
-    // 1 px after each letter, the last one's left out: 1 px over, not 2.
+    // 0.76 pt after each letter, the last one's left out: 1 px over, not 2.
     const [tight] = lay('가나 다라마', 59, { spaceSqueeze: 25, hangulWidths: true }, { letterSpacing: 0.75 });
     expect(tight.runs.map((r) => r.text).join('')).toBe('가나 다라마');
-    expect(tight.runs[0].width).toBeCloseTo(27);
+    expect(tight.runs[0].width).toBeCloseTo(26.97, 2);
   });
 
   it('measures the same text again from fresh widths', () => {
@@ -307,6 +307,27 @@ describe('BlockStyle.hangulWidths', () => {
     for (const r of layoutBlock(native, face(), 1000)[0].runs) expect(r.inline).toBe(native.inlines[0]);
   });
 
+  it('rounds letter spacing to 0.04 pt for each character, as Hangul does', () => {
+    const pt = (text: string, letterSpacing: number) =>
+      width(text, { hangulWidths: true }, { fontSize: 14, letterSpacing }) * (72 / 96);
+    // -1 % of 14 pt is -0.14 and counts as -0.16; of a digit half as wide, -0.07 as -0.08.
+    expect(pt('가나다', -0.14)).toBeCloseTo(3 * (14 - 0.16));
+    expect(pt('12', -0.14)).toBeCloseTo(2 * (7 - 0.08));
+    // Half a step goes away from zero on both sides: 3 % is 0.42, 0.44 here.
+    expect(pt('가나다', 0.42)).toBeCloseTo(3 * (14 + 0.44));
+    expect(pt('가나다', -0.42)).toBeCloseTo(3 * (14 - 0.44));
+    // Nothing is added to what has no spacing.
+    expect(pt('가나다', 0)).toBeCloseTo(42);
+  });
+
+  it('gives back what the painted face kerns, which Hangul does not', () => {
+    const kerned: TextMeasurer = {
+      measureWidth: (text, font) => face().measureWidth(text, font) - (text.includes('D.') ? font.size * 0.1 : 0),
+    };
+    expect(lay('D.C.', 1000, { hangulWidths: true }, {}, kerned)[0].width).toBeCloseTo(20);
+    expect(lay('D.C.', 1000, {}, {}, kerned)[0].width).toBeCloseTo(19);
+  });
+
   it('gives marks and digits the widths of the face the text names', () => {
     // 0.583 em a digit, 0.375 a parenthesis, 0.5 an underscore.
     const dotum = (text: string, inline?: InlineStyle) =>
@@ -316,9 +337,11 @@ describe('BlockStyle.hangulWidths', () => {
     expect(dotum('____')).toBeCloseTo(20);
     expect(width('12', {}, { fontFamily: '돋움' })).toBeCloseTo(10);
     // Spacing is a percent of each advance: a tenth of a digit, not of an em.
-    expect(dotum('12', { letterSpacing: 0.75 })).toBeCloseTo(11.66 * 1.1);
-    // Also in a face whose widths we do not know: half an em gives back half.
-    expect(width('(가', { hangulWidths: true }, { letterSpacing: -1.5 })).toBeCloseTo(4 + 8);
+    // 0.437 pt, which Hangul counts as 0.44.
+    expect(dotum('12', { letterSpacing: 0.75 })).toBeCloseTo(11.66 + 2 * 0.44 * (96 / 72));
+    // Also in a face whose widths we do not know: half an em gives back half,
+    // 0.76 pt of 1.52.
+    expect(width('(가', { hangulWidths: true }, { letterSpacing: -1.5 })).toBeCloseTo(15 - 2.28 * (96 / 72));
     expect(width('(가', {}, { letterSpacing: -1.5 })).toBeCloseTo(3 + 7);
     // Titles name 한양견고딕, imported as Gothic A1.
     const title = (text: string, bold = false) => width(text, { hangulWidths: true }, { fontFamily: 'Gothic A1', bold });
@@ -370,8 +393,8 @@ describe('BlockStyle.hangulWidths', () => {
       const boxed = `12${String.fromCharCode(0x20DD)}`;
       const dotum = (letterSpacing?: number) => width(`${boxed}가`, style, named('돋움체|돋움체|돋움체', { letterSpacing }));
       expect(dotum()).toBeCloseTo(20);
-      // A tenth of an em off each of the two.
-      expect(dotum(-0.75)).toBeCloseTo(18);
+      // A tenth of an em off each of the two: 0.75 pt, counted as 0.76.
+      expect(dotum(-0.75)).toBeCloseTo(20 - 2 * 0.76 * (96 / 72));
     });
   });
 

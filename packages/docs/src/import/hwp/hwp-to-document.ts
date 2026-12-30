@@ -1064,8 +1064,9 @@ class HwpMapper {
               after.push(...this.mapParagraphs(textParagraphs!, nested(ctx)));
             }
           } else {
-            placeTable(groupTable(control, texts), control, (table, context, place) =>
-              [this.mapGroupTable(table, texts, pictures, context, place)]);
+            const columns = textColumns(texts);
+            placeTable(groupTable(control, columns), control, (table, context, place) =>
+              [this.mapGroupTable(table, columns, pictures, context, place)]);
           }
           break;
         }
@@ -1181,7 +1182,7 @@ class HwpMapper {
    * pictures behind it, so that all of it can be edited.
    */
   private mapGroupTable(
-    table: HwpTable, texts: HwpShape[], pictures: PlacedPicture[], ctx: ParaContext, placeTable: (width: number) => number,
+    table: HwpTable, columns: HwpShape[][], pictures: PlacedPicture[], ctx: ParaContext, placeTable: (width: number) => number,
   ): Block {
     let column = 0;
     const depth = ctx.tableDepth;
@@ -1191,7 +1192,7 @@ class HwpMapper {
       placeTable,
       mapCellParagraphs: (_, cellDepth) => {
         const cell = table.cells[column++];
-        const own = table.cells.length > 1 ? [texts[column - 1]] : texts;
+        const own = columns[column - 1];
         const cellLeft = hwpUnitToPx(table.cells.slice(0, column - 1).reduce((sum, { width: w }) => sum + w, 0));
         const out: Block[] = [];
         let bottom = 0;
@@ -1214,7 +1215,8 @@ class HwpMapper {
           const top = Math.max(0, boxTop + hwpUnitToPx(frame?.marginTop ?? 0) + Math.max(0, spare) * share);
           mapped[0].style.marginTop = round2(Math.max(0, top - bottom));
           mapped[0].style.authoredMarginTop = true;
-          bottom = top + height;
+          // The next one starts below the gap of the last line, which `height` lacks.
+          bottom = top + height + this.lineGap(paragraphs[paragraphs.length - 1]);
           out.push(...mapped);
         }
         if (column === 1 && out.length > 0) {
@@ -1237,6 +1239,12 @@ class HwpMapper {
       const ps = this.ir.paraShapes[p.paraShapeId] ?? defaultParaShape();
       return sum + (i < paragraphs.length - 1 ? hangulLinePitch(ps, size) : size);
     }, 0);
+  }
+
+  /** The room (px) below the text of a line of `p`, to the next line. */
+  private lineGap(p: HwpParagraph): number {
+    const size = this.paragraphFont(p).sizePt * (96 / 72);
+    return hangulLinePitch(this.ir.paraShapes[p.paraShapeId] ?? defaultParaShape(), size) - size;
   }
 
   /** How far down the page an object is that is placed from the page or the paper, in px. */
@@ -1265,8 +1273,7 @@ class HwpMapper {
     const last = table.caption![table.caption!.length - 1];
     const [first, end] = [caption[0], caption[caption.length - 1]];
     if (body?.type === 'table' && first && end && end.type !== 'table' && (above || table.captionSide === 'bottom')) {
-      const size = this.paragraphFont(last).sizePt * (96 / 72);
-      const lineGap = hangulLinePitch(this.ir.paraShapes[last.paraShapeId] ?? defaultParaShape(), size) - size;
+      const lineGap = this.lineGap(last);
       const gap = hwpUnitToPx(table.captionGap ?? 0);
       if (above) {
         first.style.marginTop = round2(first.style.marginTop + body.style.marginTop);
@@ -1467,14 +1474,27 @@ function textBoxTable(shape: HwpShape): HwpTable {
   }]);
 }
 
-/** The table a group with text boxes becomes: a column for each where they are side by side. Sorts `texts`. */
-function groupTable(group: HwpShape, texts: HwpShape[]): HwpTable {
-  const left = (box: HwpShape) => box.offset?.[0] ?? 0;
-  const top = (box: HwpShape) => box.offset?.[1] ?? 0;
-  texts.sort((a, b) => left(a) - left(b));
-  const apart = texts.every((box, i) => i === 0 || left(box) >= left(texts[i - 1]) + texts[i - 1].width);
-  if (!apart) texts.sort((a, b) => top(a) - top(b));
-  const starts = apart ? texts.map((box, i) => (i === 0 ? 0 : left(box))) : [0];
+/**
+ * The text boxes of a group by column, from the left, and from the top in each.
+ * Boxes that overlap from left to right share a column, where one pushes down
+ * the next: only those, or a flow chart of two columns gets as tall as both.
+ */
+function textColumns(texts: readonly HwpShape[]): HwpShape[][] {
+  const [left, top] = [0, 1].map((axis) => (box: HwpShape) => box.offset?.[axis] ?? 0);
+  const columns: HwpShape[][] = [];
+  let right = -Infinity;
+  for (const box of [...texts].sort((a, b) => left(a) - left(b))) {
+    if (left(box) >= right) columns.push([]);
+    columns[columns.length - 1].push(box);
+    right = Math.max(right, left(box) + box.width);
+  }
+  for (const column of columns) column.sort((a, b) => top(a) - top(b));
+  return columns;
+}
+
+/** The table a group with text boxes becomes: a cell for each column of them. */
+function groupTable(group: HwpShape, columns: HwpShape[][]): HwpTable {
+  const starts = columns.map((column, i) => (i === 0 ? 0 : Math.min(...column.map((box) => box.offset?.[0] ?? 0))));
   return oneRowTable(group, starts.map((start, i) => ({
     width: (starts[i + 1] ?? Math.max(group.width, start + 1)) - start,
     paragraphs: [], padding: [0, 0, 0, 0] as [number, number, number, number], verticalAlign: 'top' as const,

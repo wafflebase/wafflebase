@@ -535,8 +535,10 @@ were laid out (`HwpParagraph.laidOut`, a hint that may be stale).
 - **Group.** The box of a member is its own size put through its rendering
   matrix (`memberBox`): the size stored with it is the one from before the group
   was resized. Pictures go where they are in the group. With text boxes the
-  group is a table of one row, a column for each box when they are side by side,
-  with the pictures and frames behind the text. Text boxes and pictures side by
+  group is a table of one row with the pictures and frames behind the text.
+  Boxes that overlap from left to right share a column (`textColumns`), the
+  others have one of their own, so that a flow chart of two columns is no taller
+  than Hangul's. Text boxes and pictures side by
   side on one line are treated as a group too.
 
 ### Drawing objects
@@ -793,7 +795,15 @@ below is laid out exactly as before.
   Digits, Latin and marks take the widths they have in the face the file names
   (next point), and 자간 as a percent of that width. A
   space comes out at the width the import solved, also where the reader's own
-  face has another one. All of it is zero where the reader has the font.
+  face has another one. All of it is zero where the reader has the font and the
+  text has no 자간.
+- **자간 comes in steps** (`trackingEm`). Hangul rounds what the percent comes to
+  for each character, spaces too, to 0.04 pt, halves away from zero: -1 % of
+  14 pt is -0.16 pt. The recorded lines of 177 documents tell: 14 of 4,425
+  contradict this step, 87 plain percents, and about 100 the steps next to it.
+- **No kerning.** The painted face pulls `D.C.` and `(4.15.` together and Hangul
+  does not, so a word with such marks gets back what it measures less than its
+  characters do.
 - **The faces of a run** (`InlineStyle.hangulFaces`, `view/hangul-faces.ts`).
   Hangul sets syllables in the Hangul-slot face, ASCII and `‘’“”·` in the Latin
   one and other symbols in the symbol one. They often differ: the body text of

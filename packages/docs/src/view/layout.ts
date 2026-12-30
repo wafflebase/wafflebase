@@ -1053,9 +1053,9 @@ export function layoutBlock(
   // takes room when the spacing is negative, except where the paragraph ends.
   // The author's spacing only: what `withHangulWidth` adds is the width of the
   // character itself, which the painted face lacks.
-  const tracking = ({ inlineIndex }: MeasuredSegment, ends: boolean) => {
+  const tracking = ({ inlineIndex, text }: MeasuredSegment, ends: boolean) => {
     const { style } = inlines[inlineIndex];
-    const width = ptToPx(authoredSpacing(style)) * (style.superscript || style.subscript ? 0.6 : 1);
+    const width = ptToPx(authoredSpacing(style, text[trimmedLength(text) - 1])) * (style.superscript || style.subscript ? 0.6 : 1);
     return ends ? Math.max(0, width) : width;
   };
 

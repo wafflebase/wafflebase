@@ -219,6 +219,20 @@ describe('groups', () => {
     expect(floats(cells[0].blocks[0])[0].style.image).toMatchObject({ width: 400, float: { x: 0, y: -11, behind: true } });
     expect(report.textBoxesFlattened).toBe(0);
   });
+
+  it('puts only the text boxes that overlap in one column, each where it is', async () => {
+    const { blocks } = await map([para([control(group(400, 300, [
+      textBox(100, 40, 'a', { offset: [0, 0] }),
+      textBox(150, 40, 'b', { offset: [200 * PX, 0] }),
+      textBox(100, 40, 'label', { offset: [60 * PX, 100 * PX] }),
+      textBox(150, 40, 'c', { offset: [200 * PX, 200 * PX] }),
+    ]))])]);
+    const { cells } = blocks[0].tableData!.rows[0];
+    expect(cells.map((c) => c.blocks.map(blockText))).toEqual([['a', 'label'], ['b', 'c']]);
+    // Below the line of the box above, whose pitch it takes up.
+    expect(cells[0].blocks[1].style.marginTop).toBeCloseTo(100 - PITCH, 1);
+    expect(cells[1].blocks[1].style.marginTop).toBeCloseTo(200 - PITCH, 1);
+  });
 });
 
 describe('a text box at the end of a page', () => {

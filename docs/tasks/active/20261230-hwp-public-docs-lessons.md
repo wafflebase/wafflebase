@@ -64,3 +64,18 @@
   the symbol widths and of two checks in the slides API (added). Left, all
   minor: `authoredSpacing` in a block without `hangulWidths`, a hanging indent
   wider than the room of its marker, image sniffing that lives in the importer.
+
+## After the PRs
+
+- "A fraction of a point too wide" was a rule not known yet, not noise. The files
+  record where Hangul ended each line, so a guess can be scored on thousands of
+  lines before any code: rounding to 0.04 pt left 14 contradictions of 87, its
+  neighbours about 100. A tolerance would have hidden this and been wrong.
+- Placed advances in a PDF and the widths of its embedded font can differ. Bold
+  맑은 고딕 has wide glyphs and is placed at the regular widths; a table made from
+  the font cost six page counts.
+- The more correct sheet width made lines better and page counts worse. Measure
+  both, and keep a change only if neither gets worse.
+- The measuring script had an image converter without metafiles, so it never
+  drew a shape. Use the converter of the app in a harness, or its pictures show
+  faults that are not there, and hide those that are.
