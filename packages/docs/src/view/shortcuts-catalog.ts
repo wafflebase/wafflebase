@@ -133,6 +133,7 @@ export function docsShortcuts(mac: boolean): ReadonlyArray<ShortcutEntry> {
       'heading',
     ),
     entry('Paragraph', k('pageBreak'), 'pageBreak'),
+    entry('Paragraph', k('footnote'), 'footnote'),
 
     // Find --------------------------------------------------------------
     entry('Find', k('find'), 'find'),

@@ -36,7 +36,7 @@ architectural reference, not a forward-looking plan.
   or in front of the text floats (see "Floating pictures and text boxes").
 - Form controls, SmartArt, WordArt, embedded OLE objects (only the preview
   picture of a control or object is imported).
-- Comments, track changes; footnotes and endnotes as such (import lists them at the end).
+- Comments, track changes; endnotes as such (import lists them at the end).
 - Real-time collaborative import (single-user import, then collaborate).
 
 ---
@@ -496,9 +496,11 @@ is taller than a column can be (a long table).
 
 #### Footnotes, endnotes and hidden text
 
-The model has no notes. `import/docx-notes.ts` puts a superscript number at
-the reference and the notes, in the order of their references, after a
-horizontal rule at the end of the document: footnotes, then endnotes. Numbers
+A footnote numbered in decimals becomes one of the document
+([docs-footnotes-sections.md](docs-footnotes-sections.md)) and is written back to
+`word/footnotes.xml`. For endnotes and other footnotes `import/docx-notes.ts` puts
+a superscript number at the reference and the notes, in the order of their
+references, after a horizontal rule at the end of the document. Numbers
 follow the file's `w:numFmt` but run through the whole document, even where
 Word restarts them. Text hidden with `w:vanish` is left out, along with
 paragraphs whose mark is hidden too.

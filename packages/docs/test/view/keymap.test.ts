@@ -38,7 +38,7 @@ describe('docs keymap', () => {
   });
 
   it('requires the exact modifiers', () => {
-    expect(cmd({ key: 'f', code: 'KeyF', ctrlKey: true, altKey: true }, false)).toBeNull();
+    expect(cmd({ key: 'f', code: 'KeyF', ctrlKey: true, shiftKey: true }, false)).toBeNull();
     expect(cmd({ key: 'B', code: 'KeyB', ctrlKey: true, shiftKey: true }, false)).toBeNull();
     // Ctrl is not Mod on a Mac.
     expect(cmd({ key: 'b', code: 'KeyB', ctrlKey: true }, true)).toBeNull();
@@ -159,12 +159,13 @@ describe('TextEditor chords', () => {
     return { editor, store, press };
   }
 
-  it('does not open Find on Mod+Alt+F', () => {
+  it('adds a footnote, and does not open Find, on Mod+Alt+F', () => {
     const { editor, press } = setup();
     const onFind = vi.fn();
     editor.onFindRequest(onFind);
-    expect(press({ key: 'f', code: 'KeyF', ...MOD, altKey: true }).defaultPrevented).toBe(false);
+    press({ key: 'f', code: 'KeyF', ...MOD, altKey: true });
     expect(onFind).not.toHaveBeenCalled();
+    expect(editor.getEditContext()).toBe('footnote');
     press({ key: 'f', code: 'KeyF', ...MOD });
     expect(onFind).toHaveBeenCalledTimes(1);
   });

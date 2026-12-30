@@ -433,6 +433,15 @@ export class SectionReader {
       };
       this.section.pageDef = pageDef;
     }
+    const notes = child(el, 'footNotePr');
+    if (notes) {
+      const spacing = child(notes, 'noteSpacing');
+      const suffix = attr(child(notes, 'autoNumFormat') ?? notes, 'suffixChar');
+      this.section.footnotes = {
+        above: intAttr(spacing, 'aboveLine', 850), below: intAttr(spacing, 'belowLine', 567), between: intAttr(spacing, 'betweenNotes', 283),
+        ...((suffix === ')' || suffix === '.') && { suffix }),
+      };
+    }
     // Some writers nest the column definition inside secPr.
     const colPr = child(el, 'colPr');
     if (colPr && !this.sawColPr) {

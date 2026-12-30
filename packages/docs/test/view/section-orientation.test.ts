@@ -32,7 +32,7 @@ function lay(doc: Document) {
   const layoutOf = (blocks: Block[], width: number | number[]) =>
     computeLayout(blocks, measurer, width, undefined, undefined, undefined, undefined, DOCS_LAYOUT_OPTIONS).layout;
   const layout = layoutOf(doc.blocks, contentWidths(doc.blocks, setup));
-  const regions = layoutRegions(doc, setup, layoutOf);
+  const regions = layoutRegions(doc, setup, layoutOf, measurer);
   return { layout, regions, paginated: paginateLayout(layout, pushPageMargins(doc, setup, regions)) };
 }
 /** Width, height, left margin and number of lines of every page. */
@@ -157,9 +157,9 @@ describe('editing around the start of a section', () => {
     const deleted = open(blocks());
     deleted.doc.deleteBlock(deleted.ids[1]);
     expect(deleted.marks()).toEqual(['', '', 'landscape', 'portrait']);
-    // All of the section: the next one has its own.
+    // All of the section: the next one then changes nothing, and begins no page.
     for (const index of [2, 1]) deleted.doc.deleteBlockByIndex(index);
-    expect(deleted.marks()).toEqual(['', 'portrait']);
+    expect(deleted.marks()).toEqual(['', '']);
   });
 
   it('starts the section once when its first paragraph is split', () => {
@@ -196,6 +196,13 @@ describe('files with sections of both orientations', () => {
     const doc = await DocxImporter.import(bytes);
     expect(starts(doc)).toEqual(SECTIONS);
     expect(sizes(doc)).toEqual([816, 1056, 816]);
+  });
+
+  it('keep all their text in DOCX, with and without a page break before a section', async () => {
+    const blocks = [para('one'), para('two', LANDSCAPE), para('three'), createBlock('page-break'), para('four', PORTRAIT), para('five', LANDSCAPE)];
+    const doc = await DocxImporter.import(await bytesOf(await DocxExporter.export({ blocks })));
+    expect(doc.blocks.map(({ inlines }) => inlines.map(({ text }) => text).join('')).filter(Boolean)).toEqual(['one', 'two', 'three', 'four', 'five']);
+    expect(sizes(doc)).toEqual([816, 1056, 816, 1056]);
   });
 
   it('come back from HWPX', async () => {

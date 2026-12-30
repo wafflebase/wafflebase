@@ -16,6 +16,7 @@ import { childElements, childNamed, isOn, wAttr } from './docx-xml.js';
 import { externalHref, hyperlinkFieldTarget, isPageField } from './docx-links.js';
 import { drawingsIn, isInactiveBranch, type ImageRef, type PageSize } from './docx-drawings.js';
 import type { DocxNotes } from './docx-notes.js';
+import { FOOTNOTE_TEXT } from '../model/footnotes.js';
 import { COLUMN_BREAK_CHAR, PAGE_BREAK_CHAR } from './docx-page-breaks.js';
 import { mapSymbolChars, symbolTableOf } from './hwp/symbol-chars.js';
 import { twipsToPx } from './units.js';
@@ -408,8 +409,9 @@ export function parseParagraph(
         if (font) flush({ fontFamily: font });
       } else if (local === 'footnoteReference' || local === 'endnoteReference') {
         flush();
-        text = ctx.notes?.refer(childEl) ?? '';
-        flush({ superscript: true, subscript: undefined });
+        const note = ctx.notes?.refer(childEl, ctx.noteLabel !== undefined) ?? '';
+        text = typeof note === 'string' ? note : FOOTNOTE_TEXT;
+        flush({ superscript: true, subscript: undefined, ...(typeof note !== 'string' && note) });
       } else if (local === 'footnoteRef' || local === 'endnoteRef') {
         flush();
         text = ctx.noteLabel ?? '';

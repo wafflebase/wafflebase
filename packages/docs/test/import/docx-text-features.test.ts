@@ -3,7 +3,8 @@ import { describe, it, expect } from 'vitest';
 import JSZip from 'jszip';
 import { DocxImporter } from '../../src/import/docx-importer.js';
 import { DocxExporter } from '../../src/export/docx-exporter.js';
-import { createBlock, type Block } from '../../src/model/types.js';
+import { createBlock, type Block, type Document } from '../../src/model/types.js';
+import { footnoteIds } from '../../src/model/footnotes.js';
 
 const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
   + 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
@@ -12,13 +13,15 @@ const relsXml = (inner = '') =>
   `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${inner}</Relationships>`;
 
 /** Import a document with this body; `parts` are other files, by path. */
-async function load(body: string, parts: Record<string, string> = {}): Promise<Block[]> {
+async function loadDocument(body: string, parts: Record<string, string> = {}): Promise<Document> {
   const zip = new JSZip();
   zip.file('word/document.xml', `<w:document ${NS}><w:body>${body}</w:body></w:document>`);
   zip.file('word/_rels/document.xml.rels', relsXml());
   for (const [path, xml] of Object.entries(parts)) zip.file(path, xml);
-  return (await DocxImporter.import(await zip.generateAsync({ type: 'arraybuffer' }))).blocks;
+  return DocxImporter.import(await zip.generateAsync({ type: 'arraybuffer' }));
 }
+
+const load = async (body: string, parts?: Record<string, string>): Promise<Block[]> => (await loadDocument(body, parts)).blocks;
 
 const t = (s: string) => `<w:t xml:space="preserve">${s}</w:t>`;
 const r = (inner: string, rPr = '') => `<w:r><w:rPr>${rPr}</w:rPr>${inner}</w:r>`;
@@ -188,16 +191,19 @@ describe('DOCX import: footnotes and endnotes', () => {
     [`word/${kind}s.xml`]: `<w:${kind}s ${NS}><w:${kind} w:type="separator" w:id="0">${p(r('<w:separator/>'))}</w:${kind}>${inner}</w:${kind}s>`,
   });
 
-  it('numbers references in document order and lists the notes at the end', async () => {
-    const blocks = await load(
+  it('keeps footnotes in the order of their references, and lists endnotes at the end', async () => {
+    const { blocks, footnotes } = await loadDocument(
       p(r(t('a')) + ref('footnote', '7') + r(t('b')) + ref('endnote', '1')) + cell(p(r(t('c')) + ref('footnote', '3'))),
       { ...part('footnote', note('footnote', '3', 'three') + note('footnote', '7', 'seven') + note('footnote', '9', 'unused')),
         ...part('endnote', note('endnote', '1', 'end')) },
     );
-    expect(outline(blocks)).toEqual(['a1bi', '<table>', '<horizontal-rule>', '1 seven', '2 three', 'i end']);
+    expect(outline(blocks)).toEqual(['a*bi', '<table>', '<horizontal-rule>', 'i end']);
+    // The number and the space after it are drawn, not stored.
+    expect(footnotes!.notes.map((n) => outline(n.blocks))).toEqual([['seven'], ['three']]);
+    expect(footnoteIds(blocks)).toEqual(footnotes!.notes.map(({ id }) => id));
     expect(blocks[0].inlines.map((i) => !!i.style.superscript)).toEqual([false, true, false, true]);
     expect(blocks[3].inlines.map((i) => !!i.style.superscript)).toEqual([true, false]);
-    expect(outline(blocks[1].tableData!.rows[0].cells[0].blocks)).toEqual(['c2']);
+    expect(outline(blocks[1].tableData!.rows[0].cells[0].blocks)).toEqual(['c*']);
   });
 
   it('takes the number format from the settings, and a custom mark as written', async () => {
@@ -220,11 +226,12 @@ describe('DOCX import: footnotes and endnotes', () => {
 
   it("resolves a note's links in its own part, and a note that refers to itself", async () => {
     const link = `<w:footnote w:id="1">${p(r('<w:footnoteRef/>') + `<w:hyperlink r:id="rId1">${r(t('site'))}</w:hyperlink>` + ref('footnote', '1'))}</w:footnote>`;
-    const blocks = await load(p(ref('footnote', '1')), {
+    const { footnotes } = await loadDocument(p(ref('footnote', '1')), {
       ...part('footnote', link),
       'word/_rels/footnotes.xml.rels': relsXml(`<Relationship Id="rId1" Type="${REL}/hyperlink" Target="https://example.com/" TargetMode="External"/>`),
     });
-    expect(outline(blocks)).toEqual(['1', '<horizontal-rule>', '1site1']);
-    expect(blocks[2].inlines[1].style.href).toBe('https://example.com/');
+    const [{ blocks }] = footnotes!.notes;
+    expect(outline(blocks)).toEqual(['site1']);
+    expect(blocks[0].inlines[0].style.href).toBe('https://example.com/');
   });
 });

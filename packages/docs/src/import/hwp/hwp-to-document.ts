@@ -15,6 +15,7 @@ import type {
   Block,
   BlockStyle,
   Document,
+  Footnote,
   HeaderFooter,
   HeadingLevel,
   Inline,
@@ -22,6 +23,7 @@ import type {
   PageSetup,
   PaperSize,
 } from '../../model/types.js';
+import { FOOTNOTE_TEXT, footnoteFormat, footnoteIds, footnoteReference } from '../../model/footnotes.js';
 import { lineBaselineY } from '../../view/theme.js';
 import {
   DEFAULT_BLOCK_STYLE,
@@ -204,6 +206,8 @@ interface ParaContext {
    * inline's placeholder for the real number.
    */
   headerFooter?: boolean;
+  /** Inside a note, which cannot have notes of its own. */
+  note?: boolean;
 }
 
 type MapTable = (table: HwpTable, ctx: ParaContext, placeTable: (width: number) => number) => Block[];
@@ -374,7 +378,9 @@ function pictureCrop(pic: Extract<HwpControl, { kind: 'picture' }>): PictureCrop
 
 class HwpMapper {
   private readonly report: HwpImportReport;
+  /** Notes that stand at the end of the document: endnotes, and those referred to outside the body. */
   private readonly notes: Block[] = [];
+  private readonly footnotes: Footnote[] = [];
   private noteNumber = 0;
   /** The master page whose text became the header, if any. */
   private masterPageUsed: HwpMasterPage | undefined;
@@ -441,6 +447,7 @@ class HwpMapper {
       if (i > 0) blocks.push(ruleBlock('page-break'));
       enter(i);
       const notes = this.notes.length;
+      const footnotes = this.footnotes.length;
       if ((section.columnCount ?? 1) > 1) this.report.multiColumnFlattened++;
       const mapped = this.mapParagraphs(section.paragraphs, { tableDepth: 0, width: this.contentWidth, body: true });
       if (section.hideEmptyAtPageTop) {
@@ -449,7 +456,7 @@ class HwpMapper {
         }
       }
       if (pageSetup) margins.section(sectionSetup(section.pageDef, pageSetup), mapped);
-      setBlocksIn([...mapped, ...this.notes.slice(notes)], setIn(i), this.contentWidth);
+      setBlocksIn([...mapped, ...this.notes.slice(notes), ...this.footnotes.slice(footnotes).flatMap((note) => note.blocks)], setIn(i), this.contentWidth);
       blocks.push(...mapped);
     });
     margins.mark(blocks);
@@ -480,6 +487,18 @@ class HwpMapper {
       }
     }
 
+    // Not those of text that was left out.
+    const cited = new Set(footnoteIds(blocks));
+    const notes = this.footnotes.filter(({ id }) => cited.has(id));
+    if (notes.length > 0) {
+      const { above = 850, below = 567, between = 283, suffix } = first?.footnotes ?? { suffix: ')' as const };
+      doc.footnotes = {
+        ...footnoteFormat({
+          spaceAbove: round2(hwpUnitToPx(above)), spaceBelow: round2(hwpUnitToPx(below)), spaceBetween: round2(hwpUnitToPx(between)), suffix,
+        }),
+        notes,
+      };
+    }
     if (this.notes.length > 0) {
       blocks.push(ruleBlock('horizontal-rule'), ...this.notes);
     }
@@ -1140,6 +1159,13 @@ class HwpMapper {
         }
         case 'footnote':
         case 'endnote': {
+          if (control.kind === 'footnote' && !ctx.headerFooter && !ctx.note) {
+            const id = generateBlockId();
+            const { style } = footnoteReference(id);
+            current.push({ text: FOOTNOTE_TEXT, style: { ...lastStyle, ...style, subscript: undefined } });
+            this.footnotes.push({ id, blocks: this.footnoteBlocks(control.paragraphs) });
+            break;
+          }
           if (control.kind === 'footnote') this.report.footnotes++;
           else this.report.endnotes++;
           const n = ++this.noteNumber;
@@ -1512,7 +1538,7 @@ class HwpMapper {
             maxWidth: ctx.width + (ctx.tableDepth === 0 ? this.pageRight : ctx.cellPadding ?? 0),
             placeTable,
             mapCellParagraphs: (paras, depth, width, cellPadding) =>
-              this.mapParagraphs(paras, { tableDepth: depth, width, cellPadding, body: false, headerFooter: ctx.headerFooter }),
+              this.mapParagraphs(paras, { tableDepth: depth, width, cellPadding, body: false, headerFooter: ctx.headerFooter, note: ctx.note }),
           },
           ctx.tableDepth,
         ),
@@ -1526,8 +1552,16 @@ class HwpMapper {
     return out;
   }
 
+  /** The text of a footnote, without the space Hangul has between it and its number. */
+  private footnoteBlocks(paragraphs: HwpParagraph[]): Block[] {
+    const blocks = this.mapParagraphs(paragraphs, { tableDepth: 0, width: this.contentWidth, body: false, note: true });
+    const inline = blocks[0]?.inlines[0];
+    if (inline && !isStructuralInline(inline)) inline.text = inline.text.replace(/^ +/, '');
+    return blocks.length > 0 ? blocks : [emptyParagraph()];
+  }
+
   private appendNote(n: number, paragraphs: HwpParagraph[]): void {
-    const blocks = this.mapParagraphs(paragraphs, { tableDepth: 0, width: this.contentWidth, body: false });
+    const blocks = this.mapParagraphs(paragraphs, { tableDepth: 0, width: this.contentWidth, body: false, note: true });
     const firstText = blocks.find((b) => b.type !== 'table' && b.type !== 'page-break');
     const { image: _image, pageNumber: _pageNumber, ...base } = firstText?.inlines[0]?.style ?? {};
     const marker: Inline = { text: `${n} `, style: { ...base, superscript: true, subscript: undefined } };

@@ -58,6 +58,9 @@ export type {
   BlockCellInfo,
   TableCellRange,
   HeaderFooter,
+  Footnote,
+  Footnotes,
+  FootnoteFormat,
 } from './model/types.js';
 
 export {
@@ -84,6 +87,7 @@ export {
   getBlockTextLength,
   inlineStylesEqual,
   isStructuralInline,
+  besideStyle,
   normalizeStyleClears,
   normalizeCellStyleClears,
   resolvePageSetup,
@@ -277,7 +281,10 @@ export type {
 } from './view/layout.js';
 export { computeCellLineLayouts } from './view/table-geometry.js';
 export { pageMargins, paginateLayout } from './view/pagination.js';
-export { contentWidths } from './view/section-setup.js';
+export { docsLayoutOptions, SEPARATOR_WIDTH, type PageNote, type PageNotes } from './view/footnote-area.js';
+export { FOOTNOTE_TEXT, blockListsOf, footnoteFormat, footnoteIds, footnoteLabels, parseFootnoteFormat, serializeFootnoteFormat, shownFootnotes } from './model/footnotes.js';
+export { contentWidths, sectionAfterRemoval } from './view/section-setup.js';
+export { SECTION_MARK_FIELDS, withoutSectionMark } from './model/section-mark.js';
 export { REGION_KEYS, isRegionKey, regionSide, regionKeyAt, regionTreeIndex, regionsOf, type RegionKey } from './model/page-regions.js';
 export { bodyPageSetup } from './view/header-footer-layout.js';
 export type {

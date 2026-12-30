@@ -1,6 +1,6 @@
 import type { Document, Block, Inline } from '../model/types.js';
 import { formatListNumber } from '../model/list-numbering.js';
-import { regionsOf } from '../model/page-regions.js';
+import { blockListsOf } from '../model/footnotes.js';
 import { isSerifFamily } from '../view/fonts.js';
 import { LATIN_SPECIAL_CHARS, NEEDS_CJK_FONT, splitMixedScript } from './pdf-script.js';
 
@@ -65,15 +65,14 @@ export function scanFontsUsed(doc: Document, resolver?: PdfFontResolver): FontUs
     needsLatinSerif: false, needsBold: false, needsItalic: false,
     customFamilies: new Map(),
   };
-  if (usesHangulWidths(doc.blocks) || [...regionsOf(doc)].some(([, region]) => usesHangulWidths(region.blocks))) {
+  if (blockListsOf(doc).some(usesHangulWidths)) {
     usage.hangul = true;
     usage.chars = new Set();
   }
   const visit = (blocks: Block[]) => {
     for (const block of blocks) visitBlock(block, usage, resolver);
   };
-  visit(doc.blocks);
-  for (const [, region] of regionsOf(doc)) visit(region.blocks);
+  for (const blocks of blockListsOf(doc)) visit(blocks);
   return usage;
 }
 

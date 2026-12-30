@@ -45,6 +45,7 @@ import {
   IconLink,
   IconTable,
   IconHash,
+  IconSuperscript,
   IconPhoto,
   IconDotsVertical,
   IconChevronDown,
@@ -490,6 +491,9 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
   const pendingSlimAlignRef = useRef<
     "left" | "center" | "right" | "justify" | null
   >(null);
+  // The phone's menu was closed by what one types in next: the note of a new
+  // footnote. The menu would give the focus back to its button.
+  const typesNextRef = useRef(false);
   // Only refocus the editor when the palette was dismissed by a swatch
   // click. Outside-click / Esc fall through to Radix's default so we
   // don't yank focus from the user's actual click target.
@@ -522,6 +526,11 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
 
   const handleInsertPageNumber = useCallback(() => {
     editor?.insertPageNumber();
+    editor?.focus();
+  }, [editor]);
+
+  const handleInsertFootnote = useCallback(() => {
+    editor?.insertFootnote();
     editor?.focus();
   }, [editor]);
 
@@ -958,6 +967,20 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
 
           <TableDropdown editor={editor} />
 
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <ToolbarButton
+                onClick={handleInsertFootnote}
+                disabled={!editor || editContext !== 'body'}
+                aria-label={t.insertFootnote}
+                aria-keyshortcuts={ariaKeyShortcuts(docsShortcut("footnote"))}
+              >
+                <IconSuperscript size={16} />
+              </ToolbarButton>
+            </TooltipTrigger>
+            <TooltipContent>{withShortcut(t.insertFootnote, docsShortcut("footnote"))}</TooltipContent>
+          </Tooltip>
+
           <ToolbarSeparator />
 
           {/* ── Paragraph styles (align, lists, indent) ── */}
@@ -999,7 +1022,15 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
                 <IconDotsVertical size={16} />
               </ToolbarButton>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
+            <DropdownMenuContent
+              align="end"
+              onCloseAutoFocus={(e) => {
+                if (!typesNextRef.current) return;
+                typesNextRef.current = false;
+                e.preventDefault();
+                editor?.focus();
+              }}
+            >
               <DropdownMenuLabel>{t.menu.font}</DropdownMenuLabel>
               <DropdownMenuItem
                 onSelect={(e) => e.preventDefault()}
@@ -1063,6 +1094,18 @@ export function DocsFormattingToolbar({ editor, editContext = 'body', uploadImag
               >
                 <IconTable size={16} className="mr-2" />
                 {t.table3x3}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                disabled={editContext !== 'body'}
+                aria-keyshortcuts={ariaKeyShortcuts(docsShortcut("footnote"))}
+                onClick={() => {
+                  typesNextRef.current = true;
+                  handleInsertFootnote();
+                }}
+              >
+                <IconSuperscript size={16} className="mr-2" />
+                {t.footnote}
+                <MenuShortcut command="footnote" />
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuLabel>{t.menu.align}</DropdownMenuLabel>

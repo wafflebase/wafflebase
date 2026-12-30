@@ -41,14 +41,14 @@ describe('the line of a picture in an imported Hangul paragraph', () => {
 
   it('has none of it at the end of a header or footer', () => {
     const height = (style: Partial<BlockStyle>) =>
-      layoutRegions({ footer: { blocks: [pictureLine(40, style)], marginFromEdge: 48 } }, withBottom(200), lay).footer!.totalHeight;
+      layoutRegions({ footer: { blocks: [pictureLine(40, style)], marginFromEdge: 48 } }, withBottom(200), lay, stubMeasurer(8)).footer!.totalHeight;
     expect(height(HANGUL)).toBeCloseTo(40);
     expect(height({})).toBeGreaterThan(40);
   });
 
   it('starts a footer too tall for its area below the body, and leaves one that fits at the end', () => {
     const height = (picture: number, style: Partial<BlockStyle>) =>
-      layoutRegions({ footer: { blocks: [pictureLine(picture, style)], marginFromEdge: 48 } }, withBottom(98), lay).footer!.totalHeight;
+      layoutRegions({ footer: { blocks: [pictureLine(picture, style)], marginFromEdge: 48 } }, withBottom(98), lay, stubMeasurer(8)).footer!.totalHeight;
     expect(height(70, { ...HANGUL, spacingOverflow: true })).toBe(50);
     expect(height(40, { ...HANGUL, spacingOverflow: true })).toBeCloseTo(40);
     expect(height(70, {})).toBeGreaterThan(70);

@@ -4,6 +4,7 @@ import { regionKeyAt, regionSide, regionsOf, type RegionKey, type RegionSide } f
 import { measureDrawnText } from './drawn-text.js';
 import { computeLayout, MIRRORED_ALIGN, resolveInlineFont, type DocumentLayout, type LayoutLine, type LayoutOptions } from './layout.js';
 import type { TextMeasurer } from './measurer.js';
+import { layoutFootnotes, type FootnoteLayouts } from './footnote-area.js';
 import { MIN_BODY_SHARE, nextSetup, sectionSetup, textWidth } from './section-setup.js';
 import type { LayoutTable } from './table-layout.js';
 
@@ -59,15 +60,18 @@ export interface BodyPageSetup extends PageSetup {
   marginsAt?: (pageIndex: number, own?: PageSetup) => PageMargins;
   /** How far up from the bottom edge of a page with that bottom margin its footer reaches; absent without footers. */
   footerAt?: (pageIndex: number, bottom: number, own?: PageSetup) => number;
+  /** The footnotes the body refers to. */
+  notes?: FootnoteLayouts;
 }
 
 type Regions = Pick<Document, RegionKey>;
-type BodyRegions = Regions & Partial<Pick<Document, 'blocks'>>;
+type BodyRegions = Regions & Partial<Pick<Document, 'blocks' | 'footnotes'>>;
 
 /** Layouts of the headers and footers a document has; none for one without blocks. */
 export type RegionLayouts = Partial<Record<RegionKey, DocumentLayout>> & {
   /** The same on pages whose text has another width than the document's, by that width. */
   byWidth?: ReadonlyMap<number, Partial<Record<RegionKey, DocumentLayout>>>;
+  notes?: FootnoteLayouts;
 };
 
 /** Without the gap under a picture that ends it, which Hangul has only between lines. */
@@ -79,11 +83,12 @@ function endAtPicture(layout: DocumentLayout): DocumentLayout {
   return gap > 0 ? { ...layout, totalHeight: layout.totalHeight - gap } : layout;
 }
 
-/** Lays them out for the document's page and for every other width a section gives its pages. */
+/** Lays them, and the footnotes, out for the document's page and for every other width a section gives its pages. */
 export function layoutRegions(
-  doc: BodyRegions, setup: PageSetup, lay: (blocks: Block[], width: number) => DocumentLayout,
+  doc: BodyRegions, setup: PageSetup, lay: (blocks: Block[], width: number) => DocumentLayout, measurer: TextMeasurer,
 ): RegionLayouts {
   const layouts: RegionLayouts = layoutRegionsOf(doc, setup, lay);
+  const notes = doc.blocks && layoutFootnotes({ blocks: doc.blocks, footnotes: doc.footnotes }, measurer, lay);
   const byWidth = new Map<number, RegionLayouts>();
   if (Object.keys(layouts).length > 0) {
     for (const block of doc.blocks ?? []) {
@@ -94,7 +99,7 @@ export function layoutRegions(
       }
     }
   }
-  return byWidth.size > 0 ? { ...layouts, byWidth } : layouts;
+  return { ...layouts, ...(byWidth.size > 0 && { byWidth }), ...(notes && { notes }) };
 }
 
 function layoutRegionsOf(
@@ -167,7 +172,8 @@ export function pushPageMargins(doc: BodyRegions, setup: PageSetup, layouts: Reg
     return footer ? footerFromEdge(footer.layout, footer.marginFromEdge, bottom) + footer.layout.totalHeight : 0;
   };
   const hasFooter = layouts.footer || layouts.firstFooter || layouts.evenFooter;
-  const odd: BodyPageSetup = hasFooter ? { ...at(2), footerAt } : at(2);
+  const { notes } = layouts;
+  const odd: BodyPageSetup = hasFooter || notes ? { ...at(2), ...(hasFooter && { footerAt }), ...(notes && { notes }) } : at(2);
   const varied = doc.blocks?.some((block) => nextSetup(block, setup, setup) !== setup);
   if (!varied && !doc.firstHeader && !doc.firstFooter && !doc.evenHeader && !doc.evenFooter) return odd;
   const [first, even] = [at(0).margins, at(1).margins];
@@ -182,7 +188,7 @@ export function bodyPageSetup(
   options: LayoutOptions,
 ): BodyPageSetup {
   return pushPageMargins(doc, setup, layoutRegions(doc, setup, (blocks, width) =>
-    computeLayout(blocks, measurer, width, undefined, undefined, undefined, doc.styles, options).layout));
+    computeLayout(blocks, measurer, width, undefined, undefined, undefined, doc.styles, options).layout, measurer));
 }
 
 /**

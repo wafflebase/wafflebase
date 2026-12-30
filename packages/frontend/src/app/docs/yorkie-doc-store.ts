@@ -20,6 +20,7 @@ import type {
   DocPosition,
   DocRange,
   DocStyles,
+  Footnote,
   NamedStyleDef,
   StyleId,
 } from '@wafflebase/docs';
@@ -75,6 +76,10 @@ import {
   isRegionKey,
   regionTreeIndex,
   regionsOf,
+  besideStyle,
+  blockListsOf,
+  parseFootnoteFormat,
+  serializeFootnoteFormat,
   type RegionKey,
 } from '@wafflebase/docs';
 import type { YorkieDocsRoot } from '@/types/docs-document';
@@ -90,7 +95,15 @@ type DocsPresenceProxy = {
   set(presence: Partial<DocsPresence>, option?: { addToHistory?: boolean }): void;
 };
 
-type DocRegion = 'body' | RegionKey;
+/** `'notes'` is a tree of its own beside the document's; the others are parts of that one. */
+type DocRegion = 'body' | RegionKey | 'notes';
+
+/** The tree a region's blocks are in, which their paths start from. */
+function treeOf(root: YorkieDocsRoot, region: DocRegion): YorkieDocsRoot['content'] {
+  // Without the tree of notes there are no notes, so no block resolves to it.
+  return region === 'notes' ? root.notes! : root.content;
+}
+
 type TreePosRange = ReturnType<YorkieDocsRoot['content']['indexRangeToPosRange']>;
 
 type AnchoredDocPosition = {
@@ -172,6 +185,7 @@ function serializeInlineStyle(style: InlineStyle): Record<string, string> {
   if (typeof style.backgroundColor === 'string') attrs.backgroundColor = style.backgroundColor;
   if (style.href !== undefined) attrs.href = style.href;
   setIfDefined(attrs, 'pageNumber', style.pageNumber);
+  if (style.footnote) attrs.footnote = style.footnote;
   if (style.image !== undefined) {
     attrs['image.src'] = style.image.src;
     attrs['image.width'] = String(style.image.width);
@@ -214,6 +228,7 @@ function removedInlineStyleAttrs(style: Partial<InlineStyle>): string[] {
   clear('backgroundColor', 'backgroundColor');
   clear('href', 'href');
   clear('pageNumber', 'pageNumber');
+  clear('footnote', 'footnote');
   clear('image', 'image.src', 'image.width', 'image.height', 'image.alt', ...IMAGE_CROP_ATTRS, ...IMAGE_FLOAT_ATTRS);
   if (style.image) {
     // An edge no longer cropped, or a picture put back in its line, is written by leaving it out.
@@ -246,6 +261,7 @@ function parseInlineStyle(attrs: Record<string, string> | undefined): InlineStyl
   if ('backgroundColor' in attrs) style.backgroundColor = attrs.backgroundColor;
   if (attrs.href !== undefined) style.href = attrs.href;
   if (attrs.pageNumber !== undefined) style.pageNumber = attrs.pageNumber === 'true';
+  if (attrs.footnote && typeof attrs.footnote === 'string') style.footnote = attrs.footnote;
   if ('image.src' in attrs) {
     // Guard against NaN / non-positive sizes from missing or malformed
     // attributes so that invalid image data is dropped instead of being
@@ -741,6 +757,22 @@ function buildRegionNode(key: RegionKey, region: HeaderFooter): ElementNode {
   };
 }
 
+function buildFootnoteNode({ id, blocks }: Footnote): ElementNode {
+  return { type: 'footnote', attributes: { id }, children: blocks.map((b) => buildBlockNode(b, 0)) };
+}
+
+/** Every note of the tree, also one a peer broke, so that an index here is a path there. */
+function treeToNotes(root: TreeNode): Footnote[] {
+  return ((root as ElementNode).children ?? []).map((note) => ({
+    id: ((note as ElementNode).attributes as Record<string, string> | undefined)?.id ?? '',
+    blocks: ((note as ElementNode).children ?? []).map((c) => treeNodeToBlock(c)),
+  }));
+}
+
+function isTree(tree: YorkieDocsRoot['content'] | undefined): tree is YorkieDocsRoot['content'] {
+  return typeof tree?.getRootTreeNode === 'function';
+}
+
 function treeToDocument(root: TreeNode): Document {
   const el = root as ElementNode;
   const doc: Document = { blocks: [] };
@@ -1010,6 +1042,8 @@ export class YorkieDocStore implements DocStore {
     parsed.pageSetup = root.pageSetup
       ? readPageSetup(root.pageSetup)
       : undefined;
+    const notes = isTree(root.notes) ? treeToNotes(root.notes.getRootTreeNode()) : [];
+    if (notes.length > 0) parsed.footnotes = { ...parseFootnoteFormat(root.notesFormat), notes };
     const styles = this.readDocStyles();
     parsed.styles = Object.keys(styles).length > 0 ? styles : undefined;
     this.cachedDoc = parsed;
@@ -1058,11 +1092,9 @@ export class YorkieDocStore implements DocStore {
 
   getBlock(id: string): Block | undefined {
     const document = this.getDocument();
-    const found = this.findBlockRecursive(document.blocks, id);
-    if (found) return found;
-    for (const [, region] of regionsOf(document)) {
-      const inRegion = this.findBlockRecursive(region.blocks, id);
-      if (inRegion) return inRegion;
+    for (const blocks of blockListsOf(document)) {
+      const found = this.findBlockRecursive(blocks, id);
+      if (found) return found;
     }
     return undefined;
   }
@@ -1121,7 +1153,7 @@ export class YorkieDocStore implements DocStore {
       region &&
       old &&
       hasTableAtNestingCap(old.blocks, 0) &&
-      this.replacesTruncatedRows([at], 0)
+      this.replacesTruncatedRows([at], 0, key)
     ) {
       warnDeclinedTruncatedRowsWrite(`setRegion(${key})`);
       return;
@@ -1235,6 +1267,7 @@ export class YorkieDocStore implements DocStore {
    * - Header block:      [0, blockIdx]
    * - Body block:        [blockIdx + bodyOffset]
    * - Other region block: [regionTreeIndex, blockIdx]
+   * - Footnote block:    [noteIdx, blockIdx], in the tree of notes
    * - Table cell block:  [...tablePath, rowIdx, cellIdx, blockIdx]
    *   (recursively for nested tables)
    */
@@ -1252,8 +1285,11 @@ export class YorkieDocStore implements DocStore {
       const sub = this.findBlockInTable(doc.blocks[i], blockId);
       if (sub) return { path: [i + bodyOffset, ...sub], region: 'body' };
     }
-    for (const [region, { blocks }] of regionsOf(doc)) {
-      const at = regionTreeIndex(doc, region);
+    const lists = [
+      ...regionsOf(doc).map(([region, { blocks }]) => ({ region, blocks, at: regionTreeIndex(doc, region) })),
+      ...(doc.footnotes?.notes ?? []).map(({ blocks }, at) => ({ region: 'notes' as const, blocks, at })),
+    ];
+    for (const { region, blocks, at } of lists) {
       const idx = blocks.findIndex((b) => b.id === blockId);
       if (idx !== -1) return { path: [at, idx], region };
       // Search inside its table blocks
@@ -1316,11 +1352,11 @@ export class YorkieDocStore implements DocStore {
     lineAffinity?: 'forward' | 'backward',
   ): AnchoredDocPosition | null {
     const root = this.readRoot();
-    const tree = root.content;
-    if (!tree || typeof tree.getRootTreeNode !== 'function') return null;
+    if (!isTree(root.content)) return null;
 
     const currentDoc = this.getDocument();
     const { path: blockPath, region } = this.resolveBlockTreePath(pos.blockId, currentDoc);
+    const tree = treeOf(root, region);
     const block = this.getBlockByRegion(currentDoc, blockPath, region);
     const blockNode = this.getTreeBlockNode(tree.getRootTreeNode(), blockPath);
     const clampedOffset = Math.max(0, Math.min(pos.offset, this.blockTextLength(block)));
@@ -1379,7 +1415,7 @@ export class YorkieDocStore implements DocStore {
     region: DocRegion,
     blockId: string,
   ): number {
-    const topBlocks = this.regionBlocksFor(currentDoc, region);
+    const topBlocks = this.regionBlocksFor(currentDoc, region, blockId);
     for (let i = 0; i < topBlocks.length; i++) {
       if (topBlocks[i].id === blockId) return i;
       if (topBlocks[i].type === 'table' && this.findBlockInTable(topBlocks[i], blockId)) {
@@ -1449,7 +1485,7 @@ export class YorkieDocStore implements DocStore {
 
   private resolveAnchoredDocPosition(anchor: AnchoredDocPosition): DocPosition {
     const root = this.readRoot();
-    const tree = root.content;
+    const tree = treeOf(root, anchor.region);
     if (!tree || typeof tree.getRootTreeNode !== 'function') {
       return {
         blockId: anchor.blockId,
@@ -1479,7 +1515,11 @@ export class YorkieDocStore implements DocStore {
     }
   }
 
-  private regionBlocksFor(currentDoc: Document, region: DocRegion): Block[] {
+  /** The top-level blocks beside `blockId`: those of its own note, when it is in one. */
+  private regionBlocksFor(currentDoc: Document, region: DocRegion, blockId: string): Block[] {
+    if (region === 'notes') {
+      return currentDoc.footnotes?.notes.find(({ blocks }) => this.findBlockRecursive(blocks, blockId))?.blocks ?? [];
+    }
     return region === 'body' ? currentDoc.blocks : currentDoc[region]?.blocks ?? [];
   }
 
@@ -1526,7 +1566,7 @@ export class YorkieDocStore implements DocStore {
       };
     }
 
-    const regionTop = this.regionBlocksFor(currentDoc, anchor.region);
+    const regionTop = this.regionBlocksFor(currentDoc, anchor.region, anchor.blockId);
     if (anchor.regionTopIndex >= 0) {
       const previousTop = regionTop[anchor.regionTopIndex - 1];
       if (previousTop) {
@@ -1639,10 +1679,10 @@ export class YorkieDocStore implements DocStore {
   }
 
   /** Log the Yorkie Tree state at a given block path for debugging. */
-  private logTreeState(op: string, blockPath: number[]): void {
+  private logTreeState(op: string, blockPath: number[], region: DocRegion): void {
     try {
       const root = this.readRoot();
-      const tree = root.content;
+      const tree = treeOf(root, region);
       if (!tree || typeof tree.getRootTreeNode !== 'function') return;
       const treeRoot = tree.getRootTreeNode();
       const blockNode = this.getTreeBlockNode(treeRoot, blockPath);
@@ -1660,6 +1700,9 @@ export class YorkieDocStore implements DocStore {
     blockPath: number[],
     region: DocRegion,
   ): { blocks: Block[]; topIndex: number } {
+    if (region === 'notes') {
+      return { blocks: doc.footnotes!.notes[blockPath[0]].blocks, topIndex: blockPath[1] };
+    }
     if (region !== 'body') {
       return { blocks: doc[region]!.blocks, topIndex: blockPath[1] };
     }
@@ -1787,8 +1830,8 @@ export class YorkieDocStore implements DocStore {
    * all, and would have walked straight past a gate keyed on it while still
    * deleting the peer's rows.
    */
-  private replacesTruncatedRows(treePath: number[], depth: number): boolean {
-    const tree = this.readRoot().content;
+  private replacesTruncatedRows(treePath: number[], depth: number, region: DocRegion): boolean {
+    const tree = treeOf(this.readRoot(), region);
     if (!tree || typeof tree.getRootTreeNode !== 'function') return false;
     const node = this.getTreeBlockNode(tree.getRootTreeNode(), treePath);
     return treeHasTruncatedRows(node, depth);
@@ -1878,7 +1921,7 @@ export class YorkieDocStore implements DocStore {
     if (
       replaced &&
       hasTableAtNestingCap([replaced], blockDepth) &&
-      this.replacesTruncatedRows(blockPath, blockDepth)
+      this.replacesTruncatedRows(blockPath, blockDepth, region)
     ) {
       warnDeclinedTruncatedRowsWrite(`updateBlock(${id})`);
       return;
@@ -1892,7 +1935,7 @@ export class YorkieDocStore implements DocStore {
       if (cursorForHistory) {
         this.recordHistoryPresence(p, cursorForHistory);
       }
-      const tree = root.content;
+      const tree = treeOf(root, region);
       if (!tree || typeof tree.getRootTreeNode !== 'function') return;
       tree.editByPath(blockPath, endPath, buildBlockNode(block, blockDepth));
     });
@@ -1952,7 +1995,7 @@ export class YorkieDocStore implements DocStore {
       if (cursorForHistory) {
         this.recordHistoryPresence(p, cursorForHistory);
       }
-      const tree = root.content;
+      const tree = treeOf(root, region);
       if (!tree || typeof tree.getRootTreeNode !== 'function') return;
       tree.styleByPath(blockPath, attrs);
 
@@ -2026,7 +2069,7 @@ export class YorkieDocStore implements DocStore {
       if (cursorForHistory) {
         this.recordHistoryPresence(p, cursorForHistory);
       }
-      const tree = root.content;
+      const tree = treeOf(root, region);
       if (!tree || typeof tree.getRootTreeNode !== 'function') return;
       if (Object.keys(absent).length > 0) tree.styleByPath(blockPath, absent);
       tree.styleByPath(blockPath, attrs);
@@ -2049,7 +2092,7 @@ export class YorkieDocStore implements DocStore {
       if (cursorForHistory) {
         this.recordHistoryPresence(p, { blockId, offset: offset + 1 });
       }
-      const tree = root.content;
+      const tree = treeOf(root, region);
       if (!tree || typeof tree.getRootTreeNode !== 'function') return;
 
       const treeRoot = tree.getRootTreeNode();
@@ -2126,7 +2169,7 @@ export class YorkieDocStore implements DocStore {
       if (cursorForHistory) {
         this.recordHistoryPresence(p, { blockId, offset: offset + text.length });
       }
-      const tree = root.content;
+      const tree = treeOf(root, region);
       if (!tree || typeof tree.getRootTreeNode !== 'function') return;
 
       const treeRoot = tree.getRootTreeNode();
@@ -2140,10 +2183,8 @@ export class YorkieDocStore implements DocStore {
       // a split or concurrent edit), insert a new inline node with the text.
       if (!hasInlineChildren) {
         // Drop the structural styles: a new text node must not inherit
-        // `image` or `pageNumber` from the inline the caret resolved to.
-        const style = { ...(targetInline?.style ?? {}) };
-        delete style.image;
-        delete style.pageNumber;
+        // what makes the inline an object, from the one the caret resolved to.
+        const style = besideStyle(targetInline?.style ?? {});
         tree.editByPath(
           [...blockPath, 0],
           [...blockPath, 0],
@@ -2160,9 +2201,7 @@ export class YorkieDocStore implements DocStore {
       // updates the cache below: the two must agree, or the screen (cache)
       // and what is stored and synced (tree) disagree until the next reload.
       if (isStructuralInline(targetInline)) {
-        const plainStyle = { ...targetInline.style };
-        delete plainStyle.image;
-        delete plainStyle.pageNumber;
+        const plainStyle = besideStyle(targetInline.style);
         const newNode = buildInlineNode({ text, style: plainStyle });
         if (charOffset === 0) {
           tree.editByPath(
@@ -2193,7 +2232,7 @@ export class YorkieDocStore implements DocStore {
     this.dirty = false;
     if (isDebug()) {
       console.log(`[DOC]   cache AFTER:  ${describeBlock(updated)}`);
-      this.logTreeState('insertText', blockPath);
+      this.logTreeState('insertText', blockPath, region);
     }
   }
 
@@ -2213,7 +2252,7 @@ export class YorkieDocStore implements DocStore {
       if (cursorForHistory) {
         this.recordHistoryPresence(p, { blockId, offset });
       }
-      const tree = root.content;
+      const tree = treeOf(root, region);
       if (!tree || typeof tree.getRootTreeNode !== 'function') return;
 
       // Resolve delete segments from the actual Yorkie tree structure
@@ -2240,6 +2279,11 @@ export class YorkieDocStore implements DocStore {
           inlines.splice(i, 1);
         }
       }
+      // The run that is kept to type in is no longer a footnote's number.
+      const [last] = inlines;
+      if (inlines.length === 1 && (last.children ?? []).length === 0 && (last.attributes as Record<string, string> | undefined)?.footnote) {
+        tree.removeStyleByPath([...blockPath, 0], [...blockPath, 1], ['footnote', 'superscript']);
+      }
     });
 
     // Update cache in-place
@@ -2249,7 +2293,7 @@ export class YorkieDocStore implements DocStore {
     this.dirty = false;
     if (isDebug()) {
       console.log(`[DOC]   cache AFTER:  ${describeBlock(updated)}`);
-      this.logTreeState('deleteText', blockPath);
+      this.logTreeState('deleteText', blockPath, region);
     }
   }
 
@@ -2270,7 +2314,7 @@ export class YorkieDocStore implements DocStore {
       if (cursorForHistory) {
         this.recordHistoryPresence(p, cursorForHistory);
       }
-      const tree = root.content;
+      const tree = treeOf(root, region);
       if (!tree || typeof tree.getRootTreeNode !== 'function') return;
       this.applyStyleInTree(tree, blockPath, fromOffset, toOffset, style);
     });
@@ -2313,9 +2357,9 @@ export class YorkieDocStore implements DocStore {
       if (cursorForHistory) {
         this.recordHistoryPresence(p, cursorForHistory);
       }
-      const tree = root.content;
-      if (!tree || typeof tree.getRootTreeNode !== 'function') return;
+      if (!isTree(root.content)) return;
       for (const r of resolved) {
+        const tree = treeOf(root, r.region);
         this.applyStyleInTree(tree, r.blockPath, r.fromOffset, r.toOffset, r.style);
       }
     });
@@ -2481,6 +2525,24 @@ export class YorkieDocStore implements DocStore {
     }
   }
 
+  addFootnotes(notes: Footnote[]): void {
+    const currentDoc = this.getDocument();
+    const stored = currentDoc.footnotes?.notes ?? [];
+    const had = new Set(stored.filter(({ blocks }) => blocks.length > 0).map(({ id }) => id));
+    const added = notes.filter(({ id }) => !had.has(id));
+    if (added.length === 0) return;
+    const cursorForHistory = this.consumePendingCursor();
+    this.withUpdate((root, p) => {
+      if (cursorForHistory) this.recordHistoryPresence(p, cursorForHistory);
+      const nodes = added.map(buildFootnoteNode);
+      if (isTree(root.notes)) root.notes.editBulkByPath([stored.length], [stored.length], nodes);
+      else root.notes = new Tree({ type: 'notes', children: nodes });
+    });
+    currentDoc.footnotes = { ...currentDoc.footnotes, notes: [...stored, ...structuredClone(added)] };
+    this.cachedDoc = currentDoc;
+    this.dirty = false;
+  }
+
   insertBlock(index: number, block: Block): void {
     const currentDoc = this.getDocument();
     const off = this.bodyTreeOffset(currentDoc);
@@ -2513,7 +2575,7 @@ export class YorkieDocStore implements DocStore {
       if (cursorForHistory) {
         this.recordHistoryPresence(p, cursorForHistory);
       }
-      const tree = root.content;
+      const tree = treeOf(root, region);
       if (!tree || typeof tree.getRootTreeNode !== 'function') return;
       // The insert lands beside the sibling, so it inherits the sibling's
       // nesting depth — a table pasted into a cell 31 tables deep is written
@@ -2567,7 +2629,7 @@ export class YorkieDocStore implements DocStore {
       if (cursorForHistory) {
         this.recordHistoryPresence(p, cursorForHistory);
       }
-      const tree = root.content;
+      const tree = treeOf(root, region);
       if (!tree || typeof tree.getRootTreeNode !== 'function') return;
       tree.editBulkByPath(insertPath, insertPath, nodes);
     });
@@ -2592,7 +2654,7 @@ export class YorkieDocStore implements DocStore {
       if (cursorForHistory) {
         this.recordHistoryPresence(p, cursorForHistory);
       }
-      const tree = root.content;
+      const tree = treeOf(root, region);
       if (!tree || typeof tree.getRootTreeNode !== 'function') return;
       tree.editByPath(blockPath, endPath);
     });
@@ -2656,7 +2718,7 @@ export class YorkieDocStore implements DocStore {
       if (cursorForHistory) {
         this.recordHistoryPresence(p, { blockId: newBlockId, offset: 0 });
       }
-      const tree = root.content;
+      const tree = treeOf(root, region);
       if (!tree || typeof tree.getRootTreeNode !== 'function') return;
 
       if (movesHeadingMemory) {
@@ -2732,12 +2794,10 @@ export class YorkieDocStore implements DocStore {
             if (afterText.length > 0) {
               afterInlines.push({ text: afterText, style });
             } else if (i === inlineChildren.length - 1) {
-              // Empty trailing inline at split point: drop image style so
+              // Empty trailing inline at split point: drop the object's style so
               // the new block does not render a ghost duplicate of the image
               // (mirrors getSplitPointStyle on the cache path).
-              const plainStyle = { ...style };
-              delete plainStyle.image;
-              afterInlines.push({ text: '', style: plainStyle });
+              afterInlines.push({ text: '', style: besideStyle(style) });
             }
           } else {
             afterInlines.push({ text, style });
@@ -2807,7 +2867,7 @@ export class YorkieDocStore implements DocStore {
     this.dirty = false;
     if (isDebug()) {
       console.log(`[DOC]   cache AFTER:  before=${describeBlock(before)} after=${describeBlock(after)}`);
-      this.logTreeState('splitBlock', blockPath);
+      this.logTreeState('splitBlock', blockPath, region);
     }
   }
 
@@ -2817,7 +2877,7 @@ export class YorkieDocStore implements DocStore {
     const { path: blockPath, region } = this.resolveBlockTreePath(blockId, currentDoc);
     const { path: nextPath, region: nextRegion } = this.resolveBlockTreePath(nextBlockId, currentDoc);
 
-    if (region !== nextRegion) throw new Error('Cannot merge blocks across regions');
+    if (region !== nextRegion || (region === 'notes' && blockPath[0] !== nextPath[0])) throw new Error('Cannot merge blocks across regions');
 
     const firstBlock = this.getBlockByRegion(currentDoc, blockPath, region);
     const nextBlock = this.getBlockByRegion(currentDoc, nextPath, nextRegion);
@@ -2845,7 +2905,7 @@ export class YorkieDocStore implements DocStore {
         const mergeOffset = firstBlock.inlines.reduce((sum, i) => sum + i.text.length, 0);
         this.recordHistoryPresence(p, { blockId, offset: mergeOffset });
       }
-      const tree = root.content;
+      const tree = treeOf(root, region);
       if (!tree || typeof tree.getRootTreeNode !== 'function') return;
       if (dropHeadingMemory) {
         const endPath = [...blockPath];
@@ -2902,7 +2962,7 @@ export class YorkieDocStore implements DocStore {
     this.dirty = false;
     if (isDebug()) {
       console.log(`[DOC]   cache AFTER:  ${describeBlock(merged)}`);
-      this.logTreeState('mergeBlock', blockPath);
+      this.logTreeState('mergeBlock', blockPath, region);
     }
   }
 
@@ -2919,8 +2979,8 @@ export class YorkieDocStore implements DocStore {
    * - Footer top-level table:  `[footerTreeIdx, blockIdx]`
    * - Nested table:            `[...regionPrefix, rowIdx, cellIdx, blockIdx, ...]`
    */
-  private resolveTableTreePath(tableBlockId: string): number[] {
-    return this.resolveBlockTreePath(tableBlockId, this.getDocument()).path;
+  private resolveTableTreePath(tableBlockId: string): { path: number[]; region: DocRegion } {
+    return this.resolveBlockTreePath(tableBlockId, this.getDocument());
   }
 
   /**
@@ -2934,12 +2994,13 @@ export class YorkieDocStore implements DocStore {
    */
   private resolveTableRowDepth(tableBlockId: string): {
     path: number[];
+    region: DocRegion;
     rowDepth: number;
     doc: Document;
   } {
     const doc = this.getDocument();
     const { path, region } = this.resolveBlockTreePath(tableBlockId, doc);
-    return { path, rowDepth: this.blockPathNestingDepth(path, region) + 1, doc };
+    return { path, region, rowDepth: this.blockPathNestingDepth(path, region) + 1, doc };
   }
 
   /**
@@ -2965,7 +3026,7 @@ export class YorkieDocStore implements DocStore {
 
   /** Returns body array index and tree-adjusted index for a table block. */
   private findTableIndex(tableBlockId: string): { bodyIdx: number; treeIdx: number } {
-    const path = this.resolveTableTreePath(tableBlockId);
+    const { path } = this.resolveTableTreePath(tableBlockId);
     if (path.length === 1) {
       const currentDoc = this.getDocument();
       return { bodyIdx: path[0] - this.bodyTreeOffset(currentDoc), treeIdx: path[0] };
@@ -2981,20 +3042,10 @@ export class YorkieDocStore implements DocStore {
    * header or footer starts `[regionTreeIndex, blockIdx]`, and a body table path starts `[treeIdx]` (= bodyArrayIdx +
    * bodyTreeOffset). Nested tables append [rowIdx, colIdx, blockIdx] triplets.
    */
-  private resolveTableBlock(treePath: number[], doc: Document): Block {
-    const offset = this.bodyTreeOffset(doc);
-    const region = regionsOf(doc).find(([key]) => regionTreeIndex(doc, key) === treePath[0])?.[1];
-    let block: Block;
-    let nestedStart: number;
-    if (region) {
-      // Header or footer: [regionTreeIndex, blockIdx, ...nested]
-      block = region.blocks[treePath[1]];
-      nestedStart = 2;
-    } else {
-      // Body region: [treeIdx, ...nested]
-      block = doc.blocks[treePath[0] - offset];
-      nestedStart = 1;
-    }
+  private resolveTableBlock(treePath: number[], region: DocRegion, doc: Document): Block {
+    const { blocks, topIndex } = this.getRegionBlocks(doc, treePath, region);
+    let block = blocks[topIndex];
+    const nestedStart = region === 'body' ? 1 : 2;
     // Walk deeper for nested tables: [rowIdx, colIdx, blockIdx] triplets.
     for (let i = nestedStart; i < treePath.length; i += 3) {
       const r = treePath[i];
@@ -3006,7 +3057,7 @@ export class YorkieDocStore implements DocStore {
   }
 
   insertTableRow(tableBlockId: string, atIndex: number, row: TableRow): void {
-    const { path: tablePath, rowDepth } = this.resolveTableRowDepth(tableBlockId);
+    const { path: tablePath, region, rowDepth } = this.resolveTableRowDepth(tableBlockId);
     if (this.isPastReadableNesting(rowDepth)) {
       warnDeclinedTruncatedRowsWrite(`insertTableRow(${tableBlockId})`);
       return;
@@ -3017,33 +3068,33 @@ export class YorkieDocStore implements DocStore {
       if (cursorForHistory) {
         this.recordHistoryPresence(p, cursorForHistory);
       }
-      root.content.editByPath([...tablePath, atIndex], [...tablePath, atIndex], rowNode);
+      treeOf(root, region).editByPath([...tablePath, atIndex], [...tablePath, atIndex], rowNode);
     });
     const currentDoc = this.getDocument();
-    const block = this.resolveTableBlock(tablePath, currentDoc);
+    const block = this.resolveTableBlock(tablePath, region, currentDoc);
     block.tableData!.rows.splice(atIndex, 0, row);
     this.cachedDoc = currentDoc;
     this.dirty = false;
   }
 
   deleteTableRow(tableBlockId: string, rowIndex: number): void {
-    const tablePath = this.resolveTableTreePath(tableBlockId);
+    const { path: tablePath, region } = this.resolveTableTreePath(tableBlockId);
     const cursorForHistory = this.consumePendingCursor();
     this.withUpdate((root, p) => {
       if (cursorForHistory) {
         this.recordHistoryPresence(p, cursorForHistory);
       }
-      root.content.editByPath([...tablePath, rowIndex], [...tablePath, rowIndex + 1]);
+      treeOf(root, region).editByPath([...tablePath, rowIndex], [...tablePath, rowIndex + 1]);
     });
     const currentDoc = this.getDocument();
-    const block = this.resolveTableBlock(tablePath, currentDoc);
+    const block = this.resolveTableBlock(tablePath, region, currentDoc);
     block.tableData!.rows.splice(rowIndex, 1);
     this.cachedDoc = currentDoc;
     this.dirty = false;
   }
 
   insertTableColumn(tableBlockId: string, atIndex: number, cells: TableCell[]): void {
-    const { path: tablePath, rowDepth } = this.resolveTableRowDepth(tableBlockId);
+    const { path: tablePath, region, rowDepth } = this.resolveTableRowDepth(tableBlockId);
     if (this.isPastReadableNesting(rowDepth)) {
       warnDeclinedTruncatedRowsWrite(`insertTableColumn(${tableBlockId})`);
       return;
@@ -3053,7 +3104,7 @@ export class YorkieDocStore implements DocStore {
       if (cursorForHistory) {
         this.recordHistoryPresence(p, cursorForHistory);
       }
-      const tree = root.content;
+      const tree = treeOf(root, region);
       for (let r = 0; r < cells.length; r++) {
         tree.editByPath(
           [...tablePath, r, atIndex],
@@ -3063,7 +3114,7 @@ export class YorkieDocStore implements DocStore {
       }
     });
     const currentDoc = this.getDocument();
-    const block = this.resolveTableBlock(tablePath, currentDoc);
+    const block = this.resolveTableBlock(tablePath, region, currentDoc);
     const td = block.tableData!;
     td.rows.forEach((row, i) => {
       row.cells.splice(atIndex, 0, cells[i]);
@@ -3073,16 +3124,16 @@ export class YorkieDocStore implements DocStore {
   }
 
   deleteTableColumn(tableBlockId: string, colIndex: number): void {
-    const tablePath = this.resolveTableTreePath(tableBlockId);
+    const { path: tablePath, region } = this.resolveTableTreePath(tableBlockId);
     const currentDoc = this.getDocument();
-    const block = this.resolveTableBlock(tablePath, currentDoc);
+    const block = this.resolveTableBlock(tablePath, region, currentDoc);
     const rowCount = block.tableData!.rows.length;
     const cursorForHistory = this.consumePendingCursor();
     this.withUpdate((root, p) => {
       if (cursorForHistory) {
         this.recordHistoryPresence(p, cursorForHistory);
       }
-      const tree = root.content;
+      const tree = treeOf(root, region);
       for (let r = 0; r < rowCount; r++) {
         tree.editByPath([...tablePath, r, colIndex], [...tablePath, r, colIndex + 1]);
       }
@@ -3099,6 +3150,7 @@ export class YorkieDocStore implements DocStore {
   ): void {
     const {
       path: tablePath,
+      region,
       rowDepth,
       doc: docBeforeWrite,
     } = this.resolveTableRowDepth(tableBlockId);
@@ -3108,12 +3160,12 @@ export class YorkieDocStore implements DocStore {
     // the cell being *replaced* — a writer that swaps those contents for a
     // plain paragraph (the cell-rectangle delete) carries no table at the cap
     // itself and would otherwise walk straight past the gate.
-    const replaced = this.resolveTableBlock(tablePath, docBeforeWrite)
+    const replaced = this.resolveTableBlock(tablePath, region, docBeforeWrite)
       .tableData?.rows[rowIndex]?.cells[colIndex];
     if (
       replaced &&
       hasTableAtNestingCap(replaced.blocks, rowDepth) &&
-      this.replacesTruncatedRows([...tablePath, rowIndex, colIndex], rowDepth)
+      this.replacesTruncatedRows([...tablePath, rowIndex, colIndex], rowDepth, region)
     ) {
       warnDeclinedTruncatedRowsWrite(
         `updateTableCell(${tableBlockId}, ${rowIndex}, ${colIndex})`,
@@ -3126,14 +3178,14 @@ export class YorkieDocStore implements DocStore {
       if (cursorForHistory) {
         this.recordHistoryPresence(p, cursorForHistory);
       }
-      root.content.editByPath(
+      treeOf(root, region).editByPath(
         [...tablePath, rowIndex, colIndex],
         [...tablePath, rowIndex, colIndex + 1],
         cellNode,
       );
     });
     const currentDoc = this.getDocument();
-    const block = this.resolveTableBlock(tablePath, currentDoc);
+    const block = this.resolveTableBlock(tablePath, region, currentDoc);
     block.tableData!.rows[rowIndex].cells[colIndex] = cell;
     this.cachedDoc = currentDoc;
     this.dirty = false;
@@ -3143,9 +3195,9 @@ export class YorkieDocStore implements DocStore {
     tableBlockId: string, rowIndex: number, colIndex: number,
     style: Partial<CellStyle>,
   ): void {
-    const tablePath = this.resolveTableTreePath(tableBlockId);
+    const { path: tablePath, region } = this.resolveTableTreePath(tableBlockId);
     const currentDoc = this.getDocument();
-    const block = this.resolveTableBlock(tablePath, currentDoc);
+    const block = this.resolveTableBlock(tablePath, region, currentDoc);
     const cell = block.tableData!.rows[rowIndex].cells[colIndex];
     // `styleByPath` only merges, so a key cleared by passing it explicitly
     // as `undefined` (the "No fill" reset of issue #728) is dropped by
@@ -3171,7 +3223,7 @@ export class YorkieDocStore implements DocStore {
       if (cursorForHistory) {
         this.recordHistoryPresence(p, cursorForHistory);
       }
-      const tree = root.content;
+      const tree = treeOf(root, region);
       if (!tree || typeof tree.getRootTreeNode !== 'function') return;
       const cellPath = [...tablePath, rowIndex, colIndex];
       // A clear-only edit serializes to nothing; don't spend an op setting an
@@ -3195,9 +3247,9 @@ export class YorkieDocStore implements DocStore {
     tableBlockId: string, rowIndex: number, colIndex: number,
     span: { colSpan?: number; rowSpan?: number },
   ): void {
-    const tablePath = this.resolveTableTreePath(tableBlockId);
+    const { path: tablePath, region } = this.resolveTableTreePath(tableBlockId);
     const currentDoc = this.getDocument();
-    const block = this.resolveTableBlock(tablePath, currentDoc);
+    const block = this.resolveTableBlock(tablePath, region, currentDoc);
     const cell = block.tableData!.rows[rowIndex].cells[colIndex];
 
     const cellPath = [...tablePath, rowIndex, colIndex];
@@ -3224,7 +3276,7 @@ export class YorkieDocStore implements DocStore {
       if (cursorForHistory) {
         this.recordHistoryPresence(p, cursorForHistory);
       }
-      const tree = root.content;
+      const tree = treeOf(root, region);
       if (!tree || typeof tree.getRootTreeNode !== 'function') return;
       if (Object.keys(attrsToSet).length > 0) {
         tree.styleByPath(cellPath, attrsToSet);
@@ -3247,9 +3299,9 @@ export class YorkieDocStore implements DocStore {
   }
 
   updateTableAttrs(tableBlockId: string, attrs: { cols: number[]; rowHeights?: (number | undefined)[] }): void {
-    const tablePath = this.resolveTableTreePath(tableBlockId);
+    const { path: tablePath, region } = this.resolveTableTreePath(tableBlockId);
     const currentDoc = this.getDocument();
-    const block = this.resolveTableBlock(tablePath, currentDoc);
+    const block = this.resolveTableBlock(tablePath, region, currentDoc);
     block.tableData!.columnWidths = attrs.cols;
     if (attrs.rowHeights !== undefined) {
       block.tableData!.rowHeights = attrs.rowHeights;
@@ -3266,7 +3318,7 @@ export class YorkieDocStore implements DocStore {
       if (cursorForHistory) {
         this.recordHistoryPresence(p, cursorForHistory);
       }
-      const tree = root.content;
+      const tree = treeOf(root, region);
       if (!tree || typeof tree.getRootTreeNode !== 'function') return;
       tree.styleByPath(tablePath, nodeAttrs);
     });
@@ -3319,15 +3371,15 @@ export class YorkieDocStore implements DocStore {
    */
   private writeStylesAndRematerialize(next: DocStyles, styleId: StyleId | undefined): void {
     const currentDoc = this.getDocument();
-    const edits: Array<{ path: number[]; attrs: Record<string, string> }> = [];
+    const edits: Array<{ path: number[]; region: DocRegion; attrs: Record<string, string> }> = [];
     const collect = (blocks: Block[]) => {
       for (const block of blocks) {
         if (!styleId || blockStyleId(block) === styleId) {
           const merged = normalizeBlockStyle(
             materializeBlockSpacing(block, next, { keepAuthoredLeading: true }),
           );
-          const { path } = this.resolveBlockTreePath(block.id, currentDoc);
-          edits.push({ path, attrs: serializeBlockStyle(merged) });
+          const { path, region } = this.resolveBlockTreePath(block.id, currentDoc);
+          edits.push({ path, region, attrs: serializeBlockStyle(merged) });
           block.style = merged;
         }
         if (block.tableData) {
@@ -3339,14 +3391,12 @@ export class YorkieDocStore implements DocStore {
         }
       }
     };
-    collect(currentDoc.blocks);
-    for (const [, region] of regionsOf(currentDoc)) collect(region.blocks);
+    for (const blocks of blockListsOf(currentDoc)) collect(blocks);
 
     this.withUpdate((root) => {
       root.stylesJson = JSON.stringify(next);
-      const tree = root.content;
-      if (tree && typeof tree.getRootTreeNode === 'function') {
-        for (const edit of edits) tree.styleByPath(edit.path, edit.attrs);
+      if (isTree(root.content)) {
+        for (const { path, region, attrs } of edits) treeOf(root, region).styleByPath(path, attrs);
       }
     });
 
@@ -3524,11 +3574,23 @@ export class YorkieDocStore implements DocStore {
    * nested tables, so the header edit is refused instead — the one thing lost
    * is the edit, not the document.
    */
+  /** Make the notes and their format those of `document`. */
+  private writeNotes(root: YorkieDocsRoot, { footnotes }: Document): void {
+    const nodes = (footnotes?.notes ?? []).map(buildFootnoteNode);
+    if (isTree(root.notes)) {
+      const count = ((root.notes.getRootTreeNode() as ElementNode).children ?? []).length;
+      if (count > 0) root.notes.editByPath([0], [count]);
+      if (nodes.length > 0) root.notes.editBulkByPath([0], [0], nodes);
+    } else {
+      root.notes = new Tree({ type: 'notes', children: nodes });
+    }
+    const format = serializeFootnoteFormat(footnotes);
+    if (format) root.notesFormat = format;
+    else if (root.notesFormat !== undefined) delete root.notesFormat;
+  }
+
   private writeFullDocument(document: Document): void {
-    if (
-      hasTableAtNestingCap(document.blocks) ||
-      regionsOf(document).some(([, region]) => hasTableAtNestingCap(region.blocks))
-    ) {
+    if (blockListsOf(document).some((blocks) => hasTableAtNestingCap(blocks))) {
       throw truncatedRowsError();
     }
     this.withUpdate((root) => {
@@ -3554,6 +3616,8 @@ export class YorkieDocStore implements DocStore {
           delete root.stylesJson;
         }
       };
+
+      this.writeNotes(root, document);
 
       // If tree isn't a Tree CRDT yet, create one with the document content.
       if (!tree || typeof tree.getRootTreeNode !== 'function') {

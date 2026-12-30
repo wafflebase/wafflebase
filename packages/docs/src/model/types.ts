@@ -28,6 +28,8 @@ export interface Document {
   firstFooter?: HeaderFooter;
   evenHeader?: HeaderFooter;
   evenFooter?: HeaderFooter;
+  /** Notes at the bottom of the page that refers to them (`InlineStyle.footnote`). */
+  footnotes?: Footnotes;
   /**
    * Per-document named-style overrides (Google Docs "Paragraph styles").
    * Absent → all styles resolve to their built-in definitions. See
@@ -42,6 +44,29 @@ export interface Document {
 export interface HeaderFooter {
   blocks: Block[];
   marginFromEdge: number;
+}
+
+/**
+ * The footnotes of a document, in no order: the references in the body give
+ * them theirs, and their numbers (`model/footnotes.ts`). A note nothing refers
+ * to is kept for undo, and neither shown nor exported.
+ */
+export interface Footnotes extends FootnoteFormat {
+  notes: Footnote[];
+}
+
+export interface Footnote {
+  id: string;
+  blocks: Block[];
+}
+
+export interface FootnoteFormat {
+  /** px between the body and the line above the notes, that line and the first note, and two notes. */
+  spaceAbove?: number;
+  spaceBelow?: number;
+  spaceBetween?: number;
+  /** What follows a number, here and in the text: `)` in Hangul. */
+  suffix?: ')' | '.';
 }
 
 /**
@@ -462,6 +487,8 @@ export interface InlineStyle extends RunExtras {
   subscript?: boolean;
   href?: string;
   pageNumber?: boolean;
+  /** This inline is one character that stands for the number of the note with that id. */
+  footnote?: string;
   image?: ImageData;
 }
 
@@ -804,13 +831,14 @@ export function inlineStylesEqual(a: InlineStyle, b: InlineStyle): boolean {
     a.subscript === b.subscript &&
     a.href === b.href &&
     a.pageNumber === b.pageNumber &&
+    a.footnote === b.footnote &&
     runExtrasEqual(a, b) &&
     imageDataEqual(a.image, b.image)
   );
 }
 
 /**
- * Whether an inline is a *structural* kind — an image or a page number —
+ * Whether an inline is a *structural* kind — an image, page or note number —
  * rather than styled text.
  *
  * These carry their payload in the style (`style.image`) while their text
@@ -822,7 +850,13 @@ export function inlineStylesEqual(a: InlineStyle, b: InlineStyle): boolean {
  * image, then paste it beside itself) must still stay separate runs.
  */
 export function isStructuralInline(inline: Inline): boolean {
-  return inline.style.image !== undefined || inline.style.pageNumber === true;
+  return inline.style.image !== undefined || inline.style.pageNumber === true || inline.style.footnote !== undefined;
+}
+
+/** The style of text beside a run: without what makes that run an object, and the raised place of a note number. */
+export function besideStyle({ image: _image, pageNumber: _pageNumber, footnote, ...style }: InlineStyle): InlineStyle {
+  if (footnote !== undefined) delete style.superscript;
+  return style;
 }
 
 // --- Table types ---

@@ -1,8 +1,9 @@
-import type { Block, BlockStyle, CellStyle, Document, HeadingLevel, HeaderFooter, Inline, InlineStyle, PageSetup, TableRow, TableCell, BlockType } from '../model/types.js';
+import type { Block, BlockStyle, CellStyle, Document, HeadingLevel, HeaderFooter, Footnote, Inline, InlineStyle, PageSetup, TableRow, TableCell, BlockType } from '../model/types.js';
 import { resolvePageSetup, normalizeBlockStyle, normalizeCellStyleClears } from '../model/types.js';
 import type { DocStyles, NamedStyleDef, StyleId } from '../model/named-styles.js';
 import { blockStyleId, materializeBlockSpacing, rematerializeDocSpacing } from '../model/named-styles.js';
-import { regionsOf, type RegionKey } from '../model/page-regions.js';
+import type { RegionKey } from '../model/page-regions.js';
+import { blockListsOf } from '../model/footnotes.js';
 import type { DocStore } from './store.js';
 import { applyInsertText, applyDeleteText, applyInlineStyle as applyInlineStyleHelper, applyInsertInline, applySplitBlock, applyMergeBlocks } from './block-helpers.js';
 
@@ -11,13 +12,8 @@ import { applyInsertText, applyDeleteText, applyInlineStyle as applyInlineStyleH
  */
 function cloneDocument(doc: Document): Document {
   const cloned: Document = JSON.parse(JSON.stringify(doc));
-  for (const block of cloned.blocks) {
-    block.style = normalizeBlockStyle(block.style);
-  }
-  for (const [, region] of regionsOf(cloned)) {
-    for (const block of region.blocks) {
-      block.style = normalizeBlockStyle(block.style);
-    }
+  for (const blocks of blockListsOf(cloned)) {
+    for (const block of blocks) block.style = normalizeBlockStyle(block.style);
   }
   return cloned;
 }
@@ -517,25 +513,29 @@ export class MemDocStore implements DocStore {
     blocks[index] = applyInsertInline(blocks[index], offset, inline);
   }
 
+  addFootnotes(notes: Footnote[]): void {
+    const had = new Set(this.doc.footnotes?.notes.filter(({ blocks }) => blocks.length > 0).map(({ id }) => id));
+    const added = notes.filter(({ id }) => !had.has(id));
+    if (added.length === 0) return;
+    this.willWrite();
+    this.doc.footnotes = { ...this.doc.footnotes, notes: [...(this.doc.footnotes?.notes ?? []), ...structuredClone(added)] };
+  }
+
   private findBlock(id: string): Block {
     const { blocks, index } = this.findBlockInAnyArray(id);
     return blocks[index];
   }
 
   private findBlockInAnyArray(id: string): { blocks: Block[]; index: number } {
-    const bodyIdx = this.doc.blocks.findIndex((b) => b.id === id);
-    if (bodyIdx !== -1) return { blocks: this.doc.blocks, index: bodyIdx };
-    const regions = regionsOf(this.doc);
-    for (const [, { blocks }] of regions) {
+    const lists = blockListsOf(this.doc);
+    for (const blocks of lists) {
       const index = blocks.findIndex((b) => b.id === id);
       if (index !== -1) return { blocks, index };
     }
     // Recursively search inside table cells (supports nested tables)
-    const nested = this.findBlockInTableCells(id, this.doc.blocks);
-    if (nested) return nested;
-    for (const [, { blocks }] of regions) {
-      const inRegion = this.findBlockInTableCells(id, blocks);
-      if (inRegion) return inRegion;
+    for (const blocks of lists) {
+      const nested = this.findBlockInTableCells(id, blocks);
+      if (nested) return nested;
     }
     throw new Error(`Block not found: ${id}`);
   }

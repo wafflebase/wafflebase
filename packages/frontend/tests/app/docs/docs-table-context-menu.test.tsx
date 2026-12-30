@@ -9,6 +9,7 @@ function makeEditor(overrides: Partial<EditorAPI> = {}): EditorAPI {
   return {
     isInTable: vi.fn(() => true),
     getTableMergeContext: vi.fn(() => ({ state: 'none' })),
+    getEditContext: vi.fn(() => 'body'),
     getActiveSelection: vi.fn(() => null),
     insertTableRow: vi.fn(),
     deleteTableRow: vi.fn(),

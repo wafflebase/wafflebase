@@ -126,3 +126,11 @@
   with no margin at all, not only on the corpus, which has none like that.
 - Read the log of a background run, not its exit code: that was the one of the
   last command, `echo`, and hid a browser lane that had failed.
+- What is taken back has to be what was put there. Notes worked out again from
+  the lines that stay were lost or came twice; a record of each step was not.
+- A place in a layout, in px, means nothing in another one. Carry the place in
+  the text.
+- A new place to type opens every old path that writes "to the body": insert,
+  split, search, auto-format. Go through the callers of the index-based writes.
+- Drive a menu on a phone to the end of the task, typing included. The item
+  worked, and the focus was on the button.

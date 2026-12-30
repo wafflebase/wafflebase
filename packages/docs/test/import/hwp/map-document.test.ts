@@ -729,23 +729,25 @@ describe('controls', () => {
     ]);
   });
 
-  it('marks footnotes in place and appends their text after a rule', async () => {
+  it('keeps footnotes, and appends the text of endnotes after a rule', async () => {
     const ir = makeDoc({
       sections: [
         section([
-          para([text('claim'), control({ kind: 'footnote', paragraphs: [para([text('source')])] }), text(' more')]),
+          para([text('claim'), control({ kind: 'footnote', paragraphs: [para([text(' source')])] }), text(' more')]),
           para([text('next'), control({ kind: 'endnote', paragraphs: [para([text('end')])] })]),
         ]),
       ],
     });
     const { doc, report } = await run(ir);
-    expect(blockText(doc.blocks[0])).toBe('claim1 more');
-    expect(doc.blocks[0].inlines[1]).toMatchObject({ text: '1', style: { superscript: true } });
+    const { notes, ...format } = doc.footnotes!;
+    expect(doc.blocks[0].inlines[1]).toMatchObject({ text: '*', style: { superscript: true, footnote: notes[0].id } });
+    // What Hangul has when the file does not say, in px.
+    expect(format).toEqual({ spaceAbove: 11.33, spaceBelow: 7.56, spaceBetween: 3.77, suffix: ')' });
+    expect(notes[0].blocks.map(blockText)).toEqual(['source']);
     const types = doc.blocks.map((b) => b.type);
-    expect(types.slice(2)).toEqual(['horizontal-rule', 'paragraph', 'paragraph']);
-    expect(blockText(doc.blocks[3])).toBe('1 source');
-    expect(blockText(doc.blocks[4])).toBe('2 end');
-    expect(report.footnotes).toBe(1);
+    expect(types.slice(2)).toEqual(['horizontal-rule', 'paragraph']);
+    expect(blockText(doc.blocks[3])).toBe('1 end');
+    expect(report.footnotes).toBe(0);
     expect(report.endnotes).toBe(1);
   });
 

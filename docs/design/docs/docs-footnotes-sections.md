@@ -5,7 +5,8 @@ target-version: 0.8.0
 
 # Footnotes on Their Page, and Landscape Sections
 
-**Status: approved, being built.** The decisions are listed at the end.
+**Status: built.** The decisions, and where the result differs from the
+proposal, are at the end.
 
 ## Summary
 
@@ -70,10 +71,12 @@ interface Document {
 }
 interface Footnotes {
   notes: Footnote[];
-  /** px; absent = defaults. */
+  /** px; absent = `FOOTNOTE_SPACING`. */
   spaceAbove?: number;  // body to line
   spaceBelow?: number;  // line to first note
   spaceBetween?: number;
+  /** Behind a number, in the text and at the note: Hangul's `1)`. */
+  suffix?: ')' | '.';
 }
 interface Footnote { id: string; blocks: Block[] }
 
@@ -94,6 +97,7 @@ The notes are a **second Yorkie `Tree`, `root.notes`**, not a part of
 ```
 root.content  doc > header? block* footer? …      (unchanged)
 root.notes    notes > footnote{id} > block*       (new)
+root.notesFormat   the spacing and suffix, as JSON (new, like `stylesJson`)
 ```
 
 | Option | For | Against |
@@ -163,7 +167,9 @@ The nine documents are few for that.
   leaves it.
 - Insert > Footnote (`Cmd/Ctrl+Alt+F`, as in Google Docs and Word) adds a
   reference at the caret and puts the caret in the new note.
-- A click on a reference goes to its note. Backspace on a reference deletes it.
+- A double-click on a reference goes to its note, as in Word and Google Docs.
+  A click only places the caret, or text beside a number could not be reached.
+  Backspace on a reference deletes it.
 - On a phone, where the text is shown without pages, all notes stand at the
   end.
 
@@ -219,7 +225,8 @@ The Page Setup dialog keeps changing the document's paper. Whether it also gets
 | HWP / HWPX in | the note control; spacing from `footNotePr` | the page definition of the section |
 | HWPX out | `hp:footNote` in the run | `hp:pagePr` of the section |
 | PDF | lines of `LayoutPage.notes` | size of each page |
-| Markdown | `[^1]` | none |
+| Markdown out | `[^1]`, and the notes at the end | none |
+| Plain text out | the number, and the notes at the end | none |
 
 ### Order of work
 
@@ -258,3 +265,19 @@ large to review; the commits follow the order above.
 2. Orientation as a mark on a block, not a list of sections.
 3. Only orientation, not other paper sizes; endnotes stay at the end.
 4. One PR for both.
+
+### Known limits
+
+- A DOCX footnote with a mark of its own or numbers other than decimal, and one
+  referred to from another note, still go to the end of the document.
+- A second reference to one note, which only a file or a paste into an older
+  client can make, is left out of DOCX and HWPX: each would show a note more.
+- Word has no setting for what follows a number, so `1)` is `1` in DOCX.
+- Markdown import does not read `[^1]`.
+- An older client types into the run of a reference beside it. Only the `*` of
+  such a run is drawn as the number; the rest is text (`referenceParts`).
+- Undo and then redo of a footnote put in the middle of a run brings its number
+  back at the end of the paragraph. Yorkie counts the split of the run and the
+  insertion apart; an inline picture has the same. Writing the rest of the run
+  anew would avoid it, and lose what someone else types there meanwhile.
+- Opening an old document for editing writes the empty `root.notes` once.

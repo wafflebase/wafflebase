@@ -222,7 +222,7 @@ function layoutCellBlocks(
       spacingCtx?.breakCjkBySyllable, undefined, undefined,
       // Hangul stacks a label one character per line in a column too narrow
       // for two; two would be painted over the borders on both sides.
-      hwpCells ? 1 : undefined,
+      hwpCells ? 1 : undefined, spacingCtx?.noteLabels,
     );
     // A cell paragraph resolves its leading the same way a body paragraph
     // does. Without the context it would decline `normal`'s catalog spacing

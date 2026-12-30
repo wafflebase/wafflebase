@@ -1,6 +1,7 @@
 import {
   bodyPageSetup,
   computeLayout,
+  docsLayoutOptions,
   DOCS_LAYOUT_OPTIONS,
   paginateLayout,
   resolvePageSetup,
@@ -26,7 +27,7 @@ export function paginateForCli(
   const pageSetup = resolvePageSetup(doc.pageSetup);
   const { layout } = computeLayout(
     doc.blocks, measurer, contentWidths(doc.blocks, pageSetup), undefined, undefined, undefined, doc.styles,
-    DOCS_LAYOUT_OPTIONS,
+    docsLayoutOptions(doc),
   );
   return paginateLayout(
     layout, bodyPageSetup(doc, pageSetup, measurer, DOCS_LAYOUT_OPTIONS),

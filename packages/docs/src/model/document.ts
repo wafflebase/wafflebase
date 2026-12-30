@@ -1,4 +1,4 @@
-import { sectionMark } from './section-mark.js';
+import { sectionAfterRemoval } from '../view/section-setup.js';
 import {
   type Block,
   type BlockCellInfo,
@@ -10,6 +10,7 @@ import {
   type DocRange,
   type Document,
   type HeaderFooter,
+  type Footnote,
   type HeadingLevel,
   type Inline,
   type InlineStyle,
@@ -27,13 +28,17 @@ import {
   getBlockText,
   getBlockTextLength,
   generateBlockId,
+  isStructuralInline,
   unlistedBlockType,
+  besideStyle,
+  resolvePageSetup,
 } from './types.js';
-import { normalizeInlines } from '../store/block-helpers.js';
+import { normalizeInlines, resolveOffset } from '../store/block-helpers.js';
 import { MemDocStore } from '../store/memory.js';
 import type { DocStore } from '../store/store.js';
 import { blockStyleId, markAuthoredSpacing, resolveStyleInline } from './named-styles.js';
-import { regionKeyAt, regionsOf, type RegionSide } from './page-regions.js';
+import { regionKeyAt, type RegionSide } from './page-regions.js';
+import { blockListsOf, emptyFootnote, footnoteReference } from './footnotes.js';
 import { visitCellRectangleSlices, visitRangeSlices } from './range-slices.js';
 import { MAX_TABLE_NESTING_DEPTH } from './table-nesting.js';
 
@@ -71,7 +76,7 @@ function rangeCarriesLink(block: Block, from: number, to: number): boolean {
 /**
  * The current editing context for header/footer routing.
  */
-export type EditContext = 'body' | 'header' | 'footer';
+export type EditContext = 'body' | 'header' | 'footer' | 'footnote';
 
 /**
  * Recursively search `blocks` (and every nested table cell) for a block with
@@ -169,6 +174,8 @@ export class Doc {
   editContext: EditContext = 'body';
   /** The page whose header or footer is edited; pages can show different ones. */
   editPageIndex = 0;
+  /** The note edited while `editContext` is `'footnote'`. */
+  editFootnoteId: string | undefined;
 
   constructor(store: DocStore) {
     this.store = store;
@@ -238,10 +245,8 @@ export class Doc {
    */
   private modelNestingDepth(blockId: string): number | undefined {
     const doc = this._document;
-    const inBody = walkCellsForNestingDepth(doc.blocks, blockId, 0);
-    if (inBody !== undefined) return inBody;
-    for (const [, region] of regionsOf(doc)) {
-      const depth = walkCellsForNestingDepth(region.blocks, blockId, 0);
+    for (const blocks of blockListsOf(doc)) {
+      const depth = walkCellsForNestingDepth(blocks, blockId, 0);
       if (depth !== undefined) return depth;
     }
     return undefined;
@@ -287,7 +292,38 @@ export class Doc {
    */
   getContextBlocks(): Block[] {
     if (this.editContext === 'body') return this._document.blocks;
+    if (this.editContext === 'footnote') return this.editedFootnote()?.blocks ?? [];
     return this.editedRegion(this.editContext)?.blocks ?? [];
+  }
+
+  /** The note being edited (`editFootnoteId`). */
+  editedFootnote(): Footnote | undefined {
+    return this._document.footnotes?.notes.find(({ id, blocks }) => id === this.editFootnoteId && blocks.length > 0);
+  }
+
+  /** Give a reference without a note an empty one, as it is shown. */
+  ensureFootnote(id: string): void {
+    if (this._document.footnotes?.notes.some((note) => note.id === id && note.blocks.length > 0)) return;
+    this.addFootnotes([emptyFootnote(id)]);
+  }
+
+  addFootnotes(notes: Footnote[]): void {
+    this.store.addFootnotes(notes);
+    this.refresh();
+  }
+
+  /** Refer to a new note at `pos`, which has to be in the body. Returns its id. */
+  insertFootnote(pos: DocPosition, note: Footnote = emptyFootnote(generateBlockId())): string {
+    const block = this.getBlock(pos.blockId);
+    const { inlineIndex } = resolveOffset(block, pos.offset);
+    const reference = footnoteReference(note.id);
+    const { href: _href, subscript: _subscript, ...style } = besideStyle(block.inlines[inlineIndex]?.style ?? {});
+    this.batch(() => {
+      this.store.addFootnotes([note]);
+      this.store.insertImageInline(pos.blockId, pos.offset, { ...reference, style: { ...style, ...reference.style } });
+    });
+    this.refresh();
+    return note.id;
   }
 
   /** The header or footer shown on the page being edited (`editPageIndex`). */
@@ -350,10 +386,10 @@ export class Doc {
     return this.findRegionBlock(blockId) ?? this.findBlockInCells(blockId);
   }
 
-  /** A top-level block of a header or footer. */
+  /** A top-level block of a header, footer or note. */
   private findRegionBlock(blockId: string): Block | undefined {
-    for (const [, region] of regionsOf(this._document)) {
-      const block = region.blocks.find((b) => b.id === blockId);
+    for (const blocks of blockListsOf(this._document)) {
+      const block = blocks.find((b) => b.id === blockId);
       if (block) return block;
     }
     return undefined;
@@ -398,7 +434,7 @@ export class Doc {
     // layout, so a block created since the last layout — e.g. the tail block a
     // paste splits out inside a cell — isn't in it yet; walk the tables so
     // getBlock never spuriously throws for a real cell block.
-    for (const blocks of [this._document.blocks, ...regionsOf(this._document).map(([, r]) => r.blocks)]) {
+    for (const blocks of blockListsOf(this._document)) {
       const found = walkCellsForBlock(blocks, blockId);
       if (found) return found;
     }
@@ -427,8 +463,7 @@ export class Doc {
   siblingBlocksOf(blockId: string): Block[] | undefined {
     const has = (blocks: Block[] | undefined): boolean =>
       blocks?.some((b) => b.id === blockId) ?? false;
-    if (has(this._document.blocks)) return this._document.blocks;
-    for (const [, { blocks }] of regionsOf(this._document)) if (has(blocks)) return blocks;
+    for (const blocks of blockListsOf(this._document)) if (has(blocks)) return blocks;
 
     const cellInfo = this._blockParentMap.get(blockId);
     if (cellInfo) {
@@ -437,7 +472,7 @@ export class Doc {
         tableBlock?.tableData?.rows[cellInfo.rowIndex]?.cells[cellInfo.colIndex];
       if (has(cell?.blocks)) return cell!.blocks;
     }
-    for (const blocks of [this._document.blocks, ...regionsOf(this._document).map(([, r]) => r.blocks)]) {
+    for (const blocks of blockListsOf(this._document)) {
       const found = walkCellsForSiblings(blocks, blockId);
       if (found) return found;
     }
@@ -552,13 +587,7 @@ export class Doc {
         inlines: [{ text: '', style: {} }],
         style: { ...DEFAULT_BLOCK_STYLE },
       };
-      const cellInfo = this._blockParentMap.get(blockId);
-      if (cellInfo) {
-        this.store.insertBlockAfter(blockId, newBlock);
-      } else {
-        const blockIndex = this.getBlockIndex(blockId);
-        this.store.insertBlock(blockIndex + 1, newBlock);
-      }
+      this.store.insertBlockAfter(blockId, newBlock);
       this.refresh();
       return newBlock.id;
     }
@@ -745,8 +774,7 @@ export class Doc {
         }
       }
     };
-    collect(this._document.blocks);
-    for (const [, region] of regionsOf(this._document)) collect(region.blocks);
+    for (const list of blockListsOf(this._document)) collect(list);
     if (!this.writeStaleStyleOffEdits(this.collectStaleStyleOff(blocks))) return false;
     this.refresh();
     return true;
@@ -884,17 +912,17 @@ export class Doc {
    * started to the block after it. One undo unit.
    */
   private removingBlock(blockId: string, remove: () => void): void {
-    const { blocks } = this._document;
+    const { blocks, pageSetup } = this._document;
     const index = blocks.findIndex(({ id }) => id === blockId);
-    const mark = index < 0 ? {} : sectionMark(blocks[index].style);
-    const next = blocks.slice(index + 1).find(({ type }) => type !== 'page-break');
-    if (!mark.pageOrientation || !next || next.style.pageOrientation) {
+    const after = sectionAfterRemoval(blocks, resolvePageSetup(pageSetup), index);
+    if (!after) {
       remove();
       return;
     }
+    const { id } = blocks[after.index];
     this.batch(() => {
       remove();
-      this.store.applyBlockStyle(next.id, mark);
+      this.store.applyBlockStyle(id, after.style);
     });
   }
 
@@ -964,6 +992,19 @@ export class Doc {
       return [];
     }
 
+    /** What stands for a picture or a footnote is not text to find, or to replace. */
+    const add = ({ id, inlines }: Block, match: RegExpExecArray) => {
+      const startOffset = match.index;
+      const endOffset = startOffset + match[0].length;
+      let end = 0;
+      for (const inline of inlines) {
+        const start = end;
+        end += inline.text.length;
+        if (isStructuralInline(inline) && start < endOffset && end > startOffset) return;
+      }
+      matches.push({ blockId: id, startOffset, endOffset });
+    };
+
     for (const block of this._document.blocks) {
       if (block.type === 'table' && block.tableData) {
         // Search within each cell's blocks
@@ -981,11 +1022,7 @@ export class Doc {
                   pattern.lastIndex++;
                   continue;
                 }
-                matches.push({
-                  blockId: cellBlock.id,
-                  startOffset: match.index,
-                  endOffset: match.index + match[0].length,
-                });
+                add(cellBlock, match);
               }
             }
           }
@@ -998,11 +1035,7 @@ export class Doc {
             pattern.lastIndex++;
             continue;
           }
-          matches.push({
-            blockId: block.id,
-            startOffset: match.index,
-            endOffset: match.index + match[0].length,
-          });
+          add(block, match);
         }
       }
     }

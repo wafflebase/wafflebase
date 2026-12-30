@@ -271,7 +271,9 @@ export function DocsContextMenu({
   // conditions. The disabled style is reserved for the spell group's status
   // text ("Checking…"), which is not an action.
   // A phone's reading mode is view-only here, yet can comment.
-  const showInsertComment = hasSelection && canComment;
+  // The text of a footnote takes no comments.
+  const showInsertComment =
+    hasSelection && canComment && editor?.getEditContext() !== "footnote";
 
   const hasInsertGroup = showAddLink || showInsertComment || !!onSendToChat;
 

@@ -265,8 +265,17 @@ export interface HwpPageNumberDecoration {
   dash?: string;
 }
 
+/** 각주 모양: the space around the notes, in HWPUNIT, and what follows their numbers. */
+export interface HwpFootnoteShape {
+  above: number;
+  below: number;
+  between: number;
+  suffix?: ')' | '.';
+}
+
 export interface HwpSection {
   pageDef?: HwpPageDef;
+  footnotes?: HwpFootnoteShape;
   /** Column count of the section's first column definition (1 = single). */
   columnCount?: number;
   /** 빈 줄 감추기: a page does not start with an empty paragraph, up to two of them. */

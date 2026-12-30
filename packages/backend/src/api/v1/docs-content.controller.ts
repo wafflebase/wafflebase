@@ -358,6 +358,34 @@ export function assertValidDocsBody(body: unknown): asserts body is DocsDocument
   for (const key of REGION_KEYS) {
     assertValidHeaderFooter((body as Record<string, unknown>)[key], key);
   }
+  assertValidFootnotes((body as Record<string, unknown>).footnotes);
+}
+
+/** The writer keeps what it knows of the rest: the spacing, and what follows a number. */
+function assertValidFootnotes(footnotes: unknown): void {
+  if (footnotes === undefined || footnotes === null) return;
+  const notes = (footnotes as { notes?: unknown }).notes;
+  if (typeof footnotes !== 'object' || !Array.isArray(notes)) {
+    throw new BadRequestException(
+      "Invalid docs content payload: 'footnotes.notes' must be an array",
+    );
+  }
+  notes.forEach((note: { id?: unknown; blocks?: unknown } | null, i) => {
+    const path = `footnotes.notes[${i}]`;
+    if (!note || typeof note.id !== 'string' || note.id.length === 0) {
+      throw new BadRequestException(
+        `Invalid docs content payload: '${path}.id' must be a non-empty string`,
+      );
+    }
+    if (!Array.isArray(note.blocks)) {
+      throw new BadRequestException(
+        `Invalid docs content payload: '${path}.blocks' must be an array`,
+      );
+    }
+    note.blocks.forEach((block, b) =>
+      assertValidBlock(block, `${path}.blocks[${b}]`),
+    );
+  });
 }
 
 function assertValidHeaderFooter(region: unknown, path: string): void {
@@ -593,6 +621,12 @@ function assertValidBlock(block: unknown, path: string, depth = 0): void {
     if (!inline.style || typeof inline.style !== 'object') {
       throw new BadRequestException(
         `Invalid block at ${path}.inlines[${i}]: 'style' must be an object`,
+      );
+    }
+    const { footnote } = inline.style as { footnote?: unknown };
+    if (footnote != null && typeof footnote !== 'string') {
+      throw new BadRequestException(
+        `Invalid block at ${path}.inlines[${i}]: 'style.footnote' must be a string`,
       );
     }
   }

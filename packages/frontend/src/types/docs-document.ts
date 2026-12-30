@@ -4,6 +4,11 @@ import type { DocsRangeAnchor, Thread } from '@/types/comments.ts';
  * Yorkie document root for the docs (rich-text) editor.
  *
  * - `content`: yorkie.Tree holding the block/inline structure
+ * - `notes`: yorkie.Tree of the footnotes, `notes > footnote{id} > block*`.
+ *   Beside `content` so that a client from before footnotes, which deletes
+ *   what it does not know from that tree on a full write, leaves them alone
+ * - `notesFormat`: spacing around the notes and what follows their number, as
+ *   a JSON string, for the reason `stylesJson` is one
  * - `pageSetup`: document-level metadata (paper size, margins)
  * - `stylesJson`: named-style overrides registry (`DocStyles`) serialized as
  *   a JSON string. A tiny, rarely-concurrent registry — whole-blob LWW is
@@ -14,6 +19,8 @@ import type { DocsRangeAnchor, Thread } from '@/types/comments.ts';
  */
 export type YorkieDocsRoot = {
   content: Tree;
+  notes?: Tree;
+  notesFormat?: string;
   pageSetup?: {
     paperSize: { name: string; width: number; height: number };
     orientation: 'portrait' | 'landscape';

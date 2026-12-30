@@ -33,6 +33,7 @@ import {
   type TreeNode,
 } from '@yorkie-js/sdk';
 import {
+  blockListsOf,
   docsTreeToDocument,
   type DocsTreeNode,
   MAX_TABLE_NESTING_DEPTH,
@@ -41,6 +42,7 @@ import {
   parseCellLayout,
   serializeRowFlags,
   serializeCropAttrs,
+  serializeFootnoteFormat,
   serializeFloatAttrs,
   serializeBlockStyleAttrs,
   serializeMarkerAttrs,
@@ -66,6 +68,9 @@ export interface DocsYorkieRoot extends Record<string, unknown> {
   pageSetup?: DocsPageSetup;
   /** Named-style overrides registry serialized as JSON (see frontend root). */
   stylesJson?: string;
+  /** The footnotes, `notes > footnote{id} > block*`, and their format as JSON. */
+  notes?: Tree;
+  notesFormat?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -112,6 +117,7 @@ function serializeInlineStyle(
     attrs.backgroundColor = style.backgroundColor;
   if (style.href !== undefined) attrs.href = style.href;
   setIfDefined(attrs, 'pageNumber', style.pageNumber);
+  if (style.footnote) attrs.footnote = style.footnote;
   if (style.image !== undefined) {
     attrs['image.src'] = style.image.src;
     attrs['image.width'] = String(style.image.width);
@@ -277,14 +283,12 @@ export function hasDocsTableAtNestingCap(
 }
 
 /**
- * The same check over a whole `DocsDocument`, headers and footers included.
+ * The same check over a whole `DocsDocument`: headers, footers and footnotes
+ * included.
  */
 export function documentHasTableAtNestingCap(document: DocsDocument): boolean {
-  return (
-    hasDocsTableAtNestingCap(document.blocks) ||
-    regionsOf(document).some(([, region]) =>
-      hasDocsTableAtNestingCap(region.blocks),
-    )
+  return blockListsOf(document).some((blocks) =>
+    hasDocsTableAtNestingCap(blocks),
   );
 }
 
@@ -331,6 +335,11 @@ export function readDocsRoot(root: DocsYorkieRoot): DocsDocument {
   // see that module's header.
   const doc = docsTreeToDocument(tree.getRootTreeNode() as DocsTreeNode, {
     stylesJson: root.stylesJson,
+    notes:
+      typeof root.notes?.getRootTreeNode === 'function'
+        ? (root.notes.getRootTreeNode() as DocsTreeNode)
+        : undefined,
+    notesFormat: root.notesFormat,
   });
   if (root.pageSetup) {
     doc.pageSetup = readPageSetup(root.pageSetup);
@@ -366,6 +375,19 @@ export function readPageSetup(proxy: any): DocsPageSetup {
       right: Number(m?.right),
     },
   };
+}
+
+/** Whether there was a tree to put `children` in, in place of its own. */
+function replaceTreeChildren(
+  tree: Tree | undefined,
+  children: ElementNode[],
+): boolean {
+  if (!tree || typeof tree.getRootTreeNode !== 'function') return false;
+  const treeRoot = tree.getRootTreeNode() as ElementNode;
+  const childCount = (treeRoot.children ?? []).length;
+  if (childCount > 0) tree.editByPath([0], [childCount]);
+  if (children.length > 0) tree.editBulkByPath([0], [0], children);
+  return true;
 }
 
 /**
@@ -406,24 +428,25 @@ export function writeDocsRoot(
         'descending, so the write would delete rows it never read',
     );
   }
-  const tree = root.content;
   const children = buildTreeChildren(document);
-
-  if (!tree || typeof tree.getRootTreeNode !== 'function') {
-    root.content = new Tree({
-      type: 'doc',
-      children,
-    });
-  } else {
-    const treeRoot = tree.getRootTreeNode() as ElementNode;
-    const childCount = (treeRoot.children ?? []).length;
-    if (childCount > 0) {
-      tree.editByPath([0], [childCount]);
-    }
-    if (children.length > 0) {
-      tree.editBulkByPath([0], [0], children);
-    }
+  if (!replaceTreeChildren(root.content, children)) {
+    root.content = new Tree({ type: 'doc', children });
   }
+
+  // Beside `content`, with the same destructive-replace contract.
+  const notes: ElementNode[] = (document.footnotes?.notes ?? []).map(
+    ({ id, blocks }) => ({
+      type: 'footnote',
+      attributes: { id },
+      children: blocks.map((b) => buildBlockNode(b, 0)),
+    }),
+  );
+  if (!replaceTreeChildren(root.notes, notes) && notes.length > 0) {
+    root.notes = new Tree({ type: 'notes', children: notes });
+  }
+  const notesFormat = serializeFootnoteFormat(document.footnotes);
+  if (notesFormat) root.notesFormat = notesFormat;
+  else if (root.notesFormat !== undefined) delete root.notesFormat;
 
   if (document.pageSetup) {
     root.pageSetup = {

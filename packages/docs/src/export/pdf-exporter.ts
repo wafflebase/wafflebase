@@ -16,6 +16,7 @@ import {
   type PdfFontResolver,
 } from './pdf-fonts.js';
 import { computeLayout, computeListCounters, DOCS_LAYOUT_OPTIONS } from '../view/layout.js';
+import { docsLayoutOptions } from '../view/footnote-area.js';
 import type { RegionSide } from '../model/page-regions.js';
 import { contentWidths } from '../view/section-setup.js';
 import { layoutForPage, layoutRegions, pushPageMargins, regionOnPage } from '../view/header-footer-layout.js';
@@ -106,12 +107,12 @@ export class PdfExporter {
     // is what keeps a PDF exported from a dark-mode editor black-on-white
     // instead of baking `#B0B0B0` headings onto white paper. Never pass the
     // editor's options object here (see `LayoutOptions.surface`).
-    const { layout } = computeLayout(doc.blocks, measurer, contentWidths(doc.blocks, setup), undefined, undefined, undefined, doc.styles, DOCS_LAYOUT_OPTIONS);
+    const { layout } = computeLayout(doc.blocks, measurer, contentWidths(doc.blocks, setup), undefined, undefined, undefined, doc.styles, docsLayoutOptions(doc));
     // Headers and footers do not depend on how the body is paginated: each is
     // laid out once and reused by every page that shows it (with only
     // `pageNumber` sized and substituted per page below).
     const regionLayouts = layoutRegions(doc, setup, (blocks, width) =>
-      computeLayout(blocks, measurer, width, undefined, undefined, undefined, doc.styles, DOCS_LAYOUT_OPTIONS).layout);
+      computeLayout(blocks, measurer, width, undefined, undefined, undefined, doc.styles, DOCS_LAYOUT_OPTIONS).layout, measurer);
     const pagination = paginateLayout(layout, pushPageMargins(doc, setup, regionLayouts));
     const regionAt = (side: RegionSide, pageIndex: number) => {
       const page = pagination.pages[pageIndex];

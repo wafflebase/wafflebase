@@ -1,5 +1,6 @@
 /** The paper and margins of each section; a section starts at a block that asks for them. */
 import { getEffectiveDimensions, type Block, type PageMargins, type PageSetup } from '../model/types.js';
+import { sectionMark } from '../model/section-mark.js';
 
 /** Share of the page a header and footer together, or the side margins, must leave the text. */
 export const MIN_BODY_SHARE = 0.25;
@@ -60,4 +61,66 @@ export function contentWidths(blocks: readonly Block[], setup: PageSetup): numbe
     if (section) width = textWidth(section);
     return width;
   });
+}
+
+type Styled = { type: Block['type']; style: PageStyle };
+
+/** The page setup in force before block `index`. */
+function setupBefore(blocks: readonly { style: PageStyle }[], document: PageSetup, index: number): PageSetup {
+  return blocks.slice(0, index).reduce((current, block) => nextSetup(block, document, current), document);
+}
+
+/** The same paper and margins, but for what rounding makes of them. */
+function sameSetup(a: PageSetup, b: PageSetup): boolean {
+  return (['top', 'bottom', 'left', 'right'] as const).every((side) => Math.abs(a.margins[side] - b.margins[side]) < 1)
+    && getEffectiveDimensions(a).width === getEffectiveDimensions(b).width;
+}
+
+/**
+ * What to write to which block when block `index`, which starts a section, is
+ * removed: the one after it starts the section instead, or, where that starts
+ * one itself, no longer does if nothing would change there any more.
+ */
+export function sectionAfterRemoval(
+  blocks: readonly Styled[], document: PageSetup, index: number,
+): { index: number; style: PageStyle } | undefined {
+  const mark = blocks[index] && sectionMark(blocks[index].style as Block['style']);
+  if (!mark?.pageOrientation) return undefined;
+  let to = index + 1;
+  while (blocks[to]?.type === 'page-break') to++;
+  if (!blocks[to]) return undefined;
+  const { style } = blocks[to];
+  // Margins it asks for itself hold on.
+  const own = ownMargins(blocks[to], Infinity) && { pageTop: style.pageTop, pageBottom: style.pageBottom };
+  const next: PageStyle = style.pageOrientation ? {} : { ...mark, ...own };
+  const section = sectionSetup({ style: { ...style, ...next } }, document);
+  if (section && sameSetup(section, setupBefore(blocks, document, index))) {
+    return style.pageOrientation ? { index: to, style: { pageOrientation: undefined } } : undefined;
+  }
+  return style.pageOrientation ? undefined : { index: to, style: next };
+}
+
+/**
+ * What to write to which block for the page that begins with block `first` to
+ * have `px` as its margin on that side; `undefined` where the document's
+ * margins are in force, and `'none'` where the page could not have it.
+ */
+export function ownMarginChange(
+  blocks: readonly { style: PageStyle }[], document: PageSetup, first: number, side: keyof PageMargins, px: number,
+): { index: number; style: PageStyle } | 'none' | undefined {
+  const ends = side === 'top' || side === 'bottom';
+  let current = document;
+  let index = -1;
+  for (let i = 0; i <= first && i < blocks.length; i++) {
+    const next = nextSetup(blocks[i], document, current);
+    if (next !== current && (ends || sectionSetup(blocks[i], document))) index = i;
+    current = next;
+  }
+  if (index < 0) return undefined;
+  const margins: PageMargins = { ...current.margins };
+  margins[side] = px;
+  const { top, bottom, left, right } = margins;
+  const style = ends ? { pageTop: top, pageBottom: bottom } : { pageLeft: left, pageRight: right };
+  const changed = nextSetup({ style: { ...blocks[index].style, ...style } }, document, current);
+  return Math.abs(changed.margins[side] - px) < 0.01 ? { index, style } : 'none';
 }

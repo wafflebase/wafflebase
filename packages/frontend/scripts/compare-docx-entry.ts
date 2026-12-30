@@ -6,10 +6,12 @@ import {
   DocxImporter,
   clearMeasureCache,
   computeLayout,
-  getEffectiveDimensions,
+  contentWidths,
+  docsLayoutOptions,
   getOrLoadImage,
   getPageYOffset,
   layoutRegions,
+  pageMargins,
   paginateLayout,
   pushPageMargins,
   regionOnPage,
@@ -59,9 +61,7 @@ let blobUrls: string[] = [];
 /** The editor's own layout pass (`recomputeLayout` in `view/editor.ts`). */
 function layOut(doc: DocsDocument): Laid {
   const setup = resolvePageSetup(doc.pageSetup);
-  const width =
-    getEffectiveDimensions(setup).width - setup.margins.left - setup.margins.right;
-  const lay = (blocks: Block[]) =>
+  const lay = (blocks: Block[], width: number | number[], options = DOCS_LAYOUT_OPTIONS) =>
     computeLayout(
       blocks,
       measurer,
@@ -70,10 +70,10 @@ function layOut(doc: DocsDocument): Laid {
       undefined,
       undefined,
       doc.styles,
-      { ...DOCS_LAYOUT_OPTIONS, surface: "light" },
+      { ...options, surface: "light" },
     ).layout;
-  const body = lay(doc.blocks);
-  const regions = layoutRegions(doc, setup.margins, lay);
+  const body = lay(doc.blocks, contentWidths(doc.blocks, setup), docsLayoutOptions(doc));
+  const regions = layoutRegions(doc, setup, lay, measurer);
   const paginated = paginateLayout(body, pushPageMargins(doc, setup, regions));
   return { body, regions, paginated };
 }
@@ -89,7 +89,10 @@ function paintPage({ doc, laid }: NonNullable<typeof current>, index: number) {
   painter.render(
     laid.paginated, getPageYOffset(laid.paginated, index), width, height,
     none, none, false, none, none, laid.body, none, none, 1,
-    (side, page) => regionOnPage(doc, laid.regions, side, page),
+    (side, page) => {
+      const { left, right } = pageMargins(laid.paginated, page);
+      return regionOnPage(doc, laid.regions, side, page, laid.paginated.pages[page].width - left - right);
+    },
   );
   return canvas;
 }

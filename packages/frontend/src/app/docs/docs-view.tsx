@@ -85,6 +85,15 @@ function ensureTree(doc: ReturnType<typeof useDocument<YorkieDocsRoot>>["doc"]):
   if (!doc) return false;
   const root = doc.getRoot();
 
+  // Made before anyone needs it, once: two people adding the first footnote at
+  // the same time would each make a tree, and one would replace the other.
+  if (typeof root.notes?.getRootTreeNode !== "function") {
+    doc.update((r) => {
+      r.notes = new Tree({ type: "notes", children: [] });
+    });
+    doc.clearHistory();
+  }
+
   if (root.content && typeof root.content.getRootTreeNode === "function") {
     return true;
   }

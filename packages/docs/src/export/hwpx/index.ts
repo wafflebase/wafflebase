@@ -8,6 +8,7 @@
  * Free of the DOM and of Canvas, so the CLI runs the same code.
  */
 import JSZip from 'jszip';
+import { withReferencesApart } from '../../model/footnotes.js';
 import type { Document } from '../../model/types.js';
 import type { ImageErrorReporter } from '../pdf-image-painter.js';
 import { collectImages, type HwpxImage, type ImageFetcher } from './images.js';
@@ -39,6 +40,7 @@ export class HwpxExporter {
     onProgress?: (done: number, total: number, phase: string) => void,
     onImageError?: ImageErrorReporter,
   ): Promise<HwpxExportResult> {
+    doc = { ...doc, blocks: withReferencesApart(doc.blocks) };
     const report = new HwpxExportReport();
     const images = await collectImages(doc, report, imageFetcher, onProgress, onImageError);
     const files = [...images.values()].filter((image): image is HwpxImage => typeof image === 'object');

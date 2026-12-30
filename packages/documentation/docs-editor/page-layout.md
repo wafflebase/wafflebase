@@ -1,6 +1,6 @@
 ---
 title: Set up pages, headers, and footers
-description: Set a doc's paper size, orientation, and margins, insert page breaks and horizontal lines, and add headers, footers, and page numbers.
+description: Set a doc's paper size, orientation, and margins, insert page breaks and horizontal lines, and add headers, footers, footnotes, and page numbers.
 type: how-to
 audience: editor
 ---
@@ -53,6 +53,15 @@ A horizontal line replaces the three dashes, and the cursor moves to a new line 
 3. Press `Escape`, or click the page body, to go back to the body.
 
 The same header and footer appear on every page.
+
+## Add a footnote
+
+1. Put the cursor in the body, where the number should go.
+2. Click **Insert footnote** in the toolbar, or press `⌘+Option+F` / `Ctrl+Alt+F`. A number appears, and the cursor moves to the bottom of the page.
+3. Type the note.
+4. Press `Escape` to go back to the text behind the number, or click the page body.
+
+To edit a note later, click it, or double-click its number in the text. To remove it, delete the number. The other numbers update on their own. Headers, footers, and other footnotes can't have footnotes.
 
 ## Add page numbers
 

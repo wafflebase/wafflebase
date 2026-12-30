@@ -1,3 +1,4 @@
+import { noteAt } from './footnote-edit.js';
 import type { Block, PageMargins, PageSetup, TableData } from '../model/types.js';
 import { getEffectiveDimensions, PAPER_SIZES } from '../model/types.js';
 import type { EditContext } from '../model/document.js';
@@ -10,6 +11,7 @@ import { cellPaddingY } from './table-geometry.js';
 import { findPositionAtPixel } from './find-position-at-pixel.js';
 import { columnAt } from './flow-lines.js';
 import { Theme } from './theme.js';
+import { FootnoteArea, lineNotes, rowNotes, type PageNotes } from './footnote-area.js';
 
 /**
  * Most blank (px) a row of a Hangul table loses at the end of a page:
@@ -62,6 +64,8 @@ export interface LayoutPage {
   margins?: PageMargins;
   /** Header rows of a table that began on an earlier page, painted above its rows. */
   repeatedRows?: RepeatedRows[];
+  /** Its footnotes. A page of notes that go on from the one before may have no `lines`. */
+  notes?: PageNotes;
 }
 
 export interface PaginatedLayout {
@@ -141,14 +145,26 @@ function hasPicture({ runs }: LayoutLine): boolean {
   return runs.some((run) => run.imageHeight !== undefined);
 }
 
+/** How many lines `startHeight` counts. */
+function startLines({ block, lines }: LayoutBlock): number {
+  let count = 1;
+  while (count < lines.length && !canSplitAfter(block, count, lines.length)) count++;
+  return count;
+}
+
+/** The footnotes a page has to have room for along with `startHeight`. */
+function startNotes(lb: LayoutBlock): string[] {
+  const { block, lines, layoutTable } = lb;
+  return layoutTable ? rowNotes(layoutTable, block.tableData, 0) : lines.slice(0, startLines(lb)).flatMap(lineNotes);
+}
+
 /** Least height of a block's start: what of it a page may not end within. */
 function startHeight(lb: LayoutBlock, hangulEnd: number): number {
   const { block, lines, layoutTable } = lb;
   // A Hangul table that is one character does not start without its end.
   if (layoutTable && block.tableData?.keepTogether && block.tableData.cellLayout === 'hwp') return layoutTable.totalHeight;
   if (layoutTable) return layoutTable.rowHeights.length > 0 ? rowsKeptHeight(lb, 0, () => 0) : 0;
-  let count = 1;
-  while (count < lines.length && !canSplitAfter(block, count, lines.length)) count++;
+  const count = startLines(lb);
   return lines.slice(0, count).reduce((sum, line, i) => sum + (i < count - 1 ? line.height : fitHeight(block, line, hangulEnd)), 0);
 }
 
@@ -173,15 +189,18 @@ function endsBlank({ block, layoutTable }: LayoutBlock, room: number): boolean {
  * Height from the top of block `index` that has to share a page: the lines its
  * paragraph may not split after and, for `keepNext`, the start of what follows.
  * 0 when nothing is asked for, or when no page could hold it. `room` is what
- * this page has left.
+ * this page has left, `needOf` what the footnotes take that such a height
+ * refers to.
  */
-function heightKeptWith(blocks: LayoutBlock[], index: number, pageHeight: number, room: number, hangulEnd: number, opensPage: (block: Block) => boolean): number {
+function heightKeptWith(blocks: LayoutBlock[], index: number, pageHeight: number, room: number, hangulEnd: number, opensPage: (block: Block) => boolean, needOf?: (ids: string[], height: number) => number): number {
   const { style, type } = blocks[index].block;
   // One endless page keeps everything together.
   if (!Number.isFinite(pageHeight)) return 0;
   if (type === 'page-break' || !(style.keepNext || style.keepLines || style.widowControl)) return 0;
 
   let height = 0;
+  const notes: string[] = [];
+  const withNotes = (px: number, ids: string[]) => px + (needOf?.(ids, px) ?? 0);
   const end = Math.min(blocks.length, index + MAX_KEPT_BLOCKS);
   for (let i = index; i < end && height <= pageHeight; i++) {
     const { block, lines, spacing } = blocks[i];
@@ -192,15 +211,17 @@ function heightKeptWith(blocks: LayoutBlock[], index: number, pageHeight: number
       const row = blocks[i].layoutTable?.rowHeights[0] ?? 0;
       const whole = i > index && row <= pageHeight && row > room - height && endsBlank(blocks[i], room - height);
       height += whole ? row : startHeight(blocks[i], hangulEnd);
+      if (needOf) notes.push(...startNotes(blocks[i]));
       break;
     }
+    if (needOf) notes.push(...lines.flatMap(lineNotes));
     height += lines.reduce((sum, line) => sum + line.height, 0)
       + (spacing?.marginBottom ?? block.style.marginBottom)
       + (next.spacing?.marginTop ?? next.block.style.marginTop);
   }
-  if (height <= pageHeight) return height;
+  if (height <= pageHeight) return withNotes(height, notes);
   const own = startHeight(blocks[index], hangulEnd);
-  return own <= pageHeight ? own : 0;
+  return own <= pageHeight ? withNotes(own, needOf ? startNotes(blocks[index]) : []) : 0;
 }
 
 /**
@@ -266,6 +287,8 @@ export function paginateLayout(
   let contentHeight = heightOf(0);
   let nextHeight = heightOf(1);
   let availableWidth = effectiveWidth - margins.left - margins.right;
+  /** `contentHeight` is without what the notes on the page take of it. */
+  const area = pageSetup.notes && new FootnoteArea(pageSetup.notes);
   let hangulEnd = hangulPageEnd(effectiveHeight);
 
   const pages: LayoutPage[] = [];
@@ -277,7 +300,41 @@ export function paginateLayout(
   /** Empty paragraphs hidden at the end of this page; see `BlockStyle.hideAtPageTop`. */
   let hidden = 0;
 
+  /** Take the height of the page being filled, and of the next, from its margins. */
+  const measurePage = () => {
+    margins = marginsOf(pages.length);
+    contentHeight = heightOf(pages.length);
+    if (area) {
+      area.begin(contentHeight, availableWidth);
+      contentHeight -= area.used;
+    }
+    measureNext();
+  };
+  const measureNext = () => {
+    nextHeight = heightOf(pages.length + 1) - (area?.carriedHeight ?? 0);
+  };
+  measurePage();
+  /** Of the page below its text: the margin, unless notes are in between. */
+  const below = () => (area?.used ? 0 : margins.bottom);
+  /** Height the notes `ids` ask of this page along with `height` px of text. */
+  const notesNeed = (ids: string[], height: number) => (area && ids.length > 0 ? area.need(ids, height, nextHeight) : 0);
+  const placeNotes = (ids: string[], textEnd: number) => {
+    if (!area || ids.length === 0) return;
+    const { used } = area;
+    area.place(ids, textEnd, currentLines.length);
+    contentHeight -= area.used - used;
+    measureNext();
+  };
+  /** Take the last `count` lines off this page, and their notes. */
+  const takeLines = (count: number): PageLine[] => {
+    const taken = currentLines.splice(currentLines.length - count);
+    area?.retract(currentLines.length);
+    return taken;
+  };
+
   const startNewPage = () => {
+    const notes = area?.finish(margins.top, currentY);
+    area?.next();
     pages.push({
       pageIndex: pages.length,
       lines: currentLines,
@@ -285,15 +342,18 @@ export function paginateLayout(
       height: effectiveHeight,
       ...(pageSetup.marginsAt && { margins }),
       ...(repeatedRows.length > 0 && { repeatedRows }),
+      ...(notes && { notes }),
     });
-    margins = marginsOf(pages.length);
-    contentHeight = heightOf(pages.length);
-    nextHeight = heightOf(pages.length + 1);
+    measurePage();
     repeatedRows = [];
     currentLines = [];
     currentY = 0;
     isPageTop = true;
     hidden = 0;
+  };
+  /** Leave the page to the notes that go on from the one before when something `height` high has no room beside them. */
+  const passNotes = (height: number) => {
+    while (area && isPageTop && area.used > 0 && height > contentHeight && height <= contentHeight + area.used) startNewPage();
   };
 
   for (let bi = 0; bi < layout.blocks.length; bi++) {
@@ -314,9 +374,8 @@ export function paginateLayout(
       own = section;
       ({ width: effectiveWidth, height: effectiveHeight } = getEffectiveDimensions(section));
       margins = marginsOf(pages.length);
-      contentHeight = heightOf(pages.length);
-      nextHeight = heightOf(pages.length + 1);
       availableWidth = effectiveWidth - margins.left - margins.right;
+      measurePage();
       hangulEnd = hangulPageEnd(effectiveHeight);
     }
 
@@ -337,21 +396,22 @@ export function paginateLayout(
 
     const caretLine = isCaretLineAfterTable(layout.blocks, bi);
     const kept = isPageTop || caretLine ? 0 : heightKeptWith(
-      layout.blocks, bi, nextHeight, contentHeight - currentY - marginTop, hangulEnd, opensPage);
+      layout.blocks, bi, nextHeight, contentHeight - currentY - marginTop, hangulEnd, opensPage, area && notesNeed);
     const tail = isPageTop || caretLine || bi === 0 || block.type === 'page-break' ? 0 : keptTail(layout.blocks[bi - 1]);
-    const needed = tail > 0 ? Math.max(kept, startHeight(lb, hangulEnd)) : kept;
+    const needed = tail > 0 ? Math.max(kept, startHeight(lb, hangulEnd) + (area ? notesNeed(startNotes(lb), startHeight(lb, hangulEnd)) : 0)) : kept;
     if (needed > 0 && currentY + marginTop + needed > contentHeight) {
       const moved = tail > 0 && currentLines.length > tail ? currentLines.slice(-tail) : [];
       const height = moved.reduce((sum, { line }) => sum + line.height, 0);
       const gap = layout.blocks[bi - 1]?.spacing?.marginBottom ?? layout.blocks[bi - 1]?.block.style.marginBottom ?? 0;
       const fits = moved.length > 0 && moved.every((line) => line.blockIndex === bi - 1)
         && height + gap + marginTop + needed <= nextHeight;
-      if (fits) currentLines.length -= tail;
+      if (fits) takeLines(tail);
       if (fits || kept > 0) startNewPage();
       if (fits) {
         for (const entry of moved) {
           currentLines.push({ ...entry, y: margins.top + currentY, pageIndex: pages.length + 1 });
           currentY += entry.line.height;
+          placeNotes(lineNotes(entry.line), currentY);
         }
         currentY += gap;
         isPageTop = false;
@@ -361,11 +421,8 @@ export function paginateLayout(
     const asked = nextSetup(block, authored, own ?? authored);
     if (sections && !section && asked !== (own ?? authored)) {
       own = asked;
-      nextHeight = heightOf(pages.length + 1);
-      if (isPageTop) {
-        margins = marginsOf(pages.length);
-        contentHeight = heightOf(pages.length);
-      }
+      if (isPageTop) measurePage();
+      else measureNext();
     }
 
     // Apply marginTop (skip at page top, but not in Hangul)
@@ -388,20 +445,24 @@ export function paginateLayout(
       // through to ordinary row splitting.
       let rowsHeight = 0;
       if (td?.keepTogether) for (const h of tl.rowHeights) rowsHeight += h;
+      passNotes(rowsHeight);
+      const tableNotes = area && td?.keepTogether ? tl.rowHeights.flatMap((_, r) => rowNotes(tl, td, r)) : [];
+      const tableNeed = notesNeed(tableNotes, rowsHeight);
       // A box that need not stay in the text area is where its line is, on the paper.
       const hangs = td?.keepTogether && td.anchorHeight !== undefined && !isPageTop
         && currentY + rowsHeight > contentHeight && currentY - marginTop + td.anchorHeight <= contentHeight
-        && currentY - marginTop + rowsHeight <= contentHeight + margins.bottom;
-      if (hangs) currentY = Math.min(currentY, contentHeight + margins.bottom - rowsHeight);
+        && currentY - marginTop + rowsHeight <= contentHeight + below();
+      if (hangs) currentY = Math.min(currentY, contentHeight + below() - rowsHeight);
       if (td?.keepTogether && !isPageTop && !hangs) {
         const { bottom } = marginsOf(pages.length + 1);
         const overhang = tableOverhang(td, topRoom + rowsHeight, nextHeight, bottom, pageSetup.footerAt?.(pages.length + 1, bottom, own));
-        if (currentY + rowsHeight > contentHeight && topRoom + rowsHeight <= nextHeight + overhang) {
+        if (currentY + rowsHeight + tableNeed > contentHeight && topRoom + rowsHeight <= nextHeight + overhang) {
           startNewPage();
+          passNotes(rowsHeight);
           currentY += topRoom;
         }
       }
-      const overhang = hangs ? rowsHeight : isPageTop
+      const overhang = hangs ? rowsHeight : isPageTop && !area?.used
         ? tableOverhang(td, topRoomIn(contentHeight) + rowsHeight, contentHeight, margins.bottom, pageSetup.footerAt?.(pages.length, margins.bottom, own)) : 0;
       const headerRows = headerRowCount(td);
       let headerHeight = 0;
@@ -416,21 +477,29 @@ export function paginateLayout(
         repeatedRows.push({ blockIndex: bi, count: headerRows, y: margins.top, height: headerHeight });
         currentY = headerHeight;
       };
+      // The notes of a table that stays in one piece get what all of it leaves.
+      const inOnePiece = overhang > 0 || (tableNotes.length > 0 && currentY + rowsHeight <= contentHeight);
+      const last: string[] = [];
       for (let ri = 0; ri < tl.rowHeights.length; ri++) {
         const rowHeight = tl.rowHeights[ri];
+        const ids = area ? rowNotes(tl, td, ri) : [];
+        if (inOnePiece) last.push(...ids.splice(0));
         if (!isPageTop && overhang === 0) {
           const keptHeight = rowsKeptHeight(lb, ri, () => {
             const next = layout.blocks[bi + 1];
             if (!next || opensPage(next.block)) return 0;
             return marginBottom + (next.spacing?.marginTop ?? next.block.style.marginTop) + startHeight(next, hangulEnd);
           });
-          if (currentY + keptHeight > contentHeight && keptHeight <= nextHeight
+          if (currentY + keptHeight + notesNeed(ids, keptHeight) > contentHeight && keptHeight <= nextHeight
             && keptHeight > rowHeight) continueOnNewPage(ri, 0);
         }
         const rowLine = { runs: [] as LayoutRun[], y: tl.rowYOffsets[ri], height: rowHeight, width: availableWidth };
 
         // Row fits on current page — place whole row
-        if (currentY + rowHeight <= contentHeight || overhang > 0) {
+        // A row that may be split needs no page that holds all of it and its notes.
+        // One that may not be goes before its notes when no page has room for both.
+        const rowNeed = isPageTop && staysWhole(td, ri) && rowHeight <= contentHeight ? 0 : notesNeed(ids, staysWhole(td, ri) ? rowHeight : 0);
+        if (currentY + rowHeight + rowNeed <= contentHeight || overhang > 0) {
           currentLines.push({
             blockIndex: bi, lineIndex: ri, line: rowLine,
             x: margins.left, y: margins.top + currentY,
@@ -439,13 +508,27 @@ export function paginateLayout(
           });
           currentY += rowHeight;
           isPageTop = false;
+          placeNotes(ids, currentY);
           continue;
         }
 
-        const availableForRow = contentHeight - currentY;
-        const splitHeight = availableForRow > 0
-          ? findRowSplitHeight(tl, ri, availableForRow, td ?? undefined)
-          : 0;
+        /** Room for the row from `from` on, and where to split it so that its notes fit too. */
+        const splitRow = (from: number, half?: boolean) => {
+          const page = contentHeight - currentY;
+          let room = page;
+          for (let tries = 0; ; tries++) {
+            const at = room > 0 ? findRowSplitHeight(tl, ri, from + room, td ?? undefined, half ? from + room / 2 : undefined) : 0;
+            if (ids.length === 0 || tries === 4) return { room, at };
+            if (at <= from) {
+              // Nothing to split there with its notes: on an empty page they are split instead.
+              return tries > 0 && isPageTop ? { room: page, at: findRowSplitHeight(tl, ri, from + page, td ?? undefined) } : { room, at };
+            }
+            const left = page - notesNeed(rowNotes(tl, td, ri, from, at), 0);
+            if (at - from <= left) return { room, at };
+            room = Math.min(left, room - 1);
+          }
+        };
+        const { room: availableForRow, at: splitHeight } = splitRow(0);
         // Word and Hangul split a row between its lines only, not in the blank
         // rest of the least height the row asks for.
         const blankSplit = td?.cellLayout !== undefined && splitHeight === availableForRow;
@@ -453,7 +536,9 @@ export function paginateLayout(
         // Less than a line of blank does not take a row of a table to another page in Hangul.
         const isLast = ri === tl.rowHeights.length - 1;
         if (availableForRow > 0 && td?.cellLayout === 'hwp' && !td.keepTogether && !staysWhole(td, ri)
-          && (isLast || rowHeight >= MIN_CUT_ROW) && rowHeight - availableForRow <= MAX_LOST_BLANK) {
+          && (isLast || rowHeight >= MIN_CUT_ROW) && rowHeight - availableForRow <= MAX_LOST_BLANK
+          // With notes only what they leave counts, which is not blank to lose.
+          && rowNeed === 0) {
           // What is centred or at the bottom moves up by what is cut off.
           const [start, end] = rowContentSpan(tl, ri, td);
           const cut = Math.max(0, end - availableForRow);
@@ -468,6 +553,7 @@ export function paginateLayout(
             });
             currentY = contentHeight;
             isPageTop = false;
+            placeNotes(ids, currentY);
             continue;
           }
         }
@@ -482,6 +568,7 @@ export function paginateLayout(
           });
           currentY += rowHeight;
           isPageTop = false;
+          placeNotes(ids, currentY);
           continue;
         }
 
@@ -500,13 +587,11 @@ export function paginateLayout(
           const pageAvail = contentHeight - currentY;
 
           let fragHeight = remaining;
-          if (remaining > pageAvail && pageAvail > 0) {
+          const rest = area && ids.length > 0 ? notesNeed(rowNotes(tl, td, ri, consumed), 0) : 0;
+          if (remaining + rest > pageAvail && pageAvail > 0) {
             // Only a row no page can hold may be cut through a line, and only
             // when a clean split would leave more than half the page empty.
-            const sh = findRowSplitHeight(
-              tl, ri, consumed + pageAvail, td ?? undefined,
-              rowHeight > Math.max(contentHeight, nextHeight) ? consumed + pageAvail / 2 : undefined,
-            );
+            const { at: sh } = splitRow(consumed, rowHeight > Math.max(contentHeight, nextHeight));
             fragHeight = sh > consumed ? sh - consumed : Math.min(remaining, pageAvail);
           }
           if (fragHeight <= 0) fragHeight = Math.min(remaining, contentHeight);
@@ -535,12 +620,15 @@ export function paginateLayout(
           });
           // Not the sum for the last fragment: that can round to just under
           // `rowHeight` and open a page for the remainder.
+          const noted = ids.length > 0 ? rowNotes(tl, td, ri, consumed, fragHeight < remaining ? consumed + fragHeight : undefined) : [];
           consumed = fragHeight < remaining ? consumed + fragHeight : rowHeight;
           currentY += fragHeight;
           isPageTop = false;
+          placeNotes(noted, currentY);
         }
       }
 
+      placeNotes(last, currentY);
       if (tl.rowHeights.length > 0) {
         currentY += marginBottom;
       }
@@ -551,11 +639,13 @@ export function paginateLayout(
         let line = lb.lines[li];
         // The table may end far down in the margin itself, or the margin be too
         // low for a line: it then comes up over the table, not past the paper.
-        if (caretLine) currentY = Math.max(0, Math.min(currentY, contentHeight + margins.bottom - line.height));
+        if (caretLine) currentY = Math.max(0, Math.min(currentY, contentHeight + below() - line.height));
+        passNotes(fitHeight(block, line, hangulEnd));
 
         // Check if line fits on current page.
         if (
-          currentY + fitHeight(block, line, hangulEnd) > contentHeight && !isPageTop
+          currentY + fitHeight(block, line, hangulEnd) + (area ? notesNeed(lineNotes(line), fitHeight(block, line, hangulEnd)) : 0) > contentHeight
+          && !isPageTop
           && block.type !== 'page-break' && !caretLine
         ) {
           // Take along the lines this one may not be parted from. The first
@@ -564,11 +654,12 @@ export function paginateLayout(
           while (from > 1 && !canSplitAfter(block, from, lb.lines.length)) from--;
           const own = currentLines.length - (li - from);
           if (from < li && canSplitAfter(block, from, lb.lines.length) && currentLines[own - 1]?.blockIndex === bi) {
-            currentLines.length = own;
+            takeLines(currentLines.length - own);
             li = from;
             line = lb.lines[li];
           }
           startNewPage();
+          passNotes(fitHeight(block, line, hangulEnd));
           if (li === 0 && hangulPaging(block)) currentY += marginTop;
         }
 
@@ -582,6 +673,7 @@ export function paginateLayout(
           ...(caretLine && currentY + line.height > contentHeight && { hangs: true as const }),
         });
 
+        if (area) placeNotes(lineNotes(line), currentY + Math.min(line.height, fitHeight(block, line, hangulEnd)));
         currentY += line.height;
         isPageTop = false;
       }
@@ -600,16 +692,19 @@ export function paginateLayout(
     }
   }
 
-  // Push final page (guarantee at least 1)
+  // Push final page (guarantee at least 1), after those the notes go on for.
+  while (area?.pending) startNewPage();
+  const notes = area?.finish(margins.top, currentY);
   pages.push({
     pageIndex: pages.length,
     lines: currentLines,
     width: effectiveWidth,
     height: continuous
-      ? Math.max(effectiveHeight, margins.top + currentY + margins.bottom)
+      ? Math.max(effectiveHeight, margins.top + currentY + (area?.used ?? 0) + margins.bottom)
       : effectiveHeight,
     ...(pageSetup.marginsAt && { margins }),
     ...(repeatedRows.length > 0 && { repeatedRows }),
+    ...(notes && { notes }),
   });
 
   return { pages, pageSetup, ...(continuous && { continuous }) };
@@ -965,6 +1060,13 @@ export function paginatedPixelToPosition(
 
   if (targetPage.lines.length === 0) {
     if (layout.blocks.length === 0) return undefined;
+    // Only the rest of a note is here: the end of the text before it.
+    const before = paginatedLayout.pages.slice(0, targetPage.pageIndex).filter(({ lines }) => lines.length > 0).pop();
+    if (before) {
+      return paginatedPixelToPosition(
+        paginatedLayout, layout, px, getPageYOffset(paginatedLayout, before.pageIndex) + before.height - 1, canvasWidth, options,
+      );
+    }
     return { blockId: layout.blocks[0].block.id, offset: 0, lineAffinity: 'backward' };
   }
 
@@ -1045,6 +1147,7 @@ export function resolveClickTarget(
   hasHeader: boolean,
   hasFooter: boolean,
 ): EditContext {
+  if (noteAt(paginatedLayout, canvasWidth, px, py) !== undefined) return 'footnote';
   // No header or footer is on screen, so its margins are plain padding.
   if (paginatedLayout.continuous) return 'body';
 

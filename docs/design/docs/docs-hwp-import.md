@@ -61,7 +61,7 @@ for record layouts alongside Hancom's published specifications.
   [Drawing objects](#drawing-objects)) and text boxes tables of one cell (see
   [Floating objects and text boxes](#floating-objects-and-text-boxes));
   anything else is reported as dropped.
-- Footnotes/endnotes, comments, track changes, fields other than page number
+- Endnotes as such (they go to the end), comments, track changes, fields other than page number
   (same non-goals as DOCX import).
 - Pixel-exact layout parity with Hancom Office.
 
@@ -212,7 +212,9 @@ type HwpControl = HwpTable | HwpPicture | HwpEquation | HwpHeaderFooter | HwpUns
 | Column/page break | `page-break` block |
 | Later section with other top or bottom margins on the same paper | `pageTop` / `pageBottom` of its first block, header and footer areas included, as in the DOCX import (`import/section-margins.ts`) |
 | Later section with other side margins on the same paper | its blocks are set in from the text of the widest section (see below) |
-| Later section with other paper or orientation, or a header or footer at another height or width | the first section's; report (`sectionsMerged`) |
+| Later section with the paper turned | `pageOrientation` and its four margins on the first block, see [docs-footnotes-sections.md](docs-footnotes-sections.md) |
+| Footnote | `Document.footnotes` and a reference in the text; spacing and `)` from the section's footnote shape |
+| Later section with other paper, or a header or footer at another height or width | the first section's; report (`sectionsMerged`) |
 
 Shared unit helpers go in `units.ts` (`hwpUnitToPx`, `hwpHeightToPt`).
 
@@ -375,8 +377,7 @@ Checked by rendering samples side by side with rhwp's SVG export:
   margins are the smallest of the sections on its paper, and the paragraphs,
   tables and page-placed pictures of a section with wider ones move in by the
   difference, so that lines break and tables end where they did (6 of 400
-  files). Landscape sections of a portrait document (3 files) have no such way:
-  their tables are scaled to the text.
+  files). A section with the paper turned has margins of its own.
 - **Master pages.** HWP5 stores 바탕쪽 as LIST_HEADERs under `secd`
   (section-def bits 29/30/31 name both/even/odd and the lists are stored
   in that bit order, so even precedes odd; a bit/list count mismatch falls

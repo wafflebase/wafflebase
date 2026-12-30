@@ -113,7 +113,7 @@ function runFontPx(run: LayoutRun): number {
  */
 export function lineRuns(line: LayoutLine): LayoutRun[] {
   const out: LayoutRun[] = [];
-  for (const run of line.runs ?? []) {
+  for (const run of (line.runs ?? []).map(shown)) {
     const prev = out[out.length - 1];
     if (
       prev &&
@@ -137,6 +137,14 @@ export function lineRuns(line: LayoutLine): LayoutRun[] {
     }
   }
   return out;
+}
+
+/** A run with the text it shows: a reference to a note shows its number. */
+function shown(run: LayoutRun): LayoutRun {
+  const { label, ...rest } = run;
+  if (label === undefined) return run;
+  const charOffsets = new Array<number>(label.length).fill(run.width);
+  return { ...rest, text: label, charOffsets };
 }
 
 function sameSpacing(a: LayoutRun, b: LayoutRun): boolean {

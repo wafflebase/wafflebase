@@ -4,6 +4,7 @@ import {
   type BlockStyle,
   type Inline,
   type InlineStyle,
+  besideStyle,
 } from '../model/types.js';
 import {
   blockStyleId,
@@ -21,6 +22,7 @@ import { listMarkerFont } from './list-marker.js';
 import { formatListNumber, isListNumbering, normalizeListStart, toRoman } from '../model/list-numbering.js';
 import { normalizeListLevel } from '../model/list-level.js';
 import { laidOutLineHeight, normalizeFontSize, normalizeLineHeightPt, normalizeSpaceSqueeze } from '../model/numeric-attrs.js';
+import { FOOTNOTE_TEXT, referenceParts } from '../model/footnotes.js';
 import { kerningOf } from '../model/run-extras.js';
 import { tabRuler, type TabRuler, type TabStop } from '../model/tab-stops.js';
 import { Theme, lineContentBottom, ptToPx } from './theme.js';
@@ -273,6 +275,8 @@ export interface LayoutRun {
   floating?: true;
   /** Reads right to left: `charOffsets` count from its right edge. */
   rtl?: true;
+  /** Drawn in place of `text`: the number of a footnote. */
+  label?: string;
 }
 
 /**
@@ -493,8 +497,7 @@ export function injectComposingInline(
  * text, breaking IME layout at image / page-number boundaries.
  */
 function composingStyleFrom(style: InlineStyle): InlineStyle {
-  const { image: _image, pageNumber: _pageNumber, ...textStyle } = style;
-  return textStyle;
+  return besideStyle(style);
 }
 
 /**
@@ -512,6 +515,8 @@ interface MeasuredSegment {
   font: ResolvedFont;
   /** Width of the whitespace the segment ends with; it may hang past the edge. */
   trailingWidth: number;
+  /** See `LayoutRun.label`. */
+  label?: string;
   /**
    * Whether a line may break after this segment. False where only the
    * formatting changes, inside a word: segments up to the next `true` move to
@@ -552,6 +557,8 @@ interface MeasuredSegment {
  * therefore absent from `DOCS_LAYOUT_OPTIONS` and set by the editor alone.
  */
 export interface LayoutOptions {
+  /** See `BlockSpacingContext.noteLabels`. */
+  noteLabels?: ReadonlyMap<string, string>;
   /** See `BlockSpacingContext.contextualListSpacing`. Docs-only, opt-in. */
   contextualListSpacing?: boolean;
   /** See `BlockSpacingContext.namedStyleSpacing`. Docs-only, opt-in. */
@@ -769,6 +776,7 @@ export function computeLayout(
           namedStyleSpacing: opts?.namedStyleSpacing,
           singleLineMetrics: opts?.singleLineMetrics,
           breakCjkBySyllable: opts?.breakCjkBySyllable,
+          noteLabels: opts?.noteLabels,
           descentShare,
         },
         0,
@@ -799,13 +807,14 @@ export function computeLayout(
       const HR_HEIGHT = 20;
       lines = [{ runs: [], y: 0, height: HR_HEIGHT, width: availableWidth }];
     } else if (canUseCache && !dirtyBlockIds!.has(block.id) && cache!.blocks.get(block.id)?.width === availableWidth
-      && (cache!.blocks.get(block.id)!.lines[0]?.markerShift ?? 0) === pushed) {
+      && (cache!.blocks.get(block.id)!.lines[0]?.markerShift ?? 0) === pushed
+      && labelsHold(block, cache!.blocks.get(block.id)!.lines, opts?.noteLabels)) {
       lines = cache!.blocks.get(block.id)!.lines;
     } else {
       const wrapWidth = opts?.wrap === 'none' ? NO_WRAP_WIDTH : availableWidth;
       lines = layoutBlock(
         effectiveBlock, measurer, wrapWidth, composingContext, docStyles, surface,
-        opts?.breakCjkBySyllable, opts?.vertical, opts?.fontBaseline,
+        opts?.breakCjkBySyllable, opts?.vertical, opts?.fontBaseline, undefined, opts?.noteLabels,
       );
       // Hand over the already-resolved spacing so the leading is not resolved
       // a second time (and cannot drift from the one this loop accumulated).
@@ -935,6 +944,12 @@ export function caretOffsetX(
   );
 }
 
+/** Whether the footnotes a block refers to still have the numbers its `lines` were laid out with. */
+function labelsHold({ inlines }: Block, lines: LayoutLine[], labels: LayoutOptions['noteLabels']): boolean {
+  return !inlines.some(({ style }) => style.footnote) || lines.every(({ runs }) =>
+    runs.every(({ inline: { style }, label }) => !style.footnote || label === labels?.get(style.footnote)));
+}
+
 /** The CJK breaks of a block, for `canBreakBefore`. */
 function cjkBreaks({ style }: Block, bySyllable: boolean): CjkBreaks {
   if (bySyllable) return style.keepWords ? 'hanja' : true;
@@ -971,6 +986,7 @@ export function layoutBlock(
   hyphenDigits = false,
   /** The fewest characters of a word too long for its line that go on one, fitting or not. */
   minSlice = 2,
+  noteLabels?: ReadonlyMap<string, string>,
 ): LayoutLine[] {
   // Resolve named-style inline defaults into inlines before measurement
   const advance = (text: string, { letterSpacing: _l, wordSpacing: _w, charScale: _c, ...style }: InlineStyle) => {
@@ -998,7 +1014,7 @@ export function layoutBlock(
   const ruler = tabRuler(block);
   const segments = measureSegments(
     inlines, measurer, cjkBreaks(block, breakCjkBySyllable), vertical, ruler !== undefined, hyphenDigits, fit,
-    block.style.breakLatin,
+    block.style.breakLatin, noteLabels,
   );
 
   if (segments.length === 0) {
@@ -1100,15 +1116,16 @@ export function layoutBlock(
       inlineIndex: seg.inlineIndex,
       charStart: seg.charStart + from,
       charEnd: seg.charStart + to,
-      charOffsets: computeCharOffsets(measurer, text, seg.font),
+      charOffsets: seg.label === undefined ? computeCharOffsets(measurer, text, seg.font) : new Array<number>(text.length).fill(width),
       ...(vertical && { vertical }),
+      ...(seg.label !== undefined && { label: seg.label }),
     });
     lineWidth += width;
   };
 
   const pushText = (seg: MeasuredSegment, breakAnywhere: boolean) => {
     const length = seg.text.length;
-    if (!breakAnywhere || (length === 1 && !lineHasContent())) {
+    if (!breakAnywhere || seg.label !== undefined || (length === 1 && !lineHasContent())) {
       pushSlice(seg, 0, length, seg.width);
       return;
     }
@@ -1695,17 +1712,23 @@ function measureSegments(
   hyphenDigits: boolean,
   fit?: (inline: Inline, text: string) => Inline,
   breakLatin?: boolean,
+  noteLabels?: ReadonlyMap<string, string>,
 ): MeasuredSegment[] {
   const segments: MeasuredSegment[] = [];
   // Breaks are found in the block's whole text, so a run boundary inside a
-  // word is not one. An image stands alone, as `\n` does.
+  // word is not one. An image stands alone, as `\n` does, and the number of a
+  // note stays with the word before it.
   const text = inlines
-    .map((i) => (i.style.image ? '\n'.repeat(i.text.length) : i.text))
+    .map((i) => (i.style.image ? '\n' : i.style.footnote && i.text === FOOTNOTE_TEXT ? ')' : '').repeat(i.text.length) || i.text)
     .join('');
   let inlineStart = 0;
 
-  for (let i = 0; i < inlines.length; i++) {
-    const inline = inlines[i];
+  // Text in the run of a reference (`referenceParts`) is drawn as text. The
+  // caret counts by the run, so the parts keep its index.
+  const parts = inlines.flatMap((inline, i) => (inline.style.footnote && noteLabels
+    ? referenceParts(inline).map((part) => ({ ...part, i })) : [{ inline, start: 0, i }]));
+
+  for (const { inline, start, i } of parts) {
     // Superscript/subscript runs use 60% of the original font size for
     // measurement; resolveInlineFont derives that flag from the style.
     const font = resolveInlineFont(inline.style, vertical);
@@ -1732,12 +1755,31 @@ function measureSegments(
       continue;
     }
 
+    const label = inline.style.footnote && noteLabels?.get(inline.style.footnote);
+    if (label) {
+      const end = inlineStart + inline.text.length;
+      segments.push({
+        text: inline.text,
+        inline,
+        width: cachedMeasureText(measurer, label, font),
+        inlineIndex: i,
+        charStart: start,
+        charEnd: start + inline.text.length,
+        font,
+        trailingWidth: 0,
+        breakAfter: canBreakBefore(text, end, breakCjk, hyphenDigits, breakLatin) || (tabs && text[end] === '\t'),
+        label,
+      });
+      inlineStart = end;
+      continue;
+    }
+
     // Split where the text may break (spaces stay attached to the preceding
     // word) and around `\n` (each newline becomes its own zero-width word).
     let words = splitWords(text, inlineStart, inlineStart + inline.text.length, breakCjk, hyphenDigits, breakLatin);
     if (tabs) words = words.flatMap((word) => word.split(/(\t)/).filter((part) => part !== ''));
     if (fit) words = words.flatMap(hangulPieces);
-    let charPos = 0;
+    let charPos = start;
 
     for (const word of words) {
       if (word === '\n') {
@@ -1783,8 +1825,8 @@ function measureSegments(
           charEnd: charPos + word.length,
           font: own,
           trailingWidth: width - cachedMeasureText(measurer, word.slice(0, trimmedLength(word)), own),
-          breakAfter: canBreakBefore(text, inlineStart + charPos + word.length, breakCjk, hyphenDigits, breakLatin)
-            || (tabs && text[inlineStart + charPos + word.length] === '\t'),
+          breakAfter: canBreakBefore(text, inlineStart + charPos - start + word.length, breakCjk, hyphenDigits, breakLatin)
+            || (tabs && text[inlineStart + charPos - start + word.length] === '\t'),
         });
       }
       charPos += word.length;
@@ -1852,7 +1894,7 @@ function joinSplitWords(
   measurer: TextMeasurer,
   refit?: (run: LayoutRun) => Inline,
 ): number | undefined {
-  const isText = (run: LayoutRun) => run.imageHeight === undefined && !run.floating && run.text !== '\n' && !run.tab;
+  const isText = (run: LayoutRun) => run.imageHeight === undefined && !run.floating && run.label === undefined && run.text !== '\n' && !run.tab;
   const joined: LayoutRun[] = [];
   const grown = new Set<LayoutRun>();
   for (const run of runs) {

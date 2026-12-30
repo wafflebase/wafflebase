@@ -622,7 +622,8 @@ export function runInk(
   const { style } = run.inline;
   if (run.tab || style.image || !run.text.trim()) return undefined;
   const { fontPx, baselineY } = placeRun(ctx, run, lineY, line.height, line.maxFontSizePx, line.baseline);
-  const text = style.caps ? run.text.toUpperCase() : run.text;
+  const own = run.label ?? run.text;
+  const text = style.caps ? own.toUpperCase() : own;
   const m = ctx.measureText(text);
   // Bearings are a side's only difference from the laid-out width.
   const scale = style.charScale ?? 1;
@@ -880,7 +881,7 @@ export function renderRun(
     }
     if (run.rtl) target.direction = 'rtl';
     if (run.rtl) target.textAlign = 'left';
-    fillSpacedText(target, run.text, x, baselineY, style, run.vertical, mode);
+    fillSpacedText(target, run.label ?? run.text, x, baselineY, style, run.vertical, mode);
     if (run.rtl) target.direction = 'ltr';
   };
   const drawGlyphs = glyphsOn(ctx);
@@ -1006,7 +1007,7 @@ function strokeUnderline(
 ): void {
   const { underlineWidth } = run.inline.style;
   // The offsets of a right-to-left run count from its other edge.
-  const spans = underlineSpans(kind, run.text, run.width, run.rtl ? undefined : run.charOffsets);
+  const spans = underlineSpans(kind, run.label ?? run.text, run.width, run.rtl || run.label !== undefined ? undefined : run.charOffsets);
   for (const line of underlineStrokes(kind, fontPx, underlineWidth && ptToPx(underlineWidth))) {
     const y = baselineY + line.y;
     ctx.lineWidth = line.width;

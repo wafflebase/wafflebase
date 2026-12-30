@@ -48,7 +48,7 @@ describe('page margins of a section', () => {
     const footers = (footer: Block[], own: Partial<Block['style']>, more: Partial<Document> = {}) => {
       const doc: Document = { blocks: [...lines(1), createBlock('page-break'), ...lines(1, own)], footer: { blocks: footer, marginFromEdge: 48 }, ...more };
       const lay = (blocks: Block[]) => computeLayout(blocks, measurer, 624, undefined, undefined, undefined, undefined, DOCS_LAYOUT_OPTIONS).layout;
-      const layouts = layoutRegions(doc, DEFAULT_PAGE_SETUP, lay);
+      const layouts = layoutRegions(doc, DEFAULT_PAGE_SETUP, lay, measurer);
       const paginated = paginateLayout(lay(doc.blocks), pushPageMargins(doc, DEFAULT_PAGE_SETUP, layouts));
       return paginated.pages.map((page, i) => {
         const { layout, marginFromEdge } = regionOnPage(doc, layouts, 'footer', i)!;

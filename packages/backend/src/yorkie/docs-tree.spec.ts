@@ -873,4 +873,42 @@ describe('docs-tree', () => {
       );
     });
   });
+
+  describe('footnotes', () => {
+    const style = { ...DEFAULT_BLOCK_STYLE };
+    const para = (id: string, text: string): DocsDocument['blocks'][number] => ({
+      id,
+      type: 'paragraph',
+      inlines: [{ text, style: {} }],
+      style,
+    });
+    const noted = (text: string): DocsDocument => ({
+      blocks: [
+        {
+          ...para('b1', 'Body'),
+          inlines: [
+            { text: 'Body', style: {} },
+            { text: '*', style: { footnote: 'n1', superscript: true } },
+          ],
+        },
+      ],
+      footnotes: { suffix: ')', notes: [{ id: 'n1', blocks: [para('p1', text)] }] },
+    });
+
+    it('writes and reads back the notes, their references and their format', () => {
+      doc.update((root) => writeDocsRoot(root, noted('One')));
+      expect(readDocsRoot(doc.getRoot())).toEqual(noted('One'));
+
+      doc.update((root) => writeDocsRoot(root, noted('Two')));
+      expect(readDocsRoot(doc.getRoot())).toEqual(noted('Two'));
+    });
+
+    it('clears them for a document without any', () => {
+      doc.update((root) => writeDocsRoot(root, noted('One')));
+      doc.update((root) => writeDocsRoot(root, { blocks: [para('b1', 'Body')] }));
+
+      expect(readDocsRoot(doc.getRoot()).footnotes).toBeUndefined();
+      expect(doc.getRoot().notesFormat).toBeUndefined();
+    });
+  });
 });

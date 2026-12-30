@@ -267,6 +267,17 @@ describe('PdfExporter (header/footer/page-number)', () => {
     expect(low).toBeGreaterThan(0);
   });
 
+  it('puts the pictures of a header at the margins of a page that is turned', async () => {
+    const head = para('head');
+    head.inlines.push({ text: '\uFFFC', style: { image: { src: 'data:,', width: 10, height: 10, float: { x: 0, y: 0 } } } } as never);
+    const floats = vi.spyOn(PdfPainter as unknown as { headerFooterFloats(): { x: number }[] }, 'headerFooterFloats');
+    const turned = { ...para('body'), style: { ...DEFAULT_BLOCK_STYLE, pageOrientation: 'landscape' as const, pageLeft: 150, pageRight: 60 } };
+    await PdfExporter.export({ blocks: [para('body'), turned], header: { blocks: [head], marginFromEdge: 48 } }, { ...exportOpts(), imageFetcher: async () => new Blob([TEST_PNG], { type: 'image/png' }) });
+    const [first, second] = floats.mock.results.map(({ value }) => (value as { x: number }[])[0].x);
+    floats.mockRestore();
+    expect(second - first).toBe(150 - 96);
+  });
+
   it('cuts a header and footer too tall for the page where the body starts and ends', async () => {
     const ops: string[] = [];
     const spy = vi.spyOn(PDFPage.prototype, 'pushOperators').mockImplementation((...list) => { ops.push(...list.map(String)); });
@@ -470,6 +481,23 @@ describe('PdfExporter (list markers)', () => {
     };
     const flatBlob = await PdfExporter.export(flatDoc, exportOpts());
     expect(blob.size).toBeGreaterThan(flatBlob.size);
+  });
+
+  it('draws those of a list in a footnote', async () => {
+    const [item] = listFixture.blocks;
+    const texts = vi.spyOn(PDFPage.prototype, 'drawText');
+    const count = async (blocks: Document['blocks']) => {
+      texts.mockClear();
+      await PdfExporter.export({
+        blocks: [{ ...item, id: 'body', type: 'paragraph', listKind: undefined, inlines: [{ text: '*', style: { footnote: 'x' } }] }],
+        footnotes: { notes: [{ id: 'x', blocks }] },
+      }, exportOpts());
+      return texts.mock.calls.length;
+    };
+    const drawn = await count([item]);
+    const flat = await count([{ ...item, type: 'paragraph', listKind: undefined, listLevel: undefined }]);
+    texts.mockRestore();
+    expect(drawn).toBe(flat + 1);
   });
 });
 
