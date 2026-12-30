@@ -324,6 +324,41 @@ describe('the paragraphs after a table with text above and below', () => {
     expect(blocks.map((b) => b.type)).toEqual(['table', 'paragraph', 'paragraph']);
   });
 
+  it('keep the part of their spacing that goes below it', async () => {
+    const { blocks } = await map([
+      para([text('title'), control({
+        kind: 'table', rowCount: 1, colCount: 1, width: 300 * PX, height: 5 * PX, placement: 'floating',
+        position: at({ vertOffset: 22 * PX }), cells: [cell(0, 0, 'x', { height: 5 * PX })],
+      })], lineAt(0)),
+      para([text('next')], { paraShapeId: 1, ...lineAt(61) }),
+    ], [paraShape({}), paraShape({ spacingBefore: 40 * PX })]);
+    expect(blocks[blocks.length - 1].style.marginTop).toBeCloseTo(PITCH + 40 - 27, 1);
+  });
+
+  it('are measured from the lowest of the tables', async () => {
+    const table = (height: number) => control({
+      kind: 'table', rowCount: 1, colCount: 1, width: 200 * PX, height: height * PX, placement: 'floating',
+      position: at({ vertOffset: 14 * PX }), cells: [cell(0, 0, 'x', { height: height * PX })],
+    });
+    for (const heights of [[100, 3], [3, 100]]) {
+      const { blocks } = await map([
+        para([text('title'), ...heights.map(table)], lineAt(0)), para([text('next')], { paraShapeId: 1, ...lineAt(114) }),
+      ], [paraShape({}), paraShape({ spacingBefore: 40 * PX })]);
+      expect(blocks[blocks.length - 1].style.marginTop).toBe(0);
+    }
+  });
+
+  it('are no lower than the text for a thin table within its line', async () => {
+    const { blocks } = await map([
+      para([text('title'), control({
+        kind: 'table', rowCount: 1, colCount: 1, width: 300 * PX, height: 3 * PX, placement: 'floating',
+        position: at({ vertOffset: 14 * PX }), cells: [cell(0, 0, 'x', { height: 3 * PX })],
+      })], lineAt(0)),
+      para([text('next')], { paraShapeId: 1, ...lineAt(21) }),
+    ], [paraShape({}), paraShape({})]);
+    expect(blocks[blocks.length - 1].style.marginTop).toBe(0);
+  });
+
   it('keep their spacing when the text goes on below it', async () => {
     const { blocks } = await map([
       para([text('one two three '.repeat(20)), control({
@@ -354,6 +389,87 @@ describe('the paragraphs after a table with text above and below', () => {
       })]), para([text('next')])])],
     }));
     expect(doc.blocks.some((b) => b.inlines.some((i) => i.style.underline && i.text.trim() === ''))).toBe(true);
+    // Next to a table in the line they would be lines above and below it, which Hangul has not.
+    const beside = await run(makeDoc({
+      charShapes: [charShape({ underline: 'bottom' })],
+      sections: [section([para([text('  '), control({
+        kind: 'table', rowCount: 1, colCount: 1, width: 60 * PX, height: 20 * PX, placement: 'inline', cells: [cell(0, 0, 'x')],
+      }), text('  ')])])],
+    }));
+    expect(beside.doc.blocks.flatMap((b) => b.inlines).map((i) => i.text).join('')).toBe('');
+  });
+
+  it('measure how far a table goes from where its line is recorded, and by the lowest', async () => {
+    const table = (height: number) => control({
+      kind: 'table', rowCount: 1, colCount: 1, width: 300 * PX, height: height * PX, placement: 'floating',
+      position: at({}), cells: [cell(0, 0, 'x', { height: height * PX })],
+    });
+    const emptyLines = async (heights: number[], top: number, spacingBefore = 0) => {
+      const { blocks } = await map([
+        para(heights.map(table), lineAt(top)), para([], { paraShapeId: 1, ...lineAt(top + 100) }), para([], { paraShapeId: 1, ...lineAt(top + 200) }),
+        para([text('next')], { paraShapeId: 1, ...lineAt(top + 300) }),
+      ], [paraShape({ spacingBefore: spacingBefore * PX }), paraShape({})], A4);
+      return blocks.filter((b) => b.type === 'paragraph' && blockText(b) === '').length;
+    };
+    // The page has room for 930 px.
+    expect(await emptyLines([850], 60)).toBe(0);
+    expect(await emptyLines([890], 60, 40)).toBe(0);
+    expect(await emptyLines([1000, 50], 100)).toBe(2);
+    expect(await emptyLines([50, 1000], 100)).toBe(2);
+  });
+
+  it('keep a number, though there is nothing behind it', async () => {
+    const { blocks } = await map([para([text('  '), control({
+      kind: 'table', rowCount: 1, colCount: 1, width: 300 * PX, height: 100 * PX, placement: 'floating',
+      position: at({ wrap: 'front' }), cells: [cell(0, 0, 'x', { height: 100 * PX })],
+    })])], [paraShape({ headingType: 'number' })]);
+    expect(blocks.some((b) => b.type === 'list-item')).toBe(true);
+  });
+
+  it('measure a table against the page of its own section', async () => {
+    const wide = { ...A4, width: A4.height, height: A4.width };
+    const table = control({
+      kind: 'table', rowCount: 1, colCount: 1, width: 300 * PX, height: 300 * PX, placement: 'floating',
+      position: at({}), cells: [cell(0, 0, 'x', { height: 300 * PX })],
+    });
+    const after = async (first: HwpPageDef) => {
+      const { doc } = await run(makeDoc({ sections: [
+        section([para([text('first')])], { pageDef: first }),
+        section([para([table], lineAt(400)), para([], lineAt(500)), para([], lineAt(600)), para([text('next')], lineAt(720))], { pageDef: A4 }),
+      ] }));
+      const at = doc.blocks.findIndex((b) => b.type === 'table');
+      return doc.blocks.slice(at + 1).findIndex((b) => blockText(b) === 'next');
+    };
+    expect(await after(wide)).toBe(await after(A4));
+  });
+
+  it('take no line for an indent that leaves none', async () => {
+    const indent = async (width: number, first = 100, marginLeft = 0) => {
+      const { blocks } = await map([para([control({
+        kind: 'table', rowCount: 1, colCount: 1, width: width * PX, height: 60 * PX, placement: 'inline',
+        cells: [cell(0, 0, '', { width: width * PX, height: 60 * PX, paragraphs: [para([text('x')], { paraShapeId: 1 })] })],
+      })])], [paraShape({}), paraShape({ indent: first * PX, marginLeft: marginLeft * PX })]);
+      return blocks.find((b) => b.type === 'table')!.tableData!.rows[0].cells[0].blocks[0].style.textIndent;
+    };
+    expect(await indent(80)).toBe(0);
+    expect(await indent(300)).toBe(100);
+    // One that hangs starts the line further left.
+    expect(await indent(40, -20, 45)).toBe(-20);
+  });
+
+  it('keep the width of a table that is wider than the text of its cell', async () => {
+    const inner = async (width: number) => {
+      const table = (w: number, extra: object) => control({
+        kind: 'table', rowCount: 1, colCount: 1, width: w * PX, height: 60 * PX, placement: 'inline',
+        cells: [cell(0, 0, 'x', { width: w * PX, height: 60 * PX, padding: [7 * PX, 7 * PX, 0, 0], ...extra })],
+      });
+      const { blocks } = await map([para([table(300, { paragraphs: [para([table(width, {})])] })])]);
+      const outer = blocks.find((b) => b.type === 'table')!.tableData!.rows[0].cells[0];
+      return outer.blocks.find((b) => b.type === 'table')!.tableData!.columnWidths[0] * 286;
+    };
+    expect(await inner(290)).toBeCloseTo(290, 1);
+    // Not past the edge of the cell.
+    expect(await inner(400)).toBeCloseTo(293, 1);
   });
 
   it('keep the place of a picture that is above their text', async () => {
@@ -399,6 +515,18 @@ describe('a small box in a line of text', () => {
       })])], [paraShape({}), paraShape({ marginRight })]);
       const [inner] = blocks.find((b) => b.type === 'table')!.tableData!.rows[0].cells[0].blocks;
       expect(inner.inlines[0].style.image!.width).toBeLessThanOrEqual(300);
+    }
+  });
+
+  it('cuts a picture at the edge among text, and where it is centred', async () => {
+    for (const [align, inlines] of [['center', []], ['left', [text('x')]]] as const) {
+      const { blocks } = await map([para([control({
+        kind: 'table', rowCount: 1, colCount: 1, width: 300 * PX, height: 200 * PX, placement: 'inline',
+        cells: [cell(0, 0, '', { width: 300 * PX, height: 200 * PX, paragraphs: [para([control(picture(320, 100)), ...inlines], { paraShapeId: 1 })] })],
+      })])], [paraShape({}), paraShape({ marginRight: -40 * PX, align })]);
+      const [{ inlines: [shown], style }] = blocks.find((b) => b.type === 'table')!.tableData!.rows[0].cells[0].blocks;
+      expect(shown.style.image!.width).toBeLessThanOrEqual(300);
+      expect(style.marginRight! < -10).toBe(align === 'left');
     }
   });
 
@@ -503,13 +631,15 @@ describe('groups', () => {
 
 describe('a text box at the end of a page', () => {
   it('stays with its line unless it is kept in the text area or has text beside it', async () => {
-    const anchor = async (patch: Partial<HwpObjectPosition>) => {
-      const { blocks } = await map([para([control(textBox(300, 60, 'box', { placement: 'floating', position: at(patch) }))])]);
+    const anchor = async (patch: Partial<HwpObjectPosition>, width = 300) => {
+      const { blocks } = await map([para([control(textBox(width, 60, 'box', { placement: 'floating', position: at(patch) }))])]);
       return blocks.find((b) => b.type === 'table')!.tableData!.anchorHeight;
     };
     for (const wrap of ['topBottom', 'front', 'behind'] as const) expect(await anchor({ wrap })).toBeCloseTo(FONT, 1);
     expect(await anchor({ wrap: 'front', inPage: true })).toBeUndefined();
     expect(await anchor({ wrap: 'beside' })).toBeUndefined();
+    // As wide as the page it has none.
+    expect(await anchor({ wrap: 'beside' }, 620)).toBeCloseTo(FONT, 1);
   });
 
   it('stays where its paragraph starts above a line that is only a table, and below a line of text', async () => {

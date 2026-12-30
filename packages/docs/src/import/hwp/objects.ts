@@ -13,7 +13,7 @@ import { hwpUnitToPx } from '../units.js';
 import type { HwpControl, HwpObjectPosition, HwpParagraph, HwpPlacement, HwpShape, HwpTable } from './ir.js';
 
 /** Least room (px) beside an object for Hangul to set text in: it did so in 23, not in 9. */
-const MIN_BESIDE = 16;
+export const MIN_BESIDE = 16;
 
 /** What the placement of a table, picture or shape hangs on. */
 export interface HwpObjectBox {

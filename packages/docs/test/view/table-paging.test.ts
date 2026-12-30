@@ -341,7 +341,14 @@ describe('a Hangul row at the end of a page', () => {
 
   it('moves whole when all that is left to split is blank', () => {
     // Its line ends 10 px above the page's end; the row itself does not fit.
-    expect(rows(paginate(hangul([ROOM - 30, 40, 40])))).toEqual([[0], [1, 2]]);
+    expect(rows(paginate(hangul([ROOM - 20, 30, 30])))).toEqual([[0], [1, 2]]);
+    // A higher one stays, but not with a cell merged over it.
+    expect(rows(paginate(hangul([ROOM - 30, 40, 40])))).toEqual([[0, 1], [2]]);
+    const merged = hangul([ROOM - 30, 40, 40], ({ rows: [, { cells: [from] }, { cells: [under] }] }) => {
+      from.rowSpan = 2;
+      under.colSpan = 0;
+    });
+    expect(rows(paginate(merged))).toEqual([[0], [1, 2]]);
   });
 
   it('stays when it is the last one and less than a line of blank does not fit', () => {

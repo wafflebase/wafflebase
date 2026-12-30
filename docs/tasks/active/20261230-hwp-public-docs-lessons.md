@@ -104,3 +104,10 @@
   passed either way: a cell without a width, a cell aligned at the top.
 - Tops recorded in a file count from their own page. A line recorded above the
   end of a table is beside it only when the table ends on the same page.
+- "A limit of the model" and "a one-off" were said of documents nobody had taken
+  apart. Looking page by page for the first extra one showed general causes in
+  five of twelve: a height read without its sign, an indent wider than its cell.
+- The harness skips documents a tag already has, so a tag used before returns old
+  numbers without a word. Look at `todo` in its output: 0 is not a measurement.
+- Have a change reviewed before it is committed. Three reviews in a row found
+  regressions in fixes for the findings of the one before.

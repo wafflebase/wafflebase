@@ -82,7 +82,7 @@ import { equationToRuns } from './equation.js';
 import { plainBoldFaces } from './bold-face.js';
 import { countPoints } from './drawing.js';
 import {
-  floatInline, intoEmptyCells, isObject, layerOf, startsBeside, topInParagraph,
+  floatInline, intoEmptyCells, isObject, MIN_BESIDE, layerOf, startsBeside, topInParagraph,
   type HwpObjectBox, type ObjectLayer, type PlacedPicture,
 } from './objects.js';
 import { drawingToEmf, type DrawingEmf } from './shape-emf.js';
@@ -184,6 +184,8 @@ function mergeInlines(inlines: Inline[]): Inline[] {
 interface ParaContext {
   /** Tables already entered (0 = body / header / note). */
   tableDepth: number;
+  /** Room (px) at each side of the text of a cell, which a table in it may take. */
+  cellPadding?: number;
   /** Width (px) of the text the paragraphs stand in. */
   width: number;
   /** True for top-level body paragraphs (page breaks allowed). */
@@ -370,6 +372,8 @@ class HwpMapper {
   /** Page content width (px) images are clamped to. */
   contentWidth = DEFAULT_PAGE_SETUP.paperSize.width - 192;
   private contentHeight = Infinity;
+  /** The same of the section's own page, which the places the file records are on. */
+  private recordedHeight = Infinity;
   /** Page margins (px) beside that content. */
   private pageLeft = 96;
   private pageRight = 96;
@@ -407,6 +411,9 @@ class HwpMapper {
       const { top, bottom } = pageSetup.margins;
       const { left, right } = sides[i] ?? pageSetup.margins;
       this.contentHeight = Math.max(1, height - top - bottom);
+      const { pageDef } = ir.sections[i];
+      const own = pageDef ? mapPageSetup(pageDef) : pageSetup;
+      this.recordedHeight = Math.max(1, getEffectiveDimensions(own).height - own.margins.top - own.margins.bottom);
       this.contentWidth = Math.max(1, width - left - right);
       this.pageLeft = left;
       this.pageRight = right;
@@ -610,11 +617,13 @@ class HwpMapper {
     let beside = 0;
     /** The paragraph before, when it is only an object with text above and below. */
     let cleared: HwpParagraph | undefined;
+    /** How far (px) the text of that paragraph ends below its table; above when negative. */
+    let clearedBy = 0;
     for (let i = 0; i < paras.length; i++) {
       const p = paras[i];
       const next = paras[i + 1];
       const blocks = this.mapParagraph(p, ctx, ctx.tableDepth > 0 && i === paras.length - 1, next);
-      const { beside: own, bottom, clears } = this.objectsOf;
+      const { beside: own, bottom, clears, clearsTo, textBelow } = this.objectsOf;
       beside = Math.max(beside, own);
       if (beside > 0 && !this.makeRoomBeside(p, blocks, beside, ctx.width) && own === 0) beside = 0;
       const last = blocks[blocks.length - 1];
@@ -635,12 +644,14 @@ class HwpMapper {
       const [first] = blocks;
       // With more than one block the first may be a picture, which that spacing is not above.
       if (cleared && blocks.length === 1 && first.type !== 'table' && first.type !== 'page-break' && !(p.laidOut && p.laidOut.top < cleared.laidOut!.top)) {
-        first.style.marginTop = round2(Math.max(0, first.style.marginTop - hwpUnitToPx(this.ir.paraShapes[p.paraShapeId]?.spacingBefore ?? 0)));
+        const spacing = hwpUnitToPx(this.ir.paraShapes[p.paraShapeId]?.spacingBefore ?? 0);
+        first.style.marginTop = round2(Math.max(0, first.style.marginTop - spacing + Math.max(0, spacing + clearedBy)));
       }
       cleared = last?.type === 'table' && clears && p.laidOut ? p : undefined;
+      clearedBy = textBelow;
       out.push(...blocks);
       // Past the end of the page a line that is recorded higher is on the next one, and beside nothing.
-      if (clears && p.laidOut && hwpUnitToPx(p.laidOut.top) + bottom > this.contentHeight) continue;
+      if (bottom > 0 && p.laidOut && hwpUnitToPx(p.laidOut.top) + clearsTo > this.recordedHeight) continue;
       if (bottom === 0 || !next || !startsBeside(p, next, bottom) || last?.type !== 'table') continue;
       // Empty lines Hangul laid beside, under or over the object: it takes their room here.
       let after = i + 1;
@@ -657,9 +668,11 @@ class HwpMapper {
   /**
    * Of the paragraph mapped last: room taken beside its objects, how far down a
    * frame in it goes, and what is free between its text and a table that starts
-   * at `tableTop`. `clears`: it is only a table that lets no text beside it.
+   * at `tableTop`. `clears`: its last table lets no text beside it, and
+   * `textBelow` is how far below its lowest table its text ends. The lowest that
+   * clears goes down to `clearsTo`.
    */
-  private objectsOf = { beside: 0, bottom: 0, above: 0, tableTop: 0, clears: false };
+  private objectsOf = { beside: 0, bottom: 0, above: 0, tableTop: 0, clears: false, clearsTo: 0, textBelow: 0 };
 
   /** Height (px) of an empty paragraph, and how far down in it its text goes, which lines set close overlap. */
   private emptyLine(p: HwpParagraph): { height: number; text: number } {
@@ -772,6 +785,8 @@ class HwpMapper {
     const kind = this.blockKind(p, ps);
     const font = this.paragraphFont(p);
     const blockStyle = mapParaShape(ps, font);
+    // Hangul lets go of an indent that leaves the first line no room.
+    if (blockStyle.textIndent > 0 && blockStyle.textIndent >= ctx.width - blockStyle.marginLeft - Math.max(0, blockStyle.marginRight ?? 0)) blockStyle.textIndent = 0;
     /** Size of the paragraph mark, which is one more character of its last line. */
     const markSize = p.markCharShapeId === undefined ? 0 : charShapeFontSizePt(this.charShape(p.markCharShapeId));
     if (ctx.body) {
@@ -816,6 +831,8 @@ class HwpMapper {
     let beside = 0;
     let frameBottom = 0;
     let clears = false;
+    let clearsTo = 0;
+    let textBelow = Infinity;
     let freeAbove = 0;
     let tableTop = 0;
     /** Blocks placed after the paragraph (captions, text boxes, hanging tables). */
@@ -831,7 +848,9 @@ class HwpMapper {
     let lastStyle: InlineStyle = this.inlineStyle(this.startCharShapeId(p));
 
     const flush = (force: boolean): void => {
-      if ((blockInLine || frameBottom >= pitch) && !hasText && current.every(isBlank)) current = [];
+      // Blanks take no line next to a table, nor under one unless they show or have a number.
+      if (!hasText && ((blockInLine && current.every((i) => /^[ \u2007]*$/.test(i.text)))
+        || (frameBottom >= pitch && !kind.listKind && current.every(isBlank)))) current = [];
       const among = { fontFamily: lastStyle.fontFamily, fontSize: lastStyle.fontSize };
       const merged = mergeInlines(current.filter((i) => i.text.length > 0)
         // The line of a picture has the gap of the text it is among.
@@ -920,11 +939,18 @@ class HwpMapper {
             frameBottom = Math.max(frameBottom, bottom - hwpUnitToPx(ps.spacingBefore));
           }
           // The line after one its text ends above starts at its bottom as well.
-          if (!hasLine || (hangs && linesBottom - pitch + size <= top + 1)) clears = table.position.wrap === 'topBottom';
+          if (!hasLine || (hangs && linesBottom - pitch + size <= top + 1)) {
+            clears = table.position.wrap === 'topBottom';
+            // From where the line is recorded, as `frameBottom`.
+            if (clears) clearsTo = Math.max(clearsTo, bottom - hwpUnitToPx(ps.spacingBefore));
+            // The table stands below all of the text here.
+            textBelow = Math.min(textBelow, hangs ? linesBottom - (bottom - top + Math.max(top, linesBottom + own)) : -Infinity);
+          }
           // It is on the page of its line, however far down that ends. Those kept in the text area are moved.
           // A line with only a table goes below it, to the next page, and leaves it where the paragraph starts;
           // one with text above it is on its page already.
-          if ((hangs || (!hasText && !(hasLine && top > 1))) && table.position.wrap && table.position.wrap !== 'beside'
+          if ((hangs || (!hasText && !(hasLine && top > 1))) && table.position.wrap
+            && (table.position.wrap !== 'beside' || ctx.width - hwpUnitToPx(table.width ?? 0) < MIN_BESIDE)
             && !table.position.inPage && table.pageBreak === 'none') {
             blocks[0].tableData!.anchorHeight = hasLine ? 1 : round2(Math.max(size, markSize * (96 / 72)));
           }
@@ -1167,7 +1193,7 @@ class HwpMapper {
       last.style.markFontSize = markSize;
     }
     placeCollected();
-    this.objectsOf = { beside, bottom: frameBottom, above: freeAbove, tableTop, clears };
+    this.objectsOf = { beside, bottom: frameBottom, above: freeAbove, tableTop, clears, clearsTo, textBelow };
     out.push(...after);
     return out;
   }
@@ -1427,10 +1453,10 @@ class HwpMapper {
             borderFills: this.ir.borderFills,
             report: this.report,
             width: ctx.width,
-            maxWidth: ctx.width + (ctx.tableDepth === 0 ? this.pageRight : 0),
+            maxWidth: ctx.width + (ctx.tableDepth === 0 ? this.pageRight : ctx.cellPadding ?? 0),
             placeTable,
-            mapCellParagraphs: (paras, depth, width) =>
-              this.mapParagraphs(paras, { tableDepth: depth, width, body: false, headerFooter: ctx.headerFooter }),
+            mapCellParagraphs: (paras, depth, width, cellPadding) =>
+              this.mapParagraphs(paras, { tableDepth: depth, width, cellPadding, body: false, headerFooter: ctx.headerFooter }),
           },
           ctx.tableDepth,
         ),

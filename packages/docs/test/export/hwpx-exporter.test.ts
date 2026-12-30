@@ -648,6 +648,17 @@ describe('HWPX tables', () => {
     expect(blocks.map((b) => b.style.oneLine)).toEqual([true, undefined]);
   });
 
+  it('keeps the width of an imported table that runs into the padding of its cell', async () => {
+    const width = async (share: number) => {
+      const inner = table({ columnWidths: [share], rowHeights: undefined, cellLayout: 'hwp', rows: [{ cells: [cell('in')] }] });
+      const outer = table({ columnWidths: [0.5], rowHeights: undefined, cellLayout: 'hwp', rows: [{ cells: [cell('', { blocks: [inner], style: { padding: 10 } })] }] });
+      const [around, within] = all((await open([outer])).section, 'hp:sz').map((size) => num(size, 'width') / 75);
+      return within / (around - 20);
+    };
+    expect(await width(1.01)).toBeCloseTo(1.01, 3);
+    expect(await width(1.5)).toBeLessThan(1.05);
+  });
+
   it('has next to no line for the section before a table that starts the document', async () => {
     const wide = table({ columnWidths: [1], rowHeights: undefined, keepTogether: true, cellLayout: 'hwp', rows: [{ cells: [cell('a')] }] });
     const { document } = await reimport([wide]);

@@ -11,11 +11,16 @@ import { columnAt } from './flow-lines.js';
 import { Theme } from './theme.js';
 
 /**
- * Most blank (px) the last row of a Hangul table loses at the end of a page:
+ * Most blank (px) a row of a Hangul table loses at the end of a page:
  * less than a line. The rows of the corpus that Hangul left on their page were
  * 2.5 to 14.8 px too high.
  */
 const MAX_LOST_BLANK = 16;
+/**
+ * A row lower than this (px) with more rows below moves whole instead. Of ten
+ * in the corpus the seven that moved were 18 to 25 px high, the others 35 up.
+ */
+const MIN_CUT_ROW = 2 * MAX_LOST_BLANK;
 
 export interface PageLine {
   blockIndex: number;
@@ -411,15 +416,17 @@ export function paginateLayout(
         // rest of the least height the row asks for.
         const blankSplit = td?.cellLayout !== undefined && splitHeight === availableForRow;
 
-        // Less than a line of blank does not take the last row of a table to another page in Hangul.
-        if (availableForRow > 0 && td?.cellLayout === 'hwp' && !td.keepTogether && ri === tl.rowHeights.length - 1 && !staysWhole(td, ri)
-          && rowHeight - availableForRow <= MAX_LOST_BLANK) {
+        // Less than a line of blank does not take a row of a table to another page in Hangul.
+        const isLast = ri === tl.rowHeights.length - 1;
+        if (availableForRow > 0 && td?.cellLayout === 'hwp' && !td.keepTogether && !staysWhole(td, ri)
+          && (isLast || rowHeight >= MIN_CUT_ROW) && rowHeight - availableForRow <= MAX_LOST_BLANK) {
           // What is centred or at the bottom moves up by what is cut off.
           const [start, end] = rowContentSpan(tl, ri, td);
           const cut = Math.max(0, end - availableForRow);
-          // The box of a cell merged down to this row is drawn with the rows above, which do not move.
-          const merged = td.rows.some(({ cells }, r) => r < ri && cells.some((cell) => cell.colSpan !== 0 && r + (cell.rowSpan ?? 1) > ri));
-          if (start >= cut && !(cut > 0 && merged)) {
+          // The box of a cell merged over this row is drawn with the other rows, which do not move.
+          const merged = td.rows.some(({ cells }, r) => r <= ri
+            && cells.some(({ colSpan, rowSpan = 1 }) => colSpan !== 0 && rowSpan > 1 && r + rowSpan > ri));
+          if (start >= cut && !(merged && (cut > 0 || !isLast))) {
             currentLines.push({
               blockIndex: bi, lineIndex: ri, line: rowLine,
               x: margins.left, y: margins.top + currentY,

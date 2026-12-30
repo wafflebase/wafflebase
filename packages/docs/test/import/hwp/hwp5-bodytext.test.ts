@@ -383,6 +383,7 @@ function cellHeader(o: {
   /** "안 여백 지정": use the cell's own padding (default on). */
   ownMargin?: boolean;
   lineWrap?: number;
+  height?: number;
 }): RecSpec {
   const extra = new W()
     .u16(o.col)
@@ -390,7 +391,7 @@ function cellHeader(o: {
     .u16(o.colSpan ?? 1)
     .u16(o.rowSpan ?? 1)
     .u32(1000)
-    .u32(500)
+    .u32((o.height ?? 500) >>> 0)
     .i16(1)
     .i16(2)
     .i16(3)
@@ -420,6 +421,12 @@ describe('parseSection table grid bounds', () => {
     const { section } = decode([para([EXT(11, 'tbl ')], { controls: [tbl] })]);
     const table = onlyControl(section.paragraphs[0].inlines) as HwpTable;
     expect([table.rowCount, table.colCount]).toEqual([1, 1]);
+  });
+
+  it('takes a height below 0 for none', () => {
+    const tbl = tableOf(1, 1, [cellHeader({ col: 0, row: 0, height: -1359 }), para(['x'])]);
+    const { section } = decode([para([EXT(11, 'tbl ')], { controls: [tbl] })]);
+    expect((onlyControl(section.paragraphs[0].inlines) as HwpTable).cells[0].height).toBe(0);
   });
 
   it('reads which cells keep their text on one line', () => {

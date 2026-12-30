@@ -655,8 +655,9 @@ undefined). The HWPX names read opposite to their meaning, as rhwp's
 A row is split between its lines only, where a middle- or bottom-aligned cell
 draws them: when all of them fit but the row does
 not, Hangul moves it to the next page whole
-([docs-tables.md](docs-tables.md#computation)). The last row of a table that may
-be split is the exception: it ends with the page when what does not fit is less
+([docs-tables.md](docs-tables.md#computation)). A table that may
+be split has an exception: its last row, or a higher one before it
+(`MIN_CUT_ROW`), ends with the page when what does not fit is less
 than a line of blank (`MAX_LOST_BLANK`). The files record it: the height of the
 table is then that of the part Hangul kept. What is centred or at the bottom of
 the row moves up by what its last line would lack (`rowContentSpan`). A split row has a rule at both sides

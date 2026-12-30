@@ -118,7 +118,8 @@ function parseCell(
   const colSpan = Math.max(1, r.u16());
   const rowSpan = Math.max(1, r.u16());
   const width = r.u32();
-  const height = r.u32();
+  // A file can hold a height below 0, which is none.
+  const height = Math.max(0, r.i32());
   const ownPadding: [number, number, number, number] = [r.i16(), r.i16(), r.i16(), r.i16()];
   // Bit 0 ("안 여백 지정"): the cell uses its own margins. When it is off,
   // Hangul still stores a value here but lays the cell out with the

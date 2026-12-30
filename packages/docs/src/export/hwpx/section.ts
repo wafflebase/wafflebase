@@ -59,7 +59,7 @@ interface Container {
   fills: (StoredColor | undefined)[];
   /** The body, where page breaks mean something. */
   body?: boolean;
-  /** px an imported table may run on past `width`: the page's right margin. */
+  /** px an imported table may run on past `width`: the right margin of the page, or the padding of the cell. */
   overhang?: number;
 }
 
@@ -530,6 +530,7 @@ export class SectionWriter {
     const paddingY = cellPaddingY(cell);
     const content = this.blocks(cell.blocks, {
       width: Math.max(1, at.width / 75 - paddingX * 2),
+      overhang: paddingX,
       fills: [cell.style?.backgroundColor, ...outer.fills],
     });
     const align = { top: 'TOP', middle: 'CENTER', bottom: 'BOTTOM' }[cell.style?.verticalAlign ?? 'top'] ?? 'TOP';

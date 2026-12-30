@@ -159,8 +159,8 @@ export interface TableMapContext {
   maxWidth: number;
   /** Left edge (px) in that text of a table `tableWidth` px wide. */
   placeTable: (tableWidth: number) => number;
-  /** Map a cell's paragraphs at the given table depth, in text `width` px wide (never empty). */
-  mapCellParagraphs: (paragraphs: HwpParagraph[], depth: number, width: number) => Block[];
+  /** Map a cell's paragraphs at the given table depth, in text `width` px wide with `padding` px at each side (never empty). */
+  mapCellParagraphs: (paragraphs: HwpParagraph[], depth: number, width: number, padding: number) => Block[];
 }
 
 /** The most common of `values`, the largest of equals. */
@@ -239,9 +239,9 @@ function cutAtCellEdge(blocks: Block[], width: number, padding: number): void {
     // Pictures are whole pixels wide.
     const room = Math.max(1, Math.floor(inner + padding));
     const picture = Math.max(0, ...inlines.map(({ style: { image } }) => (image && !image.float ? image.width : 0)));
-    // Below 0 for the picture, or by its own margin. Among text a picture is never wider than the line.
-    const widened = Math.abs(inner - picture - style.marginRight!) <= 0.05;
-    if (!widened && inlines.some((i) => !i.style.image && i.text.trim() !== '')) continue;
+    // Below 0 for the picture, or by the paragraph's own margin, which other pictures may need.
+    const own = Math.abs(inner - picture - style.marginRight!) > 0.05;
+    const cut = picture > room;
     let widest = 0;
     for (const { style: { image } } of inlines) {
       // The edges of a crop are those of the picture before it is turned.
@@ -255,7 +255,7 @@ function cutAtCellEdge(blocks: Block[], width: number, padding: number): void {
       image.width = room;
       widest = Math.max(widest, room);
     }
-    if (widened) style.marginRight = round2(inner - widest);
+    if (!own || (cut && (style.alignment === 'center' || style.alignment === 'right'))) style.marginRight = round2(inner - widest);
   }
 }
 
@@ -378,7 +378,7 @@ export function mapTable(table: HwpTable, ctx: TableMapContext, depth: number): 
     };
     const cellWidth = columnWidths.slice(c, c + colSpan).reduce((a, b) => a + b, 0) * ctx.width;
     const innerWidth = Math.max(1, cellWidth - (style.padding ?? 0) * 2);
-    const blocks = ctx.mapCellParagraphs(cell.paragraphs, depth + 1, innerWidth);
+    const blocks = ctx.mapCellParagraphs(cell.paragraphs, depth + 1, innerWidth, style.padding ?? 0);
     cutAtCellEdge(blocks, innerWidth, style.padding ?? 0);
     if (cell.oneLine) for (const block of blocks) if (block.type !== 'table') block.style.oneLine = true;
     grid[r][c] = {

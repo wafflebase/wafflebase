@@ -580,7 +580,8 @@ export class SectionReader {
           rowSpan: Math.max(1, intAttr(span, 'rowSpan', 1)),
           colSpan: Math.max(1, intAttr(span, 'colSpan', 1)),
           width: intAttr(size, 'width', 0),
-          height: intAttr(size, 'height', 0),
+          // Below 0 it is none; the old format wrote that as 32 bits without a sign.
+          height: Math.max(0, intAttr(size, 'height', 0) | 0),
           verticalAlign: verticalAlignOf(sub ? attr(sub, 'vertAlign') : undefined),
           paragraphs: sub ? this.paragraphList(sub, depth + 1) : [],
         };

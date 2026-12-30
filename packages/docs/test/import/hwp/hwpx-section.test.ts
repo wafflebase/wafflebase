@@ -219,6 +219,14 @@ describe('readHwpx section: tables', () => {
   const cell = (row: number, col: number, body: string, extra = '', span = [1, 1]) =>
     `<hp:tc borderFillIDRef="1"${extra}><hp:subList vertAlign="CENTER">${body}</hp:subList><hp:cellAddr colAddr="${col}" rowAddr="${row}"/><hp:cellSpan colSpan="${span[0]}" rowSpan="${span[1]}"/><hp:cellSz width="${1000 * span[0]}" height="500"/><hp:cellMargin left="10" right="20" top="30" bottom="40"/></hp:tc>`;
 
+  it('takes a height below 0 for none', async () => {
+    for (const height of ['-1359', '4294965937']) {
+      const tbl = `<hp:tbl rowCnt="1" colCnt="1">${POS_INLINE}<hp:tr>${cell(0, 0, para('A')).replace('height="500"', `height="${height}"`)}</hp:tr></hp:tbl>`;
+      const { doc } = await readSections([run(tbl)]);
+      expect((controls(doc.sections[0].paragraphs[0])[0] as HwpTable).cells[0].height).toBe(0);
+    }
+  });
+
   it('reads the pageBreak policy (TABLE = between rows, CELL = mid-row)', async () => {
     const policyOf = async (value?: string) => {
       const attr = value ? ` pageBreak="${value}"` : '';
