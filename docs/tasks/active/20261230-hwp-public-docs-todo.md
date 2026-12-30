@@ -56,8 +56,9 @@ worse. None that had the page count of the PDF lost it.
 - 5 public page counts are still off:
   - 156362343-1 and 156563973-1: footnotes stand at the end of the document.
     Both are right with the notes left out.
-  - 156305254-1: not tried, but likely its paper: 16 of its 19 pages are
-    landscape. Leaving its note out changes nothing.
+  - 156305254-1: one paper for the whole document. Its first 3 pages are
+    portrait and 16 are landscape. Imported as landscape throughout, those 16
+    come out as 16 and each starts where it does in the PDF.
   - 118500-1: a footnote for one page, and lines Hangul keeps by narrowing the
     letters, not only the spaces. No rule was found for it: 32 documents break
     a word that does not fit its line, 7 narrow one, and 3 do both.
