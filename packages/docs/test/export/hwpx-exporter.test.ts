@@ -5,6 +5,7 @@ import { setLocale } from '@wafflebase/core/i18n';
 import { HwpxExporter } from '../../src/export/hwpx/index.js';
 import { HwpImporter } from '../../src/import/hwp/index.js';
 import { regionKeyAt } from '../../src/model/page-regions.js';
+import { webSpaceEm } from '../../src/view/word-widths.js';
 import { blockTextIndents, listMarkerX } from '../../src/model/list-geometry.js';
 import type { Block, BlockStyle, Document, ImageData, Inline, InlineStyle, TableCell } from '../../src/model/types.js';
 
@@ -33,6 +34,19 @@ const item = (text: string, listKind: 'ordered' | 'unordered', listLevel = 0, ex
 const cell = (text: string, extra: Partial<TableCell> = {}): TableCell => ({ blocks: [para(text)], style: {}, ...extra });
 const picture = (image: Partial<ImageData> = {}): Block =>
   block({ inlines: [run('\ufffc', { image: { src: 'a.png', width: 100, height: 50, ...image } })] });
+
+const table = (extra: Partial<NonNullable<Block['tableData']>> = {}): Block => block({
+  type: 'table',
+  tableData: {
+    columnWidths: [0.25, 0.25, 0.5],
+    rowHeights: [40, 60],
+    rows: [
+      { cells: [cell('a', { colSpan: 2, style: { backgroundColor: '#ff0000', verticalAlign: 'middle', padding: 8 } }), cell('', { colSpan: 0 }), cell('b', { rowSpan: 2 })] },
+      { cells: [cell('c', { style: { borderTop: { width: 2, color: '#0000ff', style: 'dashed' }, borderLeft: { width: 0, color: '#000000', style: 'none' } } }), cell('d'), cell('', { colSpan: 0 })] },
+    ],
+    ...extra,
+  },
+});
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
 const fetchPng = async (_src: string) => new Blob([PNG]);
@@ -284,11 +298,11 @@ describe('HWPX page', () => {
       paperSize: { name: 'A4', width: 794, height: 1123 }, orientation, margins: { top: 96, bottom: 72, left: 48, right: 24 },
     });
     const [portrait] = all(await section({ pageSetup: pageSetup('portrait') }), 'hp:pagePr');
-    expect([portrait.getAttribute('landscape'), num(portrait, 'width'), num(portrait, 'height')]).toEqual(['WIDELY', 59550, 84225]);
+    expect([portrait.getAttribute('landscape'), num(portrait, 'width'), num(portrait, 'height')]).toEqual(['WIDELY', 59528, 84188]);
     const [margin] = all(portrait, 'hp:margin');
     expect(['top', 'header', 'bottom', 'footer', 'left', 'right'].map((side) => num(margin, side))).toEqual([7200, 0, 5400, 0, 3600, 1800]);
     const [landscape] = all(await section({ pageSetup: pageSetup('landscape') }), 'hp:pagePr');
-    expect([landscape.getAttribute('landscape'), num(landscape, 'width'), num(landscape, 'height')]).toEqual(['NARROWLY', 59550, 84225]);
+    expect([landscape.getAttribute('landscape'), num(landscape, 'width'), num(landscape, 'height')]).toEqual(['NARROWLY', 59528, 84188]);
   });
 
   it('splits the margin into the edge and the band of the header', async () => {
@@ -554,19 +568,6 @@ describe('HWPX paragraphs', () => {
 });
 
 describe('HWPX tables', () => {
-  const table = (extra: Partial<NonNullable<Block['tableData']>> = {}): Block => block({
-    type: 'table',
-    tableData: {
-      columnWidths: [0.25, 0.25, 0.5],
-      rowHeights: [40, 60],
-      rows: [
-        { cells: [cell('a', { colSpan: 2, style: { backgroundColor: '#ff0000', verticalAlign: 'middle', padding: 8 } }), cell('', { colSpan: 0 }), cell('b', { rowSpan: 2 })] },
-        { cells: [cell('c', { style: { borderTop: { width: 2, color: '#0000ff', style: 'dashed' }, borderLeft: { width: 0, color: '#000000', style: 'none' } } }), cell('d'), cell('', { colSpan: 0 })] },
-      ],
-      ...extra,
-    },
-  });
-
   it('keeps which cells hold their text on one line', async () => {
     const line = cell('', { blocks: [para('a', {}, { oneLine: true })] });
     const blocks = [table({ columnWidths: [0.5, 0.5], rowHeights: undefined, rows: [{ cells: [line, cell('b')] }] })];
@@ -704,18 +705,118 @@ describe('HWPX tables', () => {
   });
 });
 
+describe('HWPX of an imported document', () => {
+  it('gives the face, spacing and spaces of Hangul back', async () => {
+    // As the importer solves them, at 10 pt and 장평 100 %.
+    const imported = (syllable: number, percent: number, bold?: boolean) => {
+      const advance = 1 + percent / 100;
+      const letterSpacing = Math.round(1000 * (syllable * advance - 1)) / 100;
+      const own = webSpaceEm('Noto Serif KR', bold === true);
+      const wordSpacing = Math.round(1000 * (0.5 * advance - own) - 100 * letterSpacing) / 100;
+      return para('가 나', { fontFamily: 'Noto Serif KR', fontSize: 10, letterSpacing, wordSpacing, bold }, { hangulWidths: true });
+    };
+    const blocks = [imported(1, -5), imported(0.97, 0), imported(0.97, -8), imported(1.05, -5, true)];
+    const { header, section } = await open(blocks);
+    const faces = all(all(header, 'hh:fontface')[0], 'hh:font').map((e) => e.getAttribute('face'));
+    const shapes = all(section, 'hp:p').map((p) => {
+      const ref = all(p, 'hp:run').at(-1)!.getAttribute('charPrIDRef');
+      const shape = all(header, 'hh:charPr').find((e) => e.getAttribute('id') === ref)!;
+      return [faces[num(all(shape, 'hh:fontRef')[0], 'hangul')], num(all(shape, 'hh:spacing')[0], 'hangul'), num(shape, 'useFontSpace')];
+    });
+    expect(shapes).toEqual([['HY신명조', -5, 0], ['함초롬바탕', 0, 0], ['함초롬바탕', -8, 0], ['한양신명조', -5, 0]]);
+    const { document } = await reimport(blocks);
+    document.blocks.forEach((b, i) => expect(b.inlines[0].style).toMatchObject(JSON.parse(JSON.stringify(blocks[i].inlines[0].style))));
+    // Text that is not from Hangul keeps the face it names.
+    const plain = await open([para('가', { fontFamily: 'Noto Serif KR' })]);
+    expect(all(plain.header, 'hh:font').map((e) => e.getAttribute('face'))).toContain('Noto Serif KR');
+  });
+
+  it('keeps the indents of a list item and of a line that starts in the margin', async () => {
+    const own = item('one', 'unordered', 0, { marker: { marginLevel: 0 } });
+    Object.assign(own.style, { marginLeft: 30, textIndent: -12 });
+    const { document } = await reimport([own, para('hang', {}, { marginLeft: 0, textIndent: -12, hangulWidths: true })]);
+    expect(document.blocks.map(({ style }) => [style.marginLeft, style.textIndent])).toEqual([[30, -12], [0, -12]]);
+  });
+
+  it('keeps a table that runs on into the margin as wide as it is', async () => {
+    const wide = table({ columnWidths: [0.5, 0.25, 0.3], cellLayout: 'hwp' });
+    const { document } = await reimport([wide]);
+    document.blocks[0].tableData!.columnWidths.forEach((w, i) => expect(w).toBeCloseTo([0.5, 0.25, 0.3][i], 3));
+  });
+
+  it('keeps the height of a row without a cell of its own', async () => {
+    const tall = table({
+      columnWidths: [0.5, 0.5], cellLayout: 'hwp', rowHeights: [20, 35, 50],
+      rows: [
+        { cells: [cell('a', { rowSpan: 2 }), cell('b')] },
+        { cells: [cell('', { colSpan: 0 }), cell('c', { rowSpan: 2 })] },
+        { cells: [cell('d'), cell('', { colSpan: 0 })] },
+      ],
+    });
+    const { document } = await reimport([tall]);
+    expect(document.blocks[0].tableData!.rowHeights).toEqual([20, 35, 50]);
+  });
+
+  it('keeps that rows repeat, and that they do not split in a table kept together', async () => {
+    const { document } = await reimport([table({
+      columnWidths: [1], keepTogether: true, rowHeights: undefined,
+      rows: [{ cells: [cell('head')], repeatHeader: true, cantSplit: true }, { cells: [cell('body')], cantSplit: true }],
+    })]);
+    const { rows, keepTogether } = document.blocks[0].tableData!;
+    expect(rows.map((row) => [row.repeatHeader, row.cantSplit])).toEqual([[true, true], [undefined, true]]);
+    expect(keepTogether).toBe(true);
+  });
+
+  it('gives an empty first paragraph its own look', async () => {
+    const { document } = await reimport([para('', { fontSize: 6, fontFamily: '바탕' }), para('x')]);
+    expect(document.blocks[0].inlines[0].style).toMatchObject({ fontSize: 6, fontFamily: '바탕' });
+  });
+});
+
 describe('HWPX images', () => {
   it('orders the parts of a picture and states its size and crop', async () => {
     const { section } = await open([picture({ originalWidth: 400, originalHeight: 200, cropLeft: 0.25, alt: 'a <b>' })]);
     const [pic] = all(section, 'hp:pic');
     expect(children(pic)).toEqual([
       'hp:offset', 'hp:orgSz', 'hp:curSz', 'hp:flip', 'hp:rotationInfo', 'hp:renderingInfo', 'hp:imgRect', 'hp:imgClip', 'hp:inMargin',
-      'hp:imgDim', 'hc:img', 'hp:sz', 'hp:pos', 'hp:outMargin', 'hp:shapeComment',
+      'hp:imgDim', 'hc:img', 'hp:effects', 'hp:sz', 'hp:pos', 'hp:outMargin', 'hp:shapeComment',
     ]);
     expect([num(all(pic, 'hp:sz')[0], 'width'), num(all(pic, 'hp:sz')[0], 'height')]).toEqual([7500, 3750]);
     const [clip] = all(pic, 'hp:imgClip');
     expect(['left', 'right', 'top', 'bottom'].map((side) => num(clip, side))).toEqual([7500, 30000, 0, 15000]);
     expect(all(pic, 'hp:shapeComment')[0].textContent).toBe('a <b>');
+  });
+
+  it('reads the place, layer and description of a picture back', async () => {
+    const floats = [{ x: 30, y: 12, behind: true as const }, { x: -20, y: 200, fromPage: true as const }];
+    const { document } = await reimport([
+      picture({ alt: 'A cat\nasleep', float: floats[0] }), picture({ float: floats[1] }), picture(),
+    ]);
+    const images = document.blocks.map((b) => b.inlines[0].style.image!);
+    expect(images.map((image) => image.float)).toEqual([...floats, undefined]);
+    expect(images[0].alt).toBe('A cat\nasleep');
+  });
+
+  it('keeps the link of a picture', async () => {
+    const linked = picture();
+    linked.inlines[0].style.href = 'https://example.com';
+    const { section } = await open([linked]);
+    const [begin] = all(section, 'hp:fieldBegin');
+    expect(begin.getAttribute('type')).toBe('HYPERLINK');
+    expect(all(section, 'hp:pic')).toHaveLength(1);
+  });
+
+  it('keeps the pitch of a line with only a picture in it', async () => {
+    const line = picture();
+    Object.assign(line.style, { hangulWidths: true, lineHeight: 0.55, lineHeightPt: 21.6, authoredLineHeight: true });
+    const { document } = await reimport([line]);
+    expect(document.blocks[0].style.lineHeightPt).toBe(21.6);
+  });
+
+  it('names pictures as Hangul does', async () => {
+    const jpeg = await open([picture()], async () => new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])]));
+    const items = all(await jpeg.xml('Contents/content.hpf'), 'opf:item');
+    expect(items.map((e) => e.getAttribute('media-type'))).toContain('image/jpg');
   });
 
   it('fetches each source once, also in cells and headers, and reports progress', async () => {
@@ -780,10 +881,56 @@ describe('HWPX losses and defaults', () => {
   it('counts margin changes in the body and lists notices in display order', async () => {
     const { report } = await open([
       para('a', { href: 'javascript:x' }),
-      para('b', {}, { pageTop: 10 } as Partial<BlockStyle>),
+      // In the middle of a page, where no section can begin.
+      para('b', {}, { pageTop: 10, pageBottom: 10 }),
     ]);
     expect(report.notices().map(({ kind }) => kind)).toEqual(['pageMarginChanges', 'linksDropped']);
     expect(report.summary('en')).toBe('Exported with 1 change(s) of page margins ignored, 1 link(s) reduced to text.');
+  });
+
+  it('begins a section where the page margins change', async () => {
+    const doc: Document = {
+      blocks: [
+        para('a', {}, { pageTop: 60, pageBottom: 70 }), block({ type: 'page-break' }),
+        para('b', {}, { pageTop: 120, pageBottom: 70 }), block({ type: 'page-break' }), para('c'),
+      ],
+      header: { blocks: [para('head')], marginFromEdge: 40 },
+    };
+    const { zip, header, xml, report } = await open(doc);
+    expect(Object.keys(zip.files).filter((name) => name.includes('section'))).toEqual(['Contents/section0.xml', 'Contents/section1.xml']);
+    expect(header.documentElement.getAttribute('secCnt')).toBe('2');
+    const hpf = await xml('Contents/content.hpf');
+    expect(all(hpf, 'opf:itemref').map((e) => e.getAttribute('idref'))).toEqual(['header', 'section0', 'section1']);
+    const parts = [await xml('Contents/section0.xml'), await xml('Contents/section1.xml')];
+    for (const part of parts) assertReferences(header, part);
+    // The header is as far from the edge in both; its band takes up the rest.
+    expect(parts.map((part) => ['top', 'header', 'bottom'].map((side) => num(all(part, 'hp:margin')[0], side))))
+      .toEqual([[3000, 1500, 5250], [3000, 6000, 5250]]);
+    expect(parts.map((part) => all(part, 'hp:header').length)).toEqual([1, 1]);
+    // The section is the break: there is no second one.
+    expect(all(parts[1], 'hp:p').map((p) => num(p, 'pageBreak'))).toEqual([0, 0, 1]);
+    expect(report.hasNotices()).toBe(false);
+
+    const { document } = await reimport(doc);
+    expect(document.blocks.map(({ type, style }) => [type, style.pageTop])).toEqual([
+      ['paragraph', undefined], ['page-break', undefined], ['paragraph', 120], ['page-break', undefined], ['paragraph', undefined],
+    ]);
+    expect(document.pageSetup!.margins).toMatchObject({ top: 60, bottom: 70 });
+  });
+
+  it('counts what a header loses once, however many sections repeat it', async () => {
+    const { report } = await open({
+      blocks: [
+        para('a', {}, { pageTop: 60, pageBottom: 70 }), block({ type: 'page-break' }), para('b', {}, { pageTop: 120, pageBottom: 70 }),
+      ],
+      header: { blocks: [para('head', { href: 'javascript:x' })], marginFromEdge: 40 },
+    });
+    expect(report.notices()).toEqual([{ kind: 'linksDropped', count: 1 }]);
+  });
+
+  it('reads a rule back as one', async () => {
+    const { document } = await reimport([para('a'), block({ type: 'horizontal-rule', inlines: [] }), para('b')]);
+    expect(document.blocks.map((b) => b.type)).toEqual(['paragraph', 'horizontal-rule', 'paragraph']);
   });
 
   it('draws a rule as a bottom border and keeps an East Asian face', async () => {

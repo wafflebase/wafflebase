@@ -1,0 +1,30 @@
+# HWP import and export on public documents: lessons
+
+- Some official PDFs are printed two or four pages to a sheet. Page counts then
+  look doubled; the ratio of the line pitches (0.5) tells them apart.
+- One area per agent, each on its own copy of the same commit, merged by file
+  with a three-way merge, worked: the areas together gained more than the sum of
+  each (118 → 188 of 241 page counts; alone 123, 130 and 139), as one wrong line
+  hides what another rule wins.
+- A round trip measured only by page layout says nothing about links or other
+  attributes that take no room. Compare the models too.
+
+## Self-review of the exports
+
+- Round 1: blocked on the link of a picture lost in HWPX (fixed) and a test that
+  only asked for no exception (now asks what is drawn). Also fixed: the PDF
+  painter pulled in the canvas renderer, no bound on the size of a glyph. Not
+  taken: "a one-sided page margin is dropped without a word" (the editor ignores
+  one too, `ownMargins`), "lists start over in a new section" (they do after any
+  page break, `computeListCounters`).
+- Round 2: blocked on a clip that lost its rectangle but not its `W n` when a
+  number was not one (fixed: all of the call goes, except `q` and `Q`) and again
+  on lists that start over in a new section, disputed as in round 1. Also fixed:
+  what a header loses was counted once a section, letters without any room were
+  not narrowed, a dash pattern with `NaN` passed.
+- Round 3 (the last): the finding about lists was withdrawn. Blocked on a
+  font or glyph the subsetter can not read, which failed the whole export
+  (fixed: the font is embedded whole, the glyph is the missing one).
+- Text extraction says nothing about ink. `▴` was in the text of every PDF and
+  drawn in none: fontkit halves the glyph offsets of a TrueType subset, which
+  breaks those after a glyph of odd length. Look at a rendered page as well.

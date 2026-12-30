@@ -44,7 +44,7 @@ export class HwpxExporter {
     const files = [...images.values()].filter((image): image is HwpxImage => typeof image === 'object');
     const tables = new HeaderTables();
     // The body first: it is what fills the header's tables.
-    const section = new SectionWriter(doc, tables, images, report).write();
+    const sections = new SectionWriter(doc, tables, images, report).write();
 
     const zip = new JSZip();
     const add = (path: string, content: string | Uint8Array) => zip.file(path, content, { createFolders: false });
@@ -65,9 +65,9 @@ export class HwpxExporter {
     add('META-INF/manifest.xml', XML_DECLARATION + el('odf:manifest', {
       'xmlns:odf': 'urn:oasis:names:tc:opendocument:xmlns:manifest:1.0',
     }));
-    add('Contents/content.hpf', packageXml(files));
-    add('Contents/header.xml', headXml(tables));
-    add('Contents/section0.xml', section);
+    add('Contents/content.hpf', packageXml(files, sections.length));
+    add('Contents/header.xml', headXml(tables, sections.length));
+    sections.forEach((section, i) => add(`Contents/section${i}.xml`, section));
     for (const { href, bytes } of files) add(href, bytes);
     add('settings.xml', XML_DECLARATION + el('ha:HWPApplicationSetting', {
       'xmlns:ha': 'http://www.hancom.co.kr/hwpml/2011/app',
@@ -80,20 +80,24 @@ export class HwpxExporter {
   }
 }
 
-function packageXml(images: readonly HwpxImage[]): string {
+function packageXml(images: readonly HwpxImage[], sectionCount: number): string {
+  const sections = Array.from({ length: sectionCount }, (_, i) => `section${i}`);
   const part = (id: string, href: string) => el('opf:item', { id, href, 'media-type': 'application/xml' });
   return XML_DECLARATION + `<opf:package ${CONTENT_NAMESPACES} version="" unique-identifier="" id="">`
-    + el('opf:metadata', {}, el('opf:title') + el('opf:language', {}, 'ko'))
+    + el('opf:metadata', {}, el('opf:title') + el('opf:language', {}, 'ko')
+      + el('opf:meta', { name: 'creator', content: 'text' }, 'Wafflebase')
+      // Hangul always has these, empty or not.
+      + ['subject', 'description', 'lastsaveby', 'keyword'].map((name) => el('opf:meta', { name, content: 'text' })).join(''))
     + el('opf:manifest', {}, part('header', 'Contents/header.xml')
       + images.map(({ id, href, mediaType }) => el('opf:item', { id, href, 'media-type': mediaType, isEmbeded: 1 })).join('')
-      + part('section0', 'Contents/section0.xml')
+      + sections.map((id) => part(id, `Contents/${id}.xml`)).join('')
       + part('settings', 'settings.xml'))
-    + el('opf:spine', {}, el('opf:itemref', { idref: 'header', linear: 'yes' }) + el('opf:itemref', { idref: 'section0', linear: 'yes' }))
+    + el('opf:spine', {}, ['header', ...sections].map((idref) => el('opf:itemref', { idref, linear: 'yes' })).join(''))
     + '</opf:package>';
 }
 
-function headXml(tables: HeaderTables): string {
-  return XML_DECLARATION + `<hh:head ${CONTENT_NAMESPACES} version="1.4" secCnt="1">`
+function headXml(tables: HeaderTables, sectionCount: number): string {
+  return XML_DECLARATION + `<hh:head ${CONTENT_NAMESPACES} version="1.4" secCnt="${sectionCount}">`
     + el('hh:beginNum', { page: 1, footnote: 1, endnote: 1, pic: 1, tbl: 1, equation: 1 })
     + tables.refListXml()
     + el('hh:compatibleDocument', { targetProgram: 'HWP201X' }, el('hh:layoutCompatibility'))

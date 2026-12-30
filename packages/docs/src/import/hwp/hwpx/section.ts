@@ -204,7 +204,9 @@ export class SectionReader {
     visit(p);
     para.inlines = b.inlines;
     const firstRun = child(p, 'run');
-    if (firstRun && !para.inlines.some((i) => i.kind === 'text')) {
+    // Also for tabs and line breaks before any text, which have no shape of their own.
+    const lead = para.inlines.find((i) => i.kind !== 'control');
+    if (firstRun && lead?.kind !== 'text') {
       const runShape = resolveId(this.header.maps.charPr, attr(firstRun, 'charPrIDRef'));
       if (runShape !== undefined) para.charShapeId = runShape;
     }
@@ -534,6 +536,7 @@ export class SectionReader {
           paragraphs: sub ? this.paragraphList(sub, depth + 1) : [],
         };
         if (sub && attr(sub, 'lineWrap')?.toUpperCase() === 'SQUEEZE') cell.oneLine = true;
+        if (boolAttr(el, 'repeatHeader') && boolAttr(tc, 'header')) cell.repeats = true;
         const bf = resolveId(this.header.maps.borderFill, attr(tc, 'borderFillIDRef'));
         if (bf !== undefined) cell.borderFillId = bf;
         const margin = boolAttr(tc, 'hasMargin') ? child(tc, 'cellMargin') : (tableMargin ?? child(tc, 'cellMargin'));
@@ -614,6 +617,15 @@ export class SectionReader {
     };
     const crop = cropOf(el);
     if (crop) pic.crop = crop;
+    const comment = child(el, 'shapeComment');
+    const alt = comment && textOf(comment).trim();
+    if (alt) pic.alt = alt;
+    const wrap = attr(el, 'textWrap')?.toUpperCase();
+    const position = positionOf(el);
+    if (position && (wrap === 'BEHIND_TEXT' || wrap === 'IN_FRONT_OF_TEXT')) {
+      pic.layer = wrap === 'BEHIND_TEXT' ? 'behind' : 'front';
+      pic.position = position;
+    }
     const caption = this.caption(el, depth);
     if (caption) pic.caption = caption;
     return pic;

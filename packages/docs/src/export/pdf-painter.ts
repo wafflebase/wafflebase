@@ -7,7 +7,8 @@ import {
   setCharacterSpacing, setCharacterSqueeze,
   PDFName, PDFString, PDFArray, StandardFonts,
 } from 'pdf-lib';
-import type { Block, Document, ImageData, PageSetup, TableCell } from '../model/types.js';
+import type { Block, Document, ImageData, InlineStyle, PageSetup, TableCell } from '../model/types.js';
+import { exactUnderline, underlineSpans, underlineStrokes, wavePoints, type UnderlineStroke } from '../model/underline.js';
 import { isMarkerCollapsed, listMarkerText, listMarkerX, markerShare } from '../model/list-geometry.js';
 import { normalizeListLevel } from '../model/list-level.js';
 import type { LayoutPage, PageLine } from '../view/pagination.js';
@@ -24,10 +25,13 @@ import {
   type TableBand,
 } from '../view/table-geometry.js';
 import { advanceWidth } from '../view/measurer.js';
-import { hangulWidth } from '../view/fonts.js';
+import { hangulWidth, hasHangul } from '../view/fonts.js';
 import { boxedNumber, drawnPieces, HANGUL_DOT_FACE } from '../view/drawn-text.js';
 import { Theme, ptToPx, lineBaselineY, lineContentBottom } from '../view/theme.js';
-import { PdfFonts, customFontKey, type PdfFontKey, type FontUsage } from './pdf-fonts.js';
+import {
+  FALLBACK_KEYS, PdfFonts, customFontKey, mayHaveGlyph,
+  type PdfFontKey, type PdfStandardFontKey, type FontUsage,
+} from './pdf-fonts.js';
 import {
   fillOptions,
   resolveFontKey,
@@ -41,6 +45,8 @@ import {
   paintTableRows,
   type CellRect,
 } from './pdf-table-painter.js';
+import { visibleRight } from '../view/visible-right.js';
+import { drawPlacedText } from './pdf-page.js';
 import type { EmbeddedImage } from './pdf-image-painter.js';
 import { tabLeaderText } from '../view/tab-leader.js';
 import { hasUrlAlteringChars, isSafeUrl } from '../view/url-detect.js';
@@ -86,6 +92,48 @@ function drawSpacedText(
   page.pushOperators(popGraphicsState());
 }
 
+const BUILT_IN_FONTS: ReadonlySet<string> = new Set(Object.values(StandardFonts));
+const characterSets = new WeakMap<PDFFont, Set<number>>();
+/** Whether `font` has a glyph for `char`. */
+function covers(font: PDFFont, char: string): boolean {
+  let known = characterSets.get(font);
+  if (!known) characterSets.set(font, known = new Set(font.getCharacterSet()));
+  return known.has(char.codePointAt(0)!);
+}
+
+/**
+ * `text` in stretches of one font: `own`, or the first other embedded one that
+ * has the glyph where that has none. A character no font has stays with `own`.
+ */
+function splitByGlyphs(text: string, own: PDFFont, fonts?: EmbeddedFonts): Array<{ text: string; font: PDFFont }> {
+  const others = !fonts ? [] : (['kr-sans-regular', 'kr-serif-regular', ...FALLBACK_KEYS] as const)
+    .flatMap((key) => fonts[key] ?? []);
+  const out: Array<{ text: string; font: PDFFont }> = [];
+  for (const char of text) {
+    const font = covers(own, char) ? own : others.find((other) => covers(other, char)) ?? own;
+    // A built-in font has no box for it either, and would throw.
+    if (font === own && BUILT_IN_FONTS.has(own.name) && !covers(own, char)) continue;
+    const last = out[out.length - 1];
+    if (last?.font === font) last.text += char;
+    else out.push({ text: char, font });
+  }
+  return out;
+}
+
+/** Draw one line of text, each stretch in a font that has it. */
+function drawMarkerText(
+  page: PDFPage, text: string, fonts: EmbeddedFonts, own: PDFFont,
+  opts: { x: number; y: number; size: number; color: ReturnType<typeof rgb> },
+): void {
+  let { x } = opts;
+  for (const { text: part, needsCustomFont } of splitMixedScript(text)) {
+    for (const seg of splitByGlyphs(part, needsCustomFont ? fonts['kr-sans-regular'] : own, fonts)) {
+      page.drawText(seg.text, { ...opts, x, font: seg.font });
+      x += seg.font.widthOfTextAtSize(seg.text, opts.size);
+    }
+  }
+}
+
 const HANGUL_RE = /[\uAC00-\uD7A3]/;
 
 /** Advance of a segment at `size`; a number in a square takes one em of it. */
@@ -119,8 +167,7 @@ function missingPerSyllable(
 function drawableMarker(block: Block, font: PDFFont, label: string | undefined): string {
   const marker = listMarkerText(block, label);
   if (!block.marker?.char || block.listKind !== 'unordered') return marker;
-  const known = new Set(font.getCharacterSet());
-  return [...marker].every((c) => known.has(c.codePointAt(0)!))
+  return [...marker].every((c) => covers(font, c))
     ? marker
     : listMarkerText({ ...block, marker: undefined }, label);
 }
@@ -143,6 +190,19 @@ const LATIN_STANDARD_FONTS: Record<string, StandardFonts> = {
   'serif-italic':     StandardFonts.TimesRomanItalic,
   'serif-boldItalic': StandardFonts.TimesRomanBoldItalic,
 };
+
+/** A stretch of a run drawn in one font at one size. */
+interface DrawnSegment {
+  text: string;
+  /** Where it begins in the stored text of the run. */
+  start: number;
+  font: PDFFont;
+  needsCustomFont: boolean;
+  /** Share of the run's font size. */
+  scale: number;
+  boxed?: string;
+  circled?: boolean;
+}
 
 export type EmbeddedFonts = Record<PdfFontKey, PDFFont>;
 
@@ -183,6 +243,11 @@ export interface PaintContext {
   clipTopPx?: number;
   /** Nor below this height. */
   clipBottomPx?: number;
+  /**
+   * The document was imported from Hangul: its words are drawn exactly where
+   * the layout has them, Latin ones in the Korean face of their run.
+   */
+  hangul?: boolean;
   /** Fills under the text of a table cell, nearest first. */
   fills?: ReadonlyArray<string | undefined>;
 }
@@ -218,24 +283,20 @@ export class PdfPainter {
     const needSerif = usage?.needsKRSerif ?? false;
     const needBold  = usage?.needsBold ?? false;
 
-    // Korean OTFs use CFF (PostScript) outlines, and @pdf-lib/fontkit's
-    // CFF subset encoder fails with "value argument is out of bounds" on
-    // larger CJK fonts. Embed the full font instead (subset: false). The
-    // PDF gets bigger (~5-7 MB per variant) but renders reliably; future
-    // optimization would swap in a TrueType-outline Korean font that
-    // subsets cleanly.
-    const KR_EMBED = { subset: false };
-    if (needSans) {
-      const reg = await pdfDoc.embedFont(
-        new Uint8Array(await fonts.load('kr-sans-regular')),
-        KR_EMBED,
+    // Named as the PDF standard asks of a subset: six capitals and a plus.
+    const embedKr = async (key: PdfStandardFontKey, tag: string, name: string) => {
+      const font = await pdfDoc.embedFont(
+        new Uint8Array(await fonts.load(key)), { subset: true, customName: `${tag}+${name}` },
       );
+      // A weight the document turns out not to use still needs a glyph to be valid.
+      font.encodeText(' ');
+      return font;
+    };
+    if (needSans) {
+      const reg = await embedKr('kr-sans-regular', 'WAFKRA', 'NotoSansKR-Regular');
       out['kr-sans-regular'] = reg;
       out['kr-sans-bold'] = needBold
-        ? await pdfDoc.embedFont(
-            new Uint8Array(await fonts.load('kr-sans-bold')),
-            KR_EMBED,
-          )
+        ? await embedKr('kr-sans-bold', 'WAFKRB', 'NotoSansKR-Bold')
         : reg;
     } else {
       // Document has no Korean text — point KR keys at a Latin fallback
@@ -245,20 +306,28 @@ export class PdfPainter {
     }
 
     if (needSerif) {
-      const reg = await pdfDoc.embedFont(
-        new Uint8Array(await fonts.load('kr-serif-regular')),
-        KR_EMBED,
-      );
+      const reg = await embedKr('kr-serif-regular', 'WAFKRC', 'NotoSerifKR-Regular');
       out['kr-serif-regular'] = reg;
       out['kr-serif-bold'] = needBold
-        ? await pdfDoc.embedFont(
-            new Uint8Array(await fonts.load('kr-serif-bold')),
-            KR_EMBED,
-          )
+        ? await embedKr('kr-serif-bold', 'WAFKRD', 'NotoSerifKR-Bold')
         : reg;
     } else {
       out['kr-serif-regular'] = out['serif-regular']!;
       out['kr-serif-bold']    = out['serif-bold']!;
+    }
+
+    const korean = [...new Set([
+      out['kr-sans-regular'], out['kr-sans-bold'], out['kr-serif-regular'], out['kr-serif-bold'],
+    ])].filter((font) => font !== undefined);
+    for (const key of FALLBACK_KEYS) {
+      const lacking = [...usage?.chars ?? []].some((char) =>
+        mayHaveGlyph(key, char) && ![...korean, ...FALLBACK_KEYS.flatMap((k) => out[k] ?? [])].some((font) => covers(font, char)));
+      if (!lacking) continue;
+      try {
+        out[key] = await pdfDoc.embedFont(new Uint8Array(await fonts.load(key)), { subset: true });
+      } catch {
+        // Without the file the character is a box, which must not cost the export.
+      }
     }
 
     // Custom Google Fonts: fetch + subset-embed the real face for each
@@ -329,6 +398,12 @@ export class PdfPainter {
     };
     paintFloats(true);
 
+    // Cut a picture or a line's last spaces where the canvas does.
+    if (ctx.hangul) {
+      const { left, right } = layoutPage.margins ?? pageSetup.margins;
+      const shown = layoutPage.lines.flatMap((pl) => ctx.layoutBlocks?.[pl.blockIndex] ?? []);
+      PdfPainter.clipRight(page, visibleRight(left, layoutPage.width - left - right, new Set(shown)));
+    }
     PdfPainter.paintRepeatedRows(page, layoutPage, pageSetup, pageHeightPt, fonts, ctx);
 
     // Table backgrounds first, for the whole page: a later pass of a table
@@ -377,6 +452,8 @@ export class PdfPainter {
       PdfPainter.paintLine(page, pl, pageHeightPt, fonts, ctx);
       i++;
     }
+
+    if (ctx.hangul) page.pushOperators(popGraphicsState());
 
     // Header/footer regions. Page-local Y is computed directly here
     // because the canvas-side helpers (`getHeaderYStart` /
@@ -571,11 +648,10 @@ export class PdfPainter {
       ? fonts['kr-sans-regular']
       : fonts['sans-regular'];
     const marker = drawableMarker(block, font, ctx.listCounters?.get(block.id));
-    page.drawText(marker, {
+    drawMarkerText(page, marker, fonts, font, {
       x: px2pt(markerXpx),
       y: pageHeightPt - px2pt(baselineYpx),
       size: sizePt,
-      font,
       color: rgb(c.r, c.g, c.b),
     });
   }
@@ -804,11 +880,10 @@ export class PdfPainter {
         const marker = drawableMarker(cellBlock, font, `${count}.`);
         const carried = markerLayout.ownerRow < pageStartRow;
         if (carried) PdfPainter.clipAbove(page, contentTopPx, pageHeightPt);
-        page.drawText(marker, {
+        drawMarkerText(page, marker, fonts, font, {
           x: px2pt(markerXpx),
           y: pageHeightPt - px2pt(baselineYpx),
           size: sizePt,
-          font,
           color: rgb(c.r, c.g, c.b),
         });
         if (carried) page.pushOperators(popGraphicsState());
@@ -822,6 +897,11 @@ export class PdfPainter {
    */
   private static clipAbove(page: PDFPage, topPx: number, pageHeightPt: number): void {
     PdfPainter.clipBand(page, topPx, pageHeightPt * PX_PER_PT, pageHeightPt);
+  }
+
+  /** Open a graphics state that shows only the page left of `rightPx`. */
+  private static clipRight(page: PDFPage, rightPx: number): void {
+    page.pushOperators(pushGraphicsState(), rectangle(0, 0, px2pt(rightPx), page.getHeight()), clip(), endPath());
   }
 
   /** Open a graphics state that shows only the page between two heights. */
@@ -915,6 +995,8 @@ export class PdfPainter {
     );
 
     const c = inkColor(style.color, style.backgroundColor, ...(ctx.fills ?? []));
+    const fontOf = (needsCustomFont: boolean) =>
+      fonts[resolveFontKey(style, needsCustomFont, ctx.embeddableFamilies)];
 
     // Page-number substitution: the layout was computed once over the
     // header/footer block list with the inline's literal text (e.g.
@@ -927,10 +1009,24 @@ export class PdfPainter {
     // The faces of the PDF are its own; this one only names the dot to draw.
     const dotFace = style.eaFontFamily === HANGUL_DOT_FACE ? HANGUL_DOT_FACE : undefined;
     // A tab has no glyph, but what is drawn along it spans all of its width.
-    const segments: Array<{ text: string; needsCustomFont: boolean; scale: number; boxed?: string; circled?: boolean }> = run.tab
-      ? [{ text: ' ', needsCustomFont: false, scale: 1 }]
-      : (drawnPieces(runText, { caps: style.caps, eaFontFamily: dotFace }) ?? [{ text: runText, scale: 1, boxed: undefined, circled: undefined }]).flatMap((piece) =>
-        splitMixedScript(piece.boxed ?? piece.text).map((s) => ({ ...s, scale: piece.scale, boxed: piece.boxed, circled: piece.circled })));
+    const inKorean = ctx.hangul === true && hasHangul(style.fontFamily ?? '');
+    const segments: DrawnSegment[] = run.tab
+      ? [{ text: ' ', needsCustomFont: false, scale: 1, start: 0, font: fontOf(false) }]
+      : (drawnPieces(runText, { caps: style.caps, eaFontFamily: dotFace }) ?? [{ text: runText, scale: 1, start: 0, boxed: undefined, circled: undefined }]).flatMap((piece) => {
+        let { start } = piece;
+        const parts = splitMixedScript(piece.boxed ?? piece.text, ctx.hangul);
+        const whole = parts.map((part) => part.text).join('');
+        return (inKorean && whole ? [{ text: whole, needsCustomFont: true }] : parts).flatMap(({ text, needsCustomFont }) =>
+          splitByGlyphs(text, fontOf(needsCustomFont), ctx.hangul ? fonts : undefined).map((part) => {
+            const segment = { ...part, needsCustomFont, start, scale: piece.scale, boxed: piece.boxed, circled: piece.circled };
+            start += part.text.length;
+            return segment;
+          }));
+      });
+    // The layout's own places, unless what is drawn differs from what is stored.
+    const placed = ctx.hangul === true && !run.tab && !run.rtl && run.charOffsets.length === runText.length
+      && segments.every((seg, i) => seg.boxed || seg.start + seg.text.length === (segments[i + 1]?.start ?? runText.length));
+    const offsetAt = (index: number) => (index > 0 ? run.charOffsets[index - 1] : 0);
     let xpx = lineXpx + run.x;
 
     // Superscript/subscript scale text to ~70% of the run's font size and
@@ -964,25 +1060,40 @@ export class PdfPainter {
     const drawAscentPx = drawSizePx * 0.8;
     const drawDescentPx = drawSizePx * 0.2;
 
-    const fontOf = (seg: { needsCustomFont: boolean }) =>
-      fonts[resolveFontKey(style, seg.needsCustomFont, ctx.embeddableFamilies)];
     const textLetterPt = letterPt;
-    const syllablePt = run.tab || hangulWidth(style.fontFamily) !== 'em' ? 0 : missingPerSyllable(
+    const syllablePt = placed || run.tab || hangulWidth(style.fontFamily) !== 'em' ? 0 : missingPerSyllable(
       px2pt(run.width),
-      segments.map((seg) => ({ ...seg, font: fontOf(seg), size: drawSizePt * seg.scale })),
+      segments.map((seg) => ({ ...seg, size: drawSizePt * seg.scale })),
       { letterSpacing: letterPt, wordSpacing: wordPt, charScale },
     );
 
-    for (const seg of segments) {
-      if (seg.text.length === 0) continue;
-      const font = fontOf(seg);
+    const strokes = ctx.hangul && style.underline ? underlineStrokesOf(style, drawSizePx) : undefined;
+    if (strokes) {
+      const u = defaultColorResolver(style.underlineColor) ? styleColor(style.underlineColor) : c;
+      paintUnderlineStrokes(page, run, strokes, lineXpx + run.x, drawBaselineYpx, pageHeightPt, rgb(u.r, u.g, u.b));
+    }
+
+    for (const [i, seg] of segments.entries()) {
+      const { font } = seg;
+      const segStart = offsetAt(seg.start);
+      const segEnd = offsetAt(segments[i + 1]?.start ?? runText.length);
+      if (placed) xpx = lineXpx + run.x + segStart;
       const segSizePt = drawSizePt * seg.scale;
       const letterPt = textLetterPt + (HANGUL_RE.test(seg.text) ? syllablePt : 0);
       // Compute the segment width once; reused for background, advance,
       // underline, and strikethrough draws below. Width must be measured
       // at the effective draw size so sup/sub advance matches the glyphs.
       const segWidthPt = run.tab ? px2pt(run.width)
+        : placed ? px2pt(segEnd - segStart)
         : segmentAdvance(seg, font, segSizePt, { letterSpacing: letterPt, wordSpacing: wordPt, charScale });
+
+      const drawGlyphs = (x: number, y: number) => {
+        const opts = { x, y, size: segSizePt, font, color: rgb(c.r, c.g, c.b) };
+        if (placed) {
+          const offsets = run.charOffsets.slice(seg.start, seg.start + seg.text.length).map((at) => px2pt(at - segStart));
+          drawPlacedText(page, seg.text, opts, offsets, charScale, textLetterPt);
+        } else drawSpacedText(page, seg.text, opts, letterPt, wordPt, charScale);
+      };
 
       // Background must be drawn first so the text and decorations
       // appear on top of it. PDF rectangles are anchored at the bottom
@@ -1032,28 +1143,16 @@ export class PdfPainter {
         page.pushOperators(
           concatTransformationMatrix(1, 0, ITALIC_SHIM_SKEW, 1, tx, ty),
         );
-        drawSpacedText(page, seg.text, {
-          x: 0,
-          y: 0,
-          size: segSizePt,
-          font,
-          color: rgb(c.r, c.g, c.b),
-        }, letterPt, wordPt, charScale);
+        drawGlyphs(0, 0);
         page.pushOperators(popGraphicsState());
       } else {
-        drawSpacedText(page, seg.text, {
-          x: px2pt(xpx),
-          y: pageHeightPt - px2pt(drawBaselineYpx),
-          size: segSizePt,
-          font,
-          color: rgb(c.r, c.g, c.b),
-        }, letterPt, wordPt, charScale);
+        drawGlyphs(px2pt(xpx), pageHeightPt - px2pt(drawBaselineYpx));
       }
 
       // Underline sits ~1px below the baseline (matching the canvas
       // renderer's `baselineY + 2` approximation, scaled down to keep
       // the line tight against the glyphs in PDF output).
-      if (style.underline) {
+      if (style.underline && !strokes) {
         // A colour that was taken off may still be stored, empty.
         const u = defaultColorResolver(style.underlineColor) ? styleColor(style.underlineColor) : c;
         const underlineYpx = drawBaselineYpx + 1;
@@ -1069,12 +1168,16 @@ export class PdfPainter {
       // approximated as half the ascent above the baseline.
       if (style.strikethrough) {
         const strikeYpx = drawBaselineYpx - drawAscentPx / 2;
-        page.drawLine({
-          start: { x: px2pt(xpx), y: pageHeightPt - px2pt(strikeYpx) },
-          end: { x: px2pt(xpx) + segWidthPt, y: pageHeightPt - px2pt(strikeYpx) },
-          thickness: Math.max(0.5, drawSizePt / 16),
-          color: rgb(c.r, c.g, c.b),
-        });
+        // A double one straddles the place of the single one, as on canvas.
+        const double = ctx.hangul && style.strikeStyle === 'double';
+        for (const dy of double ? [-1, 1] : [0]) {
+          page.drawLine({
+            start: { x: px2pt(xpx), y: pageHeightPt - px2pt(strikeYpx + dy) },
+            end: { x: px2pt(xpx) + segWidthPt, y: pageHeightPt - px2pt(strikeYpx + dy) },
+            thickness: double ? px2pt(1) : Math.max(0.5, drawSizePt / 16),
+            color: rgb(c.r, c.g, c.b),
+          });
+        }
       }
 
       // Hyperlink annotation: pdf-lib has no high-level Link API, so we
@@ -1120,6 +1223,46 @@ export class PdfPainter {
       // Advance by the glyph width in the embedded font, converted
       // back to px so we stay in layout-space for the next segment.
       xpx += segWidthPt * PX_PER_PT;
+    }
+  }
+}
+
+/**
+ * The strokes of an underline that is not the plain one: those of its exact
+ * kind, or what the canvas draws for its style (`renderRun`).
+ */
+function underlineStrokesOf(style: InlineStyle, fontPx: number): UnderlineStroke[] | undefined {
+  const kind = exactUnderline(style);
+  if (kind) return underlineStrokes(kind, fontPx, style.underlineWidth && ptToPx(style.underlineWidth));
+  switch (style.underlineStyle) {
+    case 'double': return [{ y: 2, width: 1 }, { y: 4, width: 1 }];
+    case 'heavy': return [{ y: 2, width: 2 }];
+    case 'dotted': return [{ y: 2, width: 1, dash: [1, 2] }];
+    case 'dashed': return [{ y: 2, width: 1, dash: [3, 2] }];
+    case 'wavy': return [{ y: 2, width: 1, wave: { amplitude: 1.2, period: 4 } }];
+    default: return undefined;
+  }
+}
+
+function paintUnderlineStrokes(
+  page: PDFPage, run: LayoutRun, strokes: UnderlineStroke[], xPx: number, baselineYpx: number,
+  pageHeightPt: number, color: ReturnType<typeof rgb>,
+): void {
+  const kind = exactUnderline(run.inline.style) ?? 'sng';
+  const spans = underlineSpans(kind, run.text, run.width, run.rtl ? undefined : run.charOffsets);
+  const point = (x: number, y: number) => ({ x: px2pt(x), y: pageHeightPt - px2pt(y) });
+  for (const { y, width, dash, wave } of strokes) {
+    for (const [from, to] of spans) {
+      const [left, right, top] = [xPx + from, xPx + to, baselineYpx + y];
+      const points = wave ? wavePoints(left, right, top, wave) : [{ x: left, y: top }, { x: right, y: top }];
+      points.slice(1).forEach((end, i) => page.drawLine({
+        start: point(points[i].x, points[i].y),
+        end: point(end.x, end.y),
+        thickness: px2pt(width),
+        color,
+        // Words are runs of their own: dashes keep step from one to the next.
+        ...(dash && { dashArray: dash.map(px2pt), dashPhase: px2pt(left) }),
+      }));
     }
   }
 }

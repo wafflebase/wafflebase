@@ -198,7 +198,10 @@ type HwpControl = HwpTable | HwpPicture | HwpEquation | HwpHeaderFooter | HwpUns
 | Table outer margin above / below | `marginTop` / `marginBottom` of the table block, with the line's own spacing (see "Room around a table" below) |
 | Column grid | boundaries solved from cell widths left to right (`deriveColumnWidths`); where rows disagree most of them win, but the right edge is the widest row's, to which Hangul stretches the others |
 | Nested table | same depth cap as DOCX (`MAX_TABLE_NESTING_DEPTH`), deeper → flattened |
-| Inline picture | `'\uFFFC'` inline with `style.image`, size from object extent |
+| Inline picture | `'\uFFFC'` inline with `style.image`, size from object extent; the description (`hp:shapeComment`) is `alt` |
+| Picture behind or in front of the text | the same with `image.float`, HWPX only; one placed from the bottom or middle of the page stands in the line |
+| Header cells of a table that repeats them | `TableRow.repeatHeader` of the first rows, HWPX only (official PDFs repeat them on every page the table is on) |
+| Empty paragraph with a line under it and no other | `horizontal-rule` |
 | Line / rect / ellipse / arc / polygon / curve, or a group of only these | `'\uFFFC'` inline image rasterized from the shape (see [Drawing objects](#drawing-objects)) |
 | Equation | linear Unicode text in the run's style, top-level scripts as superscript/subscript runs + report (see [Equations](#equations)) |
 | Section pageDef | `PageSetup` through `resolvePageSetup` (clamps hostile values) |
@@ -280,8 +283,8 @@ Checked by rendering samples side by side with rhwp's SVG export:
   laid the file out. That is read from the line records (HWP5 `PARA_LINE_SEG`,
   HWPX `hp:linesegarray`) as `HwpParagraph.laidOutBottom`, which serves this
   only. A row that adds nothing to the merged cells over it gets 0.01 px, as none
-  would leave it the editor's 20 px. Without the records, as in HWP 3.x and files of other writers, the rows
-  stay as stored. With this rule the records give the stored height of the table
+  would leave it the editor's 20 px. Without the records, as in HWP 3.x, our own export and files of other writers,
+  the rows stay as stored, and only one that no cell has to itself gets what is left. With this rule the records give the stored height of the table
   within 1 px for 64 of the 67 tables of the 30 forms measured.
 - **Line pitch.** Hangul's pitch is a share of the text's size, whatever the
   face. `lineHeight` is solved for the first of the paragraph's tallest runs, so
@@ -420,7 +423,7 @@ Known gaps: an empty paragraph mark larger than its text does not raise the
 line; a floating table takes room of its
 own where Hangul sets text beside it, since only pictures float in the model;
 per-page header/footer hiding (감추기) and different first
-page headers have no model equivalent; multi-column sections, floating
+page headers have no model equivalent; multi-column sections, other floating
 objects and text boxes are flattened into the flow (each reported);
 floating drawing objects become inline pictures at their anchor.
 
@@ -644,9 +647,8 @@ wrapped early (the sample's table fell to page 2).
 attributes (`letterSpacing` was not persisted before, so imported 자간
 was lost on the first save); `parseSpacingAttrs` reads them back
 finite-only, clamped to ±`MAX_FONT_SIZE`. No editor control sets
-`wordSpacing`. The PDF painter draws both: `letterSpacing` as the `Tc`
-operator, `wordSpacing` by placing each word (`Tw` does not apply to the
-embedded two-byte Korean fonts).
+`wordSpacing`. The PDF painter draws every character of a Hangul document
+where the layout has it ([docs-pdf-export.md](docs-pdf-export.md)).
 
 The half-em space is Hangul's layout rule for every face, Arial included,
 unless the run turns on 글꼴에 어울리는 빈칸 (HWP5 char-shape bit 25, HWPX

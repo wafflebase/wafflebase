@@ -156,7 +156,8 @@ export class HeaderTables {
 
   private font(face: string): number {
     const serif = SERIF_NAME.test(face) && !/sans/i.test(face);
-    return this.fonts.id((id) => el('hh:font', { id, face, type: 'TTF', isEmbedded: 0 },
+    // 한양 faces are in the format of Hangul's own.
+    return this.fonts.id((id) => el('hh:font', { id, face, type: face.startsWith('한양') ? 'HFT' : 'TTF', isEmbedded: 0 },
       // What stands in on a machine without the face: Hangul's own pair.
       el('hh:substFont', { face: serif ? '함초롬바탕' : '함초롬돋움', type: 'TTF', isEmbedded: 0, binaryItemIDRef: '' })
       + el('hh:typeInfo', {

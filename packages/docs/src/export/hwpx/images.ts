@@ -17,10 +17,10 @@ export interface HwpxImage {
 /** By source; a source without a picture could not be fetched or used. */
 export type HwpxImages = Map<string, HwpxImage | 'skipped' | 'unsupported'>;
 
-/** What Hangul opens, by its first bytes: a server's `Content-Type` may be wrong. */
+/** What Hangul opens, by its first bytes: a server's `Content-Type` may be wrong. `image/jpg` is Hangul's spelling. */
 const FORMATS: { ext: string; mediaType: string; magic: number[] }[] = [
   { ext: 'png', mediaType: 'image/png', magic: [0x89, 0x50, 0x4e, 0x47] },
-  { ext: 'jpg', mediaType: 'image/jpeg', magic: [0xff, 0xd8, 0xff] },
+  { ext: 'jpg', mediaType: 'image/jpg', magic: [0xff, 0xd8, 0xff] },
   { ext: 'gif', mediaType: 'image/gif', magic: [0x47, 0x49, 0x46, 0x38] },
   { ext: 'bmp', mediaType: 'image/bmp', magic: [0x42, 0x4d] },
 ];

@@ -3,13 +3,16 @@ import type { Block, BlockStyle, BorderStyle, CellStyle, InlineStyle } from '../
 import { DEFAULT_BORDER_STYLE, DEFAULT_INLINE_STYLE, LIST_INDENT_PX } from '../../model/types.js';
 import { automaticColor, defaultColorResolver, resolveStoredColor, toRgbHexColor, type StoredColor } from '../../model/color.js';
 import { normalizeCharScale, normalizeFontSize, normalizeLineHeightPt, normalizeSpaceSqueeze } from '../../model/numeric-attrs.js';
+import { listMarkerRoom } from '../../import/hwp/hwp-to-document.js';
 import { authoredMarginLeft, blockTextIndents } from '../../model/list-geometry.js';
 import { normalizeListLevel } from '../../model/list-level.js';
 import { readTabStops, type TabLeader } from '../../model/tab-stops.js';
 import type { BlockSpacing } from '../../model/named-styles.js';
 import { docsSingleLineMetrics } from '../../view/font-metrics.js';
 import { pointsToHwpUnit, pxToHwpUnit } from '../../import/units.js';
+import { SYMBOL_FONT } from '../../model/symbol-font.js';
 import { HALF_EM_SPACE } from '../../import/hwp/map-style.js';
+import { KOREAN_SANS_FAMILY, KOREAN_SERIF_FAMILY } from '../../import/hwp/fonts.js';
 import { webSpaceEm } from '../../view/word-widths.js';
 import { NO_EDGE, TEXT_BORDER_ID, type BorderFill, type CharShape, type Edge, type ParaShape, type TabStopEntry } from './tables.js';
 
@@ -63,6 +66,67 @@ export function fontSizeOf(style: InlineStyle): number {
 }
 
 /**
+ * Hangul's own faces for the two web faces an import puts in their place, by
+ * the advance of a syllable in em (`syllableEm` of the importer). Hangul has
+ * neither web face, and would set one it does not know in 함초롬.
+ */
+const HANGUL_FACES = new Map<string, [syllable: number, face: string][]>([
+  [KOREAN_SERIF_FAMILY, [[1, 'HY신명조'], [0.97, '함초롬바탕'], [1.05, '한양신명조']]],
+  [KOREAN_SANS_FAMILY, [[1, 'HY중고딕'], [0.97, '함초롬돋움'], [1.05, '한양중고딕']]],
+]);
+
+interface Advance { face: string; spacing: number; fontSpaces: boolean }
+
+/**
+ * The face, 자간 and kind of space that `letterSpacing` and `wordSpacing` were
+ * solved from: `hangulAdvanceSpacing` of the importer backwards. 자간 is a whole
+ * percent, so only the right syllable gives both numbers back to the hundredth
+ * they are kept in. `undefined` when none does, as after an edit.
+ */
+function sourceAdvance(style: InlineStyle, size: number, ratio: number): Advance | undefined {
+  const face = faceOf(style);
+  // Symbols are set apart after their widths were solved for the face around them.
+  if (face === SYMBOL_FONT) {
+    return sourceAdvance({ ...style, fontFamily: KOREAN_SERIF_FAMILY }, size, ratio)
+      ?? sourceAdvance({ ...style, fontFamily: KOREAN_SANS_FAMILY }, size, ratio);
+  }
+  return HANGUL_FACES.has(face) ? solveAdvance(face, style, size, ratio) : undefined;
+}
+
+function solveAdvance(family: string, style: InlineStyle, size: number, ratio: number): Advance | undefined {
+  const own = webSpaceEm(family, style.bold === true);
+  const letter = style.letterSpacing || 0;
+  const word = style.wordSpacing || 0;
+  for (const [syllable, face] of HANGUL_FACES.get(family) ?? []) {
+    if (syllable > 1 && !style.bold) continue;
+    const spacing = clamp(Math.round(((letter / size + ratio) / syllable - ratio) * 100), -50, 50);
+    const advance = ratio + spacing / 100;
+    if (Math.abs(size * (syllable * advance - ratio) - letter) > 0.006) continue;
+    for (const [em, fontSpaces] of [[HALF_EM_SPACE, false], [own, true]] as const) {
+      if (Math.abs(size * (em * advance - ratio * own) - letter - word) <= 0.011) return { face, spacing, fontSpaces };
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The font of a paragraph without text. An import keeps the pitch of one, as a
+ * share of a font it does not keep: solved for the size, in the face most Korean
+ * documents are set in or else the sans one.
+ */
+export function textlessFont(style: Partial<BlockStyle>, defaults: InlineStyle): InlineStyle {
+  if (!style.hangulWidths) return defaults;
+  const exact = normalizeLineHeightPt(style.lineHeightPt);
+  for (const fontFamily of exact && style.lineHeight ? [KOREAN_SERIF_FAMILY, KOREAN_SANS_FAMILY] : []) {
+    const { above, below } = docsSingleLineMetrics(fontFamily);
+    const fontSize = normalizeFontSize(Math.round(exact! / (style.lineHeight! * (above + below))));
+    // Such a pitch is only kept for a font higher than it.
+    if (fontSize !== undefined && fontSize > exact!) return { ...defaults, fontFamily, fontSize };
+  }
+  return { ...defaults, fontFamily: KOREAN_SERIF_FAMILY, fontSize: 10 };
+}
+
+/**
  * Whether the spaces of `style` are nearer Hangul's half em than the font's
  * own: `hangulAdvanceSpacing` of the importer, solved for the space. That one
  * also sets `wordSpacing` to undo letter spacing on a font's own space, so its
@@ -91,17 +155,18 @@ export function charShape(
   const spacing = Number.isFinite(style.letterSpacing)
     ? clamp(Math.round((style.letterSpacing! / size) * 100), -50, 50)
     : 0;
+  const source = hangulWidths ? sourceAdvance(style, size, ratio / 100) : undefined;
   const color = hex(style.color)
     ?? (style.href ? LINK_COLOR : automaticColor('#000000', style.backgroundColor, ...fills).toUpperCase());
   const shape: CharShape = {
-    font: faceOf(style),
+    font: source?.face ?? faceOf(style),
     ...(style.eaFontFamily && { eastAsianFont: faceOf({ fontFamily: style.eaFontFamily }) }),
     height: pointsToHwpUnit(size),
     color,
     shade: hex(style.backgroundColor) ?? 'none',
     ratio,
-    spacing,
-    fontSpaces: !hasHalfEmSpaces(style, size, ratio / 100, spacing / 100, hangulWidths),
+    spacing: source?.spacing ?? spacing,
+    fontSpaces: source?.fontSpaces ?? !hasHalfEmSpaces(style, size, ratio / 100, spacing / 100, hangulWidths),
     bold: style.bold === true,
     italic: style.italic === true,
   };
@@ -160,7 +225,9 @@ export function paraShape(
   if (heading.type === 'NUMBER' || heading.type === 'BULLET') {
     // Hangul puts the marker at the margin and hangs the text after it.
     left = markerLeft(block);
-    indent = 0;
+    // An indent of the file's own stays; the importer's room for the marker is none.
+    const own = block.marker?.marginLevel === undefined ? 0 : Math.min(0, style.textIndent || 0);
+    indent = Math.abs(own + listMarkerRoom(fontSizeOf(font))) < 0.02 ? 0 : own;
   } else if (indent < 0) {
     // Its margin is that of the first line; the others go in by the indent.
     left += indent;
@@ -175,7 +242,8 @@ export function paraShape(
     keepWithNext: style.keepNext === true,
     keepLines: style.keepLines === true,
     indent: pxToHwpUnit(indent || 0),
-    left: pxToHwpUnit(Math.max(0, left || 0)),
+    // Only the first line of a hanging indent may start in the margin.
+    left: pxToHwpUnit(indent < 0 ? left || 0 : Math.max(0, left || 0)),
     right: pxToHwpUnit(style.marginRight || 0),
     before: pxToHwpUnit(Math.max(0, spacing.marginTop)),
     after: pxToHwpUnit(Math.max(0, spacing.marginBottom)),

@@ -245,12 +245,37 @@ function laidOutHeight({ paragraphs, padding }: HwpTableCell): number {
 const NO_ROW_HEIGHT = 0.01;
 
 /**
+ * The same for a table without any layout, as other programs and our own export
+ * write it: only a row that has no cell to itself gets what is left, since how
+ * far the others grow is not known.
+ */
+function sizeRowsOfMergedCells(rowHeights: (number | undefined)[], cells: PlacedCell[]): void {
+  const open = new Set(rowHeights.keys());
+  for (const { row, endRow } of cells) if (endRow - row === 1) open.delete(row);
+  if (open.size === 0) return;
+  for (const { source, row, endRow } of [...cells].sort((a, b) => a.endRow - b.endRow || b.row - a.row)) {
+    let last = endRow - 1;
+    while (last >= row && !open.has(last)) last--;
+    if (last < row || !(source.height > 0)) continue;
+    let rest = hwpUnitToPx(source.height);
+    for (let r = row; r < endRow; r++) rest -= rowHeights[r] ?? 0;
+    // Less is the rounding of the heights.
+    rowHeights[last] = rest < 0.1 ? NO_ROW_HEIGHT : normalizeRowHeight(round2(rest));
+    open.delete(last);
+  }
+}
+
+/**
  * A merged cell's height counts too: what its rows, grown to their content,
  * leave of it goes to the last one. Only the file's own layout tells how far
  * they had grown, as some of these heights are out of date and far too great.
  * A row left with nothing is none in Hangul, not one of the editor's least height.
  */
 function growRowsToMergedCells(rowHeights: (number | undefined)[], cells: PlacedCell[]): void {
+  if (cells.every(({ source }) => source.paragraphs.every((p) => p.laidOutBottom === undefined))) {
+    sizeRowsOfMergedCells(rowHeights, cells);
+    return;
+  }
   const laid = rowHeights.map((h) => h ?? 0);
   // One cell the file says nothing of makes its row NaN on purpose, also beside
   // known ones: how far the row had grown is then not known, and a merged cell
@@ -355,11 +380,15 @@ export function mapTable(table: HwpTable, ctx: TableMapContext, depth: number): 
   // so every position stays reachable.
   // "셀 단위로 나눔" breaks only between rows: every row is unsplittable.
   const rowsCantSplit = table.pageBreak === 'cell';
-  const rows: TableRow[] = grid.map((cells) => ({
+  let headerRows = 0;
+  while (headerRows < rowCount && placed.some((c) => c.row === headerRows && c.source.repeats)) headerRows++;
+  const rows: TableRow[] = grid.map((cells, r) => ({
     cells: cells.map(
       (cell) => cell ?? { blocks: [emptyParagraph()], style: { ...DEFAULT_CELL_STYLE } },
     ),
     ...(rowsCantSplit ? { cantSplit: true } : {}),
+    // A table of header rows only has nothing to repeat them over.
+    ...(r < headerRows && headerRows < rowCount ? { repeatHeader: true } : {}),
   }));
 
   // Hangul's cell metrics: its stored row heights are exact results, not

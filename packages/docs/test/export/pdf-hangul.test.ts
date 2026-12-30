@@ -1,0 +1,95 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { PDFPage } from 'pdf-lib';
+import { PdfExporter } from '../../src/export/pdf-exporter.js';
+import { PdfFonts, scanFontsUsed, type PdfFontKey } from '../../src/export/pdf-fonts.js';
+import { splitMixedScript } from '../../src/export/pdf-style-map.js';
+import { DEFAULT_BLOCK_STYLE, type Block, type Document, type InlineStyle } from '../../src/model/types.js';
+import { stubMeasurer } from '../view/_stub-measurer.js';
+
+const TEST_FONT = fs.readFileSync(path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)), 'fixtures/fonts/test-cjk.ttf',
+)).buffer as ArrayBuffer;
+
+const block = (text: string, style: InlineStyle, hangul: boolean, more: Partial<Block> = {}): Block => ({
+  id: text, type: 'paragraph', inlines: [{ text, style: { fontSize: 10, ...style } }],
+  style: { ...DEFAULT_BLOCK_STYLE, ...(hangul && { hangulWidths: true }) }, ...more,
+});
+
+/** Export and tell what was asked of the pages and of the font sources. */
+async function exported(blocks: Block[], failing: PdfFontKey[] = []) {
+  const lines = vi.spyOn(PDFPage.prototype, 'drawLine');
+  const push = vi.spyOn(PDFPage.prototype, 'pushOperators');
+  const loaded: string[] = [];
+  const load = vi.spyOn(PdfFonts.prototype, 'load').mockImplementation(async (key) => {
+    loaded.push(key);
+    if (failing.includes(key)) throw new Error('offline');
+    return TEST_FONT;
+  });
+  await PdfExporter.export({ blocks }, { measurer: stubMeasurer(), fonts: new PdfFonts() } as never);
+  const out = { lines: lines.mock.calls.length, operators: push.mock.calls.flat().map(String), loaded };
+  for (const spy of [lines, push, load]) spy.mockRestore();
+  return out;
+}
+
+afterEach(() => vi.restoreAllMocks());
+
+describe('PDF of a document imported from Hangul', () => {
+  it('places its text by the layout, and that of others as one string', async () => {
+    const adjusted = async (hangul: boolean) =>
+      (await exported([block('가나다', {}, hangul)])).operators.filter((op) => op.endsWith(' TJ')).length;
+    expect(await adjusted(true)).toBe(1);
+    expect(await adjusted(false)).toBe(0);
+  });
+
+  it('draws the kinds of underline and strike of the canvas', async () => {
+    const lines = async (style: InlineStyle, hangul = true) => (await exported([block('가나다', style, hangul)])).lines;
+    expect(await lines({ underline: true })).toBe(1);
+    expect(await lines({ underline: true, underlineStyle: 'double' })).toBe(2);
+    expect(await lines({ underline: true, underlineStyle: 'wavy' })).toBeGreaterThan(4);
+    expect(await lines({ strikethrough: true, strikeStyle: 'double' })).toBe(2);
+    expect(await lines({ underline: true, underlineStyle: 'double' }, false)).toBe(1);
+  });
+
+  it('cuts the body where the canvas does', async () => {
+    const clips = async (hangul: boolean) => (await exported([block('가', {}, hangul)])).operators.filter((op) => op === 'W').length;
+    expect(await clips(true)).toBe(1);
+    expect(await clips(false)).toBe(0);
+  });
+
+  it('fetches a font for a character the Korean ones lack, and does without it', async () => {
+    const symbol = '\u274D';
+    expect((await exported([block(symbol, {}, true)])).loaded).toContain('symbols-2');
+    expect((await exported([block('가', {}, true)])).loaded).not.toContain('symbols-2');
+    expect((await exported([block(symbol, {}, false)])).loaded).not.toContain('symbols-2');
+    await expect(exported([block(symbol, {}, true)], ['symbols-2', 'symbols', 'math'])).resolves.toBeDefined();
+  });
+
+  it('draws the circled number of a list in a Korean font', async () => {
+    const item = { type: 'list-item', listKind: 'ordered', listLevel: 0, marker: { numbering: 'circleNumDbPlain' } } as Partial<Block>;
+    const drawn = vi.spyOn(PDFPage.prototype, 'drawText');
+    expect((await exported([block('a', {}, false)])).loaded).toEqual([]);
+    expect(drawn.mock.calls.map(([text]) => text)).toEqual(['a']);
+    drawn.mockClear();
+    expect((await exported([block('a', {}, false, item)])).loaded).toContain('kr-sans-regular');
+    expect(drawn.mock.calls.map(([text]) => text).sort()).toEqual(['a', '\u2460']);
+  });
+
+  it('draws characters without a glyph as what looks the same, or not at all', () => {
+    const text = (value: string, hangul: boolean) => splitMixedScript(value, hangul).map((s) => s.text).join('');
+    expect(text('a\u00AD\u200B\u2007b\u2219\u2024\u2023', true)).toBe('a b\u00B7.\u25B8');
+    expect(text('a\u00ADb\u2219', false)).toBe('a\u00ADb\u2219');
+  });
+
+  it('is told by the scan, in table cells and page regions too', () => {
+    const scan = (doc: Partial<Document>) => scanFontsUsed({ blocks: [], ...doc } as Document).hangul;
+    expect(scan({ blocks: [block('a', {}, false)] })).toBeUndefined();
+    const cell = { blocks: [block('a', {}, true)], style: {} };
+    const table = { type: 'table', tableData: { columnWidths: [1], rows: [{ cells: [cell] }] } } as Partial<Block>;
+    expect(scan({ blocks: [block('', {}, false, table)] })).toBe(true);
+    expect(scan({ footer: { blocks: [block('a', {}, true)], marginFromEdge: 10 } })).toBe(true);
+  });
+});

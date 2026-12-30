@@ -86,14 +86,22 @@ export async function collectAndEmbedImages(
       // header — common for static asset hosts and direct file fetches.
       // Fall back to magic-byte sniffing so real PNG/JPEG payloads don't
       // get routed through the browser-only Canvas conversion path.
-      const mime = (blob.type || sniffImageMime(bytes) || '').toLowerCase();
+      // The bytes also win over a type they contradict: a file named `.png`
+      // that is a JPEG would throw in the PNG reader.
+      const mime = (sniffImageMime(bytes) || blob.type || '').toLowerCase();
       let img: PDFImage;
-      if (mime === 'image/png') {
-        img = await pdfDoc.embedPng(bytes);
-      } else if (mime === 'image/jpeg' || mime === 'image/jpg') {
-        img = await pdfDoc.embedJpg(bytes);
-      } else {
-        img = await embedAsPng(pdfDoc, buf, mime || 'image/png');
+      try {
+        if (mime === 'image/png') {
+          img = await pdfDoc.embedPng(bytes);
+        } else if (mime === 'image/jpeg' || mime === 'image/jpg') {
+          img = await pdfDoc.embedJpg(bytes);
+        } else {
+          img = await embedAsPng(pdfDoc, buf, mime || 'image/png');
+        }
+      } catch (error) {
+        // Browsers read damaged files that pdf-lib's readers refuse.
+        if (!mime.startsWith('image/') || typeof document === 'undefined') throw error;
+        img = await embedAsPng(pdfDoc, buf, mime).catch(() => { throw error; });
       }
       out.set(src, { embedded: img, width: img.width, height: img.height });
     } catch (error) {
