@@ -943,6 +943,40 @@ describe('places and heights of a paragraph\'s own', () => {
     marginHeader: 0, marginFooter: 0, marginGutter: 0,
   };
 
+  const malgun = () => {
+    const fontFaces = makeDoc().fontFaces.map(() => [{ name: '맑은 고딕' }, { name: '바탕' }]) as never;
+    const inFace = (face: number, height: number) => charShape({ height, fontIds: charShape({}).fontIds.map(() => face) as never });
+    return { fontFaces, inFace };
+  };
+
+  it('counts the gap below a table by the face of the character that is the largest', async () => {
+    const { fontFaces, inFace } = malgun();
+    const table = control({ kind: 'table', rowCount: 1, colCount: 1, width: 7500, height: 1500, placement: 'inline', pageBreak: 'none', cells: [cell(0, 0, 'x', { width: 7500, height: 1500 })] });
+    const { doc } = await run(makeDoc({
+      fontFaces, charShapes: [inFace(0, 1000), inFace(1, 2400)],
+      paraShapes: [paraShape({ lineSpacingType: 'percent', lineSpacing: 160, fontLineHeight: true })],
+      sections: [section([para([table], { charShapeId: 0, markCharShapeId: 1 }), para([text('x')])], { pageDef })],
+    }));
+    // 24 pt of 바탕, 32 px, of which 60 %.
+    expect(doc.blocks[0].style.marginBottom).toBeCloseTo(19.2, 1);
+  });
+
+  it('counts the last line of a text box as high as its font', async () => {
+    const { fontFaces, inFace } = malgun();
+    const box = (y: number, content: string): HwpShape => ({
+      kind: 'shape', shapeType: 'rect', width: 15000, height: 3000, placement: 'inline', offset: [0, y], textParagraphs: [para([text(content)])],
+      textBox: { marginLeft: 0, marginRight: 0, marginTop: 0, marginBottom: 0, verticalAlign: 'top' },
+    });
+    const { doc } = await run(makeDoc({
+      fontFaces, charShapes: [inFace(0, 1500)],
+      paraShapes: [paraShape({ lineSpacingType: 'percent', lineSpacing: 160, fontLineHeight: true })],
+      sections: [section([para([control({ kind: 'shape', shapeType: 'container', width: 15000, height: 15000, placement: 'inline', children: [box(0, 'one'), box(7500, 'two')] })])], { pageDef })],
+    }));
+    const [, second] = doc.blocks[0].tableData!.rows[0].cells[0].blocks;
+    // 100 px less one line of 20 px, 1.332 em high, at 160 %.
+    expect(second.style.marginTop).toBeCloseTo(100 - 42.6, 0);
+  });
+
   it('keeps the spacing of an empty paragraph that becomes a rule', async () => {
     const none = { type: 'none', width: 0, color: '#000000' } as const;
     const { doc } = await run(makeDoc({

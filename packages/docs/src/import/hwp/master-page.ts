@@ -35,6 +35,8 @@ export interface MasterText {
 const TOLERANCE_PX = 1;
 /** Hangul puts a line's baseline at 85 % of its text height (rhwp `LineSeg`). */
 const HWP_BASELINE_RATIO = 0.85;
+/** The same in 맑은 고딕, in em, where a line is as high as the font. */
+const MALGUN_BASELINE_EM = 1.089;
 
 /**
  * The text a master page shows: its own non-empty paragraphs (objects
@@ -159,23 +161,27 @@ export function placeHorizontally(
 /**
  * Hangul's first baseline in a text box (px from the paper top): the text
  * block sits at the top, middle or bottom of the box's inner area, and the
- * baseline is 85 % of the first line's text height below its top.
- * `lines` are the box's paragraphs' (font px, line pitch px) in order.
+ * baseline of the first line is below its top.
+ * `lines` are the box's paragraphs' text height, baseline and pitch (px) in order.
  */
-export function hangulFirstBaseline(box: HwpShape, rect: BoxRect, lines: { size: number; pitch: number }[]): number {
+export function hangulFirstBaseline(box: HwpShape, rect: BoxRect, lines: { height: number; baseline: number; pitch: number }[]): number {
   const tb = box.textBox;
   const top = rect.y + hwpUnitToPx(tb?.marginTop ?? 0);
   const bottom = rect.y + rect.height - hwpUnitToPx(tb?.marginBottom ?? 0);
   // The last line ends at its text; the spacing only separates lines.
-  const textHeight = lines.reduce((sum, l, i) => sum + (i < lines.length - 1 ? l.pitch : l.size), 0);
-  const first = lines[0]?.size ?? 0;
+  const textHeight = lines.reduce((sum, l, i) => sum + (i < lines.length - 1 ? l.pitch : l.height), 0);
   const lineTop =
     tb?.verticalAlign === 'middle'
       ? top + (bottom - top - textHeight) / 2
       : tb?.verticalAlign === 'bottom'
         ? bottom - textHeight
         : top;
-  return lineTop + first * HWP_BASELINE_RATIO;
+  return lineTop + (lines[0]?.baseline ?? 0);
+}
+
+/** How far down a line of `sizePx` its baseline is: 85 %, or as the font has it where the line is as high as that. */
+export function hangulBaseline(ps: HwpParaShape, sizePx: number, family: string | undefined): number {
+  return sizePx * (fontHeightEm(ps, family) === 1 ? HWP_BASELINE_RATIO : MALGUN_BASELINE_EM);
 }
 
 /** Hangul's line pitch for a paragraph shape in a font of `family` at `sizePx`. */

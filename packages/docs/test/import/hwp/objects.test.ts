@@ -267,6 +267,61 @@ describe('a table over the free end of the pictures below its paragraph', () => 
     expect(blocks.some((b) => b.listKind && inLine(b).length === 1)).toBe(true);
   });
 
+  it('stays apart from pictures with margins or spacing, which both cells would have', async () => {
+    for (const patch of [{ marginLeft: 40 * PX }, { marginRight: 60 * PX }, { indent: 40 * PX }, { spacingBefore: 20 * PX }, { spacingAfter: 20 * PX }]) {
+      const { blocks } = await map([
+        para([control(steps({})), text('heading')], { laidOut: laidOut(100) }),
+        para([control(picture(120, 100)), control(picture(120, 100))], { laidOut: laidOut(120), paraShapeId: 1 }),
+        para([text('after')], { laidOut: laidOut(220) }),
+      ], [paraShape({}), paraShape(patch)], A4);
+      expect(blocks.some((b) => b.type === 'paragraph' && inLine(b).length === 2), JSON.stringify(patch)).toBe(true);
+    }
+  });
+
+  it('has room for pictures as wide as they are drawn, in whole pixels', async () => {
+    const blocks = await beside(steps({ horzOffset: 238 * PX }), [picture(120.6, 100), picture(120.6, 100)]);
+    const { columnWidths, rows } = blocks[1].tableData!;
+    expect(inLine(rows[0].cells[0].blocks[0]).map((i) => i.style.image!.width)).toEqual([121, 121]);
+    // Of the text area of A4, 602 px.
+    expect(columnWidths[0] * 602).toBeGreaterThanOrEqual(242 - 0.01);
+  });
+
+  it('counts its place from above the spacing of its paragraph', async () => {
+    const { blocks } = await map([
+      para([control(steps({ vertOffset: 50 * PX })), text('heading')], { laidOut: laidOut(100), paraShapeId: 1 }),
+      para([control(picture(240, 100))], { laidOut: laidOut(120) }),
+      para([text('after')], { laidOut: laidOut(220) }),
+    ], [paraShape({}), paraShape({ spacingBefore: 20 * PX })], A4);
+    expect(blocks[1].tableData!.rows[0].cells[1].blocks[0].style.marginTop).toBe(10);
+  });
+
+  it('is placed by the paper of its own section, and left alone in a cell', async () => {
+    const paragraphs = [
+      para([control(steps({ horzRelTo: 'paper', horzOffset: 300 * PX })), text('heading')], { laidOut: laidOut(100) }),
+      para([control(picture(240, 100))], { laidOut: laidOut(120) }),
+      para([text('after')], { laidOut: laidOut(220) }),
+    ];
+    const { doc } = await run(makeDoc({
+      binData: new Map([['1', bin(PNG_BYTES)]]),
+      sections: [section([para([text('first')])], { pageDef: A4 }), section(paragraphs, { pageDef: { ...A4, marginLeft: 3600 } })],
+    }), { imageUploader: async () => 'u' });
+    expect(doc.blocks.find((b) => b.type === 'table')!.tableData!.rows[0].cells).toHaveLength(2);
+    const { blocks } = await map([para([control({
+      kind: 'table', rowCount: 1, colCount: 1, width: 500 * PX, height: 300 * PX, placement: 'inline', pageBreak: 'none',
+      cells: [{ ...cell(0, 0, '', { width: 500 * PX, height: 300 * PX }), paragraphs }],
+    })])], undefined, A4);
+    expect(blocks[0].tableData!.rows[0].cells[0].blocks.some((b) => b.type === 'paragraph' && inLine(b).length === 1)).toBe(true);
+  });
+
+  it('stays with what else its paragraph holds, which may be drawn over its cells', async () => {
+    const { blocks } = await map([
+      para([control(steps({})), control(textBox(150, 40, 'B', { placement: 'floating', position: at({ wrap: 'front', horzOffset: 260 * PX, vertOffset: 40 * PX }) })), text('heading')], { laidOut: laidOut(100) }),
+      para([control(picture(240, 100))], { laidOut: laidOut(120) }),
+      para([text('after')], { laidOut: laidOut(220) }),
+    ], undefined, A4);
+    expect(blocks.some((b) => b.type === 'paragraph' && inLine(b).length === 1)).toBe(true);
+  });
+
   it('leaves room for the blanks between them', async () => {
     const row = (blanks: string) => map([
       para([control(steps({})), text('heading')], { laidOut: laidOut(100) }),
@@ -276,7 +331,7 @@ describe('a table over the free end of the pictures below its paragraph', () => 
     expect((await row(' ')).blocks.map((b) => b.type)).toEqual(['paragraph', 'table', 'paragraph']);
     // Two of 10 pt are 13 px where 10 are free: the table starts 3 further right. Four are 27, which is too far.
     const near = (await row('  ')).blocks[1].tableData!;
-    expect(near.columnWidths[0] * 624).toBeGreaterThan(253);
+    expect(near.columnWidths[0] * 602).toBeCloseTo(253.3, 0);
     expect((await row('    ')).blocks[1].tableData?.rows[0].cells).not.toHaveLength(2);
   });
 

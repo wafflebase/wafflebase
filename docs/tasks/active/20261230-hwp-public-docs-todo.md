@@ -61,6 +61,15 @@ By a score of page count, line breaks and places (0 to 100), 361 of the 536
 documents import better than before by more than a point, 170 within one and 5
 worse. None that had the page count of the PDF lost it.
 
+### Lines against the record of Hangul
+
+Many files record where Hangul ended each line. Of 6,060 such line ends 5,810
+(96 %) are where the import puts them. In 2,251 of these the PDF has another
+one, so a line score against the PDF counts them as wrong: the PDF was made with
+other fonts than the file. 77 (1.3 %) are where the file and the PDF agree and
+the import does not. No single cause was found: four have a character of unknown
+width, the others miss by little.
+
 ## Left over
 
 - The widths of KoPub돋움체 Light come from the recorded line ends of the only

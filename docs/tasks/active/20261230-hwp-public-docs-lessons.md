@@ -139,3 +139,7 @@
   for a rule that narrows letters. "No rule was found" was a wrong question.
 - Before leaving a document as the only one of its kind, print the numbers: the
   overlap that ruled out the table beside the pictures was 2.5 px.
+- Compare three ways: ours, the record in the file, and the PDF. Against the PDF
+  alone 14 % of the lines looked wrong; most were right by the record.
+- A rule made for one document needs the inputs that document lacks: margins,
+  spacing, fractions of a pixel, a second section, a cell. A review found five.

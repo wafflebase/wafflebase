@@ -64,7 +64,7 @@ function glyphOf(font: PDFFont, char: string): Glyph {
 const NARROWEST = 0.5;
 
 /** Latin words are fitted as one, anything else by the character: the letters of an old Hangul syllable, and marks with theirs. */
-const CELL = /[!-~]+(?!\p{M})|(?:[\u1100-\u115F\uA960-\uA97C]+[\u1160-\u11A7\uD7B0-\uD7C6]*[\u11A8-\u11FF\uD7CB-\uD7FB]*|.)\p{M}*/gsu;
+const CELL = /[!-~]+(?!\p{M})|(?:[\u1100-\u115F\uA960-\uA97C]+[\u1160-\u11A7\uD7B0-\uD7C6]*[\u11A8-\u11FF\uD7CB-\uD7FB]*|[\uAC00-\uD7A3][\u1160-\u11FF\uD7B0-\uD7FB]*|.)\p{M}*/gsu;
 
 /**
  * Where a glyph `drawn` wide goes in its `room`: in the middle, except that a

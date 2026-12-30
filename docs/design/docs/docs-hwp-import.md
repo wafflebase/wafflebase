@@ -450,7 +450,8 @@ Checked by rendering samples side by side with rhwp's SVG export:
 - **글꼴에 어울리는 줄 높이** (HWP5 para-shape bit 22, HWPX `fontLineHeight`)
   makes a line as high as its font. Of the faces in our forms only 맑은 고딕 is
   not 1 em (1.332, from Hangul's own `LineSeg` records), so the pitch is scaled
-  for it. The last line of a cell and the baseline still count 1 em.
+  for it, and so are the height of the last line of a text box and its baseline
+  (1.089 em down). The last line of a table cell still counts 1 em.
 - **Dingbat arrows** (`➔` and its like, typed or decoded). No Korean face has
   them. Hangul takes them from a symbol font, 1 em wide, and our chains found
   them in a fixed-pitch one, half as large. They get a run of their own in
@@ -549,7 +550,8 @@ were laid out (`HwpParagraph.laidOut`, a hint that may be stale).
 - **A table over the free end of the next paragraph's pictures**
   (`tablesBesidePictures`). A row of two cells holds the pictures and the table,
   which would take its height once more above them. It may start up to 6 px over
-  the last picture, and is moved off it.
+  the last picture, and is moved off it. Only in the body, for a table that is
+  alone with its text, and pictures without margins, spacing or a number.
 - **Empty lines above a table.** A table with text above it may start further
   down than that text ends. The empty paragraphs after it that fit in between
   stand there, by the lines of the file where it has them.
