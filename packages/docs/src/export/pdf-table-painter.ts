@@ -169,8 +169,10 @@ export function paintTableRows(
   // A cell's box is cut to the table's part on this page, so one continued
   // from or onto another page is closed here and stays out of the margins.
   const { extent } = options;
-  const visible = (y: number, h: number) => {
-    const top = Math.max(y, extent?.top ?? y);
+  // A last row moved up at the end of a page starts at its cut, below other rows.
+  const cut = options.clip ? options.clip.y - tableY : -Infinity;
+  const visible = (y: number, h: number, r: number) => {
+    const top = Math.max(y, extent?.top ?? y, r === options.pageStartRow ? cut : -Infinity);
     return { top: tableY + top, height: Math.min(y + h, extent?.bottom ?? y + h) - top };
   };
   // Swept back to for a cell merged into this pass, but this one ends above.
@@ -197,7 +199,7 @@ export function paintTableRows(
 
       const { x, y, w, h } = cellOriginPx(layoutTable, tableData, r, c);
       const px = tableX + x;
-      const { top, height } = visible(y, h);
+      const { top, height } = visible(y, h, r);
       page.drawRectangle({
         x: px2pt(px),
         y: pageHeightPt - px2pt(top + height),
@@ -267,7 +269,7 @@ export function paintTableRows(
       const cell = cells[c];
       if (endsAbove(r, cell)) continue;
       const { x, y, w, h } = cellOriginPx(layoutTable, tableData, r, c);
-      const { top, height } = visible(y, h);
+      const { top, height } = visible(y, h, r);
       drawCellBorders(
         page,
         cell.style,

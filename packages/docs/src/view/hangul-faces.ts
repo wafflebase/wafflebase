@@ -251,7 +251,7 @@ const TTF = widths({
 const HFT = widths({ '\u2027\uFF62\uFF63\uFF65': 0.5, '\u00D7': 0.616 });
 const NARROW_CORNERS = '\u300A\u300B\u300C\u300D\u300E\u300F\u3008\u3009\u3010\u3011\u3014\u3015';
 const SYMBOLS: Record<string, Map<string, number>> = {
-  바탕: widths({ '\u2013': 0.5, '\u25A0\u25A1': 0.889, '\u25B2\u25BC': 0.914, '\u2219': 0.264 }),
+  바탕: widths({ '\u25AA': 0.368, '\u2013': 0.5, '\u25A0\u25A1': 0.889, '\u25B2\u25BC': 0.914, '\u2219': 0.264 }),
   돋움: widths({ '\u00D7': 0.833, '\u221A': 0.5, '\u2022': 0.375, '\u25A0\u25A1': 0.889, '\u25B2\u25BC': 0.914 }),
   '맑은 고딕': widths({
     '\u2024\u2027': 0.288, '\uFF62\uFF63\uFF65': 0.485, '\u00D7\u00F7': 0.7, '\u221A': 0.666, '\u2013': 0.513, '\u2022': 0.417,
@@ -259,12 +259,13 @@ const SYMBOLS: Record<string, Map<string, number>> = {
     '\u300C\u300D\u300E\u300F': 0.57, '\u3008\u3009\u3010\u3011\u3014\u3015': 0.518, '\u300A\u300B': 0.596,
     '\u25AA\u25AB\u25B4\u25B8\u25FE\u25E6\u2218\u30FB': 0.97, '\u2032': 0.23, '\u00B0': 0.386, '\u00B1\u2264\u2265': 0.701,
   }),
+  굴림: widths({ '\u25AA': 0.374 }),
   돋움체: widths({ '\u00D7': 1, '\u25AA': 0.5 }),
   궁서: widths({ '\u25A0\u25A1': 0.889 }),
   한컴바탕: widths({ '\u203B': 0.761, '\u2026': 0.83 }),
   함초롬바탕: widths({ '\u2023': 0.59, '\u2024\u2027': 0.289, '\uFF62\uFF63\uFF65': 0.485, '\u2013': 0.625, '\u203B': 0.77, '\u2219': 0.97, [NARROW_CORNERS]: 0.5 }),
   함초롬돋움: widths({ '\u2023': 0.59, '\u2010': 0.237, '\uFFED': 0.485, '\u2024\u2027': 0.288, '\uFF62\uFF63\uFF65': 0.485, '\u2022': 0.586, '\u00D7': 0.587, '\u2026': 0.7, '\u2219': 0.97, [NARROW_CORNERS]: 0.5 }),
-  '경기천년바탕 Regular': widths({ '\u00D7': 0.52, '\u203B': 0.96, '\u33A5': 0.71, '\u318D\u3147\u223C\u2103': 0.91, [NARROW_CORNERS]: 0.5 }),
+  '경기천년바탕 Regular': widths({ '\u00D7': 0.52, '\u203B\u25A0\u25A1\u25C7\u25CB\u2192': 0.96, '\u33A5': 0.71, '\u318D\u3147\u223C\u2103': 0.91, [NARROW_CORNERS]: 0.5 }),
 };
 
 /** `/` in the bold cut of HCI Poppy, half as wide as in the regular one. */

@@ -33,30 +33,32 @@ their own input.
 - [x] Second pass over the 32 page counts still off: labels in text, blank rest
   of a last row, paragraphs kept on one line, boxes at the page end, drawings
   over empty cells and beside pictures
+- [x] Third pass: the page count that was lost, margins below 0, a picture in a
+  table of its own in a line, widths of more bullets, the line after a table
 
 ## Result
 
 | | Before | After |
 |---|---|---|
-| Import: page count of the PDF, public documents | 189 of 377 | 360 of 377 |
-| of these the 136 set aside | 71 | 130 |
+| Import: page count of the PDF, public documents | 189 of 377 | 365 of 377 |
+| of these the 136 set aside | 71 | 134 |
 | Import: page count of the PDF, forms | 157 of 159 | 157 of 159 |
 | HWPX export, imported again: same page count, public documents | 362 of 377 | 375 of 377 |
 | HWPX export, forms | 157 of 159 | 159 of 159 |
 | PDF export: page count of the editor, all documents | 1 failed | 536 of 536 |
 
-By a score of page count, line breaks and places (0 to 100), 355 of the 536
-documents import better than before by more than a point, 172 within one and 9
-worse. One of the 9 had the page count of the PDF and now has a page too many.
+By a score of page count, line breaks and places (0 to 100), 357 of the 536
+documents import better than before by more than a point, 171 within one and 8
+worse. None that had the page count of the PDF lost it.
 
 ## Left over
 
-- 17 public page counts are still off, nearly all by one page: footnotes at the
+- 12 public page counts are still off, nearly all by one page: footnotes at the
   end, sections with their own margins or orientation, and single lines that
   wrap or end a page elsewhere than in Hangul.
-- The one page count lost (it was right by chance) is a table whose picture is
-  centred in its cell. Hangul drops 15 px of blank at the page end and centres
-  the picture again; the layout does not know the page, so the table moves on.
+- The documents that got worse keep their page count. Known causes: a line that
+  Hangul moves on for 0.05 px, 300 spaces behind a table that it wraps into a
+  line of their own, and room for a footnote on its page.
 - A sheet is whole px, so A4 gives a line 0.3 px too much. Taking that off the
   margins makes more lines right and still costs four page counts: left as it is.
 - Footnotes stand at the end of the document, which can take a page more.

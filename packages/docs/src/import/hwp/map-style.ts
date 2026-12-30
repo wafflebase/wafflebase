@@ -339,15 +339,16 @@ export function mapParaShape(
     // 내어쓰기: HWP keeps the first line at the left margin and pushes the
     // following lines in by |indent|. In CSS terms that is a wider left
     // margin with a negative first-line indent.
-    style.marginLeft = Math.max(0, round2(marginLeft - indent));
+    style.marginLeft = round2(marginLeft - indent);
     style.textIndent = round2(indent);
   } else {
-    style.marginLeft = Math.max(0, round2(marginLeft));
+    style.marginLeft = round2(marginLeft);
     style.textIndent = round2(indent);
   }
 
   const marginRight = round2(finitePx(ps.marginRight));
-  if (marginRight > 0) style.marginRight = marginRight;
+  // Below 0 the text runs into the padding of its cell, or the margin of the page.
+  if (marginRight !== 0) style.marginRight = marginRight;
 
   style.marginTop = Math.max(0, round2(finitePx(ps.spacingBefore)));
   style.authoredMarginTop = true;

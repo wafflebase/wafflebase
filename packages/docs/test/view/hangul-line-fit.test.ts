@@ -380,6 +380,17 @@ describe('BlockStyle.hangulWidths', () => {
       expect(width('12', style, bold)).toBeCloseTo(2 * 4.98);
     });
 
+    it('takes the small square from the faces that have one', () => {
+      const square = (face: string) => width('▪', style, named(`휴먼명조|HCI Poppy|${face}`));
+      expect(square('바탕') / square('한양신명조')).toBeCloseTo(0.368, 2);
+      expect(square('굴림') / square('한양신명조')).toBeCloseTo(0.374, 2);
+    });
+
+    it('has the bullets of 경기천년바탕 a little under 1 em', () => {
+      const gyeonggi = named('경기천년바탕 Regular|경기천년바탕 Regular|경기천년바탕 Regular', { letterSpacing: -0.675 });
+      for (const bullet of '○□※') expect(width(bullet, style, gyeonggi)).toBeCloseTo(9.6);
+    });
+
     it('has a narrower slash in the bold cut of HCI Poppy', () => {
       const faces = '휴먼명조|HCI Poppy|한양신명조';
       expect(width('/', style, named(faces))).toBeCloseTo(6.05);

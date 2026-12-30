@@ -33,6 +33,7 @@ describe('right indent', () => {
   it('takes no more of a reflowed column than the left one', () => {
     expect(capIndents([para('a', { marginRight: 90 })], 100)[0].style.marginRight).toBe(30);
     expect(capIndents([para('a', { marginRight: -90 })], 100)[0].style.marginRight).toBe(0);
+    expect(capIndents([para('a', { marginLeft: -40 })], 100)[0].style.marginLeft).toBe(0);
   });
 });
 

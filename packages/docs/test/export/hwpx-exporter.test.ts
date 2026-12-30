@@ -792,6 +792,15 @@ describe('HWPX tables', () => {
     expect(all(shape, 'hc:left').map((e) => num(e, 'value'))).toContain(3000);
   });
 
+  it('keeps margins below 0, and takes spacing below 0 off the spacing above', async () => {
+    const { header } = await open([para('x', {}, { marginLeft: -20, marginRight: -40, marginTop: 10, marginBottom: -4 })]);
+    const values = (tag: string) => all(header, tag).map((e) => num(e, 'value'));
+    expect(values('hc:left')).toContain(-1500);
+    expect(values('hc:right')).toContain(-3000);
+    expect(values('hc:prev')).toContain(450);
+    expect(Math.min(...values('hc:next'))).toBe(0);
+  });
+
   it('writes header rows and row splitting, and reports mixed rules', async () => {
     const rows = (flags: object[]) => flags.map((flag) => ({ cells: [cell('x')], ...flag }));
     const attrs = async (flags: object[], extra = {}) => {

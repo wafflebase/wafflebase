@@ -253,7 +253,8 @@ describe('mapper: drawing objects', () => {
     expect(uploads).toEqual(['shape-1.png']);
     expect(blockText(doc.blocks[0])).toBe('as-is\uFFFCto-be');
     const image = doc.blocks[0].inlines.find((i) => i.style.image)!.style.image!;
-    expect(image).toMatchObject({ src: 'https://img/arrow', width: 46, height: 40 });
+    // Its own size: the outline makes the picture 46 × 40, for which a line has no room in Hangul.
+    expect(image).toMatchObject({ src: 'https://img/arrow', width: 45, height: 39 });
     expect(report.shapes).toBe(0);
     expect(report.unsupportedImages).toBe(0);
   });

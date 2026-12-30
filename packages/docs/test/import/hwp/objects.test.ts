@@ -278,6 +278,35 @@ describe('a drawing over an empty cell', () => {
   });
 });
 
+describe('the paragraphs after a table with text above and below', () => {
+  const lineAt = (top: number) => ({ laidOut: { top: top * PX, count: 1, left: 0, width: 600 * PX } });
+  // Both have 4 px above them. The recorded line is below that, the table is not.
+  const after = async (...rest: ReturnType<typeof para>[]) => (await map([
+    para([control({
+      kind: 'table', rowCount: 1, colCount: 1, width: 300 * PX, height: 100 * PX, placement: 'floating',
+      position: at(), cells: [cell(0, 0, 'x', { height: 100 * PX })],
+    })], { paraShapeId: 1, ...lineAt(4) }), ...rest,
+  ], [paraShape({}), paraShape({ spacingBefore: 4 * PX })])).blocks;
+
+  it('keep an empty line that starts at its bottom', async () => {
+    const blocks = await after(para([], lineAt(100)), para([text('next')], lineAt(110)));
+    expect(blocks.map((b) => (b.type === 'table' ? 'table' : blockText(b)))).toEqual(['table', '', 'next']);
+  });
+
+  it('do not add the spacing above them to its room', async () => {
+    const top = async (y: number) => (await after(para([text('next')], { paraShapeId: 1, ...lineAt(y) }))).at(-1)!.style.marginTop;
+    expect(await top(100)).toBe(0);
+    // The next page starts with it.
+    expect(await top(0)).toBe(4);
+  });
+
+  it('keep the place of a picture that is above their text', async () => {
+    const [, first] = await after(para([control(picture(50, 20, at({ vertOffset: 3 * PX }))), text('next')], { paraShapeId: 1, ...lineAt(100) }));
+    expect(first.inlines[0].style.image).toBeDefined();
+    expect(first.style.marginTop).toBe(3);
+  });
+});
+
 describe('a small box in a line of text', () => {
   const label = (width: number, height: number, extra: Partial<HwpShape> = {}) => map([para([
     text('before '), control(textBox(width, height, 'label', {
@@ -304,6 +333,36 @@ describe('a small box in a line of text', () => {
     expect(await types(table({}))).toEqual(['paragraph']);
     expect(await types(table({ caption: [para([text('caption')])] }))).toContain('table');
     expect(await types(table({}, 'https://example.com/'))).toContain('table');
+  });
+
+  it('is its picture when it holds nothing else', async () => {
+    const holding = async (height: number, extra: Partial<HwpTable> = {}) => (await map([para([
+      text('before '),
+      control({
+        kind: 'table', rowCount: 1, colCount: 1, width: 60 * PX, height: height * PX, placement: 'inline', ...extra,
+        cells: [cell(0, 0, '', { paragraphs: [para([control(picture(60, height))])] })],
+      }),
+      text(' after'),
+    ])])).blocks;
+    const blocks = await holding(20);
+    expect(blocks).toHaveLength(1);
+    expect(inLine(blocks[0]).find((i) => i.style.image)!.style.image).toMatchObject({ width: 60, height: 20 });
+    expect((await holding(200)).map((b) => b.type)).toContain('table');
+    expect((await holding(20, { caption: [para([text('caption')])] })).map((b) => b.type)).toContain('table');
+  });
+
+  it('may have text that starts left of its cell', async () => {
+    // The cell's room is for its text, which a picture's cut would shorten.
+    const { blocks } = await map([para([control({
+      kind: 'table', rowCount: 1, colCount: 1, width: 300 * PX, height: 200 * PX, placement: 'inline',
+      cells: [cell(0, 0, '', { height: 200 * PX, paragraphs: [
+        para([text('wide')], { paraShapeId: 1 }),
+        para([text('beside '), control(picture(30, 10))], { paraShapeId: 1 }),
+      ] })],
+    })])], [paraShape({}), paraShape({ marginLeft: -20 * PX, marginRight: -20 * PX })]);
+    const inner = blocks.find((b) => b.type === 'table')!.tableData!.rows[0].cells[0].blocks;
+    expect(inner).toHaveLength(2);
+    for (const { style } of inner) expect(style).toMatchObject({ marginLeft: -20, marginRight: -20 });
   });
 
   it('is a table when it is higher than two lines, wider than half of one, or floats', async () => {

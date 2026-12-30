@@ -253,7 +253,8 @@ describe('mapParaShape', () => {
   it('keeps the right margin, which right-aligned dates in forms stand off by', () => {
     expect(mapParaShape(paraShape({ marginRight: 1500 }), font).marginRight).toBe(20);
     expect(mapParaShape(paraShape({ marginRight: 0 }), font)).not.toHaveProperty('marginRight');
-    expect(mapParaShape(paraShape({ marginRight: -1500 }), font)).not.toHaveProperty('marginRight');
+    // Text in a cell may run into its padding on both sides.
+    expect(mapParaShape(paraShape({ marginLeft: -750, marginRight: -1500 }), font)).toMatchObject({ marginLeft: -10, marginRight: -20 });
   });
 
   it('lays text out in the widths of Hangul, with its minimum space', () => {

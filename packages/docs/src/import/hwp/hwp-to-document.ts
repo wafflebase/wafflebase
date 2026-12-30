@@ -608,11 +608,13 @@ class HwpMapper {
     const out: Block[] = [];
     /** Room (px) an object with text beside it takes from the lines next to it. */
     let beside = 0;
+    /** The paragraph before, when it is only an object with text above and below. */
+    let cleared: HwpParagraph | undefined;
     for (let i = 0; i < paras.length; i++) {
       const p = paras[i];
       const next = paras[i + 1];
       const blocks = this.mapParagraph(p, ctx, ctx.tableDepth > 0 && i === paras.length - 1, next);
-      const { beside: own, bottom } = this.objectsOf;
+      const { beside: own, bottom, clears } = this.objectsOf;
       beside = Math.max(beside, own);
       if (beside > 0 && !this.makeRoomBeside(p, blocks, beside, ctx.width) && own === 0) beside = 0;
       const last = blocks[blocks.length - 1];
@@ -629,6 +631,13 @@ class HwpMapper {
           blocks.splice(-1, 0, ...this.mapParagraph(paras[++i], ctx));
         }
       }
+      // The spacing above a line does not add to the room of an object it would otherwise run into.
+      const [first] = blocks;
+      // With more than one block the first may be a picture, which that spacing is not above.
+      if (cleared && blocks.length === 1 && first.type !== 'table' && first.type !== 'page-break' && !(p.laidOut && p.laidOut.top < cleared.laidOut!.top)) {
+        first.style.marginTop = round2(Math.max(0, first.style.marginTop - hwpUnitToPx(this.ir.paraShapes[p.paraShapeId]?.spacingBefore ?? 0)));
+      }
+      cleared = last?.type === 'table' && clears && p.laidOut ? p : undefined;
       out.push(...blocks);
       if (bottom === 0 || !next || !startsBeside(p, next, bottom) || last?.type !== 'table') continue;
       // Empty lines Hangul laid beside, under or over the object: it takes their room here.
@@ -646,9 +655,9 @@ class HwpMapper {
   /**
    * Of the paragraph mapped last: room taken beside its objects, how far down a
    * frame in it goes, and what is free between its text and a table that starts
-   * at `tableTop`.
+   * at `tableTop`. `clears`: it is only a table that lets no text beside it.
    */
-  private objectsOf = { beside: 0, bottom: 0, above: 0, tableTop: 0 };
+  private objectsOf = { beside: 0, bottom: 0, above: 0, tableTop: 0, clears: false };
 
   /** Height (px) of an empty paragraph, and how far down in it its text goes, which lines set close overlap. */
   private emptyLine(p: HwpParagraph): { height: number; text: number } {
@@ -804,6 +813,7 @@ class HwpMapper {
     let tablesBottom = 0;
     let beside = 0;
     let frameBottom = 0;
+    let clears = false;
     let freeAbove = 0;
     let tableTop = 0;
     /** Blocks placed after the paragraph (captions, text boxes, hanging tables). */
@@ -904,7 +914,9 @@ class HwpMapper {
           tableTop = top;
           tablesBottom = Math.max(tablesBottom, bottom);
           if (!hasLine) {
-            frameBottom = Math.max(frameBottom, bottom);
+            // From the paragraph's line, which is recorded below its spacing; the table starts above that.
+            frameBottom = Math.max(frameBottom, bottom - hwpUnitToPx(ps.spacingBefore));
+            clears = table.position.wrap === 'topBottom';
           }
           // It is on the page of its line, however far down that ends. Those kept in the text area are moved.
           // A line with only a table goes below it, to the next page, and leaves it where the paragraph starts;
@@ -941,7 +953,8 @@ class HwpMapper {
           if (object.placement === 'floating') this.report.floatingObjectsInlined++;
           const style = fontOf(lastStyle);
           for (const { image } of pictures) {
-            current.push({ text: OBJECT_REPLACEMENT, style: { ...style, image: hasText ? this.clampImage(image) : image } });
+            const own = hasText && pictures.length === 1 ? withoutOutline(image, width, height) : image;
+            current.push({ text: OBJECT_REPLACEMENT, style: { ...style, image: hasText ? this.clampImage(own) : own } });
           }
           return;
         }
@@ -1011,7 +1024,9 @@ class HwpMapper {
       switch (control.kind) {
         case 'table': {
           const label = hasText && this.labelInText(control, size, ctx.width);
+          const only = hasText ? onlyPicture(control, size) : undefined;
           if (label) current.push(label);
+          else if (only) handleControl(only);
           else placeTable(control, control, this.mapTableOrFlatten);
           break;
         }
@@ -1149,7 +1164,7 @@ class HwpMapper {
       last.style.markFontSize = markSize;
     }
     placeCollected();
-    this.objectsOf = { beside, bottom: frameBottom, above: freeAbove, tableTop };
+    this.objectsOf = { beside, bottom: frameBottom, above: freeAbove, tableTop, clears };
     out.push(...after);
     return out;
   }
@@ -1621,6 +1636,27 @@ function boxesOnOneLine(inlines: HwpInline[]): HwpInline[] {
     return { ...member, offset };
   });
   return [{ kind: 'control', control: { kind: 'shape', shapeType: 'container', placement: 'inline', width, height, children } }];
+}
+
+/** Most px that half an outline at each side adds to the picture of a shape. */
+const MAX_OUTLINE = 4;
+
+/** `image` at the size of its object, `width` × `height`: in a line of text Hangul gives the outline around it no room. */
+function withoutOutline(image: PlacedPicture['image'], width: number, height: number): PlacedPicture['image'] {
+  const [w, h] = [Math.round(width), Math.round(height)];
+  const over = [image.width - w, image.height - h];
+  if (w < 1 || h < 1 || over.some((px) => px < 0 || px > MAX_OUTLINE)) return image;
+  return { ...image, width: w, height: h };
+}
+
+/** The picture that is all a small table in a line of text holds: it is a character of the line, which the table would end. */
+function onlyPicture(table: HwpTable, lineSize: number): HwpPicture | undefined {
+  const [cell, ...rest] = table.cells;
+  if (table.placement !== 'inline' || table.caption || !cell || rest.length > 0 || cell.paragraphs.length !== 1) return undefined;
+  const [inline, ...others] = cell.paragraphs[0].inlines;
+  if (others.length > 0 || inline?.kind !== 'control' || inline.control.kind !== 'picture') return undefined;
+  const picture = inline.control;
+  return picture.placement === 'inline' && hwpUnitToPx(picture.height) <= lineSize * MAX_LABEL_LINES ? picture : undefined;
 }
 
 /** Last item of `list` with apply kind `apply`. */

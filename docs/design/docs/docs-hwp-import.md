@@ -235,6 +235,8 @@ Checked by rendering samples side by side with rhwp's SVG export:
   counts characters of the base style's size (rhwp
   `para_margin_hwpunit`). `rhwp dump` prints the stored 2× values;
   its layout (`dump-pages`, SVG) halves them as the importer does.
+- **Margins below 0.** Hangul lets a paragraph start left of its cell and end
+  right of it, and breaks its lines for that width. Both margins keep their sign.
 - **Justify.** HWP runs split wherever the char shape changes, often
   mid-word. The editor's justify now stretches only word gaps
   (whitespace on either side of a run boundary), falling back to every
@@ -526,7 +528,13 @@ were laid out (`HwpParagraph.laidOut`, a hint that may be stale).
 - **A box within a line of text.** A treat-as-char box of one cell, no higher
   than two lines and no wider than half of one, becomes a run with its fill,
   padded with no-break spaces to its width (`labelInText`). A table there would
-  break the line twice. Its frame is lost.
+  break the line twice. Its frame is lost. One that holds only a picture is that
+  picture (`onlyPicture`). A drawing in the line takes the size of its shape, not
+  that of the picture with its outline (`withoutOutline`).
+- **After a table with text above and below.** The table starts above the spacing
+  of its own paragraph, which the recorded line is below. The line after it
+  starts at its bottom: the spacing above that line does not add to it (10 of
+  10 recorded places).
 - **Drawings over an empty cell.** Authors leave an empty cell as wide as the
   table and float a chart over it. The drawing becomes the content of that cell
   (`intoEmptyCells`) instead of a block that takes its room again.
@@ -650,7 +658,8 @@ not, Hangul moves it to the next page whole
 ([docs-tables.md](docs-tables.md#computation)). The last row of a table that may
 be split is the exception: it ends with the page when what does not fit is less
 than a line of blank (`MAX_LOST_BLANK`). The files record it: the height of the
-table is then that of the part Hangul kept. A split row has a rule at both sides
+table is then that of the part Hangul kept. What is centred or at the bottom of
+the row moves up by what its last line would lack (`rowContentSpan`). A split row has a rule at both sides
 of the cut, on canvas as in the PDF export.
 
 Treat-as-char tables (`placement: 'inline'`) also get `keepTogether`,

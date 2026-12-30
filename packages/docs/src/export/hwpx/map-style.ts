@@ -255,10 +255,10 @@ export function paraShape(
     keepWithNext: style.keepNext === true,
     keepLines: style.keepLines === true,
     indent: pxToHwpUnit(indent || 0),
-    // Only the first line of a hanging indent may start in the margin.
-    left: pxToHwpUnit(indent < 0 ? left || 0 : Math.max(0, left || 0)),
+    left: pxToHwpUnit(left || 0),
     right: pxToHwpUnit(style.marginRight || 0),
-    before: pxToHwpUnit(Math.max(0, spacing.marginTop)),
+    // Hangul has no spacing below 0: what the one below lacks comes off the one above.
+    before: pxToHwpUnit(Math.max(0, spacing.marginTop + Math.min(0, spacing.marginBottom))),
     after: pxToHwpUnit(Math.max(0, spacing.marginBottom)),
     lineSpacing: lineSpacing(style, spacing.lineHeight, font),
     tabPrId,

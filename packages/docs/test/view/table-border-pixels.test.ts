@@ -226,3 +226,31 @@ describe('the clip around a Hangul table on the device pixels', () => {
     expect(heights('hwp')).toBe(heights('word') + 1);
   });
 });
+
+it('draws the top rule of a last row that a page cuts at its top', () => {
+  // Two rows of 40; the second starts 6 px down in the 34 px that are left.
+  const table = createTableBlock(2, 1);
+  const data = table.tableData!;
+  data.cellLayout = 'hwp';
+  data.rowHeights = [40, 40];
+  for (const { cells } of data.rows) {
+    cells[0].style = { padding: 0, borderTop: NONE, borderBottom: NONE, borderLeft: NONE, borderRight: NONE };
+  }
+  data.rows[1].cells[0].style!.borderTop = line(1);
+  const { layout } = computeLayout([table], stubMeasurer(7), 100);
+  const tops: number[] = [];
+  let from = 0;
+  const known: Record<string, unknown> = {
+    measureText: () => ({ width: 10 }),
+    moveTo: (_x: number, y: number) => { from = y; },
+    lineTo: (_x: number, y: number) => { if (y === from) tops.push(y); },
+    getTransform: () => at(1),
+  };
+  const ctx = new Proxy(known, { get: (target, key: string) => (key in target ? target[key] : () => {}) });
+  renderTableContent(
+    ctx as unknown as CanvasRenderingContext2D, data, layout.blocks[0].layoutTable!, 0, -6,
+    1, 2, 1, undefined, undefined, undefined, undefined, 6, 34, undefined, [], { top: 0, bottom: 80 },
+  );
+  // 46 of the table is 40 on the page.
+  expect(tops).toEqual([40.5]);
+});

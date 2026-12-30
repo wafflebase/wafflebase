@@ -349,8 +349,13 @@ describe('a Hangul row at the end of a page', () => {
       paginate(hangul([ROOM - 40, 40 + over], change)).pages.map(({ lines }) => lines.map((line) => line.rowSplitHeight));
     expect(end(16)).toEqual([[undefined, 40]]);
     expect(end(16.5)).toEqual([[undefined], [undefined]]);
-    // Its text has to fit, also that of a cell merged down to it.
-    expect(end(3, (data) => { data.rows[1].cells[0].style.verticalAlign = 'bottom'; })).toHaveLength(2);
+    // What is at the bottom or centred is there of what is left.
+    const at = (verticalAlign: 'middle' | 'bottom') =>
+      paginate(hangul([ROOM - 40, 46], (data) => { data.rows[1].cells[0].style.verticalAlign = verticalAlign; }))
+        .pages.map(({ lines }) => lines.map((line) => line.rowSplitOffset))[0][1];
+    expect(at('bottom')).toBeCloseTo(6);
+    expect(at('middle')).toBe(0);
+    // All its text has to fit, also that of a cell merged down to it.
     const block = createTableBlock(2, 2);
     Object.assign(block.tableData!, { cellLayout: 'hwp', rowHeights: [ROOM - 40, 43] });
     const [[merged, side], [covered, last]] = block.tableData!.rows.map((row) => row.cells);

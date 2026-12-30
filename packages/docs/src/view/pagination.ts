@@ -2,7 +2,7 @@ import type { PageMargins, TableData } from '../model/types.js';
 import { getEffectiveDimensions } from '../model/types.js';
 import type { EditContext } from '../model/document.js';
 import type { DocumentLayout, LayoutBlock, LayoutLine, LayoutRun } from './layout.js';
-import { canSplitAfter, findRowSplitHeight, lineContentHeight, rowContentEnd } from './table-layout.js';
+import { canSplitAfter, findRowSplitHeight, lineContentHeight, rowContentSpan } from './table-layout.js';
 import { hangulPaging, ownMargins, type BodyPageSetup, type OwnMargins } from './header-footer-layout.js';
 import { fitsBelowHeader, headerRowCount, rowsKeptHeight, staysWhole, type RepeatedRows } from './table-paging.js';
 import { cellPaddingY } from './table-geometry.js';
@@ -412,16 +412,21 @@ export function paginateLayout(
         const blankSplit = td?.cellLayout !== undefined && splitHeight === availableForRow;
 
         // Less than a line of blank does not take the last row of a table to another page in Hangul.
-        if (blankSplit && td?.cellLayout === 'hwp' && !td.keepTogether && ri === tl.rowHeights.length - 1 && !staysWhole(td, ri)
-          && rowHeight - availableForRow <= MAX_LOST_BLANK && rowContentEnd(tl, ri, td) <= availableForRow) {
-          currentLines.push({
-            blockIndex: bi, lineIndex: ri, line: rowLine,
-            x: margins.left, y: margins.top + currentY,
-            pageIndex: pages.length + 1, rowSplitOffset: 0, rowSplitHeight: availableForRow,
-          });
-          currentY = contentHeight;
-          isPageTop = false;
-          continue;
+        if (availableForRow > 0 && td?.cellLayout === 'hwp' && !td.keepTogether && ri === tl.rowHeights.length - 1 && !staysWhole(td, ri)
+          && rowHeight - availableForRow <= MAX_LOST_BLANK) {
+          // What is centred or at the bottom moves up by what is cut off.
+          const [start, end] = rowContentSpan(tl, ri, td);
+          const cut = Math.max(0, end - availableForRow);
+          if (start >= cut) {
+            currentLines.push({
+              blockIndex: bi, lineIndex: ri, line: rowLine,
+              x: margins.left, y: margins.top + currentY,
+              pageIndex: pages.length + 1, rowSplitOffset: cut, rowSplitHeight: availableForRow,
+            });
+            currentY = contentHeight;
+            isPageTop = false;
+            continue;
+          }
         }
 
         // Can't-split row that fits on an empty page — move it there whole.

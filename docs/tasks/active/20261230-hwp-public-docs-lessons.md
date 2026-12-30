@@ -91,3 +91,12 @@
 - An existing test that fails after a new rule asks which of the two is right.
   Three of six here were tables that may not be split, which the rule had no
   evidence for; it was narrowed, not the tests.
+- A symbol without a width of its own fell back to 1 em. Two of those (`▪` of 바탕
+  and 굴림, `○` of 경기천년바탕) each moved a line. List what every face of the
+  corpus places other than its default, instead of meeting them one by one.
+- A result file read under a reused tag was of the code before the edit. Give
+  every measurement a tag of its own.
+- The line starts a file records can be older than its PDF. When ours differ from
+  the record, look at the PDF before calling it wrong.
+- Measure the exports after an import change too. Margins below 0 won two page
+  counts on import and lost them again in the HWPX round trip, which clamped them.
