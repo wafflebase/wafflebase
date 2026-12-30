@@ -249,6 +249,7 @@ export function paraShape(
     heading,
     breakSyllables: style.breakCjk === true,
     breakLatin: style.breakLatin === true,
+    oneLine: style.oneLine === true,
     condense: Math.round(normalizeSpaceSqueeze(style.spaceSqueeze) ?? 0),
     widowOrphan: style.widowControl === true,
     keepWithNext: style.keepNext === true,

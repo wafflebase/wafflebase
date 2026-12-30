@@ -82,3 +82,12 @@
 - The measuring script had an image converter without metafiles, so it never
   drew a shape. Use the converter of the app in a harness, or its pictures show
   faults that are not there, and hide those that are.
+- The one document that got worse was worth more than the average: its header row
+  wrapped because a word of the paragraph shape was read and thrown away. Reading
+  that setting put two of the documents set aside right as well. Look for skipped
+  fields (`r.skip`, an unused `r.u32()`) before tuning a width.
+- A limit drawn from three cases (4 px) was wrong at the fourth (15 px). The files
+  say how much Hangul cut off, so read it from all of them before choosing one.
+- An existing test that fails after a new rule asks which of the two is right.
+  Three of six here were tables that may not be split, which the rule had no
+  evidence for; it was narrowed, not the tests.

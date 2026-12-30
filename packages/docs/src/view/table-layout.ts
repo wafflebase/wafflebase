@@ -815,6 +815,22 @@ function cellLineBoxes(
   });
 }
 
+/** Where the last line of a row ends, from the row's top, those of cells merged into it from above included. */
+export function rowContentEnd(layout: LayoutTable, rowIndex: number, tableData?: TableData): number {
+  let end = 0;
+  for (let r = 0; r <= rowIndex; r++) {
+    layout.cells[r]?.forEach((cell, c) => {
+      const data = tableData?.rows[r]?.cells[c];
+      if (cell.merged || r + (data?.rowSpan ?? 1) <= rowIndex) return;
+      const places = computeCellLineLayouts(cell.lines, data, r, layout.rowYOffsets, layout.rowHeights);
+      cell.lines.forEach((line, i) => {
+        if (places[i]) end = Math.max(end, places[i].runLineY + line.height - layout.rowYOffsets[rowIndex]);
+      });
+    });
+  }
+  return end;
+}
+
 /** The least height of a row that a page may end after. */
 export function firstRowFragment(layout: LayoutTable, rowIndex: number, tableData?: TableData): number {
   const boxes: Array<[number, number]> = [];

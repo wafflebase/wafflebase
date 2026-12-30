@@ -176,6 +176,33 @@ describe('the clip around a Hangul table on the device pixels', () => {
     expect(clips('word')).toEqual([[20, 20]]);
   });
 
+  it('leaves the box of a split row closed at both cuts in Hangul', () => {
+    /** Heights of the level lines drawn for the second 20 px of a 60 px row. */
+    const levels = (cellLayout: 'hwp' | 'word') => {
+      const table = createTableBlock(1, 1);
+      const data = table.tableData!;
+      data.cellLayout = cellLayout;
+      data.rowHeights = [60];
+      table.style = { ...DEFAULT_BLOCK_STYLE };
+      const { layout } = computeLayout([table], stubMeasurer(7), 100);
+      const out: number[] = [];
+      let from: number[] = [];
+      const known: Record<string, unknown> = {
+        measureText: () => ({ width: 10 }), getTransform: () => at(1),
+        moveTo: (...point: number[]) => { from = point; },
+        lineTo: (x: number, y: number) => { if (y === from[1] && x !== from[0]) out.push(Math.floor(y)); },
+      };
+      renderTableContent(
+        new Proxy(known, { get: (target, key: string) => (key in target ? target[key] : () => {}) }) as unknown as CanvasRenderingContext2D,
+        data, layout.blocks[0].layoutTable!, 0, 0, 0, 1, 0, undefined, undefined, undefined, undefined, 20, 20,
+        undefined, undefined, { top: 20, bottom: 40 },
+      );
+      return out;
+    };
+    expect(levels('hwp')).toEqual([20, 40]);
+    expect(levels('word')).toEqual([0, 60]);
+  });
+
   it('is widened for the content of a page only when such a table is on it', () => {
     const heights = (cellLayout: 'hwp' | 'word') => {
       const table = createTableBlock(1, 1);

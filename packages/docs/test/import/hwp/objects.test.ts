@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Block, Inline } from '../../../src/model/types.js';
-import type { HwpControl, HwpObjectPosition, HwpPicture, HwpShape, HwpTable } from '../../../src/import/hwp/ir.js';
+import type { HwpControl, HwpObjectPosition, HwpPageDef, HwpPicture, HwpShape, HwpTable } from '../../../src/import/hwp/ir.js';
 import { memberBox } from '../../../src/import/hwp/drawing.js';
 import { PNG_BYTES, bin, blockText, cell, control, makeDoc, para, paraShape, run, section, text } from './map-fixtures.js';
 
@@ -29,9 +29,14 @@ const laidOut = (top: number, left = 0, width = 624) => ({ top: top * PX, count:
 
 const floats = (b: Block): Inline[] => b.inlines.filter((i) => i.style.image?.float);
 const inLine = (b: Block): Inline[] => b.inlines.filter((i) => i.style.image && !i.style.image.float);
-const map = async (paragraphs: ReturnType<typeof para>[], shapes = [paraShape({})]) => {
+/** A4 with margins of 1 inch. */
+const A4 = {
+  width: 59528, height: 84188, landscape: false, marginLeft: 7200, marginRight: 7200, marginTop: 7200, marginBottom: 7200,
+  marginHeader: 0, marginFooter: 0, marginGutter: 0,
+};
+const map = async (paragraphs: ReturnType<typeof para>[], shapes = [paraShape({})], pageDef?: HwpPageDef) => {
   const { doc, report } = await run(
-    makeDoc({ binData: new Map([['1', bin(PNG_BYTES)]]), paraShapes: shapes, sections: [section(paragraphs)] }),
+    makeDoc({ binData: new Map([['1', bin(PNG_BYTES)]]), paraShapes: shapes, sections: [section(paragraphs, { pageDef })] }),
     { imageUploader: async () => 'u' },
   );
   return { blocks: doc.blocks, report };
@@ -192,6 +197,123 @@ describe('text boxes', () => {
   });
 });
 
+describe('a text box over the free end of a line of pictures', () => {
+  const beside = (patch: Partial<HwpObjectPosition>, laid = laidOut(100)) => map([para([
+    control(textBox(200, 80, 'boxed', { placement: 'floating', position: at({ wrap: 'front', horzOffset: 250 * PX, ...patch }) })),
+    control(picture(240, 150)),
+  ], { laidOut: laid })], undefined, A4);
+  const texts = ({ blocks }: Awaited<ReturnType<typeof beside>>) => blocks.map((b) => (b.type === 'table' ? 'table' : blockText(b)));
+
+  it('is one group with them', async () => {
+    const result = await beside({ vertOffset: 20 * PX });
+    expect(texts(result)).toEqual(['table', '']);
+    const { rows, rowHeights } = result.blocks[0].tableData!;
+    expect(rowHeights).toEqual([150]);
+    const [line] = rows[0].cells[0].blocks;
+    expect(blockText(line)).toBe('\uFFFCboxed');
+    expect(line.style).toMatchObject({ marginLeft: 252, marginTop: 21 });
+    expect(floats(line)[0].style.image).toMatchObject({ width: 240, float: { x: 0, y: -21 } });
+    // The same place, counted from the paper.
+    const onPaper = await beside({ vertRelTo: 'paper', vertOffset: 7200 + 120 * PX, horzRelTo: 'paper', horzOffset: 7200 + 250 * PX });
+    expect(onPaper.blocks[0].tableData!.rows[0].cells[0].blocks[0].style).toMatchObject({ marginLeft: 252, marginTop: 21 });
+  });
+
+  it('leaves a picture with a caption alone', async () => {
+    const { blocks } = await map([para([
+      control(textBox(200, 80, 'boxed', { placement: 'floating', position: at({ wrap: 'front', horzOffset: 250 * PX }) })),
+      control(picture(240, 150, undefined, { caption: [para([text('caption')])] })),
+    ], { laidOut: laidOut(100) })], undefined, A4);
+    expect(blocks.map((b) => (b.type === 'table' ? '' : blockText(b)))).toContain('caption');
+  });
+
+  it('stays apart when it covers them or ends below them', async () => {
+    for (const patch of [{ horzOffset: 200 * PX }, { vertOffset: 90 * PX }, { vertOffset: -50 * PX }]) {
+      const { blocks } = await beside(patch);
+      expect(blocks.some((b) => b.type === 'paragraph' && inLine(b).length === 1)).toBe(true);
+    }
+  });
+});
+
+describe('a drawing over an empty cell', () => {
+  const chart = (position: HwpObjectPosition) => group(300, 90, [
+    picture(300, 80, undefined, { offset: [0, 10 * PX] }), textBox(60, 20, 'unit', { offset: [0, 0] }),
+  ], { placement: 'floating', position });
+  const reserved = (extra: Partial<HwpTable> = {}): HwpTable => ({
+    kind: 'table', rowCount: 2, colCount: 1, width: 400 * PX, height: 140 * PX, placement: 'inline', ...extra,
+    cells: [cell(0, 0, '', { width: 400 * PX, height: 100 * PX, paragraphs: [para([])] }), cell(1, 0, 'title', { width: 400 * PX, height: 40 * PX })],
+  });
+  const first = (blocks: Block[]) => blocks.find((b) => b.type === 'table')!.tableData!.rows[0].cells[0].blocks;
+
+  it('is what the cell holds', async () => {
+    const { blocks } = await map([para([control(chart(at({ wrap: 'front', vertOffset: 5 * PX }))), control(reserved())])], undefined, A4);
+    expect(blocks.map((b) => b.type)).toEqual(['table', 'paragraph']);
+    const [inner] = first(blocks);
+    expect(blockText(inner.tableData!.rows[0].cells[0].blocks[0])).toContain('unit');
+  });
+
+  it('is found below the text of its paragraph when the table says how far down it is', async () => {
+    const inText = (extra: Partial<HwpTable>) => map([para([
+      text('text'), control(chart(at({ wrap: 'front', vertOffset: 55 * PX }))), control(reserved(extra)),
+    ])], undefined, A4);
+    const { blocks } = await inText({ placement: 'floating', position: at({ vertOffset: 50 * PX }) });
+    expect(blocks.map((b) => b.type)).toEqual(['paragraph', 'table', 'paragraph']);
+    expect(first(blocks)[0].type).toBe('table');
+    expect((await inText({})).blocks.filter((b) => b.type === 'table')).toHaveLength(2);
+  });
+
+  it('gives each of two cells its own', async () => {
+    const at2 = (top: number) => control(chart(at({ wrap: 'front', vertOffset: top * PX })));
+    const two = reserved({ rowCount: 2, height: 200 * PX });
+    two.cells = [0, 1].map((r) => cell(r, 0, '', { width: 400 * PX, height: 100 * PX, paragraphs: [para([])] }));
+    const { blocks } = await map([para([at2(105), at2(5), control(two)])], undefined, A4);
+    expect(blocks.map((b) => b.type)).toEqual(['table', 'paragraph']);
+    expect(blocks[0].tableData!.rows.map((r) => r.cells[0].blocks[0].type)).toEqual(['table', 'table']);
+  });
+
+  it('stays apart when it is not within the cell or the text goes around it', async () => {
+    for (const position of [at({ wrap: 'front', vertOffset: 30 * PX }), at({ wrap: 'topBottom' })]) {
+      const { blocks } = await map([para([control(chart(position)), control(reserved())])], undefined, A4);
+      expect(blocks.filter((b) => b.type === 'table')).toHaveLength(2);
+    }
+  });
+});
+
+describe('a small box in a line of text', () => {
+  const label = (width: number, height: number, extra: Partial<HwpShape> = {}) => map([para([
+    text('before '), control(textBox(width, height, 'label', {
+      textBox: { marginLeft: 0, marginRight: 0, marginTop: 0, marginBottom: 0, verticalAlign: 'middle', fill: '#ffee00' }, ...extra,
+    })), text(' after'),
+  ])]);
+
+  it('is a run of that line with its fill and its width', async () => {
+    const { blocks } = await label(FONT * 5, 20);
+    expect(blocks).toHaveLength(1);
+    const run = blocks[0].inlines.find((i) => i.style.backgroundColor)!;
+    expect(run.style.backgroundColor).toBe('#ffee00');
+    // Five letters of half an em each, and as much room beside them.
+    expect(run.text).toBe('\u00A0\u00A0label\u00A0\u00A0\u00A0');
+    expect(blockText(blocks[0])).toBe(`before ${run.text} after`);
+  });
+
+  it('is a table when it has a caption or a link, which a run would lose', async () => {
+    const table = (extra: Partial<HwpTable>, href?: string): HwpTable => ({
+      kind: 'table', rowCount: 1, colCount: 1, width: 100 * PX, height: 20 * PX, placement: 'inline', ...extra,
+      cells: [cell(0, 0, '', { paragraphs: [para([{ ...text('label'), ...(href && { href }) }])] })],
+    });
+    const types = async (t: HwpTable) => (await map([para([text('before '), control(t), text(' after')])])).blocks.map((b) => b.type);
+    expect(await types(table({}))).toEqual(['paragraph']);
+    expect(await types(table({ caption: [para([text('caption')])] }))).toContain('table');
+    expect(await types(table({}, 'https://example.com/'))).toContain('table');
+  });
+
+  it('is a table when it is higher than two lines, wider than half of one, or floats', async () => {
+    for (const { blocks } of [await label(60, 40), await label(400, 20),
+      await label(60, 20, { placement: 'floating', position: at() })]) {
+      expect(blocks.some((b) => b.type === 'table')).toBe(true);
+    }
+  });
+});
+
 describe('groups', () => {
   it('has its pictures where they are in it, in the room of the group', async () => {
     const { blocks } = await map([para([control(group(400, 100, [
@@ -244,5 +366,16 @@ describe('a text box at the end of a page', () => {
     for (const wrap of ['topBottom', 'front', 'behind'] as const) expect(await anchor({ wrap })).toBeCloseTo(FONT, 1);
     expect(await anchor({ wrap: 'front', inPage: true })).toBeUndefined();
     expect(await anchor({ wrap: 'beside' })).toBeUndefined();
+  });
+
+  it('stays where its paragraph starts above a line that is only a table, and below a line of text', async () => {
+    const box = (vertOffset: number) => control(textBox(300, 60, 'box', { placement: 'floating', position: at({ vertOffset: vertOffset * PX }) }));
+    const title = control({ kind: 'table', rowCount: 1, colCount: 1, width: 400 * PX, height: 40 * PX, placement: 'inline', cells: [cell(0, 0, 'title')] });
+    const anchor = async (...inlines: Parameters<typeof para>[0]) => (await map([para(inlines)])).blocks
+      .find((b) => b.type === 'table' && blockText(b.tableData!.rows[0].cells[0].blocks[0]) === 'box')!.tableData!.anchorHeight;
+    expect(await anchor(box(0), title)).toBe(1);
+    expect(await anchor(box(30), title)).toBeUndefined();
+    expect(await anchor(text('line'), box(30))).toBeDefined();
+    expect(await anchor(text('line'), box(0))).toBeUndefined();
   });
 });

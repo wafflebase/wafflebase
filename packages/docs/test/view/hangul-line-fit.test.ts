@@ -380,6 +380,12 @@ describe('BlockStyle.hangulWidths', () => {
       expect(width('12', style, bold)).toBeCloseTo(2 * 4.98);
     });
 
+    it('has a narrower slash in the bold cut of HCI Poppy', () => {
+      const faces = '휴먼명조|HCI Poppy|한양신명조';
+      expect(width('/', style, named(faces))).toBeCloseTo(6.05);
+      expect(width('/', style, named(faces, { bold: true }))).toBeCloseTo(2.98);
+    });
+
     it('does not take a narrow syllable for letter spacing at the end of a line', () => {
       // 0.91 em a syllable: 18.2 + 2.56 + 18.2, of which no pixel is spacing.
       const narrowFace = named('경기천년바탕 Regular|경기천년바탕 Regular|경기천년바탕 Regular', { letterSpacing: -0.675, wordSpacing: 0.675 });

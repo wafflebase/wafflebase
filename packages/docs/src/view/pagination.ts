@@ -2,13 +2,20 @@ import type { PageMargins, TableData } from '../model/types.js';
 import { getEffectiveDimensions } from '../model/types.js';
 import type { EditContext } from '../model/document.js';
 import type { DocumentLayout, LayoutBlock, LayoutLine, LayoutRun } from './layout.js';
-import { canSplitAfter, findRowSplitHeight, lineContentHeight } from './table-layout.js';
+import { canSplitAfter, findRowSplitHeight, lineContentHeight, rowContentEnd } from './table-layout.js';
 import { hangulPaging, ownMargins, type BodyPageSetup, type OwnMargins } from './header-footer-layout.js';
 import { fitsBelowHeader, headerRowCount, rowsKeptHeight, staysWhole, type RepeatedRows } from './table-paging.js';
 import { cellPaddingY } from './table-geometry.js';
 import { findPositionAtPixel } from './find-position-at-pixel.js';
 import { columnAt } from './flow-lines.js';
 import { Theme } from './theme.js';
+
+/**
+ * Most blank (px) the last row of a Hangul table loses at the end of a page:
+ * less than a line. The rows of the corpus that Hangul left on their page were
+ * 2.5 to 14.8 px too high.
+ */
+const MAX_LOST_BLANK = 16;
 
 export interface PageLine {
   blockIndex: number;
@@ -275,7 +282,7 @@ export function paginateLayout(
     const marginBottom = lb.spacing?.marginBottom ?? block.style.marginBottom;
 
     if (block.style.hideAtPageTop && !isPageTop && hidden < 2 && isEmptyLine(lb)
-      && currentY + marginTop + fitHeight(block, lb.lines[0]) > contentHeight) {
+      && (hidden > 0 || currentY + marginTop + fitHeight(block, lb.lines[0]) > contentHeight)) {
       const line = lb.lines[0];
       currentLines.push({
         blockIndex: bi, lineIndex: 0, line,
@@ -403,6 +410,19 @@ export function paginateLayout(
         // Word and Hangul split a row between its lines only, not in the blank
         // rest of the least height the row asks for.
         const blankSplit = td?.cellLayout !== undefined && splitHeight === availableForRow;
+
+        // Less than a line of blank does not take the last row of a table to another page in Hangul.
+        if (blankSplit && td?.cellLayout === 'hwp' && !td.keepTogether && ri === tl.rowHeights.length - 1 && !staysWhole(td, ri)
+          && rowHeight - availableForRow <= MAX_LOST_BLANK && rowContentEnd(tl, ri, td) <= availableForRow) {
+          currentLines.push({
+            blockIndex: bi, lineIndex: ri, line: rowLine,
+            x: margins.left, y: margins.top + currentY,
+            pageIndex: pages.length + 1, rowSplitOffset: 0, rowSplitHeight: availableForRow,
+          });
+          currentY = contentHeight;
+          isPageTop = false;
+          continue;
+        }
 
         // Can't-split row that fits on an empty page — move it there whole.
         if ((staysWhole(td, ri) || blankSplit) && !isPageTop && rowHeight <= nextHeight) {

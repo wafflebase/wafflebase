@@ -303,7 +303,7 @@ describe('table width and place', () => {
   });
 
   it('leaves the first-line indent to the text a table comes after', async () => {
-    const inlines = [text('1. words'), control(small())];
+    const inlines = [text('1. words'), control(small({ height: 3000 }))];
     const { doc } = await run(
       makeDoc({ paraShapes: [paraShape({ marginLeft: 1500, indent: -750 })], sections: [section([para(inlines)])] }),
     );
@@ -437,7 +437,7 @@ describe('room above and below a table', () => {
   it('is its outer margins only for a floating table, or one in a line of text', async () => {
     const floating = await mapOne(boxed({ placement: 'floating' }), shapes);
     expect(room(floating.block)).toEqual([2, 4, true, true]);
-    const { doc } = await run(makeDoc({ sections: [section([para([control(boxed()), text('text')])])], ...shapes }));
+    const { doc } = await run(makeDoc({ sections: [section([para([control(boxed({ height: 3000 })), text('text')])])], ...shapes }));
     expect(room(doc.blocks[0])).toEqual([2, 12, true, true]);
   });
 
@@ -457,8 +457,8 @@ describe('room above and below a table', () => {
     const br: HwpInline = { kind: 'lineBreak' };
     // The mark is alone on the line after it.
     expect(await kinds([control(boxed()), br])).toEqual(['T', 20, 'end']);
-    expect(await kinds([control(boxed()), br, text('text')])).toEqual(['T', 'text', 'end']);
-    expect(await kinds([text('text'), br, control(boxed())])).toEqual(['text', 'T', 'end']);
+    expect(await kinds([control(boxed({ height: 3000 })), br, text('text')])).toEqual(['T', 'text', 'end']);
+    expect(await kinds([text('text'), br, control(boxed({ height: 3000 }))])).toEqual(['text', 'T', 'end']);
   });
 
   it('has no line gap at the end of a cell', async () => {
@@ -548,7 +548,7 @@ describe('a cell without border and fill of its own', () => {
 
 describe('spaces beside a table that is a character of its line', () => {
   const blocksOf = async (placement: HwpTable['placement'], before: string, after: string) => {
-    const t = control(table([cell(0, 0, 'x')], { placement }));
+    const t = control(table([cell(0, 0, 'x')], { placement, height: 3000 }));
     const { doc } = await run(makeDoc({ sections: [section([para([text(before), t, text(after)])])] }));
     return doc.blocks.map((block) => (block.type === 'table' ? 'table' : blockText(block)));
   };

@@ -74,7 +74,7 @@ export interface ParaShape {
   heading: { type: 'NONE' | 'OUTLINE' | 'NUMBER' | 'BULLET'; idRef: number; level: number };
   /** Lines may break between any two Korean syllables. */
   breakSyllables: boolean;
-  breakLatin: boolean;
+  breakLatin: boolean; oneLine: boolean;
   /** Percent of its spaces a line may give up to hold more text. */
   condense: number;
   widowOrphan: boolean;
@@ -212,7 +212,7 @@ export class HeaderTables {
         keepWithNext: shape.keepWithNext ? 1 : 0,
         keepLines: shape.keepLines ? 1 : 0,
         pageBreakBefore: 0,
-        lineWrap: 'BREAK',
+        lineWrap: shape.oneLine ? 'SQUEEZE' : 'BREAK',
       })
       + el('hh:autoSpacing', { eAsianEng: 0, eAsianNum: 0 })
       + switched(UNIT_CASE_NS, spacingXml(shape, 1), spacingXml(shape, 2))

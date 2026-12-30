@@ -113,9 +113,10 @@ const KEPT_BY_NAME = /^(?:바탕체?|돋움체?|굴림체|맑은 고딕|Batang|B
 export const keepsHangulFaces = (family: string) => KEPT_BY_NAME.test(family);
 
 /** The faces a run was laid out in by Hangul, where the document says so. */
-function facesOf({ hangulFaces, fontFamily }: InlineStyle): HangulFaces | undefined {
+function facesOf({ hangulFaces, fontFamily, bold }: InlineStyle): HangulFaces | undefined {
   const faces = parseHangulFaces(hangulFaces, fontFamily);
-  if (faces || !fontFamily || !KEPT_BY_NAME.test(fontFamily)) return faces;
+  if (faces) return { ...faces, boldRun: bold === true };
+  if (!fontFamily || !KEPT_BY_NAME.test(fontFamily)) return undefined;
   return { hangul: fontFamily, latin: fontFamily, symbol: fontFamily, bold: false };
 }
 

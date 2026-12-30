@@ -327,6 +327,7 @@ export function mapParaShape(
   if (ps.align === 'distribute') style.justifyKind = 'distribute';
   if (ps.breakHangul) style.breakCjk = true;
   if (ps.breakLatin) style.breakLatin = true;
+  if (ps.oneLine) style.oneLine = true;
   style.hangulWidths = true;
   style.spacingOverflow = true;
   const squeeze = normalizeSpaceSqueeze(ps.condense);

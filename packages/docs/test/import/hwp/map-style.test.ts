@@ -240,6 +240,8 @@ describe('mapParaShape', () => {
     expect(mapParaShape(paraShape({ breakHangul: true }), font).breakCjk).toBe(true);
     expect(mapParaShape(paraShape({}), font)).not.toHaveProperty('breakCjk');
     expect(mapParaShape(paraShape({ breakLatin: true }), font).breakLatin).toBe(true);
+    expect(mapParaShape(paraShape({ oneLine: true }), font).oneLine).toBe(true);
+    expect(mapParaShape(paraShape({}), font)).not.toHaveProperty('oneLine');
     // 맑은 고딕 is the one face of these forms that is not 1 em high.
     const pitch = (family: string, fontLineHeight?: boolean) =>
       mapParaShape(paraShape({ lineSpacingType: 'percent', lineSpacing: 150, fontLineHeight }), { family, sizePt: 12 }).lineHeight;

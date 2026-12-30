@@ -28,6 +28,7 @@ function charShapePayload(o: { attr?: number; color?: number; shade?: number; bo
 
 function paraShapePayload(o: {
   attr1: number;
+  attr2?: number;
   lineSpacing?: number;
   numbering?: number;
   borderFill?: number;
@@ -36,7 +37,7 @@ function paraShapePayload(o: {
 }) {
   const w = payload().u32(o.attr1).i32(100).i32(200).i32(-300).i32(400).i32(500).i32(o.lineSpacing ?? 160);
   w.u16(0).u16(o.numbering ?? 0).u16(o.borderFill ?? 0).i16(0).i16(0).i16(0).i16(0);
-  w.u32(0); // attr2
+  w.u32(o.attr2 ?? 0);
   if (o.v2) w.u32(o.v2[0]).u32(o.v2[1]);
   if (o.tail !== undefined) w.u32(o.tail);
   return w.build();
@@ -214,6 +215,10 @@ describe('HWP5 DocInfo decoding', () => {
     // Words, hyphens, characters.
     expect([0, 1, 2].map((unit) => parseParaShape(paraShapePayload({ attr1: unit << 5 })).breakLatin))
       .toEqual([undefined, undefined, true]);
+
+    // Bits 0-1 of the second word: letter spacing keeps one line.
+    expect([0, 1, 2, 1 << 4].map((attr2) => parseParaShape(paraShapePayload({ attr1: 0, attr2 })).oneLine))
+      .toEqual([undefined, true, undefined, undefined]);
 
     // Bits 9-15 are the minimum space, between bit 8 and the ones from 16.
     expect(parseParaShape(paraShapePayload({ attr1: (25 << 9) | (1 << 8) | (1 << 16) })).condense).toBe(25);

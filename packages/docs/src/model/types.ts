@@ -228,8 +228,8 @@ export interface BlockStyle {
   hangulWidths?: boolean;
   /**
    * The text stays on one line: where it is too long, letter spacing is taken
-   * off until it fits (Hangul's 한 줄로 입력, a setting of the table cell the
-   * paragraph is in). Only the HWP import writes it.
+   * off until it fits (Hangul's 한 줄로 입력, a setting of the paragraph or of
+   * the table cell it is in). Only the HWP import writes it.
    */
   oneLine?: boolean;
   marginTop: number;

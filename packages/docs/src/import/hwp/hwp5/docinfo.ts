@@ -250,7 +250,7 @@ export function parseParaShape(data: Uint8Array, tabDefs: readonly HwpTabDef[] =
   const numberingId = r.u16();
   const borderFillId = r.u16();
   r.skip(8); // border spacing l/r/t/b
-  if (r.remaining >= 4) r.u32(); // attr2 (5.0.1.7+)
+  const attr2 = r.remaining >= 4 ? r.u32() : 0; // 5.0.1.7+
   let hasV2 = false;
   if (r.remaining >= 8) {
     hasV2 = true;
@@ -287,6 +287,7 @@ export function parseParaShape(data: Uint8Array, tabDefs: readonly HwpTabDef[] =
   if (bf !== undefined) ps.borderFillId = bf;
   if (((attr1 >>> 5) & 3) === 2) ps.breakLatin = true;
   if (attr1 & (1 << 7)) ps.breakHangul = true;
+  if ((attr2 & 3) === 1) ps.oneLine = true;
   const condense = (attr1 >>> 9) & 0x7f;
   if (condense > 0) ps.condense = condense;
   if (attr1 & (1 << 16)) ps.widowOrphan = true;

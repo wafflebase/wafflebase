@@ -267,6 +267,9 @@ const SYMBOLS: Record<string, Map<string, number>> = {
   '경기천년바탕 Regular': widths({ '\u00D7': 0.52, '\u203B': 0.96, '\u33A5': 0.71, '\u318D\u3147\u223C\u2103': 0.91, [NARROW_CORNERS]: 0.5 }),
 };
 
+/** `/` in the bold cut of HCI Poppy, half as wide as in the regular one. */
+const POPPY_BOLD_SLASH_EM = 0.298;
+
 /** Advance of a syllable, in em, in the faces that do not give it 1. */
 const SYLLABLES: ReadonlyArray<readonly [RegExp, number]> = [
   [/^(?:함초롬(?:바탕|돋움)|HCR (?:Batang|Dotum))/, 0.97],
@@ -291,6 +294,8 @@ export interface HangulFaces {
   symbol: string;
   /** The Hangul face is an HFT one made bold. */
   bold: boolean;
+  /** The run is bold, in whatever way its faces are. */
+  boldRun?: boolean;
 }
 
 /**
@@ -314,10 +319,11 @@ export function parseHangulFaces(value: string | undefined, family: string | und
 const IS_HFT = /^(?:한양|신명|HCI |#)|^(?:명조|고딕)$/;
 
 /** Advance in em that Hangul gives `char` in these faces, where it is known. */
-export function hangulFaceEm(char: string, { latin, symbol, bold }: HangulFaces): number | undefined {
+export function hangulFaceEm(char: string, { latin, symbol, bold, boldRun }: HangulFaces): number | undefined {
   if (isLatin(char)) {
     const own = FIXED_PITCH.test(latin) ? (QUOTES.includes(char) ? 1 : 0.5) : asciiWidths(latin)?.get(char);
     // Its Latin face of its own set, HCI Poppy, comes in a bold cut.
+    if (char === '/' && boldRun && latin === 'HCI Poppy') return POPPY_BOLD_SLASH_EM;
     return own !== undefined && bold && !latin.startsWith('HCI ') && IS_HFT.test(latin) ? own + HFT_BOLD_EM : own;
   }
   if (!SYMBOL.test(char)) return undefined;

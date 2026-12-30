@@ -629,6 +629,7 @@ function parseParaShape(
         // These names are the wrong way round: Hangul saves breaking between
         // syllables (HWP 5.0 bit 7 set) as KEEP_WORD (rhwp, `hwp_spec_errata`).
         if (attr(c, 'breakNonLatinWord') === 'KEEP_WORD') ps.breakHangul = true;
+        if (attr(c, 'lineWrap')?.toUpperCase() === 'SQUEEZE') ps.oneLine = true;
         if (boolAttr(c, 'widowOrphan')) ps.widowOrphan = true;
         if (boolAttr(c, 'keepWithNext')) ps.keepWithNext = true;
         if (boolAttr(c, 'keepLines')) ps.keepLines = true;

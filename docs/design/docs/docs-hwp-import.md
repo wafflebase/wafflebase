@@ -521,7 +521,17 @@ were laid out (`HwpParagraph.laidOut`, a hint that may be stale).
   and has no text beside it, is on the page of its line and hangs into the
   bottom margin, while the next paragraph starts a page (14 of 14 boxes). The import keeps the height of that
   line (`TableData.anchorHeight`), and pagination leaves the box there unless
-  it would run off the paper.
+  it would run off the paper. A box whose line is only a table stays where the
+  paragraph starts, and the table moves on.
+- **A box within a line of text.** A treat-as-char box of one cell, no higher
+  than two lines and no wider than half of one, becomes a run with its fill,
+  padded with no-break spaces to its width (`labelInText`). A table there would
+  break the line twice. Its frame is lost.
+- **Drawings over an empty cell.** Authors leave an empty cell as wide as the
+  table and float a chart over it. The drawing becomes the content of that cell
+  (`intoEmptyCells`) instead of a block that takes its room again.
+- **A box over the free end of a line of pictures** (`boxBesidePictures`) is one
+  group with them, when it stands to the right of all and within their height.
 - **Empty lines above a table.** A table with text above it may start further
   down than that text ends. The empty paragraphs after it that fit in between
   stand there, by the lines of the file where it has them.
@@ -637,7 +647,11 @@ undefined). The HWPX names read opposite to their meaning, as rhwp's
 A row is split between its lines only, where a middle- or bottom-aligned cell
 draws them: when all of them fit but the row does
 not, Hangul moves it to the next page whole
-([docs-tables.md](docs-tables.md#computation)).
+([docs-tables.md](docs-tables.md#computation)). The last row of a table that may
+be split is the exception: it ends with the page when what does not fit is less
+than a line of blank (`MAX_LOST_BLANK`). The files record it: the height of the
+table is then that of the part Hangul kept. A split row has a rule at both sides
+of the cut, on canvas as in the PDF export.
 
 Treat-as-char tables (`placement: 'inline'`) also get `keepTogether`,
 whatever their policy: the table is one character on one line and a line
@@ -837,7 +851,8 @@ below is laid out exactly as before.
 - **A cell set to 한 줄로 입력** (HWP5 list header bits 19–20, `lineWrap` in HWPX)
   gives its paragraphs `BlockStyle.oneLine`: text too long for the cell loses
   letter spacing until it fits, down to half its width without the spaces at its
-  end, and wraps past that.
+  end, and wraps past that. A paragraph may ask for the same (HWP5 paragraph
+  shape, second word, bits 0–1; `breakSetting@lineWrap`).
   Pasting into body text drops the flag.
 - **Blanks.** With `breakCjk` a line may also end between `____` and an opening
   bracket (`CjkBreaks` `'hangul'`), which Word's rules keep together.

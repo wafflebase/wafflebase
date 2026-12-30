@@ -82,7 +82,7 @@ import { equationToRuns } from './equation.js';
 import { plainBoldFaces } from './bold-face.js';
 import { countPoints } from './drawing.js';
 import {
-  floatInline, isObject, layerOf, startsBeside, topInParagraph,
+  floatInline, intoEmptyCells, isObject, layerOf, startsBeside, topInParagraph,
   type HwpObjectBox, type ObjectLayer, type PlacedPicture,
 } from './objects.js';
 import { drawingToEmf, type DrawingEmf } from './shape-emf.js';
@@ -124,6 +124,9 @@ export { equationPlaceholder } from './equation.js';
 
 const OBJECT_REPLACEMENT = '\uFFFC';
 const PAGE_NUMBER_TEXT = '#';
+const NO_BREAK_SPACE = '\u00A0';
+/** The height of a box that passes for a character of its line, in font sizes of the line. */
+const MAX_LABEL_LINES = 2;
 const PAPER_TOLERANCE_PX = 2;
 /** Hangul's tab stops where a paragraph has none of its own: every 40 pt, in px. */
 const DEFAULT_TAB = 53.33;
@@ -752,7 +755,8 @@ class HwpMapper {
   }
 
   /** `endsCell`: nothing follows the paragraph in its table cell. */
-  mapParagraph(p: HwpParagraph, ctx: ParaContext, endsCell = false, next?: HwpParagraph): Block[] {
+  mapParagraph(own: HwpParagraph, ctx: ParaContext, endsCell = false, next?: HwpParagraph): Block[] {
+    const p = ctx.body ? this.withFilledCells(own) : own;
     const ps = this.ir.paraShapes[p.paraShapeId] ?? defaultParaShape();
     const kind = this.blockKind(p, ps);
     const font = this.paragraphFont(p);
@@ -901,10 +905,13 @@ class HwpMapper {
           tablesBottom = Math.max(tablesBottom, bottom);
           if (!hasLine) {
             frameBottom = Math.max(frameBottom, bottom);
-            // It is on the page of its line, however far down that ends. Those kept in the text area are moved.
-            if (table.position.wrap && table.position.wrap !== 'beside' && !table.position.inPage && table.pageBreak === 'none') {
-              blocks[0].tableData!.anchorHeight = round2(Math.max(size, markSize * (96 / 72)));
-            }
+          }
+          // It is on the page of its line, however far down that ends. Those kept in the text area are moved.
+          // A line with only a table goes below it, to the next page, and leaves it where the paragraph starts;
+          // one with text above it is on its page already.
+          if ((hangs || (!hasText && !(hasLine && top > 1))) && table.position.wrap && table.position.wrap !== 'beside'
+            && !table.position.inPage && table.pageBreak === 'none') {
+            blocks[0].tableData!.anchorHeight = hasLine ? 1 : round2(Math.max(size, markSize * (96 / 72)));
           }
         }
         if (this.fillsLine(table, ctx, blockStyle)) {
@@ -1002,9 +1009,12 @@ class HwpMapper {
 
     const handleControl = (control: HwpControl): void => {
       switch (control.kind) {
-        case 'table':
-          placeTable(control, control, this.mapTableOrFlatten);
+        case 'table': {
+          const label = hasText && this.labelInText(control, size, ctx.width);
+          if (label) current.push(label);
+          else placeTable(control, control, this.mapTableOrFlatten);
           break;
+        }
         case 'picture': {
           // A crop baked into its own upload replaces the model's crop.
           const crop = pictureCrop(control);
@@ -1045,9 +1055,16 @@ class HwpMapper {
             if (drawn) placePictures(control, [drawn]);
             break;
           }
-          if (control.textBox && ctx.tableDepth < MAX_TABLE_NESTING_DEPTH) {
-            placeTable(textBoxTable(control), control, this.mapTableOrFlatten);
-            break;
+          if (control.textBox) {
+            const label = hasText && this.labelInText(textBoxTable(control), size, ctx.width);
+            if (label) {
+              current.push(label);
+              break;
+            }
+            if (ctx.tableDepth < MAX_TABLE_NESTING_DEPTH) {
+              placeTable(textBoxTable(control), control, this.mapTableOrFlatten);
+              break;
+            }
           }
           if (isText) {
             this.report.textBoxesFlattened++;
@@ -1076,7 +1093,8 @@ class HwpMapper {
       }
     };
 
-    const inlines = hasText ? p.inlines : boxesOnOneLine(p.inlines);
+    const inlines = hasText ? p.inlines : boxesOnOneLine(
+      ps.align === 'center' || ps.align === 'right' ? p.inlines : boxBesidePictures(p.inlines, (box) => this.placeInParagraph(box, p)));
     for (const inline of inlines) {
       switch (inline.kind) {
         case 'text': {
@@ -1134,6 +1152,32 @@ class HwpMapper {
     this.objectsOf = { beside, bottom: frameBottom, above: freeAbove, tableTop };
     out.push(...after);
     return out;
+  }
+
+  /**
+   * A box about as high as the text it stands in, as one of its characters: a
+   * table there would end the line before and after it. It keeps text, fill and
+   * width, and loses its frame. Undefined for any other box.
+   */
+  private labelInText(box: HwpTable, lineSize: number, lineWidth: number): Inline | undefined {
+    const [cell, ...rest] = box.cells;
+    if (box.placement !== 'inline' || box.caption || !cell || rest.length > 0 || cell.paragraphs.length > 1) return undefined;
+    const width = hwpUnitToPx(box.width ?? cell.width);
+    const height = box.height ?? cell.height;
+    if (!height || hwpUnitToPx(height) > lineSize * MAX_LABEL_LINES || width > lineWidth / 2) return undefined;
+    const p = cell.paragraphs[0];
+    if (!p || p.inlines.some((i) => i.kind !== 'text' || i.href)) return undefined;
+    const fill = (cell.borderFill ?? this.ir.borderFills[cell.borderFillId ?? -1])?.fillColor;
+    const shape = p.inlines.find((i) => i.kind === 'text')?.charShapeId ?? this.startCharShapeId(p);
+    const text = p.inlines.map((i) => (i.kind === 'text' ? this.inlineText(i.text, i.charShapeId) : '')).join('').trim();
+    if (!text && !fill) return undefined;
+    const style = this.inlineStyle(shape);
+    // Hangul's characters are an em wide, and its spaces half of one.
+    const half = charShapeFontSizePt(this.charShape(shape)) * (96 / 72) / 2;
+    const taken = [...text].reduce((sum, c) => sum + (c > '\u007f' ? 2 : 1), 0) * half;
+    const side = Math.max(0, Math.round((width - taken) / half));
+    const before = NO_BREAK_SPACE.repeat(Math.floor(side / 2));
+    return { text: before + text + NO_BREAK_SPACE.repeat(side - before.length), style: { ...style, ...(fill && { backgroundColor: fill }) } };
   }
 
   /** A drawing object as the picture it was rendered to, with its place in its object; undefined, and counted, when it was not. */
@@ -1245,6 +1289,23 @@ class HwpMapper {
   private lineGap(p: HwpParagraph): number {
     const size = this.paragraphFont(p).sizePt * (96 / 72);
     return hangulLinePitch(this.ir.paraShapes[p.paraShapeId] ?? defaultParaShape(), size) - size;
+  }
+
+  /** `p` with what is drawn over the empty cells of its table in them. */
+  private withFilledCells(p: HwpParagraph): HwpParagraph {
+    return intoEmptyCells(p, (object) => this.placeInParagraph(object, p)?.[1]);
+  }
+
+  /** Left (from the text area) and top (from the paragraph) of a floating object of `p` in px, where the file says so. */
+  private placeInParagraph(object: HwpObjectBox, p: HwpParagraph): [left: number, top: number] | undefined {
+    const pageDef = this.ir.sections[0]?.pageDef;
+    const { width = 0, height = 0, placement, position } = object;
+    if (!pageDef) return undefined;
+    const paper = paperFrame(pageDef);
+    const rect = boxRect({ width, height, placement, position }, paper);
+    if (!rect) return undefined;
+    if (position?.vertRelTo === 'para') return [rect.x - paper.bodyLeft, topInParagraph(object, true)];
+    return p.laidOut && [rect.x - paper.bodyLeft, rect.y - paper.bodyTop - hwpUnitToPx(p.laidOut.top)];
   }
 
   /** How far down the page an object is that is placed from the page or the paper, in px. */
@@ -1499,6 +1560,42 @@ function groupTable(group: HwpShape, columns: HwpShape[][]): HwpTable {
     width: (starts[i + 1] ?? Math.max(group.width, start + 1)) - start,
     paragraphs: [], padding: [0, 0, 0, 0] as [number, number, number, number], verticalAlign: 'top' as const,
   })));
+}
+
+/**
+ * A text box drawn over the free end of a line of pictures, as one group with
+ * them: below or above the pictures it would take its height once more.
+ * `placeOf` is where it is in its paragraph.
+ */
+function boxBesidePictures(inlines: HwpInline[], placeOf: (box: HwpShape) => [left: number, top: number] | undefined): HwpInline[] {
+  const pictures: HwpPicture[] = [];
+  const boxes: HwpShape[] = [];
+  for (const inline of inlines) {
+    if (inline.kind === 'text') continue;
+    const control = inline.kind === 'control' ? inline.control : undefined;
+    // A member of a group has no caption.
+    if (control?.kind === 'picture' && control.placement === 'inline' && !control.caption) pictures.push(control);
+    else if (control?.kind === 'shape' && control.placement === 'floating' && control.textBox && control.textParagraphs?.length
+      && (control.position?.wrap === 'front' || control.position?.wrap === 'behind') && !hasVisibleFrame(control)) boxes.push(control);
+    else return inlines;
+  }
+  const [box] = boxes;
+  const place = boxes.length === 1 && pictures.length > 0 ? placeOf(box) : undefined;
+  if (!place) return inlines;
+  const [left, top] = place.map((px) => px / hwpUnitToPx(1));
+  const height = Math.max(...pictures.map((picture) => picture.height));
+  let width = 0;
+  const children = pictures.map((picture): HwpControl => {
+    const offset = [width, height - picture.height] as const;
+    width += picture.width;
+    return { ...picture, offset };
+  });
+  // It has to stand beside them, within their height but for the room above its text.
+  if (left < width || top + box.height / 2 < 0 || top + box.height > height) return inlines;
+  children.push({ ...box, offset: [left, top] });
+  return [{ kind: 'control', control: {
+    kind: 'shape', shapeType: 'container', placement: 'inline', width: left + box.width, height, children,
+  } }];
 }
 
 /**

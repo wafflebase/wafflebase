@@ -123,6 +123,8 @@ export interface HwpParaShape {
   breakHangul?: boolean;
   /** Lines may break between Latin letters and digits (글자), not only words or hyphens. */
   breakLatin?: boolean;
+  /** Letter spacing keeps the paragraph on one line (한 줄로 입력), as a cell may ask for all of its own. */
+  oneLine?: boolean;
   /** 최소 공백, the percent of its spaces (0–75) a line may give up for text that nearly fits. */
   condense?: number;
   /** 글꼴에 어울리는 줄 높이: a line is as high as its font, not one em. */

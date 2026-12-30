@@ -618,6 +618,12 @@ describe('symbol characters', () => {
     expect(blockText(doc.blocks[0])).toBe('1\u20DE 20\u20DE \u{F02C5}');
   });
 
+  it('joins the tens and the units of a boxed number', async () => {
+    const numbers = '\u{F02BA}\u{F02C3} \u{F02BB}\u{F02C4} \u{F02C2}\u{F02CC}';
+    const { doc } = await run(makeDoc({ sections: [section([para([text(numbers)])])] }));
+    expect(blockText(doc.blocks[0])).toBe('10\u20DE 21\u20DE 99\u20DE');
+  });
+
   it('decodes the circled numbers Hangul builds from digits', async () => {
     const numbers = '\u{F0288}\u{F0291} \u{F0289}\u{F0292} \u{F028A}\u{F0293} \u{F028D}\u{F0292} \u{F028D}\u{F0293}';
     const { doc } = await run(makeDoc({ sections: [section([para([text(numbers)])])] }));

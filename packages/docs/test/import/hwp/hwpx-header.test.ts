@@ -103,6 +103,13 @@ describe('readHwpx header: para shapes', () => {
     expect(doc.paraShapes.map((ps) => ps.breakLatin)).toEqual([true, undefined, undefined]);
   });
 
+  it('reads which paragraphs are kept on one line', async () => {
+    const paraPrs = ['SQUEEZE', 'BREAK', 'KEEP'].map((wrap, i) =>
+      `<hh:paraPr id="${i}"><hh:breakSetting lineWrap="${wrap}"/></hh:paraPr>`).join('');
+    const doc = await read({ header: { paraPrs } });
+    expect(doc.paraShapes.map((ps) => ps.oneLine)).toEqual([true, undefined, undefined]);
+  });
+
   it('reads the minimum space', async () => {
     const paraPrs = '<hh:paraPr id="0" condense="25" fontLineHeight="1"/><hh:paraPr id="1" condense="0"/><hh:paraPr id="2"/>';
     const doc = await read({ header: { paraPrs } });

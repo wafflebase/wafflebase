@@ -43,6 +43,9 @@ describe('pages of Hangul', () => {
     const y = Math.round(pitch);
     expect(paged([para('a'), empty(), empty(), para('b')], pitch + 5)).toEqual([[[0, 0], [1, y], [2, y]], [[3, 0]]]);
     const blocksOf = (blocks: Block[]) => paged(blocks, pitch + 5).map((page) => page.map(([block]) => block));
+    // The second goes with the first, though it would fit where that did not.
+    const low = para('', { hideAtPageTop: true }, { fontSize: 3 });
+    expect(blocksOf([para('a'), empty(), low, para('b')])).toEqual([[0, 1, 2], [3]]);
     expect(blocksOf([para('a'), empty(), empty(), empty()])).toEqual([[0, 1, 2], [3]]);
     expect(blocksOf([para('a'), para(''), para('')])).toEqual([[0], [1], [2]]);
     // With text on it, it is a line as any other.

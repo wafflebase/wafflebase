@@ -238,8 +238,8 @@ describe('HWPX package', () => {
     const blocks = [para(boxed, {}, { breakLatin: true }), para('나')];
     const { section } = await open(blocks);
     expect(all(section, 'hp:fwSpace')).toHaveLength(1);
-    // Hangul has its own characters for 0 to 20.
-    expect(section.documentElement.textContent).toContain('\u{F02B3} \u{F02C4} 21\u20DE');
+    // Hangul has a character for 0 to 9, and two that it joins for 10 to 99.
+    expect(section.documentElement.textContent).toContain('\u{F02B3} \u{F02BB}\u{F02C3} \u{F02BB}\u{F02C4}');
     expect((await open([para('51\u20DD 7\u20DD 151\u20DD')])).section.documentElement.textContent)
       .toContain('\u{F028D}\u{F0293} \u{F028F} 151\u20DD');
     // The end of a longer number is none of them.
@@ -636,6 +636,25 @@ describe('HWPX tables', () => {
     const { document } = await reimport(blocks);
     const cells = document.blocks.find((b) => b.type === 'table')!.tableData!.rows[0].cells;
     expect(cells.map((c) => c.blocks[0].style.oneLine)).toEqual([true, undefined]);
+  });
+
+  it('keeps which paragraphs stay on one line, next to others in the cell', async () => {
+    const mixed = cell('', { blocks: [para('a', {}, { oneLine: true }), para('b')] });
+    const { document } = await reimport([
+      para('c', {}, { oneLine: true }), para('d'), table({ columnWidths: [1], rowHeights: undefined, rows: [{ cells: [mixed] }] }),
+    ]);
+    expect(document.blocks.slice(0, 2).map((b) => b.style.oneLine)).toEqual([true, undefined]);
+    const [{ blocks }] = document.blocks.find((b) => b.type === 'table')!.tableData!.rows[0].cells;
+    expect(blocks.map((b) => b.style.oneLine)).toEqual([true, undefined]);
+  });
+
+  it('has next to no line for the section before a table that starts the document', async () => {
+    const wide = table({ columnWidths: [1], rowHeights: undefined, keepTogether: true, cellLayout: 'hwp', rows: [{ cells: [cell('a')] }] });
+    const { document } = await reimport([wide]);
+    const [first] = document.blocks;
+    expect(first.type).toBe('table');
+    // Hangul sets what does not show on a line of its own: 1 pt high, not the 11 pt of text.
+    expect(first.style.marginTop).toBeLessThan(2);
   });
 
   it('writes owning cells only, with sizes that add up', async () => {

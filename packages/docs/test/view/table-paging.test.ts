@@ -344,6 +344,24 @@ describe('a Hangul row at the end of a page', () => {
     expect(rows(paginate(hangul([ROOM - 30, 40, 40])))).toEqual([[0], [1, 2]]);
   });
 
+  it('stays when it is the last one and less than a line of blank does not fit', () => {
+    const end = (over: number, change?: (data: TableData) => void) =>
+      paginate(hangul([ROOM - 40, 40 + over], change)).pages.map(({ lines }) => lines.map((line) => line.rowSplitHeight));
+    expect(end(16)).toEqual([[undefined, 40]]);
+    expect(end(16.5)).toEqual([[undefined], [undefined]]);
+    // Its text has to fit, also that of a cell merged down to it.
+    expect(end(3, (data) => { data.rows[1].cells[0].style.verticalAlign = 'bottom'; })).toHaveLength(2);
+    const block = createTableBlock(2, 2);
+    Object.assign(block.tableData!, { cellLayout: 'hwp', rowHeights: [ROOM - 40, 43] });
+    const [[merged, side], [covered, last]] = block.tableData!.rows.map((row) => row.cells);
+    for (const c of [merged, side, covered, last]) Object.assign(c, { blocks: paras(1), style: { padding: 0, paddingY: 0 } });
+    Object.assign(merged, { rowSpan: 2 });
+    covered.colSpan = 0;
+    expect(paginate(block).pages).toHaveLength(1);
+    merged.style.verticalAlign = 'bottom';
+    expect(paginate(block).pages).toHaveLength(2);
+  });
+
   it('takes the heading above it along', () => {
     const [heading] = paras(1);
     heading.style.keepNext = true;
@@ -420,7 +438,7 @@ describe('a Hangul table a little taller than the page', () => {
 
   it('is split when it would run further, or may be', () => {
     expect(paginate(hangul([ROOM - 40, 40 + slack + DEFAULT_CELL_STYLE.padding! + 1])).pages).toHaveLength(2);
-    expect(paginate(hangul([ROOM - 40, 45], false)).pages).toHaveLength(2);
+    expect(paginate(hangul([ROOM - 40, 60], false)).pages).toHaveLength(2);
     expect(paginate(table([ROOM - 40, 45], (data) => { data.keepTogether = true; })).pages).toHaveLength(2);
   });
 });
@@ -457,7 +475,7 @@ describe('the room above a Hangul table', () => {
 
   it('goes to the next page with the table, and not to those it continues on', () => {
     expect(tops(paginate(...paras(1), spaced([ROOM - 20], together)))).toEqual([0, 5]);
-    expect(tops(paginate(...paras(1), spaced([ROOM - 20])))).toEqual([0, 5]);
+    expect(tops(paginate(...paras(1), spaced([ROOM - 8])))).toEqual([0, 5]);
     expect(tops(paginate(spaced([ROOM - 20, 40])))).toEqual([5, 0]);
   });
 

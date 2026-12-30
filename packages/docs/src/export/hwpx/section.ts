@@ -228,15 +228,15 @@ export class SectionWriter {
 
   // ── Blocks ──────────────────────────────────────────────────────────────
 
-  /** `blocks` as paragraphs, never none; `preamble` goes first in the first, in the look of its text. */
+  /** `blocks` as paragraphs, never none; `preamble` goes first in the first, in the look of its text or `preambleCharPrId`. */
   private blocks(blocks: readonly Block[], at: Container, preamble: Preamble = []): string {
     const lists = new OrderedLists(this.tables, () => this.report.listMarkers++);
     let out = '';
     let breakBefore = false;
-    const emit = (paraPrId: number, styleId: number, charPrId: number, runs: string) => {
+    const emit = (paraPrId: number, styleId: number, charPrId: number, runs: string, preambleCharPrId = charPrId) => {
       out += el('hp:p', {
         id: this.paragraphs++, paraPrIDRef: paraPrId, styleIDRef: styleId, pageBreak: breakBefore ? 1 : 0, columnBreak: 0, merged: 0,
-      }, preamble.map((content) => this.run(charPrId, content)).join('') + runs);
+      }, preamble.map((content) => this.run(preambleCharPrId, content)).join('') + runs);
       preamble = [];
       breakBefore = false;
     };
@@ -259,7 +259,10 @@ export class SectionWriter {
         const table = this.table(block, at, inLine);
         const left = inLine ? Math.max(0, block.style.marginLeft || 0) : 0;
         const charPrId = inLine ? this.plainCharPr() : this.tinyCharPr(anchorHeight);
-        if (table) emit(this.tightParaPr(left, inLine ? block.style.marginBottom : 0), 0, charPrId, this.run(charPrId, table + el('hp:t')));
+        if (table) {
+          // Before a table as wide as the line, what does not show has a line of its own in Hangul.
+          emit(this.tightParaPr(left, inLine ? block.style.marginBottom : 0), 0, charPrId, this.run(charPrId, table + el('hp:t')), this.tinyCharPr());
+        }
         return;
       }
       const spacing = effectiveBlockSpacing(block, this.doc.styles, { ...SPACING, prev: blocks[i - 1], next: blocks[i + 1] });
@@ -534,7 +537,7 @@ export class SectionWriter {
       name: '', header: at.header ? 1 : 0, hasMargin: 1, protect: 0, editable: 0, dirty: 0,
       borderFillIDRef: this.tables.borderFill(cellBorderFill(cell.style ?? {})),
     }, el('hp:subList', {
-      ...SUB_LIST, vertAlign: align, ...(cell.blocks.some((b) => b.style?.oneLine) && { lineWrap: 'SQUEEZE' }),
+      ...SUB_LIST, vertAlign: align, ...(cell.blocks.every((b) => b.style?.oneLine || b.type === 'table') && cell.blocks.some((b) => b.style?.oneLine) && { lineWrap: 'SQUEEZE' }),
     }, content)
       + el('hp:cellAddr', { colAddr: at.c, rowAddr: at.r })
       + el('hp:cellSpan', { colSpan: at.colSpan, rowSpan: at.rowSpan })
@@ -589,5 +592,7 @@ function textXml(text: string): string {
     .replace(/(?<!\d)([1-9]?)(\d)\u20DD/g, (_, tens: string, units: string) => (tens
       ? String.fromCodePoint(0xf0288 + Number(tens), 0xf0292 + Number(units))
       : String.fromCodePoint(0xf0288 + Number(units))))
-    .replace(/(?<!\d)(1?\d|20)\u20DE/g, (_, n: string) => String.fromCodePoint(0xf02b0 + Number(n)));
+    .replace(/(?<!\d)([1-9]?)(\d)\u20DE/g, (_, tens: string, units: string) => (tens
+      ? String.fromCodePoint(0xf02b9 + Number(tens), 0xf02c3 + Number(units))
+      : String.fromCodePoint(0xf02b0 + Number(units))));
 }

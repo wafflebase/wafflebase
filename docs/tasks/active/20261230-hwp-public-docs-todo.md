@@ -30,27 +30,33 @@ their own input.
 - [x] Self-review, two PRs: exports, then import
 - [x] After the PRs: letter spacing in Hangul's steps, no kerning, widths of more
   symbols, columns of the text boxes in a group
+- [x] Second pass over the 32 page counts still off: labels in text, blank rest
+  of a last row, paragraphs kept on one line, boxes at the page end, drawings
+  over empty cells and beside pictures
 
 ## Result
 
 | | Before | After |
 |---|---|---|
-| Import: page count of the PDF, public documents | 189 of 377 | 345 of 377 |
-| of these the 136 set aside | 71 | 125 |
+| Import: page count of the PDF, public documents | 189 of 377 | 360 of 377 |
+| of these the 136 set aside | 71 | 130 |
 | Import: page count of the PDF, forms | 157 of 159 | 157 of 159 |
 | HWPX export, imported again: same page count, public documents | 362 of 377 | 375 of 377 |
 | HWPX export, forms | 157 of 159 | 159 of 159 |
 | PDF export: page count of the editor, all documents | 1 failed | 536 of 536 |
 
-By a score of page count, line breaks and places (0 to 100), 354 of the 536
-documents import better than before by more than a point, 172 within one and 10
-worse. One of the 10 had the page count of the PDF and now has a page too many.
+By a score of page count, line breaks and places (0 to 100), 355 of the 536
+documents import better than before by more than a point, 172 within one and 9
+worse. One of the 9 had the page count of the PDF and now has a page too many.
 
 ## Left over
 
-- 32 page counts are still off, nearly all by one page too many: a line that
-  wraps where a word is a fraction of a point too wide, or a table that passes
-  the page end by a pixel.
+- 17 public page counts are still off, nearly all by one page: footnotes at the
+  end, sections with their own margins or orientation, and single lines that
+  wrap or end a page elsewhere than in Hangul.
+- The one page count lost (it was right by chance) is a table whose picture is
+  centred in its cell. Hangul drops 15 px of blank at the page end and centres
+  the picture again; the layout does not know the page, so the table moves on.
 - A sheet is whole px, so A4 gives a line 0.3 px too much. Taking that off the
   margins makes more lines right and still costs four page counts: left as it is.
 - Footnotes stand at the end of the document, which can take a page more.
