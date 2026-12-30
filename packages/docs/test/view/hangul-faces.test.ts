@@ -19,6 +19,28 @@ describe('widths of the faces of Hangul', () => {
     expect(hangulFaceEm('A', faces('constructor'))).toBeUndefined();
   });
 
+  it.each([
+    // Of the face itself, also under its other name.
+    ['바탕', '\u25A0', 0.889], ['바탕', '\u2013', 0.5], ['Batang', '\u25A0', 0.889],
+    ['돋움', '\u00D7', 0.833], ['돋움', '\u2022', 0.375],
+    ['맑은 고딕', '\u203B', 0.799], ['맑은 고딕', '\u300C', 0.57], ['맑은 고딕', '\u3008', 0.518],
+    ['함초롬바탕', '\u203B', 0.77], ['함초롬바탕', '\u300C', 0.5], ['함초롬돋움', '\u2026', 0.7],
+    ['경기천년바탕 Regular', '\u33A5', 0.71],
+    // What a face has no value for comes from 한컴바탕, or for its outline fonts from their set.
+    ['HY신명조', '\u00D7', 0.811], ['HY신명조', '\u2022', 0.462], ['바탕', '\u00D7', 0.811],
+    ['한양신명조', '\u00D7', 0.616], ['한양신명조', '\uFF62', 0.5], ['한양신명조', '\u2022', 1],
+    // And the rest is an em, or the share of one 함초롬 has.
+    ['HY신명조', '\u203B', 1], ['함초롬바탕', '\u25A0', 0.97],
+  ])('gives in %s the symbol %s %f em', (symbol, char, em) => {
+    expect(hangulFaceEm(char, faces('바탕', symbol))).toBeCloseTo(em, 4);
+  });
+
+  it('widens a symbol of a bold outline font, and knows no width of a syllable', () => {
+    expect(hangulFaceEm('\u00D7', faces('바탕', '한양신명조', true))).toBeCloseTo(0.666);
+    expect(hangulFaceEm('\u00D7', faces('바탕', '돋움', true))).toBeCloseTo(0.833);
+    expect(hangulFaceEm('가', faces('바탕'))).toBeUndefined();
+  });
+
   it('widens a bold face of the outline format of Hangul only', () => {
     expect(hangulFaceEm('!', faces('한양신명조', '바탕', true))).toBeCloseTo(0.375);
     expect(hangulFaceEm('!', faces('HY신명조', '바탕', true))).toBeCloseTo(0.416);

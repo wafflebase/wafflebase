@@ -36,6 +36,7 @@ import {
   docsTreeToDocument,
   type DocsTreeNode,
   MAX_TABLE_NESTING_DEPTH,
+  normalizeHangulFaces,
   normalizeRowHeight,
   parseCellLayout,
   serializeRowFlags,
@@ -95,7 +96,11 @@ function serializeInlineStyle(
   setIfDefined(attrs, 'letterSpacing', style.letterSpacing);
   setIfDefined(attrs, 'wordSpacing', style.wordSpacing);
   setIfDefined(attrs, 'charScale', style.charScale);
-  setIfDefined(attrs, 'hangulFaces', style.hangulFaces);
+  setIfDefined(
+    attrs,
+    'hangulFaces',
+    normalizeHangulFaces(style.hangulFaces),
+  );
   setIfDefined(attrs, 'caps', style.caps);
   if (style.fontFamily !== undefined) attrs.fontFamily = style.fontFamily;
   // Backend persists docs colors as raw hex strings. Theme-bound

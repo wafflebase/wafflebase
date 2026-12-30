@@ -60,3 +60,7 @@
   pitch of 0 %, and no test that a Hangul table takes its heading along (all
   fixed, with tests). A new field of the model needs a search for every painter
   and writer of its object, not only those of the feature at hand.
+- Round 3 (the last): five of six lenses passed. The sixth asked for tests of
+  the symbol widths and of two checks in the slides API (added). Left, all
+  minor: `authoredSpacing` in a block without `hangulWidths`, a hanging indent
+  wider than the room of its marker, image sniffing that lives in the importer.

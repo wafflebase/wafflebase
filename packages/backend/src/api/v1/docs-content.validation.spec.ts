@@ -291,6 +291,30 @@ describe('assertValidSlidesBody bands presentation paragraphs', () => {
     expect(marker).toEqual({ startAt: 32767 });
   });
 
+  it('keeps the faces of a run and the height of an anchor line only when they are some', () => {
+    const read = (hangulFaces: unknown, anchorHeight: unknown) => {
+      const data = {
+        blocks: [
+          {
+            id: 'b',
+            inlines: [{ text: 'a', style: { hangulFaces } }],
+            style: {},
+            tableData: { rows: [], columnWidths: [1], anchorHeight },
+          },
+        ],
+      };
+      assertValidSlidesBody(deckWithTextBody(data));
+      const [{ inlines, tableData }] = data.blocks;
+      return [inlines[0].style.hangulFaces, tableData.anchorHeight];
+    };
+    expect(read('A|B|C|D', 13.5)).toEqual(['A|B|C|D', 13.5]);
+    for (const faces of ['no mark', '|'.repeat(301), 7]) {
+      for (const height of [Infinity, NaN, -1, 'x']) {
+        expect(read(faces, height)).toEqual([undefined, undefined]);
+      }
+    }
+  });
+
   it('leaves a valid body as it was', () => {
     const data = {
       columns: { count: 2, gap: 10, rtl: true },
