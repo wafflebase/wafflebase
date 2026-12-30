@@ -292,9 +292,14 @@ export function percentPitchPt(sizePt: number, percent: number): number {
   return sizePt + (Math.sign(steps) * Math.round(round2(Math.abs(steps))) * 4) / 100;
 }
 
+/** How high Hangul has a line of `family` in a paragraph of shape `ps`, in em. */
+export function fontHeightEm(ps: HwpParaShape, family: string | undefined): number {
+  return ps.fontLineHeight ? FONT_HEIGHT_EM.get(family ?? '') ?? 1 : 1;
+}
+
 /** Hangul's pitch of a line in points, or `undefined` for none it can have. */
 function linePitchPt(ps: HwpParaShape, font: ParagraphFont): number | undefined {
-  const sizePt = fontSizePt(font) * (ps.fontLineHeight ? FONT_HEIGHT_EM.get(font.family ?? '') ?? 1 : 1);
+  const sizePt = fontSizePt(font) * fontHeightEm(ps, font.family);
   const valuePt = ps.lineSpacing / 100; // HWPUNIT: 100 per point
   let pitchPt: number;
   switch (ps.lineSpacingType) {

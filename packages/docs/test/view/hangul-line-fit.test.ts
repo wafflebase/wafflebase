@@ -195,6 +195,21 @@ describe('BlockStyle.oneLine', () => {
     expect(line.runs[0].charOffsets.map((x) => Math.round(x * 100) / 100)).toEqual([2, 9, 9, 9, 14]);
   });
 
+  it('takes a number and the box in another run as they are drawn, apart', () => {
+    const [line] = lay('a1', 100, {});
+    const [run] = line.runs;
+    line.runs = [
+      { ...run, text: 'a1', x: 0, width: 10, charOffsets: [5, 10] },
+      { ...run, text: '2\u20DEb', x: 10, width: 10, charOffsets: [5, 5, 10] },
+    ];
+    line.width = 20;
+    distributeLine(line, 14, true);
+    const end = line.runs[1];
+    // Four characters, three gaps of 2 px.
+    expect(line.letterSpread).toBeCloseTo(-2);
+    expect(end.x + end.width).toBeCloseTo(14);
+  });
+
   it('takes text of any length before a boxed number', () => {
     const line = { ...lay('가', 100, {})[0], width: 300_000 };
     line.runs = [{ ...line.runs[0], text: `${'a'.repeat(300_000)}1\u20DE`, charOffsets: [] }];

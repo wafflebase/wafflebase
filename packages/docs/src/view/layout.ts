@@ -2083,7 +2083,8 @@ export function distributeLine(line: LayoutLine, maxWidth: number, narrow = fals
     applyAlignment(line, maxWidth, 'justify', false);
     return;
   }
-  const count = spacedLength(text.trimEnd());
+  // By the run, as they are drawn: a number and the box around it in another run are two.
+  const count = runs.reduce((sum, run) => sum + spacedLength(run.text), 0) - (text.length - text.trimEnd().length);
   const extra = maxWidth - (line.width - trailingSpaceWidth(line));
   if (count < 2 || (narrow ? extra >= 0 : extra <= 0)) return;
   const add = extra / (count - 1);

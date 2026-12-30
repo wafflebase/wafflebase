@@ -88,6 +88,15 @@ describe('readHwpx section: paragraphs and text', () => {
     expect(text(doc.sections[0].paragraphs)).toBe('prefixed');
   });
 
+  it('takes the shape of a tab before any text from its own run', async () => {
+    const charPrs = `${DEFAULT_CHAR_PR}<hh:charPr id="1" height="2400"/>`;
+    const { doc } = await readSections(
+      ['<hp:p paraPrIDRef="0" styleIDRef="0"><hp:run charPrIDRef="0"/><hp:run charPrIDRef="1"><hp:t><hp:tab width="4000"/>x</hp:t></hp:run></hp:p>'],
+      { header: { charPrs } },
+    );
+    expect(doc.sections[0].paragraphs[0].charShapeId).toBe(1);
+  });
+
   it("keeps an empty paragraph's char shape (spacer lines are sized by it)", async () => {
     const charPrs = `${DEFAULT_CHAR_PR}<hh:charPr id="1" height="100"/>`;
     const { doc } = await readSections(

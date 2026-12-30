@@ -63,8 +63,8 @@ function glyphOf(font: PDFFont, char: string): Glyph {
 /** Half: what a letter as wide as an em needs in a half-width face. */
 const NARROWEST = 0.5;
 
-/** Latin words are fitted as one, anything else by the character. */
-const CELL = /[!-~]+|./gsu;
+/** Latin words are fitted as one, anything else by the character: the letters of an old Hangul syllable, and marks with theirs. */
+const CELL = /[!-~]+(?!\p{M})|(?:[\u1100-\u115F\uA960-\uA97C]+[\u1160-\u11A7\uD7B0-\uD7C6]*[\u11A8-\u11FF\uD7CB-\uD7FB]*|.)\p{M}*/gsu;
 
 /**
  * Where a glyph `drawn` wide goes in its `room`: in the middle, except that a
@@ -133,8 +133,9 @@ export function drawPlacedText(
     const from = index > 0 ? offsets[index - 1] : 0;
     const room = offsets[index + cell.length - 1] - from;
     const chars = Array.from(cell);
-    const drawn = chars.reduce((sum, char) => sum + glyphOf(font, char).width, 0) * size * charScale;
-    if (cell[0] > '~' || cell === ' ') {
+    const whole = cell[0] > '~' || cell === ' ' || chars.some((char) => char > '~');
+    const drawn = (whole ? glyphOf(font, cell).width : chars.reduce((sum, char) => sum + glyphOf(font, char).width, 0)) * size * charScale;
+    if (whole) {
       rescale(charScale);
       show(cell, from + inset(cell, room - letterSpacing, drawn));
       continue;

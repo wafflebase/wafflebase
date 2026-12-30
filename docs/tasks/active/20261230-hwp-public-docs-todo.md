@@ -38,6 +38,13 @@ their own input.
 - [x] Third PR: footnotes on their page and landscape sections, with import,
   export and editing (`docs/design/docs/docs-footnotes-sections.md`)
 - [x] Two reviews of it: 17 findings, 16 fixed, one a known limit (redo)
+- [x] CodeRabbit's 12 findings on the first PR, answered in the third: 7 fixed
+  as proposed, 1 in another way (the gap below a table leaves out the height of
+  the font), 2 were gone already, 2 left:
+  - A CFF font that can not be read fails when the glyphs used have gaps. pdf-lib
+    has no place for it, and none of the fonts the app offers is one.
+  - Letter spacing is measured by UTF-16 unit, so an emoji takes it twice. That
+    is how all text is measured, slides too, and older than this work.
 
 ## Result
 

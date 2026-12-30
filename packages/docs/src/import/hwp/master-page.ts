@@ -22,7 +22,7 @@
 import type { Block, BlockStyle } from '../../model/types.js';
 import { docsSingleLineMetrics } from '../../view/font-metrics.js';
 import { hwpUnitToPx } from '../units.js';
-import { percentPitchPt } from './map-style.js';
+import { fontHeightEm, percentPitchPt } from './map-style.js';
 import type { HwpControl, HwpPageDef, HwpParagraph, HwpParaShape, HwpShape } from './ir.js';
 
 /** A master-page paragraph and the text box holding it (none = the page's own). */
@@ -178,8 +178,9 @@ export function hangulFirstBaseline(box: HwpShape, rect: BoxRect, lines: { size:
   return lineTop + first * HWP_BASELINE_RATIO;
 }
 
-/** Hangul's line pitch for a paragraph shape at `size` px. */
-export function hangulLinePitch(ps: HwpParaShape, size: number): number {
+/** Hangul's line pitch for a paragraph shape in a font of `family` at `sizePx`. */
+export function hangulLinePitch(ps: HwpParaShape, sizePx: number, family: string | undefined): number {
+  const size = sizePx * fontHeightEm(ps, family);
   switch (ps.lineSpacingType) {
     case 'fixed':
       return hwpUnitToPx(ps.lineSpacing);
@@ -190,6 +191,11 @@ export function hangulLinePitch(ps: HwpParaShape, size: number): number {
     default:
       return percentPitchPt(size * (72 / 96), ps.lineSpacing || 100) * (96 / 72);
   }
+}
+
+/** The part of that pitch below the text. */
+export function hangulLineGap(ps: HwpParaShape, sizePx: number, family: string | undefined): number {
+  return hangulLinePitch(ps, sizePx, family) - sizePx * fontHeightEm(ps, family);
 }
 
 /**

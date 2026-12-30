@@ -95,6 +95,7 @@ import {
   boxRect,
   docsFirstBaseline,
   hangulFirstBaseline,
+  hangulLineGap,
   hangulLinePitch,
   hasVisibleFrame,
   masterPageItems,
@@ -394,6 +395,8 @@ class HwpMapper {
   /** Page margins (px) beside that content. */
   private pageLeft = 96;
   private pageRight = 96;
+  /** The page the section comes out on: its own, or the document's where that cannot be kept. */
+  private pageDef: HwpPageDef | undefined;
 
   constructor(
     private readonly ir: HwpDocument,
@@ -429,6 +432,7 @@ class HwpMapper {
       if (!pageSetup) return;
       const { pageDef } = ir.sections[i];
       const section = sectionSetup(pageDef, pageSetup);
+      this.pageDef = section === pageSetup ? first.pageDef : pageDef;
       const page = isTurned(section, pageSetup) ? section : pageSetup;
       const { width, height } = getEffectiveDimensions(page);
       const { top, bottom } = page.margins;
@@ -617,7 +621,7 @@ class HwpMapper {
             .filter((i) => i.box === box)
             .map((i) => {
               const size = (charShapeFontSizePt(this.charShape(firstCharShapeId(i.para))) * 96) / 72;
-              return { size, pitch: hangulLinePitch(this.ir.paraShapes[i.para.paraShapeId] ?? defaultParaShape(), size) };
+              return { size, pitch: hangulLinePitch(this.ir.paraShapes[i.para.paraShapeId] ?? defaultParaShape(), size, this.paragraphFont(i.para).family) };
             });
           const baseline = hangulFirstBaseline(box, rect, lines);
           // Only a box whose text starts inside the header band moves the edge.
@@ -728,7 +732,7 @@ class HwpMapper {
     const font = this.paragraphFont(p);
     const { marginTop, marginBottom } = mapParaShape(ps, font);
     const size = font.sizePt * (96 / 72);
-    const height = hangulLinePitch(ps, size) + marginTop + marginBottom;
+    const height = hangulLinePitch(ps, size, font.family) + marginTop + marginBottom;
     return { height, text: Math.max(height, marginTop + size) };
   }
 
@@ -862,13 +866,18 @@ class HwpMapper {
     if (ctx.body && (p.breakBefore === 'page' || ps.pageBreakBefore)) {
       out.push(ruleBlock('page-break'));
     }
-    if (p.inlines.length === 0 && isRule(this.ir.borderFills[ps.borderFillId ?? -1])) return [...out, ruleBlock('horizontal-rule')];
+    if (p.inlines.length === 0 && isRule(this.ir.borderFills[ps.borderFillId ?? -1])) {
+      const { marginTop, marginBottom, authoredMarginTop, authoredMarginBottom } = blockStyle;
+      const rule = ruleBlock('horizontal-rule');
+      Object.assign(rule.style, { marginTop, marginBottom }, authoredMarginTop && { authoredMarginTop }, authoredMarginBottom && { authoredMarginBottom });
+      return [...out, rule];
+    }
     const start = out.length;
     /** Pictures without room of their own, and those the text goes above and below. */
     const over: PlacedPicture[] = [];
     const stacked: PlacedPicture[] = [];
     const size = font.sizePt * (96 / 72);
-    const pitch = hangulLinePitch(ps, size);
+    const pitch = hangulLinePitch(ps, size, font.family);
     /** Whether the paragraph has a line that Hangul keeps clear of its objects, and how high the first is. */
     const inLine = p.inlines.flatMap((i) => (i.kind === 'control' && isObject(i.control) && i.control.placement === 'inline' ? [i.control] : []));
     const hasLine = hasText || inLine.length > 0;
@@ -963,7 +972,7 @@ class HwpMapper {
         this.objectLeft(table, width, ctx, blockStyle, ps, afterText, lead));
       const hangs = hasText && hangsBelowFirstLine(table, font);
       if (blocks[0]?.type === 'table') {
-        const room = tableRoom(table, ps, Math.max(font.sizePt, markSize), hasText, endsCell && !textFollows(p, source));
+        const room = tableRoom(table, ps, { family: font.family, sizePt: Math.max(font.sizePt, markSize) }, hasText, endsCell && !textFollows(p, source));
         /** Whether the file tells which line it stands on. */
         let recorded = false;
         if (table.placement === 'inline') {
@@ -1004,7 +1013,7 @@ class HwpMapper {
           // What is above it already takes part of the way down to it.
           const own = hwpUnitToPx(table.outerMargin?.[2] ?? 0);
           // One with text above it may start in the gap below that text.
-          const inGap = hangs && tablesBottom <= linesBottom && top - own >= linesBottom - Math.max(0, pitch - size) - 0.02;
+          const inGap = hangs && tablesBottom <= linesBottom && top - own >= linesBottom - Math.max(0, hangulLineGap(ps, size, font.family)) - 0.02;
           room.marginTop = round2(inGap ? Math.max(0, top - above) : Math.max(room.marginTop, hasLine && !hangs ? 0 : top - above, own));
           freeAbove = hangs ? Math.max(0, top - above - own) : 0;
           tableTop = top;
@@ -1031,7 +1040,7 @@ class HwpMapper {
           }
         }
         if (!recorded && this.fillsLine(table, ctx, blockStyle)) {
-          const line = (sizePt: number) => hangulLinePitch(ps, sizePt * (96 / 72));
+          const line = (sizePt: number) => hangulLinePitch(ps, sizePt * (96 / 72), font.family);
           const spaces = !hasText && !afterText && out.every((b) => b.type === 'page-break') && current.length > 0
             && current.every((i) => !i.style.image);
           if (spaces || (table.hiddenBefore && current.length === 0)) {
@@ -1072,7 +1081,7 @@ class HwpMapper {
         y = Math.max(0, Math.min(y, this.contentHeight - hwpUnitToPx(p.laidOut.top) - height));
       }
       // The line of a treat-as-char one has its gap below it.
-      const below = how !== 'text' ? hwpUnitToPx(object.outerMargin?.[3] ?? 0) : endsCell ? 0 : Math.max(0, pitch - size);
+      const below = how !== 'text' ? hwpUnitToPx(object.outerMargin?.[3] ?? 0) : endsCell ? 0 : Math.max(0, hangulLineGap(ps, size, font.family));
       if (how === 'over' && wrap === 'beside') beside = Math.max(beside, width + hwpUnitToPx((object.outerMargin?.[0] ?? 0) + (object.outerMargin?.[1] ?? 0)));
       for (const picture of pictures) {
         (how === 'over' ? over : stacked).push({
@@ -1405,16 +1414,18 @@ class HwpMapper {
     const known = paragraphs[paragraphs.length - 1].laidOutBottom;
     if (known !== undefined) return hwpUnitToPx(known);
     return paragraphs.reduce((sum, p, i) => {
-      const size = this.paragraphFont(p).sizePt * (96 / 72);
+      const { family, sizePt } = this.paragraphFont(p);
+      const size = sizePt * (96 / 72);
       const ps = this.ir.paraShapes[p.paraShapeId] ?? defaultParaShape();
-      return sum + (i < paragraphs.length - 1 ? hangulLinePitch(ps, size) : size);
+      return sum + (i < paragraphs.length - 1 ? hangulLinePitch(ps, size, family) : size);
     }, 0);
   }
 
   /** The room (px) below the text of a line of `p`, to the next line. */
   private lineGap(p: HwpParagraph): number {
-    const size = this.paragraphFont(p).sizePt * (96 / 72);
-    return hangulLinePitch(this.ir.paraShapes[p.paraShapeId] ?? defaultParaShape(), size) - size;
+    const { family, sizePt } = this.paragraphFont(p);
+    const size = sizePt * (96 / 72);
+    return hangulLineGap(this.ir.paraShapes[p.paraShapeId] ?? defaultParaShape(), size, family);
   }
 
   /** `p` with what is drawn over the empty cells of its table in them. */
@@ -1436,7 +1447,7 @@ class HwpMapper {
 
   /** How far down the page an object is that is placed from the page or the paper, in px. */
   private topOnPage(object: HwpObjectBox): number {
-    const pageDef = this.ir.sections[0]?.pageDef;
+    const { pageDef } = this;
     const { width = 0, height = 0, placement, position } = object;
     return (pageDef && boxRect({ width, height, placement, position }, paperFrame(pageDef))?.y) ?? 0;
   }
@@ -1901,7 +1912,7 @@ function textFollows({ inlines }: HwpParagraph, control: HwpControl): boolean {
 function tableRoom(
   table: HwpTable,
   ps: HwpParaShape,
-  sizePt: number,
+  { family, sizePt }: ParagraphFont,
   hasText: boolean,
   endsCell: boolean,
 ): Pick<BlockStyle, 'marginTop' | 'marginBottom' | 'authoredMarginTop' | 'authoredMarginBottom'> {
@@ -1915,7 +1926,7 @@ function tableRoom(
       if (percentGap(ps)) {
         const size = sizePt * (96 / 72);
         // Below 100 % the next line comes up over the table.
-        gap = hangulLinePitch(ps, size) - size;
+        gap = hangulLineGap(ps, size, family);
       }
     }
   }

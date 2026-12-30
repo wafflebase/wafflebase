@@ -1125,10 +1125,6 @@ export class PdfPainter {
     );
 
     const strokes = ctx.hangul && style.underline ? underlineStrokesOf(style, drawSizePx) : undefined;
-    if (strokes) {
-      const u = defaultColorResolver(style.underlineColor) ? styleColor(style.underlineColor) : c;
-      paintUnderlineStrokes(page, run, strokes, lineXpx + run.x, drawBaselineYpx, pageHeightPt, rgb(u.r, u.g, u.b));
-    }
 
     for (const [i, seg] of segments.entries()) {
       const { font } = seg;
@@ -1283,6 +1279,12 @@ export class PdfPainter {
       // Advance by the glyph width in the embedded font, converted
       // back to px so we stay in layout-space for the next segment.
       xpx += segWidthPt * PX_PER_PT;
+    }
+
+    // After every background of the run, which would cover them.
+    if (strokes) {
+      const u = defaultColorResolver(style.underlineColor) ? styleColor(style.underlineColor) : c;
+      paintUnderlineStrokes(page, run, strokes, lineXpx + run.x, drawBaselineYpx, pageHeightPt, rgb(u.r, u.g, u.b));
     }
   }
 }

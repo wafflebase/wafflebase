@@ -936,3 +936,36 @@ describe('pictures', () => {
     expect(none.report.unsupportedImages).toBe(0);
   });
 });
+
+describe('places and heights of a paragraph\'s own', () => {
+  const pageDef = {
+    width: 59528, height: 84188, landscape: false, marginLeft: 7200, marginRight: 7200, marginTop: 7200, marginBottom: 7200,
+    marginHeader: 0, marginFooter: 0, marginGutter: 0,
+  };
+
+  it('keeps the spacing of an empty paragraph that becomes a rule', async () => {
+    const none = { type: 'none', width: 0, color: '#000000' } as const;
+    const { doc } = await run(makeDoc({
+      borderFills: [{ left: none, right: none, top: none, bottom: { type: 'solid', width: 12, color: '#000000' } }] as never,
+      paraShapes: [paraShape({ borderFillId: 0, spacingBefore: 7200, spacingAfter: 150 })],
+      sections: [section([para([]), para([text('x')])])],
+    }));
+    expect(doc.blocks[0]).toMatchObject({ type: 'horizontal-rule', style: { marginTop: 96, marginBottom: 2 } });
+  });
+
+  it('places a picture from the page by the margins of its own section', async () => {
+    const picture = control({
+      kind: 'picture', binDataId: '1', width: 7500, height: 7500, placement: 'floating',
+      position: { horzRelTo: 'page', horzAlign: 'left', horzOffset: 0, vertRelTo: 'page', vertAlign: 'top', vertOffset: 0, wrap: 'inFront' },
+    } as never);
+    const { doc } = await run(makeDoc({
+      binData: new Map([['1', bin(PNG_BYTES)]]) as never,
+      sections: [
+        section([para([picture, text('one')])], { pageDef }),
+        section([para([picture, text('two')])], { pageDef: { ...pageDef, marginTop: 3600 } }),
+      ],
+    }), { imageUploader: async () => 'https://x/y.png' });
+    const tops = doc.blocks.flatMap((b) => b.inlines).flatMap(({ style }) => (style.image?.float ? [style.image.float.y] : []));
+    expect(tops).toEqual([96, 48]);
+  });
+});
