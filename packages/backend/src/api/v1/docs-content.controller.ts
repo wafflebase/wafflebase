@@ -1277,6 +1277,7 @@ function bandSlideBlockNumerics(block: Record<string, unknown>): void {
       normalizeRowHeight(asFiniteNumber(height)),
     );
   }
+  reread(table, 'anchorHeight', (v) => normalizeRowHeight(asFiniteNumber(v)));
   if (Array.isArray(table.columnWidths)) {
     // Capped on count as well as magnitude: the length is
     // `computeTableLayout`'s `numCols`, which allocates a cell per
@@ -1315,7 +1316,10 @@ function bandSlideParagraph(block: Record<string, unknown>): void {
     reread(record, 'numbering', (v) => (isListNumbering(v) ? v : undefined));
     reread(record, 'startAt', normalizeListStart);
     reread(record, 'sizeShare', asFiniteNumber);
-    reread(record, 'textRoom', asFiniteNumber);
+    reread(record, 'textRoom', (v) => {
+      const room = asFiniteNumber(v);
+      return room !== undefined && room > 0 ? room : undefined;
+    });
   }
 }
 

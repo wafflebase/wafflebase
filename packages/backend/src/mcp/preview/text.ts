@@ -12,8 +12,10 @@ import {
   lineTextX,
   listMarkerX,
   markerFontSize,
+  normalizeRotation,
   scriptShift,
   tabLeaderText,
+  turnedSize,
   underlineSpans,
   underlineStrokes,
   uprightPlacement,
@@ -23,6 +25,7 @@ import { fillOpacity } from './color';
 import type {
   Block,
   DocumentLayout,
+  ImageData,
   LayoutLine,
   LayoutRun,
   TextEffects,
@@ -755,6 +758,27 @@ function lineHighlights(
   return out.join('');
 }
 
+/** A picture of a document in the box it takes, turned in it like `drawCropped`. */
+export function docsImage(
+  box: Box,
+  image: ImageData,
+  paint: Pick<TextPaint, 'image'>,
+): string {
+  const { src, alt } = image;
+  const degrees = normalizeRotation(image.rotation);
+  if (degrees === undefined) return paint.image(box, src, alt);
+  // The proportions of the source are unknown here.
+  const own = turnedSize(image, box.w, box.h, NaN);
+  const [cx, cy] = [box.x + box.w / 2, box.y + box.h / 2];
+  const upright = {
+    x: cx - own.width / 2,
+    y: cy - own.height / 2,
+    w: own.width,
+    h: own.height,
+  };
+  return `<g ${attrs({ transform: `rotate(${n(degrees)} ${n(cx)} ${n(cy)})` })}>${paint.image(upright, src, alt)}</g>`;
+}
+
 function lineContent(
   line: LayoutLine,
   lineX: number,
@@ -773,10 +797,10 @@ function lineContent(
       const h = run.imageHeight ?? image.height ?? line.height;
       const bottom = lineY + (line.textHeight ?? line.height);
       out.push(
-        paint.image(
+        docsImage(
           { x: lineX + run.x, y: bottom - h, w: run.width, h },
-          image.src,
-          image.alt,
+          image,
+          paint,
         ),
       );
       segments.push([]);

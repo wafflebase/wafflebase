@@ -1,4 +1,5 @@
-import { normalizeCrop, type ImageCrop } from '../model/image-crop.js';
+import { normalizeCrop, normalizeRotation, turnedSize, visiblePart, type ImageCrop } from '../model/image-crop.js';
+import { imagePixelSize, sniffImage } from '../import/hwp/images.js';
 import JSZip from 'jszip';
 import type { Document, Block, BlockStyle, ImageData, Inline, TableData, PageSetup, HeaderFooter } from '../model/types.js';
 import { DEFAULT_CELL_STYLE, DEFAULT_HEADER_MARGIN_FROM_EDGE, getEffectiveDimensions, resolvePageSetup } from '../model/types.js';
@@ -39,6 +40,23 @@ function srcRect(image: ImageCrop): string {
   return edges.length > 0 ? `<a:srcRect${edges.join('')}/>` : '';
 }
 
+/** `image` as Word has it: in its own size, about the middle of the box it takes when turned, and by how much. */
+function upright(image: ImageData, pixels: ImageEntry['pixels']): { image: ImageData; turn: string; around: string } {
+  const rotation = normalizeRotation(image.rotation);
+  if (rotation === undefined) return { image, turn: '', around: '' };
+  const shown = visiblePart(image) ?? { width: 1, height: 1 };
+  const aspect = pixels ? (pixels.width * shown.width) / (pixels.height * shown.height) : NaN;
+  const { width, height } = turnedSize(image, image.width, image.height, aspect);
+  const [side, end] = [(image.width - width) / 2, (image.height - height) / 2];
+  const { float } = image;
+  const room = (px: number) => Math.max(0, pxToEmus(px));
+  return {
+    image: { ...image, width, height, ...(float && { float: { ...float, x: float.x + side, y: float.y + end } }) },
+    turn: ` rot="${Math.round(rotation * 60000)}"`,
+    around: `<wp:effectExtent l="${room(side)}" t="${room(end)}" r="${room(side)}" b="${room(end)}"/>`,
+  };
+}
+
 /** The element around a picture: in the line, or anchored behind or in front of the text. */
 function frameOf(image: ImageData): { open: string; wrap: string; close: string } {
   const none = 'distT="0" distB="0" distL="0" distR="0"';
@@ -60,7 +78,7 @@ function frameOf(image: ImageData): { open: string; wrap: string; close: string 
  * retried, and so `inlineToXml` can tell "this image was dropped" (emit no
  * run) from "no fetcher ran at all" (a caller bug, which still throws).
  */
-type ImageEntry = { rId: string; path: string; ext: string; src: string };
+type ImageEntry = { rId: string; path: string; ext: string; src: string; pixels?: { width: number; height: number } };
 
 /** One `.xml` part that holds blocks, with what its `.rels` has to name. */
 interface Part {
@@ -376,17 +394,18 @@ ${bodyXml}
       // The fetch for this src failed and was reported; emit no run rather
       // than a picture pointing at a relationship that does not exist.
       if (!entry.rId) return '';
-      const cx = pxToEmus(inline.style.image.width);
-      const cy = pxToEmus(inline.style.image.height);
-      const { open, wrap, close } = frameOf(inline.style.image);
+      const { image, turn, around } = upright(inline.style.image, entry.pixels);
+      const cx = pxToEmus(image.width);
+      const cy = pxToEmus(image.height);
+      const { open, wrap, close } = frameOf(image);
       // The line of a picture has the height of its font at least.
       return `<w:r>${rPr}<w:drawing>${open}
-          <wp:extent cx="${cx}" cy="${cy}"/>${wrap}
+          <wp:extent cx="${cx}" cy="${cy}"/>${around}${wrap}
           <wp:docPr id="1" name="Image"/>
           <a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
             <pic:pic><pic:nvPicPr><pic:cNvPr id="1" name="Image"/><pic:cNvPicPr/></pic:nvPicPr>
             <pic:blipFill><a:blip r:embed="${entry.rId}"/>${srcRect(inline.style.image)}<a:stretch><a:fillRect/></a:stretch></pic:blipFill>
-            <pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm>
+            <pic:spPr><a:xfrm${turn}><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm>
             <a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic>
           </a:graphicData></a:graphic>${close}</w:drawing></w:r>`;
     }
@@ -688,8 +707,9 @@ ${partRels(part).join('\n')}
         const rId = nextRId();
         const path = nextMediaName(ext);
         // JSZip reads a Blob through `FileReader`, which Node does not have.
-        zip.file(`word/${path}`, new Uint8Array(await blob.arrayBuffer()));
-        entries.push({ rId, path, ext, src });
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        zip.file(`word/${path}`, bytes);
+        entries.push({ rId, path, ext, src, pixels: imagePixelSize(bytes, sniffImage(bytes)) });
       }
     }
     // Also check table cells

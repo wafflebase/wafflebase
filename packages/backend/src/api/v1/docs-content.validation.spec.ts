@@ -277,7 +277,7 @@ describe('assertValidSlidesBody bands presentation paragraphs', () => {
             tabStops: Array.from({ length: 100 }, () => ({ pos: 5 })),
             defaultTab: 0,
           },
-          marker: { numbering: '"/>', startAt: 1e99, sizeShare: 'big', textRoom: 'x' },
+          marker: { numbering: '"/>', startAt: 1e99, sizeShare: 'big', textRoom: -1 },
         },
       ],
     };

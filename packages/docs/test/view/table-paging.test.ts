@@ -425,6 +425,20 @@ describe('a Hangul table a little taller than the page', () => {
   });
 });
 
+describe('a Hangul table that is one character', () => {
+  it('takes what is kept with it to the page it is whole on', () => {
+    const pages = (cellLayout: 'hwp' | 'word') => {
+      const [heading] = paras(1);
+      heading.style.keepNext = true;
+      // Room for the heading and the first row, not for the second.
+      const kept = table([20, ROOM / 2], (data) => { data.keepTogether = true; data.cellLayout = cellLayout; });
+      return paginate(table([ROOM - 100]), heading, kept).pages.map(({ lines }) => lines.map((line) => line.blockIndex));
+    };
+    expect(pages('hwp')).toEqual([[0], [1, 2, 2]]);
+    expect(pages('word')).toEqual([[0, 1], [2, 2]]);
+  });
+});
+
 describe('the room above a Hangul table', () => {
   const spaced = (heights: number[], change: (data: TableData) => void = () => {}) => {
     const block = table(heights, (data) => { data.cellLayout = 'hwp'; change(data); });

@@ -54,3 +54,9 @@
   outline fonts of Hangul, for widths, boldness and the font table.
 - A script outside every type check keeps calling the old signature. Search the
   whole repository for a changed export, not the packages that compile.
+- Round 2: the dispute about the turned picture was accepted, but two more
+  places paint it: the MCP preview and the DOCX export (both fixed). Also
+  blocked on a trailing-blank pattern in quadratic time, a lost guard for a
+  pitch of 0 %, and no test that a Hangul table takes its heading along (all
+  fixed, with tests). A new field of the model needs a search for every painter
+  and writer of its object, not only those of the feature at hand.

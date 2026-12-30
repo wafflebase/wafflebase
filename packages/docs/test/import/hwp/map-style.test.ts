@@ -392,6 +392,14 @@ describe('which 휴먼명조 a file was laid out with', () => {
     expect(facesOf(20, 20100, true, 'box')).toEqual(['휴먼명조']);
   });
 
+  it('is read in no time from a line of blanks', () => {
+    const blanks = para([text(`${' '.repeat(300_000)}가`)], { lines: [{ start: 0, width: 1000 }], laidOut: { top: 0, count: 1, left: 0, width: 1000 } });
+    expect([...plainBoldFaces(makeDoc({
+      fontFaces: emptyFontFaces().map(() => [{ name: '휴먼명조' }]) as unknown as ReturnType<typeof emptyFontFaces>,
+      charShapes: [charShape({ bold: true, height: 1000 })], sections: [section([blanks])],
+    }))]).toEqual([]);
+  });
+
   it('is not read from lines that go back in the text, which would take a pass each', () => {
     expect(facesOf(20, 20100, true, 'body', [0, 40, 0, 40, 0])).toEqual([]);
   });

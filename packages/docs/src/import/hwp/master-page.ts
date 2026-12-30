@@ -188,7 +188,7 @@ export function hangulLinePitch(ps: HwpParaShape, size: number): number {
     case 'betweenLines':
       return size + hwpUnitToPx(ps.lineSpacing);
     default:
-      return percentPitchPt(size * (72 / 96), ps.lineSpacing) * (96 / 72);
+      return percentPitchPt(size * (72 / 96), ps.lineSpacing || 100) * (96 / 72);
   }
 }
 

@@ -74,7 +74,9 @@ function balanceOf(ir: HwpDocument, p: HwpParagraph): number {
     const end = lines[k + 1]?.start ?? text.length;
     // The record has the line without the indent of the paragraph.
     room -= Math.max(0, k === 0 ? ps?.indent ?? 0 : -(ps?.indent ?? 0));
-    const line = text.slice(start, end).replace(/[ \n]+$/, '');
+    let last = end;
+    while (last > start && ' \n'.includes(text[last - 1])) last--;
+    const line = text.slice(start, last);
     let [plain, widening, spaces, tracking] = [0, 0, 0, 0];
     const add = (at: number): boolean => {
       const cs = shapes[at];
