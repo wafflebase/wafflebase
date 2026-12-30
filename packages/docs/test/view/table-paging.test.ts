@@ -365,6 +365,22 @@ describe('a Hangul row at the end of a page', () => {
     expect(paginate(block).pages).toHaveLength(1);
     merged.style.verticalAlign = 'bottom';
     expect(paginate(block).pages).toHaveLength(2);
+    // Its box, drawn with the rows above, would not move up with a row that does.
+    const pages = (rowSpan: number) => {
+      const two = createTableBlock(3, 2);
+      Object.assign(two.tableData!, { cellLayout: 'hwp', rowHeights: [ROOM - 70, 20, 60] });
+      const [, [first], [under, low]] = two.tableData!.rows.map((row) => row.cells);
+      for (const { cells } of two.tableData!.rows) {
+        for (const c of cells) Object.assign(c, { blocks: paras(1), style: { padding: 0, paddingY: 0 } });
+      }
+      first.rowSpan = rowSpan;
+      first.style.verticalAlign = 'middle';
+      if (rowSpan > 1) under.colSpan = 0;
+      for (const c of [under, low]) c.style.verticalAlign = 'bottom';
+      return paginate(two).pages.length;
+    };
+    expect(pages(1)).toBe(1);
+    expect(pages(2)).toBe(2);
   });
 
   it('takes the heading above it along', () => {

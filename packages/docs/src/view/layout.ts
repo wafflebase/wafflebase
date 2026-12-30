@@ -1315,8 +1315,9 @@ export function layoutBlock(
       unitWidth += segments[end].width;
     }
     // Hangul lets all of its spaces hang, also where their formatting changes.
-    // A fixed-width one does only where the paragraph ends.
-    const fixedEnd = fit && end === segments.length - 1 && isFixedSpace(segments[end].text);
+    // A fixed-width one does only where the paragraph ends, or a line break does.
+    const lastOfText = end === segments.length - 1 || !!segments[end + 1].softBreak;
+    const fixedEnd = fit && lastOfText && isFixedSpace(segments[end].text);
     let hanging = fixedEnd ? segments[end].width : segments[end].trailingWidth;
     let inked = end;
     while (fit && inked > si && trimmedLength(segments[inked].text) === 0) hanging += segments[--inked].trailingWidth;

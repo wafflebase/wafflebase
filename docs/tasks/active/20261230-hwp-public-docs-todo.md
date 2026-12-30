@@ -40,7 +40,7 @@ their own input.
 
 | | Before | After |
 |---|---|---|
-| Import: page count of the PDF, public documents | 189 of 377 | 365 of 377 |
+| Import: page count of the PDF, public documents | 189 of 377 | 367 of 377 |
 | of these the 136 set aside | 71 | 134 |
 | Import: page count of the PDF, forms | 157 of 159 | 157 of 159 |
 | HWPX export, imported again: same page count, public documents | 362 of 377 | 375 of 377 |
@@ -53,7 +53,7 @@ worse. None that had the page count of the PDF lost it.
 
 ## Left over
 
-- 12 public page counts are still off, nearly all by one page: footnotes at the
+- 10 public page counts are still off, nearly all by one page: footnotes at the
   end, sections with their own margins or orientation, and single lines that
   wrap or end a page elsewhere than in Hangul.
 - The documents that got worse keep their page count. Known causes: a line that

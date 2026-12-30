@@ -427,6 +427,7 @@ describe('BlockStyle.hangulWidths', () => {
 
   it('keeps a fixed-width space on the line the paragraph ends with', () => {
     expect(wrap('가\u2007', 11, { hangulWidths: true })).toEqual(['가\u2007']);
+    expect(wrap('가\u2007\n나', 11, { hangulWidths: true })).toEqual(['가\u2007\n', '나']);
     expect(wrap('가\u2007나', 11, { hangulWidths: true }).length).toBeGreaterThan(1);
   });
 

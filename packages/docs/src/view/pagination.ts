@@ -417,7 +417,9 @@ export function paginateLayout(
           // What is centred or at the bottom moves up by what is cut off.
           const [start, end] = rowContentSpan(tl, ri, td);
           const cut = Math.max(0, end - availableForRow);
-          if (start >= cut) {
+          // The box of a cell merged down to this row is drawn with the rows above, which do not move.
+          const merged = td.rows.some(({ cells }, r) => r < ri && cells.some((cell) => cell.colSpan !== 0 && r + (cell.rowSpan ?? 1) > ri));
+          if (start >= cut && !(cut > 0 && merged)) {
             currentLines.push({
               blockIndex: bi, lineIndex: ri, line: rowLine,
               x: margins.left, y: margins.top + currentY,

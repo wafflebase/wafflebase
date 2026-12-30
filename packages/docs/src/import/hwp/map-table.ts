@@ -236,11 +236,12 @@ function cutAtCellEdge(blocks: Block[], width: number, padding: number): void {
   for (const { type, style, inlines } of blocks) {
     if (type === 'table' || !((style.marginRight ?? 0) < -padding)) continue;
     const inner = width - style.marginLeft - style.textIndent;
-    // Below 0 by its own margin, not for a picture.
-    const picture = Math.max(0, ...inlines.map(({ style: { image } }) => (image && !image.float ? image.width : 0)));
-    if (picture === 0 || Math.abs(inner - picture - style.marginRight!) > 0.05) continue;
     // Pictures are whole pixels wide.
     const room = Math.max(1, Math.floor(inner + padding));
+    const picture = Math.max(0, ...inlines.map(({ style: { image } }) => (image && !image.float ? image.width : 0)));
+    // Below 0 for the picture, or by its own margin. Among text a picture is never wider than the line.
+    const widened = Math.abs(inner - picture - style.marginRight!) <= 0.05;
+    if (!widened && inlines.some((i) => !i.style.image && i.text.trim() !== '')) continue;
     let widest = 0;
     for (const { style: { image } } of inlines) {
       // The edges of a crop are those of the picture before it is turned.
@@ -254,7 +255,7 @@ function cutAtCellEdge(blocks: Block[], width: number, padding: number): void {
       image.width = room;
       widest = Math.max(widest, room);
     }
-    style.marginRight = round2(inner - widest);
+    if (widened) style.marginRight = round2(inner - widest);
   }
 }
 

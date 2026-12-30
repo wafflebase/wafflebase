@@ -100,3 +100,7 @@
   the record, look at the PDF before calling it wrong.
 - Measure the exports after an import change too. Margins below 0 won two page
   counts on import and lost them again in the HWPX round trip, which clamped them.
+- A new test proves nothing until it fails without its fix. Two of six here
+  passed either way: a cell without a width, a cell aligned at the top.
+- Tops recorded in a file count from their own page. A line recorded above the
+  end of a table is beside it only when the table ends on the same page.

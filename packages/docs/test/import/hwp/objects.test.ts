@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import type { Block, Inline } from '../../../src/model/types.js';
 import type { HwpControl, HwpObjectPosition, HwpPageDef, HwpPicture, HwpShape, HwpTable } from '../../../src/import/hwp/ir.js';
 import { memberBox } from '../../../src/import/hwp/drawing.js';
-import { PNG_BYTES, bin, blockText, cell, control, makeDoc, para, paraShape, run, section, text } from './map-fixtures.js';
+import { PNG_BYTES, bin, blockText, cell, charShape, control, makeDoc, para, paraShape, run, section, text } from './map-fixtures.js';
 
 /** 75 HWP units are 1 px. */
 const PX = 75;
@@ -300,6 +300,62 @@ describe('the paragraphs after a table with text above and below', () => {
     expect(await top(0)).toBe(4);
   });
 
+  it('are at its bottom too when text stands above it', async () => {
+    const { blocks } = await map([
+      para([text('title'), control({
+        kind: 'table', rowCount: 1, colCount: 1, width: 300 * PX, height: 100 * PX, placement: 'floating',
+        position: at({ vertOffset: 40 * PX }), cells: [cell(0, 0, 'x', { height: 100 * PX })],
+      })], lineAt(0)),
+      para([text('next')], { paraShapeId: 1, ...lineAt(140) }),
+    ], [paraShape({}), paraShape({ spacingBefore: 4 * PX })]);
+    expect(blocks.map((b) => b.type)).toEqual(['paragraph', 'table', 'paragraph']);
+    expect(blocks[2].style.marginTop).toBe(0);
+  });
+
+  it('keep the empty line after a table that ends on the next page', async () => {
+    const { blocks } = await map([
+      para([control({
+        kind: 'table', rowCount: 1, colCount: 1, width: 300 * PX, height: 5000 * PX, placement: 'floating',
+        position: at({}), cells: [cell(0, 0, 'x', { height: 5000 * PX })],
+      })], lineAt(60)),
+      para([], lineAt(500)),
+      para([text('next')], lineAt(520)),
+    ], undefined, A4);
+    expect(blocks.map((b) => b.type)).toEqual(['table', 'paragraph', 'paragraph']);
+  });
+
+  it('keep their spacing when the text goes on below it', async () => {
+    const { blocks } = await map([
+      para([text('one two three '.repeat(20)), control({
+        kind: 'table', rowCount: 1, colCount: 1, width: 300 * PX, height: 100 * PX, placement: 'floating',
+        position: at({ vertOffset: 25 * PX }), cells: [cell(0, 0, 'x', { height: 100 * PX })],
+      })], { laidOut: { ...laidOut(0), count: 3 } }),
+      para([text('next')], { paraShapeId: 1, ...lineAt(187) }),
+    ], [paraShape({}), paraShape({ spacingBefore: 20 * PX })]);
+    expect(blocks[blocks.length - 1].style.marginTop).toBe(20);
+  });
+
+  it('take no line of blanks a table stands over with them', async () => {
+    const { blocks } = await map([
+      para([text('   '), control({
+        kind: 'table', rowCount: 1, colCount: 1, width: 300 * PX, height: 100 * PX, placement: 'floating',
+        position: at({ wrap: 'front' }), cells: [cell(0, 0, 'x', { height: 100 * PX })],
+      })]), para([text('next')]),
+    ]);
+    expect(blocks.map((b) => b.type)).toEqual(['table', 'paragraph']);
+  });
+
+  it('keep underlined blanks, which are a line to write on', async () => {
+    const { doc } = await run(makeDoc({
+      charShapes: [charShape({ underline: 'bottom' })],
+      sections: [section([para([text('      ', 0), control({
+        kind: 'table', rowCount: 1, colCount: 1, width: 300 * PX, height: 100 * PX, placement: 'floating',
+        position: at({ wrap: 'front', horzOffset: 200 * PX }), cells: [cell(0, 0, 'x', { height: 100 * PX })],
+      })]), para([text('next')])])],
+    }));
+    expect(doc.blocks.some((b) => b.inlines.some((i) => i.style.underline && i.text.trim() === ''))).toBe(true);
+  });
+
   it('keep the place of a picture that is above their text', async () => {
     const [, first] = await after(para([control(picture(50, 20, at({ vertOffset: 3 * PX }))), text('next')], { paraShapeId: 1, ...lineAt(100) }));
     expect(first.inlines[0].style.image).toBeDefined();
@@ -333,6 +389,35 @@ describe('a small box in a line of text', () => {
     expect(await types(table({}))).toEqual(['paragraph']);
     expect(await types(table({ caption: [para([text('caption')])] }))).toContain('table');
     expect(await types(table({}, 'https://example.com/'))).toContain('table');
+  });
+
+  it('cuts a picture at the edge of the cell, whatever margin its paragraph has', async () => {
+    for (const marginRight of [0, -40 * PX]) {
+      const { blocks } = await map([para([control({
+        kind: 'table', rowCount: 1, colCount: 1, width: 300 * PX, height: 200 * PX, placement: 'inline',
+        cells: [cell(0, 0, '', { width: 300 * PX, height: 200 * PX, paragraphs: [para([control(picture(320, 100))], { paraShapeId: 1 })] })],
+      })])], [paraShape({}), paraShape({ marginRight })]);
+      const [inner] = blocks.find((b) => b.type === 'table')!.tableData!.rows[0].cells[0].blocks;
+      expect(inner.inlines[0].style.image!.width).toBeLessThanOrEqual(300);
+    }
+  });
+
+  it('leaves a paragraph its own margin, for the pictures next to one that is cut', async () => {
+    const { blocks } = await map([para([control({
+      kind: 'table', rowCount: 1, colCount: 1, width: 300 * PX, height: 200 * PX, placement: 'inline',
+      cells: [cell(0, 0, '', { width: 300 * PX, height: 200 * PX, paragraphs: [para([control(picture(320, 100)), control(picture(15, 15))], { paraShapeId: 1 })] })],
+    })])], [paraShape({}), paraShape({ marginRight: -40 * PX })]);
+    const [inner] = blocks.find((b) => b.type === 'table')!.tableData!.rows[0].cells[0].blocks;
+    expect(inner.style.marginRight).toBe(-40);
+  });
+
+  it('cuts a picture that has an equation behind it', async () => {
+    const { blocks } = await map([para([control({
+      kind: 'table', rowCount: 1, colCount: 1, width: 300 * PX, height: 200 * PX, placement: 'inline',
+      cells: [cell(0, 0, '', { width: 300 * PX, height: 200 * PX, paragraphs: [para([control(picture(400, 100)), control({ kind: 'equation', script: 'x' } as HwpControl)])] })],
+    })])]);
+    const [inner] = blocks.find((b) => b.type === 'table')!.tableData!.rows[0].cells[0].blocks;
+    expect(inner.inlines[0].style.image!.width).toBeLessThanOrEqual(300);
   });
 
   it('is its picture when it holds nothing else', async () => {

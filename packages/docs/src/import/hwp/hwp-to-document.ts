@@ -639,6 +639,8 @@ class HwpMapper {
       }
       cleared = last?.type === 'table' && clears && p.laidOut ? p : undefined;
       out.push(...blocks);
+      // Past the end of the page a line that is recorded higher is on the next one, and beside nothing.
+      if (clears && p.laidOut && hwpUnitToPx(p.laidOut.top) + bottom > this.contentHeight) continue;
       if (bottom === 0 || !next || !startsBeside(p, next, bottom) || last?.type !== 'table') continue;
       // Empty lines Hangul laid beside, under or over the object: it takes their room here.
       let after = i + 1;
@@ -829,7 +831,7 @@ class HwpMapper {
     let lastStyle: InlineStyle = this.inlineStyle(this.startCharShapeId(p));
 
     const flush = (force: boolean): void => {
-      if (blockInLine && !hasText && current.every((i) => /^[ \u2007]*$/.test(i.text))) current = [];
+      if ((blockInLine || frameBottom >= pitch) && !hasText && current.every(isBlank)) current = [];
       const among = { fontFamily: lastStyle.fontFamily, fontSize: lastStyle.fontSize };
       const merged = mergeInlines(current.filter((i) => i.text.length > 0)
         // The line of a picture has the gap of the text it is among.
@@ -916,8 +918,9 @@ class HwpMapper {
           if (!hasLine) {
             // From the paragraph's line, which is recorded below its spacing; the table starts above that.
             frameBottom = Math.max(frameBottom, bottom - hwpUnitToPx(ps.spacingBefore));
-            clears = table.position.wrap === 'topBottom';
           }
+          // The line after one its text ends above starts at its bottom as well.
+          if (!hasLine || (hangs && linesBottom - pitch + size <= top + 1)) clears = table.position.wrap === 'topBottom';
           // It is on the page of its line, however far down that ends. Those kept in the text area are moved.
           // A line with only a table goes below it, to the next page, and leaves it where the paragraph starts;
           // one with text above it is on its page already.
@@ -1802,6 +1805,11 @@ function tableRoom(
   }
   const px = (v: number) => (Number.isFinite(v) ? round2(v) : 0);
   return { marginTop: Math.max(0, px(top)), marginBottom: px(Math.max(0, bottom) + gap), authoredMarginTop: true, authoredMarginBottom: true };
+}
+
+/** Spaces that show nothing, not even a line under or through them. */
+function isBlank({ text, style }: Inline): boolean {
+  return /^[ \u2007]*$/.test(text) && !style.underline && !style.strikethrough && !style.backgroundColor;
 }
 
 function clampHeading(level: number): HeadingLevel {
