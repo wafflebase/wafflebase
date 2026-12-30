@@ -34,7 +34,7 @@ export class HwpxExportReport {
   imageRotations = 0;
   /** Headers and footers with content that only the first page shows. */
   firstPageRegions = 0;
-  /** Places where the page margins change in mid-document. */
+  /** Places where the page margins change without a page break. */
   pageMarginChanges = 0;
   /** Links whose target is not a web, mail or phone address; the text stays. */
   linksDropped = 0;

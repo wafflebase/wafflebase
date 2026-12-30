@@ -115,7 +115,10 @@ packages/docs/src/export/
   pdf-exporter.ts              # NEW — entry point, orchestrates pipeline
   pdf-painter.ts               # NEW — LayoutPage → pdf-lib draw calls
   pdf-style-map.ts             # NEW — InlineStyle/BlockStyle → pdf-lib opts
-  pdf-fonts.ts                 # NEW — lazy fetch, IDB cache, fontkit subset
+  pdf-fonts.ts                 # NEW — lazy fetch, IDB cache, font scan
+  pdf-script.ts                # run splitting; free of pdf-lib
+  pdf-page.ts                  # guarded pages, text placed by the character
+  cff-subset.ts                # subsets of the CFF Korean fonts
   pdf-table-painter.ts         # NEW — table-renderer.ts equivalent for PDF
   pdf-image-painter.ts         # NEW — embed PNG/JPEG, convert GIF/WebP/BMP
 ```
@@ -210,6 +213,7 @@ Docs content:
 | `serif-{regular,bold,italic,boldItalic}` | pdf-lib standard Times family    | Latin serif fallback      |
 | `kr-sans-{regular,bold}` | Noto Sans KR (fetched)  | Korean sans-serif (incl. CJK)    |
 | `kr-serif-{regular,bold}` | Noto Serif KR (fetched) | Korean serif                     |
+| `symbols-2`, `symbols`, `math`, `sc-sans` | Noto Sans Symbols 2, Symbols, Math, SC (fetched) | Hangul imports only: characters Noto KR lacks |
 | `custom:<family>:{regular,bold}` | curated Google Font TTF (fetched) | the real face for a curated family on Latin text |
 
 `InlineStyle.fontFamily` is mapped to a key via `resolveFontKey`. A Latin
@@ -245,7 +249,7 @@ can't import the frontend catalog, so this mirrors the existing
 `PdfFontsOptions` injection seam. `scanFontsUsed` collects each curated
 family used on Latin text (`usage.customFamilies`); `embedAllFonts`
 fetches + `embedFont(buf, { subset: true })` the regular and bold cuts
-(TrueType `glyf` outlines subset cleanly, unlike the CJK CFF fonts).
+(TrueType `glyf` outlines, which fontkit subsets itself).
 Italic is synthesized via the oblique shim (no italic file is fetched);
 bold reuses the regular face when a family has no bold cut. Scope is the
 curated catalog only — full-library picks and system fonts fall back to
@@ -254,14 +258,36 @@ the standard faces. A fetch/embed failure drops the family from
 by a font download**. Slides PDF export is raster (`slides/export/pdf.ts`)
 and so does not use this path.
 
+**Subsetting the Korean fonts.** The Noto KR files have CFF outlines.
+fontkit's CFF subsetter fails on them ("value argument is out of bounds") and
+mixes up their private dictionaries, and a font embedded whole costs 5–7 MB
+and is mislabelled as TrueType. `cff-subset.ts` replaces it through
+`registerFontkit`: it writes the subroutines a glyph calls into the glyph,
+keeps the outlines, hints, widths and copyright notice as they are, and gives
+a CID-keyed font (`CIDFontType0C`). A subset takes 0.1–0.3 KB per character.
+pdf-lib writes the `ToUnicode` map, so the text can be copied and searched.
+
+**Documents from Hangul.** Their lines are filled to the edge with the widths
+of Hangul's faces, which the embedded fonts do not have, so `paintRun` draws
+them by the layout (`FontUsage.hangul`, from `BlockStyle.hangulWidths`). Other
+documents do not go through any of this.
+
+- Every character is drawn at its `LayoutRun.charOffsets` place
+  (`drawPlacedText`, one `TJ` a run). A character is centred in its room. A
+  Latin word is narrowed when it is too wide, else spread.
+- Latin text in a run of a Korean face uses the Noto KR face too.
+- A character Noto KR lacks comes from a fallback font, fetched only then; if
+  the fetch fails the character is a box. Characters with no glyph are left
+  out, and a few are drawn as ones that look the same (`drawableHangul`).
+- `ㆍ`, drawn with the glyph of `・`, is copied as `ㆍ`.
+- The kinds of underline and the double strike are those of the canvas, and
+  the body is cut at the canvas's right edge (`visibleRight`).
+
 **Run splitting.** A single `LayoutRun` whose text mixes Korean and Latin
 (`"Hello 안녕 World"`) is split at script boundaries and drawn with
 different fonts back-to-back, so the Latin portion uses the slim
-Helvetica subset rather than the heavier Noto KR. Boundary regex:
-
-```ts
-/[\u3000-\u9FFF\uAC00-\uD7AF\uFF00-\uFFEF]+|[^\u3000-\u9FFF\uAC00-\uD7AF\uFF00-\uFFEF]+/g
-```
+Helvetica rather than Noto KR. The boundary is what WinAnsi can encode
+(`splitMixedScript` in `pdf-script.ts`).
 
 **Italic on Korean.** Noto KR ships no italic variant. When `italic: true`
 on a Korean run, the painter draws the regular variant with a 12° text
@@ -272,18 +298,17 @@ matrix skew using pdf-lib's low-level `pushOperators` (the high-level
 
 | File                       | Source              | Size (raw) |
 |----------------------------|---------------------|-----------|
-| `NotoSansKR-Regular.ttf`   | Google Fonts CDN    | ~5.5 MB   |
-| `NotoSansKR-Bold.ttf`      | "                   | ~5.5 MB   |
+| `NotoSansKR-Regular.otf`   | jsdelivr (noto-cjk) | ~5.5 MB   |
+| `NotoSansKR-Bold.otf`      | "                   | ~5.5 MB   |
 | `NotoSerifKR-Regular.otf`  | "                   | ~6 MB     |
 | `NotoSerifKR-Bold.otf`     | "                   | ~6 MB     |
 
 On the first export, `PdfFonts` looks up each required font in IndexedDB;
-on a miss it fetches from Google Fonts and stores the `ArrayBuffer`.
+on a miss it fetches the file and stores the `ArrayBuffer`.
 Subsequent exports are instant. Documents with no Korean content skip
 the KR fetch entirely (determined in step 1, `scanFontsUsed`). After
-fontkit subsetting, only the glyphs actually used in the document are
-embedded — typical resulting PDF size is 50–200 KB per page, including
-Korean text.
+subsetting, only the glyphs actually used in the document are embedded, so
+the pictures decide the size of a file: a page of text is about 20 KB.
 
 ### Style Mapping
 
@@ -428,6 +453,8 @@ async function exportPdf(doc, title) {
 |--------------------------|-----------------------------------------------------------------|
 | Font fetch fails         | Throw with clear message; toast prompts user to check network   |
 | Image fetch fails        | Match DOCX behavior — throw, unless the caller passed `onImageError` (see below) |
+| Number that is not one (`NaN`) | The draw is skipped, as a canvas does (`skipUnplaceable`) |
+| Image pdf-lib cannot read | Decoded by the browser and embedded as PNG; the bytes decide the format, not the stated type |
 | Empty document           | Single empty PDF page (matches DOCX)                            |
 | Unsupported image format | Convert to PNG via Canvas; if conversion fails, throw (same opt-out) |
 | Document with no fonts   | Skip font fetch entirely; use only pdf-lib standard fonts       |
@@ -496,6 +523,9 @@ packages/docs/src/
     pdf-painter.ts
     pdf-style-map.ts
     pdf-fonts.ts
+    pdf-script.ts
+    pdf-page.ts
+    cff-subset.ts
     pdf-table-painter.ts
     pdf-image-painter.ts
     yield.ts                          # cooperative yieldToPaint for progress
@@ -508,6 +538,9 @@ packages/docs/test/export/            # tests live under test/, not src/__tests_
   pdf-painter.test.ts
   pdf-fonts.test.ts
   pdf-font-fallback.test.ts
+  pdf-page.test.ts
+  pdf-hangul.test.ts
+  cff-subset.test.ts
   fixtures/
     pdf/*.json
     fonts/

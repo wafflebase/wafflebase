@@ -47,19 +47,36 @@ chunk.
 | Module | Role |
 | --- | --- |
 | `index.ts` | `HwpxExporter.export()` → `{ blob, report }`; package parts |
-| `section.ts` | Blocks → `section0.xml` |
+| `section.ts` | Blocks → `section0.xml` and on |
 | `tables.ts` | The id tables of `header.xml`, deduplicated |
 | `map-style.ts` | Run, paragraph and cell formatting → shapes |
 | `lists.ts` | Which numbering each ordered item belongs to |
 | `images.ts` | Fetches each source once, sniffs its format |
 | `report.ts` | Counters and their messages |
 
-The section is written first, because writing it fills the header's tables.
+The sections are written first, because writing them fills the header's tables.
 
 ### Format decisions
 
 - **Ids.** Character and paragraph shapes, tab stops, fonts and styles count
   from 0; border fills, numberings and bullets from 1.
+- **Sections.** Where a block brings its own page margins (`pageTop`,
+  `pageBottom`) after a page break, a new section part begins; it stands for
+  the break. Each repeats the headers and footers, whose band depends on the
+  margins.
+- **First paragraph.** The section's properties sit in runs of the first
+  paragraph, set in the look of its text: Hangul and our importer take an empty
+  line's height from its first run.
+- **Values Hangul has its own word for.** Files it saved (182 of them) say
+  `image/jpg`, give every picture an `hp:effects` and have A4 as 59528 × 84188.
+- **Faces.** An import puts Noto Serif KR or Gothic A1 in the place of Hangul's
+  faces. In paragraphs with `hangulWidths` the export names one of Hangul's
+  again: 함초롬 where the syllable the spacing was solved for is 0.97 em, 한양
+  where it is 1.05 em, HY신명조 or HY중고딕 otherwise. Solved the same way,
+  letter spacing comes out as the whole percent the file had. Text that did not
+  come from Hangul keeps the face it names.
+- **Pictures.** One is a character with the look of the text beside it. A line
+  of pictures only gets a font for which its stored pitch comes out the same.
 - **Units.** 1 px is 75 HWPUNIT, 1 pt is 100. Paragraph lengths are written
   twice in an `hp:switch`: physical in the `HwpUnitChar` case and doubled in
   the default, which older readers take at half.
@@ -78,12 +95,14 @@ The section is written first, because writing it fills the header's tables.
   no text, so that headings stay unnumbered.
 - **Lists.** Hangul counts on for as long as the numbering stays the same. A
   list that starts over gets a numbering of its own, by the rules of
-  `computeListCounters`.
+  `computeListCounters`. A hanging indent an item was given stays one; the room
+  the importer adds for the marker is left out.
 - **Tables.** A table hangs on a paragraph. For one that may split between
   pages that paragraph is set in 1 pt, so that it adds no visible line. One
   that is kept together is placed as a character. The margins an import gave it
   (`authoredMarginTop`, `authoredMarginBottom`) are its outer margins, and a row
-  of a `cellLayout: 'hwp'` table without a height is written as 0.
+  of a `cellLayout: 'hwp'` table without a height is written as 0. Such a table
+  may be wider than the text by the right margin, as the importer lets it be.
 - **Header band.** Hangul's page margin and header height add up to our margin.
 - **Links.** Only targets the importer's `safeHref` accepts become fields.
 
@@ -91,8 +110,8 @@ The section is written first, because writing it fills the header's tables.
 
 Reported: images that cannot be loaded or are not PNG, JPEG, GIF or BMP (the
 app converts what the browser can decode, the CLI cannot), rotation of images,
-first-page headers with content, page margins that change in mid-document (each
-would need a section part of its own),
+first-page headers with content (Hangul can only hide one, not have another),
+page margins that change where no page break is,
 other links, capitals and text effects, list markers Hangul lacks, exact row
 heights and rows that differ in splitting.
 
@@ -100,9 +119,17 @@ Not reported, because the result looks the same or nearly so: two diagonals of
 a cell that differ both get the falling one's line, borders snap to
 Hangul's widths, letter spacing to whole percents within ±50, and headings lose
 no text but take Hangul's style names. On the way back through our importer a
-title or subtitle
-becomes a styled paragraph, a horizontal rule an empty one, a floating image stands in the
-line, and alternative text is not read.
+title or subtitle becomes a styled paragraph, and headers and footers of even
+pages are not read.
+
+### Round trip
+
+Of 400 public documents (press releases, notices and statutory forms), exported
+and imported again, all keep their page count and every line its place. The
+importer reads some things for the export's sake: pictures behind or in front
+of the text, alternative text, rows that repeat, an empty paragraph with a
+line under it as a rule, and, in a table without a layout of Hangul's, the
+height of a row that only merged cells cover.
 
 ### Sources and licences
 

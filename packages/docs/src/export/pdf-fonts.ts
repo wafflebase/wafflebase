@@ -1,8 +1,10 @@
 import type { Document, Block, Inline } from '../model/types.js';
+import { formatListNumber } from '../model/list-numbering.js';
 import { regionsOf } from '../model/page-regions.js';
 import { isSerifFamily } from '../view/fonts.js';
+import { splitMixedScript } from './pdf-script.js';
 
-// Match `splitMixedScript`'s definition in pdf-style-map.ts: any character
+// Match `splitMixedScript`'s definition in pdf-script.ts: any character
 // pdf-lib's WinAnsi-encoded StandardFonts cannot encode. Detecting these
 // here triggers Korean font embed so the painter has glyphs for CJK
 // punctuation (※, 「」), geometric shapes (●○■), and Hangul/Han characters.
@@ -11,9 +13,9 @@ import { isSerifFamily } from '../view/fonts.js';
 // sign, etc. Factored out so both regexes below derive from one source.
 // The quote block is split around U+201B (reversed-9 quote), which CP1252
 // can't encode — it must route to the Korean font. Keep in sync with the
-// `LATIN_SAFE_CHARS` definition in `pdf-style-map.ts`.
+// `LATIN_SAFE_CHARS` definition in `pdf-script.ts`.
 const LATIN_SPECIAL_CHARS = '\\u0152\\u0153\\u0160\\u0161\\u017D\\u017E\\u0192\\u02C6\\u02DC\\u2013\\u2014\\u2018-\\u201A\\u201C-\\u201E\\u2020-\\u2022\\u2026\\u2030\\u2039\\u203A\\u20AC\\u2122';
-// Match `splitMixedScript`'s definition in pdf-style-map.ts: any character
+// Match `splitMixedScript`'s definition in pdf-script.ts: any character
 // pdf-lib's WinAnsi-encoded StandardFonts cannot encode. Detecting these
 // here triggers Korean font embed so the painter has glyphs for CJK
 // punctuation (※, 「」), geometric shapes (●○■), and Hangul/Han characters.
@@ -60,6 +62,18 @@ export interface FontUsage {
   needsItalic: boolean;
   /** Curated Google Fonts the document uses on Latin text, keyed by family. */
   customFamilies: Map<string, CustomFontUsage>;
+  /** The document was imported from Hangul (`BlockStyle.hangulWidths`). */
+  hangul?: boolean;
+  /**
+   * The characters of a Hangul document that go to a Korean font, to find
+   * those it lacks.
+   */
+  chars?: Set<string>;
+}
+
+function usesHangulWidths(blocks: Block[]): boolean {
+  return blocks.some((block) => block.style?.hangulWidths
+    || block.tableData?.rows.some((row) => row.cells.some((cell) => usesHangulWidths(cell.blocks ?? []))));
 }
 
 export function scanFontsUsed(doc: Document, resolver?: PdfFontResolver): FontUsage {
@@ -68,6 +82,10 @@ export function scanFontsUsed(doc: Document, resolver?: PdfFontResolver): FontUs
     needsLatinSerif: false, needsBold: false, needsItalic: false,
     customFamilies: new Map(),
   };
+  if (usesHangulWidths(doc.blocks) || [...regionsOf(doc)].some(([, region]) => usesHangulWidths(region.blocks))) {
+    usage.hangul = true;
+    usage.chars = new Set();
+  }
   const visit = (blocks: Block[]) => {
     for (const block of blocks) visitBlock(block, usage, resolver);
   };
@@ -88,6 +106,14 @@ function visitBlock(block: Block, u: FontUsage, resolver?: PdfFontResolver): voi
   if (block.type === 'list-item' && block.listKind === 'unordered') {
     u.needsKR = true;
   }
+  if (block.type === 'list-item' && block.listKind === 'ordered' && block.marker?.numbering) {
+    // Circled numbers; the plain ones need nothing.
+    const label = formatListNumber(block.marker.numbering, 1);
+    if (NEEDS_CJK_FONT.test(label)) {
+      u.needsKR = true;
+      u.chars?.add(label[0]);
+    }
+  }
   if (block.tableData) {
     for (const row of block.tableData.rows) {
       for (const cell of row.cells) {
@@ -107,6 +133,9 @@ function visitInline(inline: Inline, u: FontUsage, resolver?: PdfFontResolver): 
   if (hasNonLatin) {
     u.needsKR = true;
     if (isSerif) u.needsKRSerif = true;
+    for (const { text: part, needsCustomFont } of u.chars ? splitMixedScript(text, true) : []) {
+      if (needsCustomFont) for (const char of part) u.chars?.add(char);
+    }
   } else if (isSerif) {
     u.needsLatinSerif = true;
   }
@@ -138,7 +167,22 @@ export type PdfStandardFontKey =
   | 'sans-regular' | 'sans-bold' | 'sans-italic' | 'sans-boldItalic'
   | 'serif-regular' | 'serif-bold' | 'serif-italic' | 'serif-boldItalic'
   | 'kr-sans-regular' | 'kr-sans-bold'
-  | 'kr-serif-regular' | 'kr-serif-bold';
+  | 'kr-serif-regular' | 'kr-serif-bold'
+  | PdfFallbackKey;
+
+/**
+ * Fonts for characters the Korean ones have no glyph for, in the order they are
+ * asked: the symbol fonts the editor names (`SYMBOL_FONTS`), and simplified
+ * Chinese. Each is fetched only for a document with a character it may have.
+ */
+export const FALLBACK_KEYS = ['symbols-2', 'symbols', 'math', 'sc-sans'] as const;
+export type PdfFallbackKey = (typeof FALLBACK_KEYS)[number];
+
+const HAN = /\p{Script=Han}/u;
+const PRIVATE_USE = /\p{Co}/u;
+/** Whether it is worth fetching the font of `key` for `char`. */
+export const mayHaveGlyph = (key: PdfFallbackKey, char: string): boolean =>
+  !PRIVATE_USE.test(char) && HAN.test(char) === (key === 'sc-sans');
 
 /**
  * Either one of the 12 fixed standard/Korean keys or a per-family custom
@@ -168,9 +212,11 @@ export interface PdfFontsOptions {
   fetchImpl?: typeof globalThis.fetch;
 }
 
+const NOTO_FONTS = 'https://cdn.jsdelivr.net/gh/notofonts/notofonts.github.io@noto-monthly-release-24.5.1/fonts';
+
 /**
  * Direct OTF URLs for each Korean variant. We download the full subset
- * OTF (each ~5-7 MB) once per font variant; fontkit then subsets it
+ * OTF (each ~5-7 MB) once per font variant; `cff-subset.ts` then subsets it
  * further at embed time so only glyphs the document references end up
  * in the resulting PDF.
  *
@@ -192,6 +238,10 @@ const DEFAULT_URLS: Partial<Record<PdfStandardFontKey, string>> = {
   'kr-sans-bold':     'https://cdn.jsdelivr.net/gh/notofonts/noto-cjk@Sans2.004/Sans/SubsetOTF/KR/NotoSansKR-Bold.otf',
   'kr-serif-regular': 'https://cdn.jsdelivr.net/gh/notofonts/noto-cjk@Serif2.003/Serif/SubsetOTF/KR/NotoSerifKR-Regular.otf',
   'kr-serif-bold':    'https://cdn.jsdelivr.net/gh/notofonts/noto-cjk@Serif2.003/Serif/SubsetOTF/KR/NotoSerifKR-Bold.otf',
+  'symbols-2': `${NOTO_FONTS}/NotoSansSymbols2/hinted/ttf/NotoSansSymbols2-Regular.ttf`,
+  'symbols': `${NOTO_FONTS}/NotoSansSymbols/hinted/ttf/NotoSansSymbols-Regular.ttf`,
+  'math': `${NOTO_FONTS}/NotoSansMath/hinted/ttf/NotoSansMath-Regular.ttf`,
+  'sc-sans': 'https://cdn.jsdelivr.net/gh/notofonts/noto-cjk@Sans2.004/Sans/SubsetOTF/SC/NotoSansSC-Regular.otf',
 };
 
 const IDB_NAME = 'wafflebase-pdf-fonts';

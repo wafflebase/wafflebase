@@ -454,6 +454,15 @@
         ],
         "createdAt": "2026-12-28T11:25:54.453Z",
         "reason": "Claude triage: font name is HWPX export test input, not UI typography"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "*",
+        "files": [
+          "packages/docs/test/export/hwpx-exporter.test.ts"
+        ],
+        "createdAt": "2026-12-30T01:01:45.408Z",
+        "reason": "agent: test fixture; the font names are HWP/HWPX file data under test, not UI typography"
       }
     ]
   },

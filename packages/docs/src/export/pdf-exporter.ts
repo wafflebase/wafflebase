@@ -6,7 +6,6 @@ import {
   type PDFObject,
   type PDFRef,
 } from 'pdf-lib';
-import fontkit from '@pdf-lib/fontkit';
 import type { Document } from '../model/types.js';
 import { getEffectiveDimensions, resolvePageSetup } from '../model/types.js';
 import {
@@ -21,6 +20,8 @@ import type { RegionSide } from '../model/page-regions.js';
 import { layoutForPage, layoutRegions, pushPageMargins, regionOnPage } from '../view/header-footer-layout.js';
 import { paginateLayout } from '../view/pagination.js';
 import type { TextMeasurer } from '../view/measurer.js';
+import { subsettingFontkit } from './cff-subset.js';
+import { skipUnplaceable } from './pdf-page.js';
 import { PdfPainter } from './pdf-painter.js';
 import {
   collectAndEmbedImages,
@@ -126,7 +127,10 @@ export class PdfExporter {
     // 4. PDF setup. `updateMetadata: false` keeps pdf-lib from
     // overwriting Producer/Creator with its own default during save().
     const pdfDoc = await PDFDocument.create({ updateMetadata: false });
-    pdfDoc.registerFontkit(fontkit);
+    pdfDoc.registerFontkit(subsettingFontkit({
+      // The dot a Hangul import draws for `ㆍ` (`HANGUL_DOT_FACE`) reads as that.
+      readAs: usage.chars?.has('\u318D') && !usage.chars.has('\u30FB') ? { '\u30FB': '\u318D' } : {},
+    }));
 
     // Set metadata
     if (opts.metadata?.title) pdfDoc.setTitle(opts.metadata.title);
@@ -169,7 +173,7 @@ export class PdfExporter {
       const lp = pagination.pages[i];
       const pageWidthPt = lp.width / PX_PER_PT;
       const pageHeightPt = lp.height / PX_PER_PT;
-      const page = pdfDoc.addPage([pageWidthPt, pageHeightPt]);
+      const page = skipUnplaceable(pdfDoc.addPage([pageWidthPt, pageHeightPt]));
       PdfPainter.paintPage(page, lp, pagination.pageSetup, embeddedFonts, {
         doc,
         imageMap,
@@ -179,6 +183,7 @@ export class PdfExporter {
         listCounters,
         layoutBlocks: layout.blocks,
         embeddableFamilies,
+        hangul: usage.hangul,
         pages: pagination.pages,
       });
 

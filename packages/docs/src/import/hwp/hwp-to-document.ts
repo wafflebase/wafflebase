@@ -17,6 +17,7 @@ import type {
   Document,
   HeaderFooter,
   HeadingLevel,
+  ImageFloat,
   Inline,
   InlineStyle,
   PageSetup,
@@ -38,6 +39,7 @@ import { ownMargins } from '../../view/header-footer-layout.js';
 import { SectionMargins } from '../section-margins.js';
 import { MAX_TABLE_NESTING_DEPTH } from '../../model/table-nesting.js';
 import { SYMBOL_FONT } from '../../model/symbol-font.js';
+import { normalizeFloat } from '../../model/image-float.js';
 import { readTabStops } from '../../model/tab-stops.js';
 import { MAX_LIST_LEVEL } from '../../model/list-level.js';
 import { MAX_IMAGE_SIZE } from '../../model/numeric-attrs.js';
@@ -45,6 +47,8 @@ import type { ImageUploader } from '../docx-importer.js';
 import { hwpUnitToPx } from '../units.js';
 import type {
   HwpBinData,
+  HwpBorder,
+  HwpBorderFill,
   HwpCharShape,
   HwpControl,
   HwpDocument,
@@ -113,6 +117,11 @@ const PAPER_TOLERANCE_PX = 2;
 const DEFAULT_TAB = 53.33;
 /** From the left edge of a marker like "1." to its text, in Hangul: the marker and a half-em gap. */
 const LIST_MARKER_ROOM_EM = 1.4;
+
+/** That room in px, beside text of `sizePt`. */
+export function listMarkerRoom(sizePt: number): number {
+  return Math.round(LIST_MARKER_ROOM_EM * sizePt * (96 / 72) * 100) / 100;
+}
 
 function round2(v: number): number {
   return Math.round(v * 100) / 100;
@@ -336,6 +345,7 @@ class HwpMapper {
   /** Page margins (px) beside that content. */
   private pageLeft = 96;
   private pageRight = 96;
+  private pageTop = 96;
 
   constructor(
     private readonly ir: HwpDocument,
@@ -359,6 +369,7 @@ class HwpMapper {
       this.contentWidth = Math.max(1, w - resolved.margins.left - resolved.margins.right);
       this.pageLeft = resolved.margins.left;
       this.pageRight = resolved.margins.right;
+      this.pageTop = resolved.margins.top;
     }
 
     const blocks: Block[] = [];
@@ -607,7 +618,7 @@ class HwpMapper {
     }
     if (kind.type === 'list-item' && blockStyle.textIndent >= 0) {
       // Hangul hangs the text after the marker by itself.
-      const room = Math.round(LIST_MARKER_ROOM_EM * font.sizePt * (96 / 72) * 100) / 100;
+      const room = listMarkerRoom(font.sizePt);
       blockStyle.marginLeft += blockStyle.textIndent + room;
       blockStyle.textIndent = -room;
     }
@@ -617,6 +628,7 @@ class HwpMapper {
     if (ctx.body && (p.breakBefore === 'page' || ps.pageBreakBefore)) {
       out.push(ruleBlock('page-break'));
     }
+    if (p.inlines.length === 0 && isRule(this.ir.borderFills[ps.borderFillId ?? -1])) return [...out, ruleBlock('horizontal-rule')];
     /** Blocks placed after the paragraph (captions, text boxes, hanging tables). */
     const after: Block[] = [];
     let current: Inline[] = [];
@@ -677,8 +689,11 @@ class HwpMapper {
           const baked = crop && this.images.get(cropKey(control.binDataId, crop));
           const src = baked || this.images.get(control.binDataId);
           if (src) {
-            if (control.placement === 'floating') this.report.floatingObjectsInlined++;
-            current.push({ text: OBJECT_REPLACEMENT, style: { image: this.imageData(control, src, !!baked) } });
+            const image = this.imageData(control, src, !!baked);
+            const float = this.imageFloat(control, ctx, blockStyle, ps);
+            if (float) image.float = float;
+            else if (control.placement === 'floating') this.report.floatingObjectsInlined++;
+            current.push({ text: OBJECT_REPLACEMENT, style: { image } });
           }
           if (control.caption) after.push(...this.mapParagraphs(control.caption, nested(ctx)));
           break;
@@ -865,6 +880,29 @@ class HwpMapper {
     this.notes.push(...blocks);
   }
 
+  /** The place of a picture over or under the text, or none where the model has none like it. */
+  private imageFloat(
+    { layer, position: pos, width }: Extract<HwpControl, { kind: 'picture' }>,
+    ctx: ParaContext,
+    style: BlockStyle,
+    ps: HwpParaShape,
+  ): ImageFloat | undefined {
+    // A header is laid out on its own, and a cell knows nothing of the page.
+    if (!layer || !pos || pos.vertAlign !== 'top') return undefined;
+    if (!ctx.body && (pos.vertRelTo !== 'para' || pos.horzRelTo === 'paper' || pos.horzRelTo === 'page')) return undefined;
+    let [left, right] = [0, ctx.width];
+    if (pos.horzRelTo === 'para') [left, right] = [style.marginLeft + Math.min(0, style.textIndent), ctx.width - hwpUnitToPx(ps.marginRight)];
+    else if (pos.horzRelTo === 'paper') [left, right] = [-this.pageLeft, ctx.width + this.pageRight];
+    const spare = right - left - hwpUnitToPx(width);
+    const offset = hwpUnitToPx(pos.horzOffset);
+    const x = pos.horzAlign === 'center' ? left + spare / 2 + offset
+      : pos.horzAlign === 'right' || pos.horzAlign === 'outside' ? left + spare - offset : left + offset;
+    const top = pos.vertRelTo === 'page' ? this.pageTop : 0;
+    return normalizeFloat({
+      x: round2(x), y: round2(top + hwpUnitToPx(pos.vertOffset)), fromPage: pos.vertRelTo !== 'para', behind: layer === 'behind',
+    });
+  }
+
   private imageData(
     pic: Extract<HwpControl, { kind: 'picture' }>,
     src: string,
@@ -894,6 +932,12 @@ class HwpMapper {
     }
     return image;
   }
+}
+
+/** Whether a paragraph's border is a line under it and nothing else: a rule, when it has no text. */
+function isRule(border: HwpBorderFill | undefined): boolean {
+  const drawn = (edge: HwpBorder | undefined) => edge !== undefined && edge.type !== 'none';
+  return border !== undefined && drawn(border.bottom) && !drawn(border.top) && !drawn(border.left) && !drawn(border.right);
 }
 
 /** Last item of `list` with apply kind `apply`. */

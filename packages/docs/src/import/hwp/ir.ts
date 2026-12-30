@@ -341,6 +341,8 @@ export type HwpControl =
 export type HwpPlacement = 'inline' | 'floating';
 
 export interface HwpTableCell {
+  /** A header cell of a table that repeats its header rows on every page. */
+  repeats?: boolean;
   row: number;
   col: number;
   rowSpan: number;
@@ -415,6 +417,10 @@ export interface HwpPicture {
   cropRect?: { left: number; top: number; right: number; bottom: number };
   alt?: string;
   caption?: HwpParagraph[];
+  /** Behind or in front of the text, which does not make room for it. */
+  layer?: 'behind' | 'front';
+  /** Where a floating picture sits; only read together with `layer`. */
+  position?: HwpObjectPosition;
 }
 
 export interface HwpEquation {

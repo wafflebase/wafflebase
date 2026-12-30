@@ -1,11 +1,12 @@
 /**
- * Docs blocks → `Contents/section0.xml`.
+ * Docs blocks → `Contents/section0.xml` and on.
  *
  * Attribute sets and child order follow Hancom's OWPML model and what Hangul
  * itself saves. Line layout (`hp:linesegarray`) is a cache Hangul fills in and
  * is left out.
  */
 import {
+  PAPER_SIZES,
   getEffectiveDimensions,
   resolvePageSetup,
   type Block,
@@ -15,6 +16,7 @@ import {
   type ImageData,
   type Inline,
   type InlineStyle,
+  type PageSetup,
   type TableCell,
 } from '../../model/types.js';
 import { regionSide, regionsOf, type RegionKey, type RegionSide } from '../../model/page-regions.js';
@@ -27,11 +29,12 @@ import { normalizeFloat } from '../../model/image-float.js';
 import { visiblePart } from '../../model/image-crop.js';
 import type { StoredColor } from '../../model/color.js';
 import { cellPaddingY } from '../../view/table-geometry.js';
+import { ownMargins } from '../../view/header-footer-layout.js';
 import { pxToHwpUnit } from '../../import/units.js';
 import { safeHref } from '../../import/hwp/hwp-to-document.js';
 import type { HwpxImages } from './images.js';
 import { OrderedLists } from './lists.js';
-import { cellBorderFill, charShape, fontSizeOf, losesTextEffects, paraShape, RULE_BORDER, tabStops } from './map-style.js';
+import { cellBorderFill, charShape, fontSizeOf, losesTextEffects, textlessFont, paraShape, RULE_BORDER, tabStops } from './map-style.js';
 import type { HwpxExportReport } from './report.js';
 import { NO_BORDER_ID, OUTLINE_NUMBERING_ID, type HeaderTables, type ParaShape } from './tables.js';
 import { CONTENT_NAMESPACES, el, escapeXml, stripIllegalXml, XML_DECLARATION, type Attrs } from './xml.js';
@@ -53,9 +56,16 @@ interface Container {
   width: number;
   /** Fills behind the text, nearest first. */
   fills: (StoredColor | undefined)[];
-  /** The body, where page breaks and page margins mean something. */
+  /** The body, where page breaks mean something. */
   body?: boolean;
+  /** px an imported table may run on past `width`: the page's right margin. */
+  overhang?: number;
 }
+
+type Margins = PageSetup['margins'];
+
+/** What the first paragraph of a section carries, as the contents of runs. */
+type Preamble = readonly string[];
 
 const SUB_LIST: Attrs = {
   id: '', textDirection: 'HORIZONTAL', lineWrap: 'BREAK', vertAlign: 'TOP', linkListIDRef: 0,
@@ -76,14 +86,41 @@ export class SectionWriter {
     for (const [id, name, engName] of STYLES) this.styleIds.set(id, this.style(id, name, engName));
   }
 
-  write(): string {
+  /** The section parts, in order: one, and another from wherever the page margins change. */
+  write(): string[] {
     const setup = resolvePageSetup(this.doc.pageSetup);
     const page = getEffectiveDimensions(setup);
     const width = page.width - setup.margins.left - setup.margins.right;
-    const preamble = this.sectionProperties(setup.margins, page, setup.orientation === 'landscape')
-      + this.regions(width, setup.margins);
-    const body = this.blocks(this.doc.blocks, { width, fills: [], body: true }, preamble);
-    return XML_DECLARATION + `<hs:sec ${CONTENT_NAMESPACES}>${body}</hs:sec>`;
+    for (const [key, region] of regionsOf(this.doc)) {
+      if (key.startsWith('first') && !isEmpty(region)) this.report.firstPageRegions++;
+    }
+    return this.sections(setup.margins, page.height).map(({ margins, blocks }, i) => {
+      const preamble = [
+        this.sectionProperties(margins, page, setup.orientation === 'landscape', i === 0),
+        this.regions(width, margins),
+      ].filter((run) => run !== '');
+      const body = this.blocks(blocks, { width, fills: [], body: true, overhang: margins.right }, preamble);
+      return XML_DECLARATION + `<hs:sec ${CONTENT_NAMESPACES}>${body}</hs:sec>`;
+    });
+  }
+
+  /** A section begins on a new page, so it stands for the page break before it. */
+  private sections(margins: Margins, pageHeight: number): { margins: Margins; blocks: Block[] }[] {
+    const sections = [{ margins, blocks: [] as Block[] }];
+    this.doc.blocks.forEach((block, i) => {
+      const last = sections[sections.length - 1];
+      const own = block.style ? ownMargins(block, pageHeight) : undefined;
+      if (own && (own.top !== last.margins.top || own.bottom !== last.margins.bottom)) {
+        const changed = { ...last.margins, ...own };
+        if (i === 0) last.margins = changed;
+        else if (last.blocks[last.blocks.length - 1]?.type === 'page-break') {
+          last.blocks.pop();
+          sections.push({ margins: changed, blocks: [] });
+        } else this.report.pageMarginChanges++;
+      }
+      sections[sections.length - 1].blocks.push(block);
+    });
+    return sections;
   }
 
   // ── Named styles ────────────────────────────────────────────────────────
@@ -115,9 +152,10 @@ export class SectionWriter {
   // ── Section ─────────────────────────────────────────────────────────────
 
   private sectionProperties(
-    margins: { top: number; bottom: number; left: number; right: number },
+    margins: Margins,
     page: { width: number; height: number },
     landscape: boolean,
+    first: boolean,
   ): string {
     const area = (side: RegionSide, margin: number) => {
       // Of the regions `regions` writes.
@@ -131,7 +169,7 @@ export class SectionWriter {
     };
     const header = area('header', margins.top);
     const footer = area('footer', margins.bottom);
-    const hidden = (key: RegionKey) => (this.doc[key] && isEmpty(this.doc[key]!) ? 1 : 0);
+    const hidden = (key: RegionKey) => (first && this.doc[key] && isEmpty(this.doc[key]!) ? 1 : 0);
     const note = (name: string, line: Attrs, spacing: Attrs, place: string) => el(`hp:${name}`, {},
       el('hp:autoNumFormat', { type: 'DIGIT', userChar: '', prefixChar: '', suffixChar: ')', supscript: 0 })
       + el('hp:noteLine', { ...line, type: 'SOLID', width: '0.12 mm', color: '#000000' })
@@ -139,7 +177,7 @@ export class SectionWriter {
       + el('hp:numbering', { type: 'CONTINUOUS', newNum: 1 })
       + el('hp:placement', { place, beneathText: 0 }));
     // `WIDELY` is Hangul's portrait; the size stays that of the upright sheet.
-    const [width, height] = landscape ? [page.height, page.width] : [page.width, page.height];
+    const [width, height] = (landscape ? [page.height, page.width] : [page.width, page.height]).map(paperLength);
     const secPr = el('hp:secPr', {
       id: '', textDirection: 'HORIZONTAL', spaceColumns: 1134, tabStop: 8000, tabStopVal: 4000,
       tabStopUnit: 'HWPUNIT', outlineShapeIDRef: OUTLINE_NUMBERING_ID, memoShapeIDRef: 0,
@@ -152,7 +190,7 @@ export class SectionWriter {
       })
       + el('hp:lineNumberShape', { restartType: 0, countBy: 0, distance: 0, startNumber: 0 })
       + el('hp:pagePr', {
-        landscape: landscape ? 'NARROWLY' : 'WIDELY', width: pxToHwpUnit(width), height: pxToHwpUnit(height), gutterType: 'LEFT_ONLY',
+        landscape: landscape ? 'NARROWLY' : 'WIDELY', width, height, gutterType: 'LEFT_ONLY',
       }, el('hp:margin', {
         header: header.band, footer: footer.band, gutter: 0,
         left: pxToHwpUnit(margins.left), right: pxToHwpUnit(margins.right), top: header.edge, bottom: footer.edge,
@@ -163,22 +201,18 @@ export class SectionWriter {
         type, borderFillIDRef: NO_BORDER_ID, textBorder: 'PAPER', headerInside: 0, footerInside: 0, fillArea: 'PAPER',
       }, el('hp:offset', { left: 1417, right: 1417, top: 1417, bottom: 1417 }))).join(''));
     const columns = el('hp:colPr', { id: '', type: 'NEWSPAPER', layout: 'LEFT', colCount: 1, sameSz: 1, sameGap: 0 });
-    return this.run(this.plainCharPr(), secPr + el('hp:ctrl', {}, columns));
+    return secPr + el('hp:ctrl', {}, columns);
   }
 
-  private regions(width: number, margins: { top: number; bottom: number }): string {
+  private regions(width: number, margins: Margins): string {
     const controls: string[] = [];
     for (const [key, region] of regionsOf(this.doc)) {
-      if (key.startsWith('first')) {
-        if (!isEmpty(region)) this.report.firstPageRegions++;
-        continue;
-      }
       // A region without content leaves its pages bare, which is no control.
-      if (isEmpty(region)) continue;
+      if (key.startsWith('first') || isEmpty(region)) continue;
       const side = regionSide(key);
       const pages = key.startsWith('even') ? 'EVEN' : this.doc[side === 'header' ? 'evenHeader' : 'evenFooter'] ? 'ODD' : 'BOTH';
       const margin = side === 'header' ? margins.top : margins.bottom;
-      const content = this.blocks(region.blocks, { width, fills: [] });
+      const content = this.blocks(region.blocks, { width, fills: [], overhang: margins.right });
       controls.push(el('hp:ctrl', {}, el(`hp:${side}`, { id: controls.length + 1, applyPageType: pages }, el('hp:subList', {
         ...SUB_LIST,
         vertAlign: side === 'header' ? 'TOP' : 'BOTTOM',
@@ -186,27 +220,26 @@ export class SectionWriter {
         textHeight: pxToHwpUnit(Math.max(0, margin - region.marginFromEdge)),
       }, content))));
     }
-    return controls.length === 0 ? '' : this.run(this.plainCharPr(), controls.join(''));
+    return controls.join('');
   }
 
   // ── Blocks ──────────────────────────────────────────────────────────────
 
-  /** `blocks` as paragraphs, never none; `preamble` goes first in the first. */
-  private blocks(blocks: readonly Block[], at: Container, preamble = ''): string {
+  /** `blocks` as paragraphs, never none; `preamble` goes first in the first, in the look of its text. */
+  private blocks(blocks: readonly Block[], at: Container, preamble: Preamble = []): string {
     const lists = new OrderedLists(this.tables, () => this.report.listMarkers++);
     let out = '';
     let breakBefore = false;
-    const emit = (paraPrId: number, styleId: number, runs: string) => {
+    const emit = (paraPrId: number, styleId: number, charPrId: number, runs: string) => {
       out += el('hp:p', {
         id: this.paragraphs++, paraPrIDRef: paraPrId, styleIDRef: styleId, pageBreak: breakBefore ? 1 : 0, columnBreak: 0, merged: 0,
-      }, preamble + runs);
-      preamble = '';
+      }, preamble.map((content) => this.run(charPrId, content)).join('') + runs);
+      preamble = [];
       breakBefore = false;
     };
-    const emitEmpty = (charPrId = this.plainCharPr()) => emit(this.tightParaPr(), 0, this.run(charPrId, el('hp:t')));
+    const emitEmpty = () => emit(this.tightParaPr(), 0, this.plainCharPr(), this.run(this.plainCharPr(), el('hp:t')));
 
     blocks.forEach((block, i) => {
-      if (at.body && (block.style?.pageTop !== undefined || block.style?.pageBottom !== undefined)) this.report.pageMarginChanges++;
       const numbering = lists.next(block, () => this.markerCharPr(block, at));
       if (block.type === 'page-break') {
         if (!at.body) return;
@@ -221,7 +254,8 @@ export class SectionWriter {
         const inLine = block.tableData.keepTogether === true;
         const table = this.table(block, at, inLine);
         const left = inLine ? Math.max(0, block.style.marginLeft || 0) : 0;
-        if (table) emit(this.tightParaPr(left), 0, this.run(inLine ? this.plainCharPr() : this.tinyCharPr(), table + el('hp:t')));
+        const charPrId = inLine ? this.plainCharPr() : this.tinyCharPr();
+        if (table) emit(this.tightParaPr(left), 0, charPrId, this.run(charPrId, table + el('hp:t')));
         return;
       }
       const spacing = effectiveBlockSpacing(block, this.doc.styles, { ...SPACING, prev: blocks[i - 1], next: blocks[i + 1] });
@@ -229,14 +263,18 @@ export class SectionWriter {
       const inlines = block.inlines.map(({ text, style }) => ({ text, style: { ...defaults, ...style } }));
       const [first, ...others] = inlines.filter(({ style }) => !style.image).map(({ style }) => style);
       const font = others.reduce<InlineStyle>(
-        (tallest, style) => (fontSizeOf(style) > fontSizeOf(tallest) ? style : tallest), first ?? defaults,
+        (tallest, style) => (fontSizeOf(style) > fontSizeOf(tallest) ? style : tallest), first ?? textlessFont(block.style, defaults),
       );
+      // A picture is a character in Hangul: it has the look of the text beside
+      // it, and a line of pictures only is as high as the text it would have.
+      for (const inline of inlines) if (inline.style.image) inline.style = { ...(first ?? font), image: inline.style.image };
       const heading = this.heading(block) ?? this.listHeading(block, numbering?.id, at);
       const shape = paraShape(block, spacing, font, this.tables.tabPr(tabStops(block.style)), heading);
       if (block.type === 'horizontal-rule') shape.borderFillId = this.tables.borderFill(RULE_BORDER);
       const runs = this.runs(inlines, at, block.style)
         || this.run(this.charPr(font, at, block.style), el('hp:t'));
-      emit(this.tables.paraPr(shape), this.styleIds.get(blockStyleId(block)) ?? 0, runs);
+      const start = this.charPr(inlines[0]?.style ?? font, at, block.style);
+      emit(this.tables.paraPr(shape), this.styleIds.get(blockStyleId(block)) ?? 0, start, runs);
     });
     if (breakBefore || out === '') emitEmpty();
     return out;
@@ -383,6 +421,7 @@ export class SectionWriter {
       + el('hp:inMargin', { left: 0, right: 0, top: 0, bottom: 0 })
       + el('hp:imgDim', { dimwidth: fullWidth, dimheight: fullHeight })
       + el('hc:img', { binaryItemIDRef: file.id, bright: 0, contrast: 0, effect: 'REAL_PIC', alpha: 0 })
+      + el('hp:effects')
       + placement(width, height, float
         ? {
           treatAsChar: 0, flowWithText: 0, allowOverlap: 1, vertRelTo: float.fromPage ? 'PAPER' : 'PARA', horzRelTo: 'COLUMN',
@@ -400,7 +439,10 @@ export class SectionWriter {
     if (rowCount === 0 || colCount === 0) return '';
 
     const marginLeft = Math.max(0, block.style.marginLeft || 0);
-    const available = pxToHwpUnit(Math.max(1, at.width - marginLeft - Math.max(0, block.style.marginRight || 0)));
+    const hangul = data.cellLayout === 'hwp';
+    // The importer lets a table of Hangul's run into the margin, as Hangul does.
+    const room = at.width + (hangul ? at.overhang ?? 0 : 0);
+    const available = pxToHwpUnit(Math.max(1, room - marginLeft - Math.max(0, block.style.marginRight || 0)));
     const shares = Array.from({ length: colCount }, (_, i) => {
       const share = data.columnWidths[i];
       return Number.isFinite(share) && share > 0 ? share : 1 / colCount;
@@ -412,12 +454,12 @@ export class SectionWriter {
     let running = 0;
     for (const share of shares) edges.push(Math.round((running += share) * scale));
     // Hangul stores 0 for a row as low as its text.
-    const unsized = (cells: readonly TableCell[]) => (data.cellLayout === 'hwp' ? 0 : emptyRowHeight(cells));
+    const unsized = (cells: readonly TableCell[]) => (hangul ? 0 : emptyRowHeight(cells));
     const rows = data.rows.map((row, i) => normalizeRowHeight(data.rowHeights?.[i]) ?? unsized(row.cells))
       .map(pxToHwpUnit);
     const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
     // Only an import gives a table room of its own; it is the outer margin there.
-    const room = (authored: boolean | undefined, px: number) => (authored ? pxToHwpUnit(Math.max(0, px || 0)) : 0);
+    const outer = (authored: boolean | undefined, px: number) => (authored ? pxToHwpUnit(Math.max(0, px || 0)) : 0);
     const { authoredMarginTop, authoredMarginBottom, marginTop, marginBottom } = block.style;
 
     // Hangul repeats the first rows only.
@@ -439,7 +481,7 @@ export class SectionWriter {
 
     return el('hp:tbl', {
       id: this.objectId(), zOrder: this.objects, numberingType: 'TABLE', textWrap: 'TOP_AND_BOTTOM', textFlow: 'BOTH_SIDES',
-      lock: 0, dropcapstyle: 'None', pageBreak: inLine ? 'NONE' : unsplit === rowCount ? 'TABLE' : 'CELL',
+      lock: 0, dropcapstyle: 'None', pageBreak: unsplit === rowCount ? 'TABLE' : inLine ? 'NONE' : 'CELL',
       repeatHeader: headerRows > 0 ? 1 : 0, rowCnt: rowCount, colCnt: colCount, cellSpacing: 0,
       borderFillIDRef: NO_BORDER_ID, noAdjust: 0,
     }, placement(edges[colCount], sum(rows), inLine ? IN_LINE : {
@@ -447,7 +489,7 @@ export class SectionWriter {
       vertOffset: 0, horzOffset: pxToHwpUnit(marginLeft),
     })
       + el('hp:outMargin', {
-        left: 0, right: 0, top: room(authoredMarginTop, marginTop), bottom: room(authoredMarginBottom, marginBottom),
+        left: 0, right: 0, top: outer(authoredMarginTop, marginTop), bottom: outer(authoredMarginBottom, marginBottom),
       })
       + el('hp:inMargin', { left: 300, right: 300, top: 300, bottom: 300 })
       + rowsXml);
@@ -502,6 +544,11 @@ function placement(width: number, height: number, at: Attrs): string {
 /** The height of a row nobody sized: a line of text. It grows with its content. */
 function emptyRowHeight(cells: readonly TableCell[]): number {
   return Math.max(...cells.map((cell) => cellPaddingY(cell) * 2), 0) + 11 * 96 / 72 * 1.15;
+}
+
+/** px of a sheet in HWPUNIT. Ours are whole px, which A4 is not. */
+function paperLength(px: number): number {
+  return px === PAPER_SIZES.A4.width ? 59528 : px === PAPER_SIZES.A4.height ? 84188 : pxToHwpUnit(px);
 }
 
 function isEmpty(region: HeaderFooter): boolean {
