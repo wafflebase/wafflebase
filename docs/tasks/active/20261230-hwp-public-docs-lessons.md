@@ -143,3 +143,5 @@
   alone 14 % of the lines looked wrong; most were right by the record.
 - A rule made for one document needs the inputs that document lacks: margins,
   spacing, fractions of a pixel, a second section, a cell. A review found five.
+- Say "each fix has a test" only after undoing each fix and watching one fail. A
+  review found six without one, and a test that never reached its condition.

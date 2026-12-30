@@ -398,6 +398,8 @@ class HwpMapper {
   private pageRight = 96;
   /** The page the section comes out on: its own, or the document's where that cannot be kept. */
   private pageDef: HwpPageDef | undefined;
+  /** The section's own page, which the places the file records are on. */
+  private recordedPage: HwpPageDef | undefined;
 
   constructor(
     private readonly ir: HwpDocument,
@@ -434,6 +436,7 @@ class HwpMapper {
       const { pageDef } = ir.sections[i];
       const section = sectionSetup(pageDef, pageSetup);
       this.pageDef = section === pageSetup ? first.pageDef : pageDef;
+      this.recordedPage = pageDef;
       const page = isTurned(section, pageSetup) ? section : pageSetup;
       const { width, height } = getEffectiveDimensions(page);
       const { top, bottom } = page.margins;
@@ -1488,7 +1491,7 @@ class HwpMapper {
 
   /** Left (from the text area) and top (from the paragraph) of a floating object of `p` in px, where the file says so. */
   private placeInParagraph(object: HwpObjectBox, p: HwpParagraph): [left: number, top: number] | undefined {
-    const pageDef = this.pageDef ?? this.ir.sections[0]?.pageDef;
+    const pageDef = this.recordedPage ?? this.ir.sections[0]?.pageDef;
     const { width = 0, height = 0, placement, position } = object;
     if (!pageDef) return undefined;
     const paper = paperFrame(pageDef);

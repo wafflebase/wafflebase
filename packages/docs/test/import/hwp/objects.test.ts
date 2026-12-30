@@ -308,9 +308,39 @@ describe('a table over the free end of the pictures below its paragraph', () => 
     expect(doc.blocks.find((b) => b.type === 'table')!.tableData!.rows[0].cells).toHaveLength(2);
     const { blocks } = await map([para([control({
       kind: 'table', rowCount: 1, colCount: 1, width: 500 * PX, height: 300 * PX, placement: 'inline', pageBreak: 'none',
-      cells: [{ ...cell(0, 0, '', { width: 500 * PX, height: 300 * PX }), paragraphs }],
+      cells: [{ ...cell(0, 0, '', { width: 500 * PX, height: 300 * PX }), paragraphs: [para([control(steps({})), text('heading')], { laidOut: laidOut(100) }), ...paragraphs.slice(1)] }],
     })])], undefined, A4);
     expect(blocks[0].tableData!.rows[0].cells[0].blocks.some((b) => b.type === 'paragraph' && inLine(b).length === 1)).toBe(true);
+  });
+
+  it('is placed by the paper its section was laid out on, though the document has another', async () => {
+    const { doc } = await run(makeDoc({
+      binData: new Map([['1', bin(PNG_BYTES)]]),
+      sections: [section([para([text('first')])], { pageDef: A4 }), section([
+        para([control(steps({ horzRelTo: 'paper', horzOffset: 298 * PX })), text('heading')], { laidOut: laidOut(100) }),
+        para([control(picture(240, 100))], { laidOut: laidOut(120) }),
+        para([text('after')], { laidOut: laidOut(220) }),
+      ], { pageDef: { ...A4, width: 51592, height: 72852, marginLeft: 3600 } })],
+    }), { imageUploader: async () => 'u' });
+    // 298 px less the margin of 48 are 250.
+    const table = doc.blocks.find((b) => b.type === 'table')!.tableData!;
+    expect(table.rows[0].cells).toHaveLength(2);
+    expect(table.columnWidths[0] / table.columnWidths[1]).toBeCloseTo(250 / 200, 1);
+  });
+
+  it('stays apart with a caption, and leaves blanks the width they have', async () => {
+    const captioned = await beside(steps({}, { caption: [para([text('caption')])] } as Partial<HwpTable>));
+    expect(captioned.some((b) => b.type === 'paragraph' && inLine(b).length === 2)).toBe(true);
+    // Two blanks of 10 pt at 200 % are 27 px where 10 are free.
+    const { doc } = await run(makeDoc({
+      binData: new Map([['1', bin(PNG_BYTES)]]), charShapes: [charShape({ ratios: charShape({}).ratios.map(() => 200) as never })],
+      sections: [section([
+        para([control(steps({})), text('heading')], { laidOut: laidOut(100) }),
+        para([control(picture(120, 100)), text('  '), control(picture(120, 100))], { laidOut: laidOut(120) }),
+        para([text('after')], { laidOut: laidOut(220) }),
+      ], { pageDef: A4 })],
+    }), { imageUploader: async () => 'u' });
+    expect(doc.blocks.some((b) => b.type === 'paragraph' && inLine(b).length === 2)).toBe(true);
   });
 
   it('stays with what else its paragraph holds, which may be drawn over its cells', async () => {

@@ -1,4 +1,4 @@
-import { hangulLineGap, hangulLinePitch } from '../../../src/import/hwp/master-page.js';
+import { hangulBaseline, hangulLineGap, hangulLinePitch } from '../../../src/import/hwp/master-page.js';
 import { describe, it, expect } from 'vitest';
 import { mapCharShape, mapParaShape, hwpLineHeight, percentPitchPt } from '../../../src/import/hwp/map-style.js';
 import { mapHwpFontName } from '../../../src/import/hwp/fonts.js';
@@ -421,5 +421,11 @@ describe('hangulLineGap', () => {
     // Half of its 1.332 em, not what the pitch has over one em.
     expect(hangulLineGap(ps, 16, '맑은 고딕')).toBeCloseTo(10.66, 1);
     expect(hangulLineGap(ps, 16, '돋움체')).toBeCloseTo(8, 1);
+  });
+
+  it('has the baseline where that font has it', () => {
+    const own = paraShape({ fontLineHeight: true });
+    expect(hangulBaseline(own, 100, '맑은 고딕')).toBeCloseTo(108.9);
+    expect([hangulBaseline(own, 100, '바탕'), hangulBaseline(paraShape({}), 100, '맑은 고딕')]).toEqual([85, 85]);
   });
 });

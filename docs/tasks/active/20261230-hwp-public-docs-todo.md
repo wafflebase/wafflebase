@@ -67,8 +67,12 @@ Many files record where Hangul ended each line. Of 6,060 such line ends 5,810
 (96 %) are where the import puts them. In 2,251 of these the PDF has another
 one, so a line score against the PDF counts them as wrong: the PDF was made with
 other fonts than the file. 77 (1.3 %) are where the file and the PDF agree and
-the import does not. No single cause was found: four have a character of unknown
-width, the others miss by little.
+the import does not: 48 lines, and those that follow from them. About half of the
+48 miss by 0.03 to 0.16 pt. There Hangul itself goes both ways: with the same
+face and size it kept some lines that are that much too long and broke others.
+Moving the tolerance trades one kind for the other: between 0.08 and 0.28 pt 94
+to 98 of 6,900 lines are wrong wherever it is. The rest are far off in the
+record too, or have a character of unknown width (four).
 
 ## Left over
 

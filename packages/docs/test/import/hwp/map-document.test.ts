@@ -961,6 +961,63 @@ describe('places and heights of a paragraph\'s own', () => {
     expect(doc.blocks[0].style.marginBottom).toBeCloseTo(19.2, 1);
   });
 
+  it('counts the hidden line after a table by the face of its mark', async () => {
+    const { fontFaces, inFace } = malgun();
+    const after = async (hiddenAfter: boolean) => {
+      const table = control({ kind: 'table', rowCount: 1, colCount: 1, width: 60000, height: 1500, placement: 'inline', pageBreak: 'none', ...(hiddenAfter && { hiddenAfter }), cells: [cell(0, 0, 'x', { width: 60000, height: 1500 })] });
+      const { doc } = await run(makeDoc({
+        fontFaces, charShapes: [inFace(0, 1000), inFace(1, 2400)],
+        paraShapes: [paraShape({ lineSpacingType: 'percent', lineSpacing: 160, fontLineHeight: true })],
+        sections: [section([para([table], { charShapeId: 0, markCharShapeId: 1 }), para([text('x')])], { pageDef })],
+      }));
+      return doc.blocks[0].style.marginBottom;
+    };
+    // 24 pt of 바탕 at 160 %.
+    expect(await after(true) - await after(false)).toBeCloseTo(32 * 1.6, 1);
+  });
+
+  it('places the text of a master page by the height and baseline of its font', async () => {
+    const { fontFaces, inFace } = malgun();
+    const edge = async (face: number) => {
+      const box = control({
+        kind: 'shape', shapeType: 'rect', width: 20160, height: 3166, placement: 'floating', textParagraphs: [para([text('T')])],
+        position: { horzRelTo: 'paper', horzAlign: 'left', horzOffset: 19729, vertRelTo: 'paper', vertAlign: 'top', vertOffset: 2477 },
+        textBox: { marginLeft: 0, marginRight: 0, marginTop: 0, marginBottom: 0, verticalAlign: 'middle' },
+      });
+      const { doc } = await run(makeDoc({
+        fontFaces, charShapes: [inFace(face, 1000)], paraShapes: [paraShape({ fontLineHeight: true })],
+        sections: [section([para([text('body')])], { pageDef, masterPages: [{ apply: 'both', paragraphs: [para([box])] }] })],
+      }));
+      return doc.header!.marginFromEdge + docsFirstBaseline(doc.header!.blocks[0]);
+    };
+    const [middle, em] = [2477 / 75 + 3166 / 150, 1000 / 75];
+    expect(await edge(0)).toBeCloseTo(middle + (1.089 - 1.332 / 2) * em, 1);
+    expect(await edge(1)).toBeCloseTo(middle + (0.85 - 1 / 2) * em, 1);
+  });
+
+  it('puts an empty line above a table only where a line as high as its font fits', async () => {
+    const { fontFaces, inFace } = malgun();
+    const order = async (face: number, vertOffset: number) => {
+      const table = control({
+        kind: 'table', rowCount: 1, colCount: 1, width: 7500, height: 1500, placement: 'floating', pageBreak: 'none',
+        position: { vertRelTo: 'para', horzRelTo: 'para', vertAlign: 'top', horzAlign: 'left', vertOffset, horzOffset: 0, wrap: 'topBottom' },
+        cells: [cell(0, 0, 'x', { width: 7500, height: 1500 })],
+      });
+      const { doc } = await run(makeDoc({
+        fontFaces, charShapes: [inFace(1, 1000), inFace(face, 1000)],
+        paraShapes: [paraShape({ lineSpacingType: 'percent', lineSpacing: 50, fontLineHeight: true })],
+        sections: [section([para([text('above'), table]), para([], { charShapeId: 1 }), para([text('below')])], { pageDef })],
+      }));
+      return doc.blocks.map((b) => (b.type === 'table' ? 'table' : blockText(b))).slice(0, 3);
+    };
+    // The empty line of 맑은 고딕 is 17.8 px high, that of 바탕 13.3.
+    const first = async (face: number) => {
+      for (let px = 10; px < 60; px += 0.5) if ((await order(face, px * 75))[1] === '') return px;
+      return NaN;
+    };
+    expect(await first(0) - await first(1)).toBeCloseTo(4.4, 0);
+  });
+
   it('counts the last line of a text box as high as its font', async () => {
     const { fontFaces, inFace } = malgun();
     const box = (y: number, content: string): HwpShape => ({
