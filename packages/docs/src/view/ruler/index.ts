@@ -134,7 +134,7 @@ export class Ruler {
     this.cachedScrollY = scrollY;
 
     const page = paginatedLayout.pages[cursorPageIndex] ?? paginatedLayout.pages[0];
-    const pageX = getPageXOffset(paginatedLayout, canvasWidth);
+    const pageX = getPageXOffset(paginatedLayout, canvasWidth, page.pageIndex);
     const margins = pageMargins(paginatedLayout, page.pageIndex);
 
     this.cachedPageX = pageX;

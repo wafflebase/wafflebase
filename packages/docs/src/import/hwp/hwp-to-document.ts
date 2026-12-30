@@ -39,8 +39,8 @@ import {
 import { regionsOf, type RegionKey } from '../../model/page-regions.js';
 import { cloneBlockWithFreshIds } from '../../store/block-helpers.js';
 import { BUILTIN_STYLES, blockStyleId } from '../../model/named-styles.js';
-import { ownMargins } from '../../view/header-footer-layout.js';
-import { SectionMargins } from '../section-margins.js';
+import { ownMargins } from '../../view/section-setup.js';
+import { isTurned, SectionMargins } from '../section-margins.js';
 import { MAX_TABLE_NESTING_DEPTH } from '../../model/table-nesting.js';
 import { SYMBOL_FONT } from '../../model/symbol-font.js';
 import { formatHangulFaces } from '../../view/hangul-faces.js';
@@ -421,11 +421,13 @@ class HwpMapper {
     }
     const enter = (i: number) => {
       if (!pageSetup) return;
-      const { width, height } = getEffectiveDimensions(pageSetup);
-      const { top, bottom } = pageSetup.margins;
-      const { left, right } = sides[i] ?? pageSetup.margins;
-      this.contentHeight = Math.max(1, height - top - bottom);
       const { pageDef } = ir.sections[i];
+      const section = sectionSetup(pageDef, pageSetup);
+      const page = isTurned(section, pageSetup) ? section : pageSetup;
+      const { width, height } = getEffectiveDimensions(page);
+      const { top, bottom } = page.margins;
+      const { left, right } = sides[i] ?? page.margins;
+      this.contentHeight = Math.max(1, height - top - bottom);
       const own = pageDef ? mapPageSetup(pageDef) : pageSetup;
       this.recordedHeight = Math.max(1, getEffectiveDimensions(own).height - own.margins.top - own.margins.bottom);
       this.contentWidth = Math.max(1, width - left - right);
@@ -1967,12 +1969,12 @@ function sharesPage(a: PageSetup, b: PageSetup): boolean {
 /** The page setup of a later section: the document's where its own cannot be kept. */
 function sectionSetup(pageDef: HwpPageDef | undefined, document: PageSetup): PageSetup {
   const own = pageDef && mapPageSetup(pageDef);
-  return own && sharesPage(own, document) ? own : document;
+  return own && (sharesPage(own, document) || isTurned(own, document)) ? own : document;
 }
 
 /**
  * Whether a later section's pages come out as its page definition has them.
- * The document has one place for each header and footer, which have the width of the first section.
+ * The document has one place for each header and footer, which have the width of the first section on its paper.
  */
 function keepsPageDef(
   own: HwpPageDef | undefined, first: HwpPageDef | undefined, { header, footer }: Pick<Document, 'header' | 'footer'>,
@@ -1981,10 +1983,12 @@ function keepsPageDef(
   // Sections of one file differ by a unit or so where they are meant to be alike.
   const same = (...keys: Exclude<keyof HwpPageDef, 'landscape'>[]) =>
     keys.every((k) => Math.abs(hwpUnitToPx(own[k] - first[k])) < 0.5);
-  if (own.landscape !== first.landscape || !same('width', 'height')) return false;
-  if ((header || footer) && !same('marginLeft', 'marginRight', 'marginGutter')) return false;
+  // Headers and footers are laid out in the width of each.
+  const turned = isTurned(mapPageSetup(own), mapPageSetup(first));
+  if (!turned && (own.landscape !== first.landscape || !same('width', 'height'))) return false;
+  if (!turned && (header || footer) && !same('marginLeft', 'marginRight', 'marginGutter')) return false;
   if ((header && !same('marginTop')) || (footer && !same('marginBottom'))) return false;
-  return same('marginTop', 'marginHeader', 'marginBottom', 'marginFooter') || sharesPage(mapPageSetup(own), mapPageSetup(first));
+  return same('marginTop', 'marginHeader', 'marginBottom', 'marginFooter') || turned || sharesPage(mapPageSetup(own), mapPageSetup(first));
 }
 
 /**

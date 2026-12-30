@@ -412,7 +412,7 @@ function reverseLayout(layout: DocumentLayout): DocumentLayout {
  */
 export interface LayoutCache {
   blocks: Map<string, LayoutBlock>;
-  contentWidth: number;
+  contentWidth: number | readonly number[];
   /**
    * Fingerprint of the named-style registry the cached lines were resolved
    * against. A named-style redefinition changes the inline defaults baked into
@@ -676,11 +676,13 @@ function leadingCacheKey(fn: SingleLineMetricsFn | undefined): string {
  * When `dirtyBlockIds` and `cache` are provided, only blocks whose IDs
  * appear in the dirty set are re-laid-out; cached line/run data is reused
  * for the rest. Y offsets are always recalculated for every block.
+ *
+ * `contentWidth` is one for all blocks, or one for each (`contentWidths`).
  */
 export function computeLayout(
   blocks: Block[],
   measurer: TextMeasurer,
-  contentWidth: number,
+  contentWidth: number | readonly number[],
   dirtyBlockIds?: Set<string>,
   cache?: LayoutCache,
   composingContext?: ComposingContext,
@@ -688,9 +690,10 @@ export function computeLayout(
   opts?: LayoutOptions,
 ): { layout: DocumentLayout; cache: LayoutCache } {
   const columns = opts?.columns && opts.columns.count > 1 && !opts.reverseLines ? opts.columns : undefined;
-  const boxWidth = contentWidth;
-  if (columns) contentWidth = columnWidth(columns, contentWidth);
-  const availableWidth = contentWidth;
+  const widths = typeof contentWidth === 'number' ? undefined : contentWidth;
+  const boxWidth = typeof contentWidth === 'number' ? contentWidth : contentWidth[0] ?? 0;
+  if (columns) contentWidth = columnWidth(columns, boxWidth);
+  let availableWidth = columns ? columnWidth(columns, boxWidth) : boxWidth;
   const surface = opts?.surface;
   // The surface joins the cache key because a cached `LayoutRun.inline` holds
   // the *merged* style — style defaults already folded into each run — so
@@ -706,7 +709,8 @@ export function computeLayout(
   const docStylesKey = `${surface ?? 'light'}|${leadingKey}|${breakKey}|${opts?.wrap ?? ''}|${opts?.vertical ?? ''}|${opts?.bidi ? 'bidi' : ''}|${opts?.fitMarkers ? 'fit' : ''}|${opts?.fontBaseline ? 'base' : ''}|${JSON.stringify(docStyles ?? {})}`;
   const canUseCache = cache != null
     && dirtyBlockIds != null
-    && cache.contentWidth === contentWidth
+    // With a width for each block a cached one is checked by itself.
+    && (widths ? typeof cache.contentWidth !== 'number' : cache.contentWidth === contentWidth)
     && cache.docStylesKey === docStylesKey;
 
   const descentShare = descentShareFor(measurer);
@@ -721,6 +725,7 @@ export function computeLayout(
   // block's neighbours — see `BlockSpacingContext`.
   for (let i = 0; i < blocks.length; i++) {
     const block = blocks[i];
+    if (widths && !columns) availableWidth = widths[i] ?? boxWidth;
     // Spacing is resolved against the named-style registry once per block and
     // published on the `LayoutBlock` below, so pagination reads the same
     // numbers this loop accumulated. Safe with the incremental cache: a fresh
@@ -793,7 +798,7 @@ export function computeLayout(
     if (block.type === 'horizontal-rule' || block.type === 'page-break') {
       const HR_HEIGHT = 20;
       lines = [{ runs: [], y: 0, height: HR_HEIGHT, width: availableWidth }];
-    } else if (canUseCache && !dirtyBlockIds!.has(block.id) && cache!.blocks.has(block.id)
+    } else if (canUseCache && !dirtyBlockIds!.has(block.id) && cache!.blocks.get(block.id)?.width === availableWidth
       && (cache!.blocks.get(block.id)!.lines[0]?.markerShift ?? 0) === pushed) {
       lines = cache!.blocks.get(block.id)!.lines;
     } else {

@@ -494,7 +494,7 @@ export class PdfPainter {
       const lb = ctx.layoutBlocks?.[blockIndex];
       if (!lb?.layoutTable || !lb.block.tableData) continue;
       paintTableRows(
-        page, lb.block.tableData, lb.layoutTable, pageSetup.margins.left, y, pageHeightPt,
+        page, lb.block.tableData, lb.layoutTable, (layoutPage.margins ?? pageSetup.margins).left, y, pageHeightPt,
         { renderStartRow: 0, pageStartRow: 0, endRowIndex: count, extent: { top: 0, bottom: height } },
         (cell, layoutCell, table, row, _col, rect, _start, _end, clipBottomPx) => PdfPainter.paintCellContent(
           page, cell, layoutCell, table, row, rect, 0, count, pageHeightPt, fonts, cutAt(ctx, clipBottomPx),

@@ -29,7 +29,7 @@ import { normalizeFloat } from '../../model/image-float.js';
 import { normalizeRotation, turnedSize, visiblePart } from '../../model/image-crop.js';
 import type { StoredColor } from '../../model/color.js';
 import { cellPaddingY } from '../../view/table-geometry.js';
-import { ownMargins } from '../../view/header-footer-layout.js';
+import { nextSetup, sectionSetup, textWidth } from '../../view/section-setup.js';
 import { pxToHwpUnit } from '../../import/units.js';
 import { imagePixelSize, sniffImage } from '../../import/hwp/images.js';
 import { safeHref } from '../../import/hwp/hwp-to-document.js';
@@ -90,17 +90,18 @@ export class SectionWriter {
   /** The section parts, in order: one, and another from wherever the page margins change. */
   write(): string[] {
     const setup = resolvePageSetup(this.doc.pageSetup);
-    const page = getEffectiveDimensions(setup);
-    const width = page.width - setup.margins.left - setup.margins.right;
     for (const [key, region] of regionsOf(this.doc)) {
       if (key.startsWith('first') && !isEmpty(region)) this.report.firstPageRegions++;
     }
-    return this.sections(setup.margins, page.height).map(({ margins, blocks }, i) => {
+    return this.sections(setup).map(({ setup: own, blocks }, i) => {
+      const { margins } = own;
+      const page = getEffectiveDimensions(own);
+      const width = textWidth(own);
       const counted = { ...this.report };
       const regions = this.regions(width, margins);
       // Every section repeats them; what they lose counts once.
       if (i > 0) Object.assign(this.report, counted);
-      const preamble = [this.sectionProperties(margins, page, setup.orientation === 'landscape', i === 0), regions]
+      const preamble = [this.sectionProperties(margins, page, own.orientation === 'landscape', i === 0), regions]
         .filter((run) => run !== '');
       const body = this.blocks(blocks, { width, fills: [], body: true, overhang: margins.right }, preamble);
       return XML_DECLARATION + `<hs:sec ${CONTENT_NAMESPACES}>${body}</hs:sec>`;
@@ -108,17 +109,18 @@ export class SectionWriter {
   }
 
   /** A section begins on a new page, so it stands for the page break before it, which ends a numbered list as well. */
-  private sections(margins: Margins, pageHeight: number): { margins: Margins; blocks: Block[] }[] {
-    const sections = [{ margins, blocks: [] as Block[] }];
+  private sections(setup: PageSetup): { setup: PageSetup; blocks: Block[] }[] {
+    const sections = [{ setup, blocks: [] as Block[] }];
     this.doc.blocks.forEach((block, i) => {
       const last = sections[sections.length - 1];
-      const own = block.style ? ownMargins(block, pageHeight) : undefined;
-      if (own && (own.top !== last.margins.top || own.bottom !== last.margins.bottom)) {
-        const changed = { ...last.margins, ...own };
-        if (i === 0) last.margins = changed;
-        else if (last.blocks[last.blocks.length - 1]?.type === 'page-break') {
-          last.blocks.pop();
-          sections.push({ margins: changed, blocks: [] });
+      const next = block.style ? nextSetup(block, setup, last.setup) : last.setup;
+      const turns = !!block.style && !!sectionSetup(block, setup);
+      if (turns || next.margins.top !== last.setup.margins.top || next.margins.bottom !== last.setup.margins.bottom) {
+        const afterBreak = last.blocks[last.blocks.length - 1]?.type === 'page-break';
+        if (i === 0) last.setup = next;
+        else if (afterBreak || turns) {
+          if (afterBreak) last.blocks.pop();
+          sections.push({ setup: next, blocks: [] });
         } else this.report.pageMarginChanges++;
       }
       sections[sections.length - 1].blocks.push(block);

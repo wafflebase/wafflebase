@@ -1,9 +1,10 @@
-import type { PageMargins, TableData } from '../model/types.js';
+import type { Block, PageMargins, PageSetup, TableData } from '../model/types.js';
 import { getEffectiveDimensions, PAPER_SIZES } from '../model/types.js';
 import type { EditContext } from '../model/document.js';
 import type { DocumentLayout, LayoutBlock, LayoutLine, LayoutRun } from './layout.js';
 import { canSplitAfter, findRowSplitHeight, lineContentHeight, rowContentSpan } from './table-layout.js';
-import { footerFromEdge, hangulPaging, ownMargins, type BodyPageSetup, type OwnMargins } from './header-footer-layout.js';
+import { footerFromEdge, hangulPaging, type BodyPageSetup } from './header-footer-layout.js';
+import { nextSetup, sectionSetup } from './section-setup.js';
 import { fitsBelowHeader, headerRowCount, rowsKeptHeight, staysWhole, type RepeatedRows } from './table-paging.js';
 import { cellPaddingY } from './table-geometry.js';
 import { findPositionAtPixel } from './find-position-at-pixel.js';
@@ -71,8 +72,8 @@ export interface PaginatedLayout {
 }
 
 /**
- * The margins the page at `pageIndex` is laid out with. Left and right are
- * `pageSetup`'s on every page; top and bottom go by its header and footer.
+ * The margins the page at `pageIndex` is laid out with. They go by its section,
+ * top and bottom also by its header and footer.
  */
 export function pageMargins({ pages, pageSetup }: PaginatedLayout, pageIndex: number): PageMargins {
   return pages[pageIndex]?.margins ?? pageSetup.margins;
@@ -174,7 +175,7 @@ function endsBlank({ block, layoutTable }: LayoutBlock, room: number): boolean {
  * 0 when nothing is asked for, or when no page could hold it. `room` is what
  * this page has left.
  */
-function heightKeptWith(blocks: LayoutBlock[], index: number, pageHeight: number, room: number, hangulEnd: number): number {
+function heightKeptWith(blocks: LayoutBlock[], index: number, pageHeight: number, room: number, hangulEnd: number, opensPage: (block: Block) => boolean): number {
   const { style, type } = blocks[index].block;
   // One endless page keeps everything together.
   if (!Number.isFinite(pageHeight)) return 0;
@@ -186,7 +187,7 @@ function heightKeptWith(blocks: LayoutBlock[], index: number, pageHeight: number
     const { block, lines, spacing } = blocks[i];
     const next = blocks[i + 1];
     const whole = block.style.keepNext && lines.length <= MAX_KEPT_LINES
-      && next && next.block.type !== 'page-break' && block.type !== 'table';
+      && next && !opensPage(next.block) && block.type !== 'table';
     if (!whole) {
       const row = blocks[i].layoutTable?.rowHeights[0] ?? 0;
       const whole = i > index && row <= pageHeight && row > room - height && endsBlank(blocks[i], room - height);
@@ -246,10 +247,14 @@ export function paginateLayout(
    */
   { continuous = false }: { continuous?: boolean } = {},
 ): PaginatedLayout {
-  const { width: effectiveWidth, height: effectiveHeight } =
+  let { width: effectiveWidth, height: effectiveHeight } =
     getEffectiveDimensions(pageSetup);
-  /** What the last block with margins of its own asks for. */
-  let own: OwnMargins | undefined;
+  /** From the last block with a page setup of its own. */
+  let own: PageSetup | undefined;
+  const authored = pageSetup.authored ?? pageSetup;
+  const sections = !continuous && !!pageSetup.marginsAt;
+  /** Whether nothing before `block` can be on its page. */
+  const opensPage = (block: Block) => block.type === 'page-break' || (sections && !!sectionSetup(block, authored));
   const marginsOf = (pageIndex: number) => pageSetup.marginsAt?.(pageIndex, own) ?? pageSetup.margins;
   const heightOf = (pageIndex: number) => {
     if (continuous) return Infinity;
@@ -260,8 +265,8 @@ export function paginateLayout(
   let margins = marginsOf(0);
   let contentHeight = heightOf(0);
   let nextHeight = heightOf(1);
-  const availableWidth = effectiveWidth - margins.left - margins.right;
-  const hangulEnd = hangulPageEnd(effectiveHeight);
+  let availableWidth = effectiveWidth - margins.left - margins.right;
+  let hangulEnd = hangulPageEnd(effectiveHeight);
 
   const pages: LayoutPage[] = [];
   let currentLines: PageLine[] = [];
@@ -303,6 +308,18 @@ export function paginateLayout(
     const marginTop = lb.spacing?.marginTop ?? block.style.marginTop;
     const marginBottom = lb.spacing?.marginBottom ?? block.style.marginBottom;
 
+    const section = sections ? sectionSetup(block, authored) : undefined;
+    if (section) {
+      if (currentLines.length > 0) startNewPage();
+      own = section;
+      ({ width: effectiveWidth, height: effectiveHeight } = getEffectiveDimensions(section));
+      margins = marginsOf(pages.length);
+      contentHeight = heightOf(pages.length);
+      nextHeight = heightOf(pages.length + 1);
+      availableWidth = effectiveWidth - margins.left - margins.right;
+      hangulEnd = hangulPageEnd(effectiveHeight);
+    }
+
     if (block.style.hideAtPageTop && !isPageTop && hidden < 2 && isEmptyLine(lb)
       && (hidden > 0 || currentY + marginTop + fitHeight(block, lb.lines[0], hangulEnd) > contentHeight)) {
       const line = lb.lines[0];
@@ -320,7 +337,7 @@ export function paginateLayout(
 
     const caretLine = isCaretLineAfterTable(layout.blocks, bi);
     const kept = isPageTop || caretLine ? 0 : heightKeptWith(
-      layout.blocks, bi, nextHeight, contentHeight - currentY - marginTop, hangulEnd);
+      layout.blocks, bi, nextHeight, contentHeight - currentY - marginTop, hangulEnd, opensPage);
     const tail = isPageTop || caretLine || bi === 0 || block.type === 'page-break' ? 0 : keptTail(layout.blocks[bi - 1]);
     const needed = tail > 0 ? Math.max(kept, startHeight(lb, hangulEnd)) : kept;
     if (needed > 0 && currentY + marginTop + needed > contentHeight) {
@@ -341,8 +358,8 @@ export function paginateLayout(
       }
     }
 
-    const asked = pageSetup.marginsAt && ownMargins(block, effectiveHeight);
-    if (asked) {
+    const asked = nextSetup(block, authored, own ?? authored);
+    if (sections && !section && asked !== (own ?? authored)) {
       own = asked;
       nextHeight = heightOf(pages.length + 1);
       if (isPageTop) {
@@ -378,14 +395,14 @@ export function paginateLayout(
       if (hangs) currentY = Math.min(currentY, contentHeight + margins.bottom - rowsHeight);
       if (td?.keepTogether && !isPageTop && !hangs) {
         const { bottom } = marginsOf(pages.length + 1);
-        const overhang = tableOverhang(td, topRoom + rowsHeight, nextHeight, bottom, pageSetup.footerAt?.(pages.length + 1, bottom));
+        const overhang = tableOverhang(td, topRoom + rowsHeight, nextHeight, bottom, pageSetup.footerAt?.(pages.length + 1, bottom, own));
         if (currentY + rowsHeight > contentHeight && topRoom + rowsHeight <= nextHeight + overhang) {
           startNewPage();
           currentY += topRoom;
         }
       }
       const overhang = hangs ? rowsHeight : isPageTop
-        ? tableOverhang(td, topRoomIn(contentHeight) + rowsHeight, contentHeight, margins.bottom, pageSetup.footerAt?.(pages.length, margins.bottom)) : 0;
+        ? tableOverhang(td, topRoomIn(contentHeight) + rowsHeight, contentHeight, margins.bottom, pageSetup.footerAt?.(pages.length, margins.bottom, own)) : 0;
       const headerRows = headerRowCount(td);
       let headerHeight = 0;
       for (let r = 0; r < headerRows; r++) headerHeight += tl.rowHeights[r];
@@ -404,7 +421,7 @@ export function paginateLayout(
         if (!isPageTop && overhang === 0) {
           const keptHeight = rowsKeptHeight(lb, ri, () => {
             const next = layout.blocks[bi + 1];
-            if (!next || next.block.type === 'page-break') return 0;
+            if (!next || opensPage(next.block)) return 0;
             return marginBottom + (next.spacing?.marginTop ?? next.block.style.marginTop) + startHeight(next, hangulEnd);
           });
           if (currentY + keptHeight > contentHeight && keptHeight <= nextHeight
@@ -606,9 +623,21 @@ export function getPageYOffset(
   pageIndex: number,
 ): number {
   if (paginatedLayout.continuous) return 0;
-  const pageHeight = paginatedLayout.pages[0]?.height ?? 0;
-  return Theme.pageGap + pageIndex * (pageHeight + Theme.pageGap);
+  const { pages } = paginatedLayout;
+  let tops = pageTops.get(pages);
+  // A layout that grew since is measured again.
+  if (tops?.length !== pages.length + 1) {
+    tops = [Theme.pageGap];
+    for (const { height } of pages) tops.push(tops[tops.length - 1] + height + Theme.pageGap);
+    pageTops.set(pages, tops);
+  }
+  if (pageIndex < tops.length) return tops[pageIndex];
+  const last = pages[pages.length - 1]?.height ?? 0;
+  return tops[pages.length] + (pageIndex - pages.length) * (last + Theme.pageGap);
 }
+
+/** Where each page begins, and the one after the last would. */
+const pageTops = new WeakMap<readonly LayoutPage[], number[]>();
 
 /**
  * Reconstruct the canvas Y where the table's logical row 0 would sit
@@ -644,20 +673,37 @@ export function getTableOriginYForPageLine(
 export function getTotalHeight(paginatedLayout: PaginatedLayout): number {
   const { pages } = paginatedLayout;
   if (pages.length === 0) return 0;
-  const pageHeight = pages[0].height;
-  if (paginatedLayout.continuous) return pageHeight;
-  return pages.length * pageHeight + (pages.length + 1) * Theme.pageGap;
+  if (paginatedLayout.continuous) return pages[0].height;
+  return getPageYOffset(paginatedLayout, pages.length);
+}
+
+/** Width of the widest page: what the canvas has to hold. */
+export function widestPage({ pages }: PaginatedLayout): number {
+  return pages.reduce((width, page) => Math.max(width, page.width), 0);
 }
 
 /**
- * Get horizontal offset for centering pages on canvas.
+ * Get horizontal offset for centering the page on canvas.
  */
 export function getPageXOffset(
   paginatedLayout: PaginatedLayout,
   canvasWidth: number,
+  pageIndex: number,
 ): number {
-  const pageWidth = paginatedLayout.pages[0]?.width ?? 0;
+  const pageWidth = (paginatedLayout.pages[pageIndex] ?? paginatedLayout.pages[0])?.width ?? 0;
   return Math.max(0, (canvasWidth - pageWidth) / 2);
+}
+
+/** Index of the page at `y` on the canvas, or above the gap that is there. */
+export function pageAtY(paginatedLayout: PaginatedLayout, y: number): number {
+  let index = paginatedLayout.pages.length - 1;
+  while (index > 0 && getPageYOffset(paginatedLayout, index) > y) index--;
+  return Math.max(0, index);
+}
+
+/** Left edge of the text on a page, on the canvas. */
+export function getTextLeft(paginatedLayout: PaginatedLayout, canvasWidth: number, pageIndex: number): number {
+  return getPageXOffset(paginatedLayout, canvasWidth, pageIndex) + pageMargins(paginatedLayout, pageIndex).left;
 }
 
 /**
@@ -749,6 +795,12 @@ export function getBlockPageLines(
     blockPageLinesCache.set(paginatedLayout, map);
   }
   return map;
+}
+
+/** Left edge of the text on the pages of a block; they are all of one section. */
+export function blockTextLeft(paginatedLayout: PaginatedLayout, canvasWidth: number, blockIndex: number): number {
+  const page = getBlockPageLines(paginatedLayout).get(blockIndex)?.[0].pageIndex ?? 0;
+  return getTextLeft(paginatedLayout, canvasWidth, page);
 }
 
 const blockYExtentCache = new WeakMap<
@@ -895,16 +947,13 @@ export function paginatedPixelToPosition(
 ): { blockId: string; offset: number; lineAffinity: 'forward' | 'backward' } | undefined {
   if (paginatedLayout.pages.length === 0) return undefined;
 
-  const pageX = getPageXOffset(paginatedLayout, canvasWidth);
-  const { margins } = paginatedLayout.pageSetup;
-  const pageHeight = paginatedLayout.pages[0].height;
 
   // Find which page was clicked
   let targetPage = paginatedLayout.pages[0];
   let onPage = false;
   for (const page of paginatedLayout.pages) {
     const pageTop = getPageYOffset(paginatedLayout, page.pageIndex);
-    if (py >= pageTop && py < pageTop + pageHeight) {
+    if (py >= pageTop && py < pageTop + page.height) {
       targetPage = page;
       onPage = true;
       break;
@@ -921,7 +970,8 @@ export function paginatedPixelToPosition(
 
   const pageTop = getPageYOffset(paginatedLayout, targetPage.pageIndex);
   const localY = py - pageTop;
-  const localX = px - pageX - margins.left;
+  const localX = px - getPageXOffset(paginatedLayout, canvasWidth, targetPage.pageIndex)
+    - pageMargins(paginatedLayout, targetPage.pageIndex).left;
 
   // Find the target line on this page by Y.
   // For split table rows, use rowSplitHeight so a tiny first-fragment
@@ -997,9 +1047,9 @@ export function resolveClickTarget(
 ): EditContext {
   // No header or footer is on screen, so its margins are plain padding.
   if (paginatedLayout.continuous) return 'body';
-  const pageX = getPageXOffset(paginatedLayout, canvasWidth);
 
   for (const page of paginatedLayout.pages) {
+    const pageX = getPageXOffset(paginatedLayout, canvasWidth, page.pageIndex);
     const pageY = getPageYOffset(paginatedLayout, page.pageIndex);
     if (py < pageY || py > pageY + page.height) continue;
     if (px < pageX || px > pageX + page.width) continue;

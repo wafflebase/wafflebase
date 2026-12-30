@@ -74,7 +74,7 @@ function makeWrappedLayout(): { layout: DocumentLayout; paginatedLayout: Paginat
 
 // Page-local line Y plus wherever the paginator places page 0 on canvas.
 const PAGE_Y = getPageYOffset(makeWrappedLayout().paginatedLayout, 0);
-const PAGE_X = getPageXOffset(makeWrappedLayout().paginatedLayout, 816);
+const PAGE_X = getPageXOffset(makeWrappedLayout().paginatedLayout, 816, 0);
 const LINE0_Y = PAGE_Y + MARGIN_TOP;
 const LINE1_Y = PAGE_Y + MARGIN_TOP + LINE_H;
 

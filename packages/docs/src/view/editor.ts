@@ -14,11 +14,13 @@ import { Cursor } from './cursor.js';
 import { Selection, computeSelectionRects, type LineRect } from './selection.js';
 import { TextEditor } from './text-editor.js';
 import { computeLayout, DOCS_LAYOUT_OPTIONS, caretOffsetX, clearMeasureCache, disposeMeasureCache, type ComposingContext, type DocumentLayout, type LayoutCache, type LayoutOptions, type LayoutRun } from './layout.js';
+import { REGION_KEYS } from '../model/page-regions.js';
+import { contentWidths, textWidth } from './section-setup.js';
 import { layoutForPage, layoutRegions, pushPageMargins, regionOnPage, type RegionLayouts } from './header-footer-layout.js';
 import { isOverText } from './floats.js';
 import { capIndents, reflowPageSetup, type DocViewMode } from './reflow.js';
 import { TouchSelectionHandles, type SelectionEdge } from './touch-selection-handles.js';
-import { paginateLayout, getTotalHeight, findPageForPosition, getPageXOffset, getPageYOffset, getHeaderYStart, getFooterYStart, paginatedPixelToPosition, getBlockIndex, getBlockYExtent, type PaginatedLayout } from './pagination.js';
+import { paginateLayout, getTotalHeight, findPageForPosition, getPageXOffset, getPageYOffset, getTextLeft, pageAtY, pageMargins, widestPage, getHeaderYStart, getFooterYStart, paginatedPixelToPosition, getBlockIndex, getBlockYExtent, type PaginatedLayout } from './pagination.js';
 import { CanvasTextMeasurer } from './canvas-measurer.js';
 import type { TextMeasurer } from './measurer.js';
 import type { DocPosition, DocRange, HeaderFooter } from '../model/types.js';
@@ -603,14 +605,13 @@ function computeHFTableCellCaretPixel(
 
   const targetPage = paginatedLayout.pages[activePageIndex];
   if (!targetPage) return undefined;
-  const pageX = getPageXOffset(paginatedLayout, canvasWidth);
-  const { margins } = paginatedLayout.pageSetup;
+  const left = getTextLeft(paginatedLayout, canvasWidth, activePageIndex);
   const baseY = region === 'header'
     ? getHeaderYStart(paginatedLayout, activePageIndex, hf.marginFromEdge)
     : getFooterYStart(paginatedLayout, activePageIndex, hfLayout, hf.marginFromEdge);
 
   return {
-    x: pageX + margins.left + tl.columnXOffsets[col] + padding + cursorXInCell,
+    x: left + tl.columnXOffsets[col] + padding + cursorXInCell,
     y: baseY + tableLb.y + runLineY,
     height: lineHeight,
     visible: cursorVisible,
@@ -641,8 +642,7 @@ export function computeHFCursorPixel(
     );
   }
 
-  const pageX = getPageXOffset(paginatedLayout, canvasWidth);
-  const { margins } = paginatedLayout.pageSetup;
+  const left = getTextLeft(paginatedLayout, canvasWidth, activePageIndex);
 
   // Find cursor x and line y within header/footer layout
   let cursorX = 0;
@@ -696,7 +696,7 @@ export function computeHFCursorPixel(
     }
 
     return {
-      x: pageX + margins.left + cursorX,
+      x: left + cursorX,
       y: baseY + lb.y + cursorLineY,
       height: lineHeight,
       visible: cursorVisible,
@@ -729,8 +729,7 @@ function computeHFTableCellSelectionRects(
   const rects: Array<{ x: number; y: number; width: number; height: number }> = [];
   const targetPage = paginatedLayout.pages[activePageIndex];
   if (!targetPage) return rects;
-  const pageX = getPageXOffset(paginatedLayout, canvasWidth);
-  const { margins } = paginatedLayout.pageSetup;
+  const left = getTextLeft(paginatedLayout, canvasWidth, activePageIndex);
   const baseY = region === 'header'
     ? getHeaderYStart(paginatedLayout, activePageIndex, hf.marginFromEdge)
     : getFooterYStart(paginatedLayout, activePageIndex, hfLayout, hf.marginFromEdge);
@@ -741,7 +740,7 @@ function computeHFTableCellSelectionRects(
   const tl = tableLb?.layoutTable;
   const tableData = tableLb?.block.tableData;
   if (!tableLb || !tl || !tableData) return rects;
-  const contentLeft = pageX + margins.left;
+  const contentLeft = left;
   const tableTop = baseY + tableLb.y;
 
   // Precise within-cell text selection: same inner block on both ends.
@@ -927,13 +926,12 @@ function mapHFLayoutRects(
   canvasWidth: number,
   activePageIndex: number,
 ): Array<{ x: number; y: number; width: number; height: number }> {
-  const pageX = getPageXOffset(paginatedLayout, canvasWidth);
-  const { margins } = paginatedLayout.pageSetup;
+  const left = getTextLeft(paginatedLayout, canvasWidth, activePageIndex);
   const baseY = region === 'header'
     ? getHeaderYStart(paginatedLayout, activePageIndex, hf.marginFromEdge)
     : getFooterYStart(paginatedLayout, activePageIndex, hfLayout, hf.marginFromEdge);
   return layoutRects.map((r) => ({
-    x: pageX + margins.left + r.x,
+    x: left + r.x,
     y: baseY + r.y,
     width: r.width,
     height: r.height,
@@ -1751,8 +1749,7 @@ export function initialize(
     const pageSetup = reflow
       ? reflowPageSetup(viewportSize(), resolveRenderScale(userZoom, 1))
       : resolvePageSetup(doc.document.pageSetup);
-    const dims = getEffectiveDimensions(pageSetup);
-    const contentWidth = dims.width - pageSetup.margins.left - pageSetup.margins.right;
+    const contentWidth = textWidth(pageSetup);
     // The ONE read of the global theme mode in the whole named-style colour
     // feature. It is turned into an explicit `surface` here, at the top of the
     // screen's layout pass, and threaded down from there — so the exporters
@@ -1764,7 +1761,7 @@ export function initialize(
     const result = computeLayout(
       reflow ? capIndents(doc.document.blocks, contentWidth) : doc.document.blocks,
       measurer,
-      contentWidth,
+      reflow ? contentWidth : contentWidths(doc.document.blocks, pageSetup),
       dirtyBlockIds,
       layoutCache,
       composingContext ?? undefined,
@@ -1776,10 +1773,10 @@ export function initialize(
     dirtyBlockIds = opts?.keepDirty ? (priorDirty ?? new Set()) : undefined;
 
     // Header/footer layouts
-    regionLayouts = reflow ? {} : layoutRegions(doc.document, pageSetup.margins, (blocks) => computeLayout(
+    regionLayouts = reflow ? {} : layoutRegions(doc.document, pageSetup, (blocks, width) => computeLayout(
       blocks,
       measurer,
-      contentWidth,
+      width,
       undefined,
       undefined,
       composingContext ?? undefined,
@@ -1797,8 +1794,8 @@ export function initialize(
     // such a caret as a deleted block and resets it to the table (arrow keys
     // appeared to "jump" out of the cell).
     const mergedParentMap = new Map(layout.blockParentMap);
-    for (const regionLayout of Object.values(regionLayouts)) {
-      for (const [k, v] of regionLayout.blockParentMap) mergedParentMap.set(k, v);
+    for (const key of REGION_KEYS) {
+      for (const [k, v] of regionLayouts[key]?.blockParentMap ?? []) mergedParentMap.set(k, v);
     }
     doc.setBlockParentMap(mergedParentMap);
   };
@@ -1979,9 +1976,16 @@ export function initialize(
     );
   };
 
+  /** The header or footer of a page, laid out as wide as its text. */
+  const regionAt = (side: 'header' | 'footer', pageIndex: number) => {
+    const page = paginatedLayout.pages[pageIndex];
+    const { left, right } = pageMargins(paginatedLayout, pageIndex);
+    return regionOnPage(doc.document, regionLayouts, side, pageIndex, page && page.width - left - right);
+  };
+
   /** The header or footer of the page being edited. */
   const editedRegion = (side: 'header' | 'footer') =>
-    regionOnPage(doc.document, regionLayouts, side, doc.editPageIndex);
+    regionAt(side, doc.editPageIndex);
 
   /** A header/footer layout with the page number of the page being edited. */
   const onActiveHFPage = (hfLayout: DocumentLayout): DocumentLayout =>
@@ -2024,7 +2028,7 @@ export function initialize(
   /** A reflowed column is the viewport's width, so it never widens the canvas. */
   const canvasWidthsFor = (viewportWidth: number) => computeCanvasWidths(
     viewportWidth,
-    paginatedLayout.continuous ? 0 : paginatedLayout.pages[0]?.width ?? 0,
+    paginatedLayout.continuous ? 0 : widestPage(paginatedLayout),
     scaleFactor,
   );
 
@@ -2133,7 +2137,7 @@ export function initialize(
       needsScrollIntoView = true;
     }
     lastViewportHeight = height;
-    const pageWidth = paginatedLayout.pages[0]?.width ?? 0;
+    const pageWidth = widestPage(paginatedLayout);
     const totalHeight = getTotalHeight(paginatedLayout);
 
     // Render scale: the user's absolute zoom, or at Fit the fit-width
@@ -2541,7 +2545,7 @@ export function initialize(
       editCtx === 'body' ? selectionRects : undefined,
       focused || touchViewing, resolvedPeers, peerSelections, layout,
       searchHighlightRects, activeMatchIndex, scaleFactor,
-      (side, pageIndex) => regionOnPage(doc.document, regionLayouts, side, pageIndex),
+      regionAt,
       editCtx,
       hfCursorHeader,
       hfCursorFooter,
@@ -3161,12 +3165,12 @@ export function initialize(
   // image past the right margin. Height uses the same value doubled —
   // images taller than ~2x content width are extremely rare and this
   // keeps the max free of page-layout assumptions.
-  const getResizeMax = ({ page, width, height }: ImageRect) => {
+  const getResizeMax = ({ page, y, width, height }: ImageRect) => {
     // One that floats may reach over the margins, and may already do.
     if (page) return { maxWidth: Math.max(page.width, width), maxHeight: Math.max(page.height, height) };
-    const { pageSetup } = paginatedLayout;
-    const dims = getEffectiveDimensions(pageSetup);
-    const contentWidth = dims.width - pageSetup.margins.left - pageSetup.margins.right;
+    const on = paginatedLayout.pages[pageAtY(paginatedLayout, y)];
+    const { left, right } = pageMargins(paginatedLayout, on?.pageIndex ?? 0);
+    const contentWidth = (on?.width ?? 0) - left - right;
     return {
       maxWidth: contentWidth,
       maxHeight: contentWidth * 2,
@@ -3418,8 +3422,8 @@ export function initialize(
 
     // 2) Image body hit — select it.
     const isTextAt = (x: number, y: number) => {
-      const pageX = getPageXOffset(paginatedLayout, canvasWidth);
       return paginatedLayout.pages.some((page) => {
+        const pageX = getPageXOffset(paginatedLayout, canvasWidth, page.pageIndex);
         const pageY = getPageYOffset(paginatedLayout, page.pageIndex);
         return y >= pageY && y < pageY + page.height && isOverText(page, layout!.blocks, x - pageX, y - pageY);
       });
@@ -4012,11 +4016,13 @@ export function initialize(
       const point = anchor
         ? { x: anchor.clientX - containerRect.left, y: anchor.clientY - containerRect.top }
         : { x: viewportWidth / 2, y: lastRulerSize + lastCanvasHeight / 2 };
+      // The page at that point: pages can differ in width.
+      const zoomPage = pageAtY(paginatedLayout, (point.y - lastRulerSize + container.scrollTop) / scaleFactor);
       const before = {
         scale: scaleFactor,
         scrollLeft: container.scrollLeft,
         scrollTop: container.scrollTop,
-        pageX: getPageXOffset(paginatedLayout, lastLogicalCanvasWidth),
+        pageX: getPageXOffset(paginatedLayout, lastLogicalCanvasWidth, zoomPage),
         canvasTop: lastRulerSize,
       };
       userZoom = zoom;
@@ -4025,7 +4031,7 @@ export function initialize(
       paint();
       const next = anchoredZoomScroll(before, {
         scale: scaleFactor,
-        pageX: getPageXOffset(paginatedLayout, lastLogicalCanvasWidth),
+        pageX: getPageXOffset(paginatedLayout, lastLogicalCanvasWidth, zoomPage),
         canvasTop: lastRulerSize,
       }, point);
       // At the start of the document there is nothing to keep in place, and
@@ -4095,8 +4101,10 @@ export function initialize(
       if (!caretInView) {
         const { left, top } = canvas.getBoundingClientRect();
         textEditor.placeCaretAt(
-          left + (getPageXOffset(paginatedLayout, lastLogicalCanvasWidth) +
-            paginatedLayout.pageSetup.margins.left + 1) * scaleFactor,
+          left + (getTextLeft(
+            paginatedLayout, lastLogicalCanvasWidth,
+            pageAtY(paginatedLayout, (container.scrollTop + lastCanvasHeight / 4) / scaleFactor),
+          ) + 1) * scaleFactor,
           top + lastCanvasHeight / 4,
         );
       }
@@ -4942,8 +4950,12 @@ export function initialize(
       // / URL insert) want this clamp by default; callers with a
       // pre-sized image can pass width <= maxWidth and it's a no-op.
       const pageSetup = resolvePageSetup(doc.document.pageSetup);
-      const dims = getEffectiveDimensions(pageSetup);
-      const maxWidth = dims.width - pageSetup.margins.left - pageSetup.margins.right;
+      const widths = contentWidths(doc.document.blocks, pageSetup);
+      let top = cursor.position.blockId;
+      // Bounded: a malformed map can hold a cycle.
+      for (let depth = 0; depth < MAX_TABLE_NESTING_DEPTH; depth++) top = doc.blockParentMap.get(top)?.tableBlockId ?? top;
+      const maxWidth = typeof widths === 'number'
+        ? widths : widths[doc.document.blocks.findIndex(({ id }) => id === top)] ?? textWidth(pageSetup);
       const clamped = clampImageToWidth(width, height, maxWidth);
       const displayWidth = clamped.width;
       const displayHeight = clamped.height;

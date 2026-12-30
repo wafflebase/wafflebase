@@ -2,7 +2,7 @@ import { readableTextColor } from '@wafflebase/core/tokens';
 import type { DocPosition, DocRange } from '../model/types.js';
 import { emptyLineCaretX } from '../model/list-geometry.js';
 import type { PageLine, PaginatedLayout } from './pagination.js';
-import { findPageForPosition, getPageYOffset, getPageXOffset } from './pagination.js';
+import { findPageForPosition, getPageYOffset, getPageXOffset, blockTextLeft } from './pagination.js';
 import type { DocumentLayout } from './layout.js';
 import { caretOffsetX } from './layout.js';
 import { ownsCaret } from './visual-line.js';
@@ -283,8 +283,7 @@ export function resolvePositionPixel(
         const ownerRow = targetLayout.ownerRow;
 
         const blockIndex = layout.blocks.indexOf(lb);
-        const pageX = getPageXOffset(paginatedLayout, canvasWidth);
-        const { margins } = paginatedLayout.pageSetup;
+        const textLeft = blockTextLeft(paginatedLayout, canvasWidth, blockIndex);
 
         if (nestingPath.length === 1) {
           // Non-nested table cell
@@ -297,7 +296,7 @@ export function resolvePositionPixel(
           const cellX = tl.columnXOffsets[colIndex] + cellPadding;
 
           return {
-            x: pageX + margins.left + cellX + cursorX,
+            x: textLeft + cellX + cursorX,
             y: pageY + found.pageLine.y + lineInRow - splitOffset,
             height: lineHeight,
             textHeight,
@@ -351,7 +350,7 @@ export function resolvePositionPixel(
         const innerCursorY = Math.max(rawCursorY, pageY + found.pageLine.y);
 
         return {
-          x: pageX + margins.left + xOffset + innerCellX + cursorX,
+          x: textLeft + xOffset + innerCellX + cursorX,
           y: innerCursorY,
           height: lineHeight,
           textHeight,
@@ -369,7 +368,7 @@ export function resolvePositionPixel(
   if (!found) return undefined;
 
   const { pageIndex, pageLine } = found;
-  const pageX = getPageXOffset(paginatedLayout, canvasWidth);
+  const pageX = getPageXOffset(paginatedLayout, canvasWidth, pageIndex);
   const pageY = getPageYOffset(paginatedLayout, pageIndex);
   if (!lb) return undefined;
 

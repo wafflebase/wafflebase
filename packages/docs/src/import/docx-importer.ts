@@ -22,7 +22,8 @@ import { hasOwnLine } from '../view/font-metrics.js';
 import { lineGrid, snapToGrid, type LineGrid } from './docx-line-grid.js';
 import { paragraphGeometry, type ParagraphGeometry } from './docx-geometry.js';
 import { DocxStyles } from './docx-styles.js';
-import { SectionMargins } from './section-margins.js';
+import { textWidth } from '../view/section-setup.js';
+import { isTurned, SectionMargins } from './section-margins.js';
 import { TableFormats, type CellPlace } from './docx-table-styles.js';
 import { activeHeaderFooterIds, frameAlignment, placeFrames, wordPartPath } from './docx-header-footer.js';
 import { REGION_KEYS, regionSide, type RegionKey } from '../model/page-regions.js';
@@ -356,7 +357,7 @@ export class DocxImporter {
       ],
     );
     const part: PartContext = { ...DocxImporter.partContext(shared, imageUrls, rels), notes };
-    part.floats = new DocxFloats(DocxImporter.blockChildElements(body), parsePageSetup, pageSetup?.margins.left);
+    part.floats = new DocxFloats(DocxImporter.blockChildElements(body), parsePageSetup, pageSetup);
     if (imageUploader) {
       part.diagrams = await loadDiagrams(
         DocxImporter.blockChildElements(body),
@@ -380,12 +381,27 @@ export class DocxImporter {
       // Among columns, a column break starts none.
       return last < 0 || (blocks[last].type === 'page-break' && !(sections.at(sectionAt)?.columns && isColumnBreak(blocks[last])));
     };
+    const { page: documentPage, span: documentSpan, geometry: documentGeometry } = part;
+    let entered: DocxSection | undefined;
+    /** The page of the section being read: only one that is turned round has its own. */
+    let setup = pageSetup;
     for (const el of DocxImporter.blockChildElements(body)) {
       const current = sections.at(sectionAt);
+      if (current !== entered) {
+        entered = current;
+        const own = current && parsePageSetup(current.sectPr);
+        const turned = own && isTurned(own, pageSetup);
+        setup = turned ? own : pageSetup;
+        part.page = turned ? getEffectiveDimensions(own) : documentPage;
+        const width = turned ? textWidth(own) : undefined;
+        part.span = documentSpan && turned
+          ? { ...documentSpan, width: textWidth(own), marginLeft: own.margins.left, marginRight: own.margins.right } : documentSpan;
+        part.geometry = width === undefined ? documentGeometry : { ...documentGeometry, textWidth: width };
+      }
       if (el.localName === 'p') {
         const [block, ...boxes] = DocxImporter.convertParagraph(el, part, undefined, 0, true);
         const newPage = part.pageBreakBefore.has(block)
-          || (!!page && !current?.columns && startsWithBackground(el, block, page));
+          || (!!part.page && !current?.columns && startsWithBackground(el, block, part.page));
         if (newPage && !startsPage()) blocks.push(pageBreakBlock());
         const ended = sectionEndedBy(el);
         // The break after it stands for a paragraph that only ends the
@@ -402,7 +418,7 @@ export class DocxImporter {
       }
       if (current?.columnEnds.has(el)) blocks.push(columnBreakBlock());
       if (current && el === current.elements[current.elements.length - 1]) {
-        DocxImporter.layOutSection(blocks, sectionStart, current, part, pageSetup, spanning, settled);
+        DocxImporter.layOutSection(blocks, sectionStart, current, part, setup, spanning, settled);
         pageMargins.section(parsePageSetup(current.sectPr), blocks.slice(sectionStart).filter((block) => !part.hidden.has(block)));
         sectionAt++;
       }

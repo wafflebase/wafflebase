@@ -285,6 +285,14 @@ export interface BlockStyle {
    */
   pageTop?: number;
   pageBottom?: number;
+  /**
+   * The block starts a section on a new page, with the document's paper this
+   * way round. Holds until a later block has its own. `pageLeft` and `pageRight`
+   * are its side margins and count only with it; see `view/section-setup.ts`.
+   */
+  pageOrientation?: 'portrait' | 'landscape';
+  pageLeft?: number;
+  pageRight?: number;
 
   // ── Direct-formatting markers for the three style-owned spacing fields ────
   //

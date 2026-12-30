@@ -190,7 +190,7 @@ describe('DocCanvas tints only the image the selection covers', () => {
 
     // Left edge each image is drawn at, in the same rounded screen space
     // the tint fill uses.
-    const pageX = getPageXOffset(paginated, CANVAS_WIDTH);
+    const pageX = getPageXOffset(paginated, CANVAS_WIDTH, 0);
     const imageLefts: number[] = [];
     for (const page of paginated.pages) {
       for (const pl of page.lines) {

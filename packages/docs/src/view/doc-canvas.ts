@@ -282,8 +282,6 @@ export class DocCanvas {
     this.ctx.fillStyle = Theme.canvasBackground;
     this.ctx.fillRect(0, 0, logicalWidth, logicalHeight);
 
-    const pageX = getPageXOffset(paginatedLayout, canvasWidth);
-
     // Canvas is viewport-sized. Translate by -scrollY so that absolute
     // document coordinates map into the visible canvas area.
     const visibleTop = scrollY;
@@ -297,6 +295,7 @@ export class DocCanvas {
 
     for (const page of paginatedLayout.pages) {
       const pageY = getPageYOffset(paginatedLayout, page.pageIndex);
+      const pageX = getPageXOffset(paginatedLayout, canvasWidth, page.pageIndex);
 
       // Viewport culling
       if (pageY + page.height < visibleTop || pageY > visibleBottom) continue;

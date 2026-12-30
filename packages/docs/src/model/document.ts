@@ -1,3 +1,4 @@
+import { sectionMark } from './section-mark.js';
 import {
   type Block,
   type BlockCellInfo,
@@ -517,7 +518,7 @@ export class Doc {
     // Cannot merge into a non-text block (e.g., horizontal-rule, page-break)
     if (prevBlock.type === 'horizontal-rule' || prevBlock.type === 'page-break') {
       // Delete the HR or page-break instead
-      this.store.deleteBlock(prevBlock.id);
+      this.removingBlock(prevBlock.id, () => this.store.deleteBlock(prevBlock.id));
       this.refresh();
       return pos;
     }
@@ -596,7 +597,7 @@ export class Doc {
    * tests). Until then the behaviour below is what the tests pin.
    */
   mergeBlocks(blockId: string, nextBlockId: string): void {
-    this.store.mergeBlock(blockId, nextBlockId);
+    this.removingBlock(nextBlockId, () => this.store.mergeBlock(blockId, nextBlockId));
     this.refresh();
   }
 
@@ -874,15 +875,34 @@ export class Doc {
    * Delete a block by ID.
    */
   deleteBlock(blockId: string): void {
-    this.store.deleteBlock(blockId);
+    this.removingBlock(blockId, () => this.store.deleteBlock(blockId));
     this.refresh();
+  }
+
+  /**
+   * Run `remove`, which takes a block out of the body, and hand the section it
+   * started to the block after it. One undo unit.
+   */
+  private removingBlock(blockId: string, remove: () => void): void {
+    const { blocks } = this._document;
+    const index = blocks.findIndex(({ id }) => id === blockId);
+    const mark = index < 0 ? {} : sectionMark(blocks[index].style);
+    const next = blocks.slice(index + 1).find(({ type }) => type !== 'page-break');
+    if (!mark.pageOrientation || !next || next.style.pageOrientation) {
+      remove();
+      return;
+    }
+    this.batch(() => {
+      remove();
+      this.store.applyBlockStyle(next.id, mark);
+    });
   }
 
   /**
    * Delete a block by index.
    */
   deleteBlockByIndex(index: number): void {
-    this.store.deleteBlockByIndex(index);
+    this.removingBlock(this._document.blocks[index]?.id, () => this.store.deleteBlockByIndex(index));
     this.refresh();
   }
 

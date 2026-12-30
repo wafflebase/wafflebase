@@ -134,7 +134,7 @@ describe('floating pictures: on screen', () => {
   const words = block(text('words'), picture('behind', { x: 0, y: 0, behind: true }), picture('front', { x: 300, y: 0 }), picture('under', { x: 350, y: 0, behind: true }));
   const shown = () => {
     const { layout, pages } = lay([words]);
-    const left = getPageXOffset(pages, 1000) + margins.left;
+    const left = getPageXOffset(pages, 1000, 0) + margins.left;
     const top = getPageYOffset(pages, 0) + pages.pages[0].lines[0].y;
     return { rects: collectImageRects(layout, pages, 1000), left, top };
   };

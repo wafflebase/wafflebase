@@ -280,6 +280,36 @@ describe('YorkieDocStore', () => {
     }
   });
 
+  describe('the start of a landscape section', () => {
+    const section = { pageOrientation: 'landscape' as const, pageTop: 40, pageBottom: 40, pageLeft: 60, pageRight: 60 };
+    const starts = () => new YorkieDocStore(doc).getDocument().blocks.map(({ style }) => style.pageOrientation ?? '');
+
+    it('is stored, and stays with the first half of its paragraph', () => {
+      for (const inlines of [undefined, []]) {
+        const block = { ...makeBlock('Hello', section), ...(inlines && { inlines }) };
+        store.setDocument({ blocks: [block] });
+        expect(new YorkieDocStore(doc).getDocument().blocks[0].style).toMatchObject(section);
+        const fresh = new YorkieDocStore(doc);
+        fresh.splitBlock(block.id, inlines ? 0 : 2, 'next', 'paragraph');
+        expect(starts()).toEqual(['landscape', '']);
+        expect(fresh.getDocument().blocks.map(({ style }) => style.pageOrientation ?? '')).toEqual(['landscape', '']);
+      }
+    });
+
+    it('goes to the next paragraph with a merge, and back with one undo', () => {
+      const blocks = [makeBlock('a'), makeBlock('b', section), makeBlock('c')];
+      store.setDocument({ blocks });
+      const model = new Doc(store);
+      model.mergeBlocks(blocks[0].id, blocks[1].id);
+      expect(starts()).toEqual(['', 'landscape']);
+      store.undo();
+      expect(starts()).toEqual(['', 'landscape', '']);
+      expect(new YorkieDocStore(doc).getDocument().blocks[2].style.pageTop).toBeUndefined();
+      store.redo();
+      expect(starts()).toEqual(['', 'landscape']);
+    });
+  });
+
   it('keeps direct line pitches when styles are reset', () => {
     const block = makeBlock('Hello', { minLineHeightPt: 20, breakCjk: true });
     const exact = makeBlock('World', { lineHeightPt: 18 });

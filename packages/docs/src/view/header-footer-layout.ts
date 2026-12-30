@@ -4,10 +4,8 @@ import { regionKeyAt, regionSide, regionsOf, type RegionKey, type RegionSide } f
 import { measureDrawnText } from './drawn-text.js';
 import { computeLayout, MIRRORED_ALIGN, resolveInlineFont, type DocumentLayout, type LayoutLine, type LayoutOptions } from './layout.js';
 import type { TextMeasurer } from './measurer.js';
+import { MIN_BODY_SHARE, nextSetup, sectionSetup, textWidth } from './section-setup.js';
 import type { LayoutTable } from './table-layout.js';
-
-/** Share of the page height a header and footer together must leave the body. */
-const MIN_BODY_SHARE = 0.25;
 
 type Placed = Pick<HeaderFooter, 'marginFromEdge'>;
 
@@ -53,28 +51,24 @@ export function hangulPaging({ style }: Block): boolean {
   return style.hangulWidths === true && style.spacingOverflow === true;
 }
 
-/** Page margins a block asks for. */
-export type OwnMargins = Pick<PageMargins, 'top' | 'bottom'>;
-
-/** The page margins that start with `block`; `undefined` for none, or none a page could have. */
-export function ownMargins({ style: { pageTop: top, pageBottom: bottom } }: { style: Pick<Block['style'], 'pageTop' | 'pageBottom'> }, pageHeight: number): OwnMargins | undefined {
-  const usable = (px: number | undefined): px is number => px !== undefined && Number.isFinite(px) && px >= 0;
-  if (!usable(top) || !usable(bottom)) return undefined;
-  return top + bottom <= pageHeight * (1 - MIN_BODY_SHARE) ? { top, bottom } : undefined;
-}
-
 /** The page setup to paginate with, and the margins of the pages that differ from it. */
 export interface BodyPageSetup extends PageSetup {
-  /** `own` are the margins the blocks on the page ask for (`BlockStyle.pageTop`). */
-  marginsAt?: (pageIndex: number, own?: OwnMargins) => PageMargins;
+  /** As the document has it, before a header or footer pushed the margins. */
+  authored?: PageSetup;
+  /** `own` is the setup the blocks on the page ask for (`section-setup.ts`). */
+  marginsAt?: (pageIndex: number, own?: PageSetup) => PageMargins;
   /** How far up from the bottom edge of a page with that bottom margin its footer reaches; absent without footers. */
-  footerAt?: (pageIndex: number, bottom: number) => number;
+  footerAt?: (pageIndex: number, bottom: number, own?: PageSetup) => number;
 }
 
 type Regions = Pick<Document, RegionKey>;
+type BodyRegions = Regions & Partial<Pick<Document, 'blocks'>>;
 
 /** Layouts of the headers and footers a document has; none for one without blocks. */
-export type RegionLayouts = Partial<Record<RegionKey, DocumentLayout>>;
+export type RegionLayouts = Partial<Record<RegionKey, DocumentLayout>> & {
+  /** The same on pages whose text has another width than the document's, by that width. */
+  byWidth?: ReadonlyMap<number, Partial<Record<RegionKey, DocumentLayout>>>;
+};
 
 /** Without the gap under a picture that ends it, which Hangul has only between lines. */
 function endAtPicture(layout: DocumentLayout): DocumentLayout {
@@ -85,15 +79,34 @@ function endAtPicture(layout: DocumentLayout): DocumentLayout {
   return gap > 0 ? { ...layout, totalHeight: layout.totalHeight - gap } : layout;
 }
 
-/** `margins` are those of the page setup, for how much room a footer has. */
-export function layoutRegions(doc: Regions, margins: Pick<PageMargins, 'bottom'>, lay: (blocks: Block[]) => DocumentLayout): RegionLayouts {
-  const layouts: RegionLayouts = {};
+/** Lays them out for the document's page and for every other width a section gives its pages. */
+export function layoutRegions(
+  doc: BodyRegions, setup: PageSetup, lay: (blocks: Block[], width: number) => DocumentLayout,
+): RegionLayouts {
+  const layouts: RegionLayouts = layoutRegionsOf(doc, setup, lay);
+  const byWidth = new Map<number, RegionLayouts>();
+  if (Object.keys(layouts).length > 0) {
+    for (const block of doc.blocks ?? []) {
+      const section = sectionSetup(block, setup);
+      const width = section && textWidth(section);
+      if (section && width !== undefined && width !== textWidth(setup) && !byWidth.has(width)) {
+        byWidth.set(width, layoutRegionsOf(doc, section, lay));
+      }
+    }
+  }
+  return byWidth.size > 0 ? { ...layouts, byWidth } : layouts;
+}
+
+function layoutRegionsOf(
+  doc: Regions, setup: PageSetup, lay: (blocks: Block[], width: number) => DocumentLayout,
+): Partial<Record<RegionKey, DocumentLayout>> {
+  const layouts: Partial<Record<RegionKey, DocumentLayout>> = {};
   for (const [key, region] of regionsOf(doc)) {
     if (!region.blocks?.length) continue;
-    const layout = layouts[key] = endAtPicture(lay(region.blocks));
+    const layout = layouts[key] = endAtPicture(lay(region.blocks, textWidth(setup)));
     // Placed by its height from the bottom up. Hangul's starts below the body, and one too tall goes down from there.
     if (regionSide(key) === 'footer' && runsOver(layout)) {
-      const room = Math.max(0, margins.bottom - region.marginFromEdge);
+      const room = Math.max(0, setup.margins.bottom - region.marginFromEdge);
       if (layout.totalHeight > room) layouts[key] = { ...layout, totalHeight: room };
     }
   }
@@ -106,10 +119,12 @@ export function regionOnPage(
   layouts: RegionLayouts,
   side: RegionSide,
   pageIndex: number,
+  /** Between the side margins of the page; the document's when absent. */
+  width?: number,
 ): { layout: DocumentLayout; marginFromEdge: number } | undefined {
   const key = regionKeyAt(doc, side, pageIndex);
   const region = doc[key];
-  const layout = layouts[key];
+  const layout = ((width !== undefined && layouts.byWidth?.get(width)) || layouts)[key];
   return region && layout ? { layout, marginFromEdge: region.marginFromEdge } : undefined;
 }
 
@@ -141,34 +156,32 @@ function isHangulText(block: Block): boolean {
  * `pushBodyMargins` for every page: each is pushed by the header and footer it
  * shows itself.
  */
-export function pushPageMargins(doc: Regions & Partial<Pick<Document, 'blocks'>>, setup: PageSetup, layouts: RegionLayouts): BodyPageSetup {
-  const at = (pageIndex: number, own?: OwnMargins): PageSetup => {
-    const header = regionOnPage(doc, layouts, 'header', pageIndex);
-    const footer = regionOnPage(doc, layouts, 'footer', pageIndex);
-    const page = own ? { ...setup, margins: { ...setup.margins, ...own } } : setup;
-    return pushBodyMargins(page, header, pushing(header?.layout), footer, pushing(footer?.layout));
+export function pushPageMargins(doc: BodyRegions, setup: PageSetup, layouts: RegionLayouts): BodyPageSetup {
+  const at = (pageIndex: number, own: PageSetup = setup): PageSetup => {
+    const header = regionOnPage(doc, layouts, 'header', pageIndex, textWidth(own));
+    const footer = regionOnPage(doc, layouts, 'footer', pageIndex, textWidth(own));
+    return pushBodyMargins(own, header, pushing(header?.layout), footer, pushing(footer?.layout));
   };
-  const footerAt = (pageIndex: number, bottom: number) => {
-    const footer = regionOnPage(doc, layouts, 'footer', pageIndex);
+  const footerAt = (pageIndex: number, bottom: number, own: PageSetup = setup) => {
+    const footer = regionOnPage(doc, layouts, 'footer', pageIndex, textWidth(own));
     return footer ? footerFromEdge(footer.layout, footer.marginFromEdge, bottom) + footer.layout.totalHeight : 0;
   };
   const hasFooter = layouts.footer || layouts.firstFooter || layouts.evenFooter;
   const odd: BodyPageSetup = hasFooter ? { ...at(2), footerAt } : at(2);
-  const varied = doc.blocks?.some(({ style }) => style.pageTop !== undefined || style.pageBottom !== undefined);
+  const varied = doc.blocks?.some((block) => nextSetup(block, setup, setup) !== setup);
   if (!varied && !doc.firstHeader && !doc.firstFooter && !doc.evenHeader && !doc.evenFooter) return odd;
   const [first, even] = [at(0).margins, at(1).margins];
-  return { ...odd, marginsAt: (i, own) => (own ? at(i, own).margins : i === 0 ? first : i % 2 === 1 ? even : odd.margins) };
+  return { ...odd, authored: setup, marginsAt: (i, own) => (own ? at(i, own).margins : i === 0 ? first : i % 2 === 1 ? even : odd.margins) };
 }
 
 /** `pushPageMargins` for a caller that has no use for the header and footer layouts. */
 export function bodyPageSetup(
-  doc: Regions & Pick<Document, 'styles'> & Partial<Pick<Document, 'blocks'>>,
+  doc: BodyRegions & Pick<Document, 'styles'>,
   setup: PageSetup,
   measurer: TextMeasurer,
   options: LayoutOptions,
 ): BodyPageSetup {
-  const width = getEffectiveDimensions(setup).width - setup.margins.left - setup.margins.right;
-  return pushPageMargins(doc, setup, layoutRegions(doc, setup.margins, (blocks) =>
+  return pushPageMargins(doc, setup, layoutRegions(doc, setup, (blocks, width) =>
     computeLayout(blocks, measurer, width, undefined, undefined, undefined, doc.styles, options).layout));
 }
 

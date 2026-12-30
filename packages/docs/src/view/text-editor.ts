@@ -2,6 +2,7 @@ import type { Block, BlockCellInfo, BlockType, CellAddress, DocPosition, DocRang
 import { generateBlockId, getBlockText, getBlockTextLength, CLEAR_INLINE_STYLE, DEFAULT_BLOCK_STYLE, createBlock, createTableBlock, normalizeTableMerges, isStructuralInline } from '../model/types.js';
 import { Doc, type EditContext } from '../model/document.js';
 import { setBlocksType, toggleBlocksList, allBlocksAtHeadingLevel } from '../model/block-commands.js';
+import { sectionMark, withoutSectionMark } from '../model/section-mark.js';
 import { cloneBlockWithFreshIds, mergeDropsHeadingMemory } from '../store/block-helpers.js';
 import { serializeClipboard, deserializeClipboard, dropCellFields, dropPresentationFields, capTableNesting, capTableCellsNesting, cloneTableCells, parseHtmlToBlocks, parseHtmlTableToTableCells, parseMarkdownTableToTableCells, parseMarkdownWithTables, WAFFLEDOCS_MIME } from './clipboard.js';
 import { Cursor } from './cursor.js';
@@ -17,7 +18,7 @@ import { getBlockIndexForLine } from './table-geometry.js';
 import type { PaginatedLayout } from './pagination.js';
 import { regionKeyAt } from '../model/page-regions.js';
 import { layoutForPage } from './header-footer-layout.js';
-import { paginatedPixelToPosition, findPageForPosition, getPageYOffset, getPageXOffset, getHeaderYStart, getFooterYStart, getTableOriginYForPageLine, isOnHangingLine, resolveClickTarget } from './pagination.js';
+import { paginatedPixelToPosition, findPageForPosition, getPageYOffset, getPageXOffset, getTextLeft, blockTextLeft, getHeaderYStart, getFooterYStart, getTableOriginYForPageLine, isOnHangingLine, resolveClickTarget } from './pagination.js';
 import { resolveInlineFont } from './layout.js';
 import { measureDrawnText } from './drawn-text.js';
 import { parseAnchorHeight, parseRowFlags } from '../model/crdt-attrs.js';
@@ -1912,9 +1913,6 @@ export class TextEditor {
 
     const layout = this.getLayout();
     const paginatedLayout = this.getPaginatedLayout();
-    const { margins } = paginatedLayout.pageSetup;
-    const pageX = getPageXOffset(paginatedLayout, this.getCanvasWidth());
-    const tableOriginX = pageX + margins.left;
 
     // Multi-page tables need per-page hit testing: a table splits into
     // separate row bands across pages, so we can only map mouseY to a
@@ -1926,6 +1924,7 @@ export class TextEditor {
       const tl = lb.layoutTable;
       const blockIndex = layout.blocks.indexOf(lb);
 
+      const tableOriginX = blockTextLeft(paginatedLayout, this.getCanvasWidth(), blockIndex);
       if (!isOverTable(tl, tableOriginX, mouseX)) continue;
 
       for (const page of paginatedLayout.pages) {
@@ -4870,7 +4869,7 @@ export class TextEditor {
         id: generateBlockId(),
         type: block.type,
         inlines: slicedInlines.length > 0 ? slicedInlines : [{ text: '', style: {} }],
-        style: { ...block.style },
+        style: withoutSectionMark({ ...block.style }),
       };
       if (block.headingLevel !== undefined) cloned.headingLevel = block.headingLevel;
       if (block.listKind !== undefined) cloned.listKind = block.listKind;
@@ -5050,7 +5049,7 @@ export class TextEditor {
       let tailBlockId: string;
       if (splitExitsList) {
         const tail = createBlock('paragraph');
-        tail.style = { ...destBlock.style };
+        tail.style = withoutSectionMark({ ...destBlock.style });
         this.doc.insertBlockAfter(pos.blockId, tail);
         // Same pending-style rebind `docSplitBlock` does for a real split.
         this.pending?.rebindAnchor(tail.id);
@@ -5067,7 +5066,7 @@ export class TextEditor {
       const headLevel = foldedHeadingLevel(headBlock, firstPasted, headOwnTextLen);
       headBlock.inlines = this.spliceInlinesAt(headBlock.inlines, headOwnTextLen, firstPastedInlines);
       headBlock.type = firstPasted.type;
-      headBlock.style = { ...firstPasted.style };
+      headBlock.style = { ...withoutSectionMark(firstPasted.style), ...sectionMark(headBlock.style) };
       headBlock.headingLevel = headLevel;
       headBlock.listKind = firstPasted.listKind;
       headBlock.listLevel = firstPasted.listLevel;
@@ -5793,8 +5792,6 @@ export class TextEditor {
     const canvasY = (at.y - this.getCanvasOffsetTop()) / s + this.container.scrollTop / s;
 
     const paginatedLayout = this.getPaginatedLayout();
-    const pageX = getPageXOffset(paginatedLayout, this.getCanvasWidth());
-    const { margins } = paginatedLayout.pageSetup;
 
     // Find which page was clicked to get the base Y. One that shows another
     // header or footer (a drag can get there) stands for the page being edited.
@@ -5813,7 +5810,7 @@ export class TextEditor {
     }
 
     // Convert to layout-local coordinates
-    const localX = canvasX - pageX - margins.left;
+    const localX = canvasX - getTextLeft(paginatedLayout, this.getCanvasWidth(), pageIndex ?? this.doc.editPageIndex);
     const localY = canvasY - baseY;
     const measurer = this.getMeasurer();
 
@@ -6050,9 +6047,7 @@ export class TextEditor {
     }
 
     // Find the column using table-logical X.
-    const { margins } = paginatedLayout.pageSetup;
-    const pageX = getPageXOffset(paginatedLayout, this.getCanvasWidth());
-    const localX = mouseX - pageX - margins.left;
+    const localX = mouseX - blockTextLeft(paginatedLayout, this.getCanvasWidth(), blockIndex);
     let colIndex = tl.columnPixelWidths.length - 1;
     for (let c = 0; c < tl.columnXOffsets.length; c++) {
       if (localX < tl.columnXOffsets[c] + tl.columnPixelWidths[c]) {
@@ -6111,13 +6106,11 @@ export class TextEditor {
     if (!cell || cell.merged) return { blockId: defaultBlockId, offset: 0, lineAffinity: 'backward' };
 
     const paginatedLayout = this.getPaginatedLayout();
-    const { margins } = paginatedLayout.pageSetup;
     if (logicalY !== undefined) logicalY = repeatedRowTarget(paginatedLayout, logicalY);
 
-    const pageX = getPageXOffset(paginatedLayout, this.getCanvasWidth());
     const dataCell = lb.block.tableData?.rows[cellAddr.rowIndex]?.cells[cellAddr.colIndex];
     const cellPadding = dataCell?.style.padding ?? 4;
-    const cellOriginX = pageX + margins.left + tl.columnXOffsets[cellAddr.colIndex] + cellPadding;
+    const cellOriginX = blockTextLeft(paginatedLayout, this.getCanvasWidth(), layout.blocks.indexOf(lb)) + tl.columnXOffsets[cellAddr.colIndex] + cellPadding;
     const localX = logicalX - cellOriginX;
 
     // Determine which line was clicked using Y coordinate. For merged
@@ -6602,7 +6595,7 @@ export class TextEditor {
     if (!found) return undefined;
 
     const { pageIndex, pageLine } = found;
-    const pageX = getPageXOffset(paginatedLayout, canvasWidth);
+    const pageX = getPageXOffset(paginatedLayout, canvasWidth, pageIndex);
     const pageY = getPageYOffset(paginatedLayout, pageIndex);
     const lb = layout.blocks[pageLine.blockIndex];
 

@@ -176,7 +176,7 @@ describe('sections and page setup', () => {
       sections: [
         section([para([text('one')])], { pageDef: A4 }),
         section([para([text('two')])], { pageDef: A4, columnCount: 2 }),
-        section([para([text('three')])], { pageDef: { ...A4, landscape: true } }),
+        section([para([text('three')])], { pageDef: { ...A4, height: 70000 } }),
       ],
     });
     const { doc, report } = await run(ir);
@@ -223,7 +223,6 @@ describe('sections and page setup', () => {
     it('is still reported for what the model does not keep', async () => {
       const other: [string, HwpPageDef | undefined, unknown[]][] = [
         ['paper', { ...low, height: 70000 }, [undefined, undefined]],
-        ['orientation', { ...low, landscape: true }, [undefined, undefined]],
         ['no page', undefined, [undefined, undefined]],
         ['margins that leave no page', { ...low, marginTop: 80000 }, [undefined, undefined]],
       ];
@@ -235,6 +234,16 @@ describe('sections and page setup', () => {
       // After one on other paper the document's own margins hold again.
       const { doc } = await run(makeDoc({ sections: sections(A4, low, { ...low, height: 70000 }) }));
       expect(marks(doc)[4]).toEqual(FIRST);
+    });
+
+    it('turns the paper with its own side margins, which set nothing in', async () => {
+      const turned = { ...low, landscape: true, marginLeft: A4.marginLeft + 3000 };
+      const { doc, report } = await run(makeDoc({ sections: sections(A4, turned, A4) }));
+      expect(doc.blocks[3].style).toMatchObject({
+        pageOrientation: 'landscape', pageTop: LOW[0], pageBottom: LOW[1], pageLeft: px(turned.marginLeft), marginLeft: 0,
+      });
+      expect(doc.blocks[6].style).toMatchObject({ pageOrientation: 'portrait', pageTop: FIRST[0], pageLeft: px(A4.marginLeft) });
+      expect(report.sectionsMerged).toBe(0);
     });
 
     it('is set in from the text of the widest section', async () => {

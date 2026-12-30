@@ -105,6 +105,7 @@ export {
   BLOCK_ALIGNMENTS,
   BLOCK_STYLE_NUMERIC_FIELDS,
   BLOCK_STYLE_FLAGS,
+  isPageOrientation,
   TABLE_ROW_FLAGS,
   serializeRowFlags,
   parseRowFlags,
@@ -275,7 +276,8 @@ export type {
   LayoutRun,
 } from './view/layout.js';
 export { computeCellLineLayouts } from './view/table-geometry.js';
-export { paginateLayout } from './view/pagination.js';
+export { pageMargins, paginateLayout } from './view/pagination.js';
+export { contentWidths } from './view/section-setup.js';
 export { REGION_KEYS, isRegionKey, regionSide, regionKeyAt, regionTreeIndex, regionsOf, type RegionKey } from './model/page-regions.js';
 export { bodyPageSetup } from './view/header-footer-layout.js';
 export type {

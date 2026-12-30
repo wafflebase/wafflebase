@@ -27,6 +27,8 @@ import {
   resolvePageSetup,
   normalizeBlockStyle,
   DEFAULT_BLOCK_STYLE,
+  SECTION_MARK_FIELDS,
+  withoutSectionMark,
   resolveOffset,
   isStructuralInline,
   applyInsertText,
@@ -2012,6 +2014,12 @@ export class YorkieDocStore implements DocStore {
 
     const merged = normalizeBlockStyle({ ...block.style, ...style });
     const attrs = serializeBlockStyle(merged);
+    // Undo gives an attribute its old value back but does not take a new one
+    // away, and the start of a section left behind would turn a page. So each
+    // has a value that reads as none before it is set.
+    const absent = Object.fromEntries(SECTION_MARK_FIELDS
+      .filter((field) => attrs[field] && block.style[field] === undefined)
+      .map((field) => [field, 'none']));
 
     const cursorForHistory = this.consumePendingCursor();
     this.withUpdate((root, p) => {
@@ -2020,6 +2028,7 @@ export class YorkieDocStore implements DocStore {
       }
       const tree = root.content;
       if (!tree || typeof tree.getRootTreeNode !== 'function') return;
+      if (Object.keys(absent).length > 0) tree.styleByPath(blockPath, absent);
       tree.styleByPath(blockPath, attrs);
     });
 
@@ -2677,7 +2686,7 @@ export class YorkieDocStore implements DocStore {
         const afterAttrs: Record<string, string> = {
           id: newBlockId,
           type: newBlockType,
-          ...serializeBlockStyle(block.style),
+          ...serializeBlockStyle(withoutSectionMark(block.style)),
         };
         if (newBlockType === 'list-item' && block.listKind !== undefined) {
           afterAttrs.listKind = block.listKind;
@@ -2695,7 +2704,7 @@ export class YorkieDocStore implements DocStore {
           id: newBlockId,
           type: newBlockType,
           inlines: [{ text: '', style: {} }],
-          style: block.style,
+          style: withoutSectionMark(block.style),
           marker: block.marker,
         }, blockDepth));
         tree.styleByPath(afterPath, afterAttrs);
@@ -2775,7 +2784,7 @@ export class YorkieDocStore implements DocStore {
           id: newBlockId,
           type: newBlockType,
           inlines: afterInlines,
-          style: block.style,
+          style: withoutSectionMark(block.style),
           marker: block.marker,
           ...(newBlockType === 'list-item' && block.listKind !== undefined
             ? { listKind: block.listKind, listLevel: block.listLevel }

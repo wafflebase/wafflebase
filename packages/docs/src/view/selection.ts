@@ -4,7 +4,7 @@ import type { DocumentLayout, LayoutLine } from './layout.js';
 import { caretOffsetX } from './layout.js';
 import { ownsCaret } from './visual-line.js';
 import type { PaginatedLayout } from './pagination.js';
-import { findPageForPosition, findPageLine, getPageYOffset, getPageXOffset, getBlockIndex } from './pagination.js';
+import { findPageForPosition, findPageLine, getPageYOffset, getPageXOffset, blockTextLeft, getBlockIndex } from './pagination.js';
 import { resolvePositionPixel } from './peer-cursor.js';
 import { computeCellLineLayouts } from './table-renderer.js';
 import { resolveNestedTableLayout } from './table-layout.js';
@@ -372,7 +372,7 @@ function positionToPagePixel(
   if (!found) return undefined;
 
   const { pageIndex, pageLine } = found;
-  const pageX = getPageXOffset(paginatedLayout, canvasWidth);
+  const pageX = getPageXOffset(paginatedLayout, canvasWidth, pageIndex);
   const pageY = getPageYOffset(paginatedLayout, pageIndex);
   const lb = layout.blocks[pageLine.blockIndex];
 
@@ -495,12 +495,11 @@ function buildRects(
     }
     const cellPadding = cellData.style?.padding ?? 4;
 
-    const pageXOffset = getPageXOffset(paginatedLayout, canvasWidth);
-    const { margins } = paginatedLayout.pageSetup;
+    const textLeft = blockTextLeft(paginatedLayout, canvasWidth, resolved.lb.blockIndex);
     const nestedXOff = resolved.xOffset;
-    const cellLeftX = pageXOffset + margins.left + nestedXOff + tl.columnXOffsets[colIndex] + cellPadding;
+    const cellLeftX = textLeft + nestedXOff + tl.columnXOffsets[colIndex] + cellPadding;
     const cellRightX =
-      pageXOffset + margins.left + nestedXOff + tl.columnXOffsets[colIndex] + layoutCell.width - cellPadding;
+      textLeft + nestedXOff + tl.columnXOffsets[colIndex] + layoutCell.width - cellPadding;
 
     // Locate the cell's block containing the start/end positions and the
     // corresponding line indices within cell.lines.
@@ -678,7 +677,6 @@ function buildRects(
         textHeight: startPixel.textHeight,
       });
     } else {
-      const pageX = getPageXOffset(paginatedLayout, canvasWidth);
       const startFound = findPageForPosition(
         paginatedLayout, lb.block.id, blockStart, layout, blockStartAffinity,
       );
@@ -686,6 +684,8 @@ function buildRects(
         paginatedLayout, lb.block.id, blockEnd, layout, blockEndAffinity,
       );
       if (!startFound || !endFound) continue;
+      // The pages of one block are equally wide.
+      const pageX = getPageXOffset(paginatedLayout, canvasWidth, startFound.pageIndex);
 
       const firstLineEnd = getLineEndX(startFound.pageLine.line, pageX + startFound.pageLine.x);
       rects.push({
@@ -739,8 +739,8 @@ function lineRunRects(
   canvasWidth: number,
 ): LineRect[] {
   const rects: LineRect[] = [];
-  const pageX = getPageXOffset(paginatedLayout, canvasWidth);
   for (const page of paginatedLayout.pages) {
+    const pageX = getPageXOffset(paginatedLayout, canvasWidth, page.pageIndex);
     const pageY = getPageYOffset(paginatedLayout, page.pageIndex);
     let at = 0;
     for (const pl of page.lines) {
@@ -829,8 +829,6 @@ function buildCellRangeRects(
   const { lb, layoutTable: tl, dataBlock, xOffset: nestedXOffset, yOffset: nestedYOffset, outerRowIndex } = resolved;
 
   const blockIndex = lb.blockIndex;
-  const pageX = getPageXOffset(paginatedLayout, canvasWidth);
-  const { margins } = paginatedLayout.pageSetup;
 
   // For nested tables, we need the absolute Y of the outermost row that
   // contains the nested table. For top-level tables, build the full row map.
@@ -894,7 +892,7 @@ function buildCellRangeRects(
   const { start, end } = cellRange;
   const rects: LineRect[] = [];
   const tableData = dataBlock.tableData;
-  const xBase = pageX + margins.left + nestedXOffset;
+  const xBase = blockTextLeft(paginatedLayout, canvasWidth, blockIndex) + nestedXOffset;
 
   // Bounded by the table that actually resolved, not by the rectangle's own
   // numbers: this runs once per peer selection per paint, and the rectangle

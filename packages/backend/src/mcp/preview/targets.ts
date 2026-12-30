@@ -6,7 +6,8 @@ import {
   computeCellLineLayouts,
   computeLayout,
   computeListCounters,
-  getEffectiveDimensions,
+  contentWidths,
+  pageMargins,
   normalizeBlockStyle,
   paginateLayout,
   resolvePageSetup,
@@ -440,13 +441,11 @@ export function docsPageScene(
 ): SvgScene {
   const { blocks, truncated } = layoutableBlocks(doc?.blocks);
   const setup = resolvePageSetup(doc?.pageSetup);
-  const { width, height } = getEffectiveDimensions(setup);
-  const contentWidth = width - setup.margins.left - setup.margins.right;
   const measurer = estimateMeasurer();
   const { layout } = computeLayout(
     blocks,
     measurer,
-    contentWidth,
+    contentWidths(blocks, setup),
     undefined,
     undefined,
     undefined,
@@ -499,6 +498,9 @@ export function docsPageScene(
           : ''),
     );
   }
+  const { width, height } = current;
+  const { left, right } = pageMargins(paginated, index);
+  const contentWidth = width - left - right;
   const stats = newStats();
   const ctx: SceneContext = {
     theme: defaultLight,

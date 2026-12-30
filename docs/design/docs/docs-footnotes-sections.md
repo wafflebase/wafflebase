@@ -5,8 +5,7 @@ target-version: 0.8.0
 
 # Footnotes on Their Page, and Landscape Sections
 
-**Status: proposal, nothing here is built.** The decisions to approve are
-listed at the end.
+**Status: approved, being built.** The decisions are listed at the end.
 
 ## Summary
 
@@ -190,7 +189,8 @@ this does not close the way.
 
 **A mark can be lost** with its block: deleting the first paragraph of a
 landscape section turns the section back. Where a deletion or merge removes a
-marked block, the mark moves to the block after it.
+marked block, the mark moves to the block after it. Splitting the block leaves the
+mark with its first half, and copies do not carry it.
 
 What assumes one paper today:
 
@@ -236,9 +236,8 @@ text can be edited, and that must not get worse.
 
 ### Pull requests
 
-Two of the three PRs for this work are used. All four steps in one PR would be
-large and hard to review. The proposal is to merge those two first and to give
-this its own PRs, one for orientation and one for footnotes.
+One, for both features, on top of the two of the import and export work. It is
+large to review; the commits follow the order above.
 
 ### Risks and Mitigation
 
@@ -249,16 +248,13 @@ this its own PRs, one for orientation and one for footnotes.
 | An older client rewrites a paragraph and drops the reference | The note stays and undo brings the reference back. Accepted for the time both versions run |
 | A section or a page becomes slow with many notes | Lay notes out once, cached like blocks; a page's note area is capped |
 | Hostile files: thousands of notes, or one of many pages | Same caps as headers; a note is split, so each page takes at least a line of it and of the body |
-| Undo over two trees | One `doc.update` writes both. Tried with `@yorkie-js/sdk` 0.7.34 and one client: one undo takes back the reference and the note, one redo brings both back. Two clients are still to be tried, first of all |
-| Two people create `root.notes` at once | Made empty ahead of the first note, see above |
+| Undo over two trees | One `doc.update` writes both. Tried with `@yorkie-js/sdk` 0.7.34 and one client: one undo takes back the reference and the note, one redo brings both back. With two clients the undo takes back only one's own note, and both converge. Redo brings the note back as it was added: what another person typed in it meanwhile is lost |
+| Two people create `root.notes` at once | Tried: the notes of one are lost and their references stay. So it is made empty ahead of the first note, see above |
 | Rules are fitted to nine documents | Keep them simple, and report what does not match |
 
-Undo and creation with two clients could still change the design: if either
-fails, option B with a backend release first is the way back.
-
-### Decisions to approve
+### Decisions
 
 1. Footnotes in a tree of their own (A), not in the body's (B).
 2. Orientation as a mark on a block, not a list of sections.
 3. Only orientation, not other paper sizes; endnotes stay at the end.
-4. Two new PRs after the current two are merged.
+4. One PR for both.

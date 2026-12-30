@@ -23,7 +23,7 @@ import { DocxLists } from './docx-lists.js';
 import { stripIllegalXml } from './hwpx/xml.js';
 import { hasEvenPageRegions, regionReferencesXml } from './docx-regions.js';
 import { regionSide, regionsOf, type RegionKey } from '../model/page-regions.js';
-import { ownMargins } from '../view/header-footer-layout.js';
+import { nextSetup, sectionSetup, textWidth } from '../view/section-setup.js';
 // The reporter's contract — "supplying it is what opts into dropping a failed
 // image" — is one rule for both exporters, so it has one definition.
 import type { ImageErrorReporter } from './pdf-image-painter.js';
@@ -193,7 +193,7 @@ export class DocxExporter {
     // missing field). Read raw, that NaN is written straight into
     // `<w:pgSz w:w="NaN"/>` — not a smaller page, but a file Word refuses.
     const setup = resolvePageSetup(doc.pageSetup);
-    const textTwips = pxToTwips(getEffectiveDimensions(setup).width - setup.margins.left - setup.margins.right);
+    const textTwips = pxToTwips(textWidth(setup));
 
     // Build header/footer. Each part's rels file uses rIds for the
     // header/footer parts as well as any image relationships referenced
@@ -239,12 +239,12 @@ export class DocxExporter {
 
     // Build document.xml
     const references = regionReferencesXml(doc, regionRIds);
-    let margins = setup.margins;
+    let section = setup;
     // Only the first section refers to the headers: later ones take them over.
     let refersToRegions = true;
     const endSection = () => {
       const xml = DocxExporter.buildSectPrXml(
-        { ...setup, margins }, refersToRegions ? references : { references: '', titlePage: '' },
+        section, refersToRegions ? references : { references: '', titlePage: '' },
         (doc.header ?? doc.firstHeader ?? doc.evenHeader)?.marginFromEdge,
         (doc.footer ?? doc.firstFooter ?? doc.evenFooter)?.marginFromEdge,
       );
@@ -254,14 +254,18 @@ export class DocxExporter {
     lists.add(doc.blocks);
     const body: string[] = [];
     for (const [i, block] of doc.blocks.entries()) {
-      const own = ownMargins(block, getEffectiveDimensions(setup).height);
+      const next = block.style ? nextSetup(block, setup, section) : section;
+      const turns = !!block.style && !!sectionSetup(block, setup);
+      const { top, bottom } = section.margins;
       const afterBreak = doc.blocks[i - 1]?.type === 'page-break';
       // A section begins on a new page, so it stands for the break before it.
-      if (own && (i === 0 || afterBreak) && (own.top !== margins.top || own.bottom !== margins.bottom)) {
+      if (turns || ((i === 0 || afterBreak) && (next.margins.top !== top || next.margins.bottom !== bottom))) {
         if (afterBreak) body[i - 1] = `    <w:p><w:pPr>${endSection()}</w:pPr></w:p>`;
-        margins = { ...margins, ...own };
+        // Without a break it needs a paragraph to hang on, which is to take no room.
+        else if (i > 0) body.push(`    <w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/>${endSection()}</w:pPr></w:p>`);
+        section = next;
       }
-      body.push(DocxExporter.blockToXml(block, docPart, textTwips));
+      body.push(DocxExporter.blockToXml(block, docPart, pxToTwips(textWidth(section))));
     }
     const bodyXml = body.join('\n');
     const sectPr = endSection();

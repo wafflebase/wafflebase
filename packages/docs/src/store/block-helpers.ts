@@ -1,4 +1,5 @@
 // packages/docs/src/store/block-helpers.ts
+import { withoutSectionMark } from '../model/section-mark.js';
 import type { Block, Inline, InlineStyle, BlockType } from '../model/types.js';
 import {
   inlineStylesEqual,
@@ -244,6 +245,7 @@ export function applySplitBlock(
   const before = cloneBlock(block);
   const after = cloneBlock(block);
   after.id = newBlockId;
+  after.style = withoutSectionMark(after.style);
   after.type = newBlockType;
 
   const beforeInlines: Inline[] = [];

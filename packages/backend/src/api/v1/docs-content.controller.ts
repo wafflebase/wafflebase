@@ -46,6 +46,7 @@ import {
   BLOCK_ALIGNMENTS,
   BLOCK_STYLE_NUMERIC_FIELDS,
   BLOCK_STYLE_FLAGS,
+  isPageOrientation,
   MAX_TAB_STOPS,
   isTabStops,
   TABLE_ROW_FLAGS,
@@ -443,6 +444,11 @@ function assertValidBlockStyle(
   if (style.justifyKind != null && typeof style.justifyKind !== 'string') {
     throw new BadRequestException(
       `Invalid block at ${path}: 'style.justifyKind' must be a string`,
+    );
+  }
+  if (style.pageOrientation != null && !isPageOrientation(style.pageOrientation)) {
+    throw new BadRequestException(
+      `Invalid block at ${path}: 'style.pageOrientation' must be 'portrait' or 'landscape'`,
     );
   }
   for (const field of BLOCK_STYLE_NUMERIC_FIELDS) {

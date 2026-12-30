@@ -45,6 +45,11 @@ export function isBlockAlignment(
   );
 }
 
+/** Narrow an untrusted value to a `BlockStyle.pageOrientation`. */
+export function isPageOrientation(value: unknown): value is NonNullable<BlockStyle['pageOrientation']> {
+  return value === 'portrait' || value === 'landscape';
+}
+
 /** The numeric block-style fields persisted as Tree attributes. */
 export const BLOCK_STYLE_NUMERIC_FIELDS = [
   'lineHeight',
@@ -59,6 +64,8 @@ export const BLOCK_STYLE_NUMERIC_FIELDS = [
   'defaultTab',
   'pageTop',
   'pageBottom',
+  'pageLeft',
+  'pageRight',
   'spaceSqueeze',
 ] as const;
 
@@ -148,6 +155,9 @@ export function serializeBlockStyleAttrs(
     const value = Number(raw);
     if (Number.isFinite(value)) attrs[field] = String(value);
   }
+  // Empty clears it: attributes merge.
+  if (isPageOrientation(style?.pageOrientation)) attrs.pageOrientation = style.pageOrientation;
+  else if (style && 'pageOrientation' in style) attrs.pageOrientation = '';
   // The one kind the word processor keeps. Empty clears it: attributes merge.
   if (style?.justifyKind === 'distribute') attrs.justifyKind = 'distribute';
   else if (style && 'justifyKind' in style) attrs.justifyKind = '';
@@ -203,6 +213,7 @@ export function parseBlockStyleAttrs(
   const partial: Partial<BlockStyle> = {};
   if (isBlockAlignment(attrs.alignment)) partial.alignment = attrs.alignment;
   if (attrs.justifyKind === 'distribute') partial.justifyKind = 'distribute';
+  if (isPageOrientation(attrs.pageOrientation)) partial.pageOrientation = attrs.pageOrientation;
   for (const field of BLOCK_STYLE_NUMERIC_FIELDS) {
     if (!(field in attrs)) continue;
     const value = Number(attrs[field]);
