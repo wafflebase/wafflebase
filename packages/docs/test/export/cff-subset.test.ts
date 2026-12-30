@@ -10,6 +10,9 @@ const bytes = (items: number[][]) => items.map((item) => Uint8Array.from(item));
 const outline = (font: ReturnType<typeof fontkit.create>, char: string) =>
   font.glyphForCodePoint(char.codePointAt(0)!).path.toSVG();
 
+/** Where `part` is in `font`. */
+const at = (font: Uint8Array, part: number[]) => font.findIndex((_, i) => part.every((byte, j) => font[i + j] === byte));
+
 describe('flattenCharString', () => {
   it('writes out subroutines and steps over the bytes of a hint mask', () => {
     const flat = Array.from(flattenCharString(
@@ -39,6 +42,34 @@ describe('CffSubset', () => {
     const subset = subsettingFontkit().create(openType()).createSubset() as unknown as CffSubset;
     subset.includeGlyph(9999);
     expect(() => subset.encode()).not.toThrow();
+  });
+
+  it('draws the missing glyph for one it can not write out', () => {
+    // Glyph 1 calls a subroutine that is not there.
+    const font = openType();
+    const original = fontkit.create(openType());
+    font[at(font, CHAR_STRINGS[1]) + 3] = 246;
+    const subset = subsettingFontkit().create(font).createSubset() as unknown as CffSubset;
+    expect(['A', 'B'].map((char) => subset.includeGlyph(original.glyphForCodePoint(char.codePointAt(0)!)))).toEqual([0, 1]);
+    const written = fontkit.create(openType(subset.encode(), 'B'));
+    expect(outline(written, 'B')).toBe(outline(original, 'B'));
+  });
+
+  it('embeds a font it can not read whole', async () => {
+    const font = openType();
+    const cff = at(font, [1, 0, 4, 2]);
+    // A header of no length: nothing after it is where it should be.
+    font[cff + 2] = 0;
+    const doc = await PDFDocument.create();
+    doc.registerFontkit(subsettingFontkit());
+    const embedded = await doc.embedFont(font, { subset: true });
+    doc.addPage().drawText('AB', { font: embedded });
+    await doc.save();
+    const programs = doc.context.enumerateIndirectObjects().map(([, object]) => object)
+      .filter((o): o is PDFRawStream => o instanceof PDFRawStream && o.dict.get(PDFName.of('Subtype')) === PDFName.of('CIDFontType0C'))
+      .map((s) => Array.from(decodePDFRawStream(s).decode()));
+    expect(programs).toEqual([Array.from(font.subarray(cff, cff + programs[0].length))]);
+    expect(programs[0].length).toBeGreaterThan(100);
   });
 
   it('keeps every outline when glyphs of two font dictionaries take turns', () => {

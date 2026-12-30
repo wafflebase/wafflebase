@@ -22,6 +22,9 @@
   on lists that start over in a new section, disputed as in round 1. Also fixed:
   what a header loses was counted once a section, letters without any room were
   not narrowed, a dash pattern with `NaN` passed.
+- Round 3 (the last): the finding about lists was withdrawn. Blocked on a
+  font or glyph the subsetter can not read, which failed the whole export
+  (fixed: the font is embedded whole, the glyph is the missing one).
 - Text extraction says nothing about ink. `▴` was in the text of every PDF and
   drawn in none: fontkit halves the glyph offsets of a TrueType subset, which
   breaks those after a glyph of odd length. Look at a rendered page as well.

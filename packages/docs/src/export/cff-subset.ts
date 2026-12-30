@@ -264,11 +264,15 @@ const writeDict = (entries: ReadonlyArray<[number, ArrayLike<number>]>) =>
 const copied = (dict: Dict, ...ops: number[]): [number, Uint8Array][] =>
   ops.flatMap((op) => (dict.has(op) ? [[op, dict.get(op)!] as [number, Uint8Array]] : []));
 
-/** A CID-keyed CFF font of `gids`, whose CIDs are their places in the list. */
-function writeSubset(font: CffTable, gids: number[]): Uint8Array {
+/** Glyph `gid` of `font` with nothing to call. */
+const flatGlyph = (font: CffTable, gid: number) =>
+  flattenCharString(font.charStrings[gid], font.globalSubrs, font.fontDicts[font.fontDictOf(gid)].subrs);
+
+/** A CID-keyed CFF font of `glyphs`, by their number in `font`; their CIDs are their places in the list. */
+function writeSubset(font: CffTable, glyphs: ReadonlyMap<number, Uint8Array>): Uint8Array {
+  const gids = [...glyphs.keys()];
   const usedDicts = [...new Set(gids.map(font.fontDictOf))];
-  const charStrings = writeIndex(gids.map((gid) =>
-    flattenCharString(font.charStrings[gid], font.globalSubrs, font.fontDicts[font.fontDictOf(gid)].subrs)));
+  const charStrings = writeIndex([...glyphs.values()]);
   // One range of the second format: every CID after 0, in order.
   const charset = gids.length > 1 ? [2, ...bigEndian(1, 2), ...bigEndian(gids.length - 2, 2)] : [0];
   const fdSelect = [0, ...gids.map((gid) => usedDicts.indexOf(font.fontDictOf(gid)))];
@@ -308,45 +312,71 @@ function writeSubset(font: CffTable, gids: number[]): Uint8Array {
   return concat([head, top, strings, noSubrs, charset, fdSelect, charStrings, ...privates, writeIndex(fontDicts)]);
 }
 
-/** Collects the glyphs a document draws; the shape pdf-lib asks of a subset. */
+/**
+ * Collects the glyphs a document draws; the shape pdf-lib asks of a subset.
+ * Throws for a font it can not read.
+ */
 export class CffSubset {
   /** Read by pdf-lib: the embedded font program is a bare CFF table. */
   readonly cff = true;
   private readonly font: CffTable;
-  private readonly gids = [0];
+  private readonly glyphs: Map<number, Uint8Array>;
   private readonly ids = new Map([[0, 0]]);
 
   constructor(cff: Uint8Array) {
     this.font = readCff(cff);
+    this.glyphs = new Map([[0, flatGlyph(this.font, 0)]]);
   }
 
-  /** The glyph's number in the subset. */
+  /** The glyph's number in the subset: 0, the missing glyph, for one that can not be written. */
   includeGlyph(glyph: number | { id: number }): number {
-    const asked = typeof glyph === 'number' ? glyph : glyph.id;
-    const gid = asked < this.font.charStrings.length ? asked : 0;
+    const gid = typeof glyph === 'number' ? glyph : glyph.id;
     let id = this.ids.get(gid);
     if (id === undefined) {
-      id = this.gids.length;
-      this.gids.push(gid);
+      try {
+        const flat = flatGlyph(this.font, gid);
+        id = this.glyphs.size;
+        this.glyphs.set(gid, flat);
+      } catch {
+        id = 0;
+      }
       this.ids.set(gid, id);
     }
     return id;
   }
 
   encode(): Uint8Array {
-    return writeSubset(this.font, this.gids);
+    return writeSubset(this.font, this.glyphs);
   }
 
-  /** All of it at once, by the events of a stream, which is how pdf-lib reads it. */
   encodeStream() {
-    const stream = {
-      on: (event: string, listener: (bytes?: Uint8Array) => void) => {
-        if (event === 'data') listener(this.encode());
-        else if (event === 'end') listener();
-        return stream;
-      },
+    return streamOf(() => this.encode());
+  }
+}
+
+/** All of `encode` at once, by the events of a stream, which is how pdf-lib reads a font. */
+function streamOf(encode: () => Uint8Array) {
+  const stream = {
+    on: (event: string, listener: (bytes?: Uint8Array) => void) => {
+      if (event === 'data') listener(encode());
+      else if (event === 'end') listener();
+      return stream;
+    },
+  };
+  return stream;
+}
+
+/** A subset of the CFF table `cff`, or all of it where it can not be read: a large PDF, not a failed one. */
+function subsetOf(cff: Uint8Array) {
+  try {
+    return new CffSubset(cff);
+  } catch {
+    return {
+      cff: true,
+      includeGlyph: (glyph: number | { id: number }) => (typeof glyph === 'number' ? glyph : glyph.id),
+      encode: () => cff,
+      encodeStream: () => streamOf(() => cff),
     };
-    return stream;
   }
 }
 
@@ -384,7 +414,7 @@ export const subsettingFontkit = ({ readAs = {} }: { readAs?: Record<string, str
     }
     const cff = cffTableOf(data);
     const createSubset = font.createSubset.bind(font);
-    font.createSubset = () => (cff ? new CffSubset(cff) as unknown as ReturnType<typeof createSubset> : wholeOffsets(createSubset()));
+    font.createSubset = () => (cff ? subsetOf(cff) as unknown as ReturnType<typeof createSubset> : wholeOffsets(createSubset()));
     return font;
   },
 }) as Fontkit;

@@ -265,7 +265,9 @@ mixes up their private dictionaries, and a font embedded whole costs 5–7 MB
 and is mislabelled as TrueType. `cff-subset.ts` replaces it through
 `registerFontkit`: it writes the subroutines a glyph calls into the glyph,
 keeps the outlines, hints, widths and copyright notice as they are, and gives
-a CID-keyed font (`CIDFontType0C`). A subset takes 0.1–0.3 KB per character.
+a CID-keyed font (`CIDFontType0C`). A subset takes 0.1–0.3 KB per character. A
+font it can not read is embedded whole, and a glyph it can not write out is the
+missing glyph.
 pdf-lib writes the `ToUnicode` map, so the text can be copied and searched.
 
 **Documents from Hangul.** Their lines are filled to the edge with the widths
