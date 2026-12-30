@@ -53,7 +53,8 @@ worse. None that had the page count of the PDF lost it.
 
 ## Left over
 
-- 5 public page counts are still off:
+- 5 public page counts are still off. For the first two causes there is a
+  proposal, `docs/design/docs/docs-footnotes-sections.md`:
   - 156362343-1 and 156563973-1: footnotes stand at the end of the document.
     Both are right with the notes left out.
   - 156305254-1: one paper for the whole document. Its first 3 pages are
