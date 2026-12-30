@@ -34,7 +34,7 @@ import { decimalLead, hasRtlText, lineLevels, orderLine } from './bidi-line.js';
 import { centerLines, columnWidth, flowColumns, type FlowedColumns, type TextColumns } from './flow-lines.js';
 import { canBreakBefore, canSplitWord, lastOpening, HANGING, type CjkBreaks } from './line-break.js';
 import { boxedSpans, measureDrawnText, type VerticalGlyphs } from './drawn-text.js';
-import { authoredSpacing, hangulPieces, isFixedSpace, withHangulWidth, withWordWidths } from './word-widths.js';
+import { authoredSpacing, hangulPieces, isFixedSpace, isMalgun, withHangulWidth, withWordWidths } from './word-widths.js';
 
 const scriptFaces = ({ eaFontFamily: ea, csFontFamily: cs }: ResolvedFont): string =>
   ea || cs ? `|${ea ?? ''}|${cs ?? ''}` : '';
@@ -827,7 +827,8 @@ export function computeLayout(
       const alignment = rtl ? MIRRORED_ALIGN[effectiveBlock.style.alignment] : effectiveBlock.style.alignment;
       for (let li = 0; li < lines.length; li++) {
         const width = lineAlignWidth(availableWidth, effectiveBlock.style, li);
-        const isLast = li === lines.length - 1;
+        // Hangul spreads only the lines that wrap by themselves.
+        const isLast = effectiveBlock.style.hangulWidths ? endsText(lines, li) : li === lines.length - 1;
         // Stops were laid out in reading order; a point sits where it is drawn.
         if (ruler && lines[li].runs.some((run) => run.tab)) {
           lines[li].width = settleTabs(lines[li].runs, lines[li].runs[0].x, width, ruler,
@@ -838,8 +839,7 @@ export function computeLayout(
         } else {
           const hang = effectiveBlock.style.hangulWidths && alignment !== 'justify' ? lastLetterSpacing(lines[li]) : 0;
           // Hangul spreads only the lines that wrap by themselves.
-          const ends = isLast || (effectiveBlock.style.hangulWidths === true && lines[li].runs[lines[li].runs.length - 1]?.text === '\n');
-          applyAlignment(lines[li], width + hang, alignment, ends);
+          applyAlignment(lines[li], width + hang, alignment, isLast);
         }
       }
       if (rtl) mirrorEdges(block, lines, availableWidth);
@@ -968,8 +968,10 @@ const FACE_SLACK = 0.02;
 /**
  * What rounding may add to a line of such a paragraph, in px: some 4 HWP units.
  * Hangul itself wraps a word that is 0.08 px too wide.
+ * In 맑은 고딕 it keeps text that is up to 19 units too wide and wraps from 31.
  */
 const ROUNDING_SLACK = 0.05;
+const MALGUN_SLACK = 0.26;
 
 /**
  * Layout a single block into wrapped lines.
@@ -1212,6 +1214,63 @@ export function layoutBlock(
     }
   };
 
+  /**
+   * Of the blanks at the end of the line, two hang past it in Hangul and each
+   * further one only if it starts inside the line. The rest go on lines of their
+   * own by the same rule, the last of which stays open.
+   */
+  const wrapBlanks = () => {
+    if (lineWidth <= effectiveWidth) return;
+    const inkEnd = ({ text }: LayoutRun) => text.replace(/ +$/, '').length;
+    /** What a blank of `run` counts for in `squeezable`. */
+    const share = (run: LayoutRun, i: number) =>
+      squeeze * untrackedSpaces(' ', run.charOffsets[i] - (run.charOffsets[i - 1] ?? 0), inlines[run.inlineIndex].style);
+    let first = currentRuns.length;
+    /** What the blanks not placed yet count for there. Those a line starts with count for nothing. */
+    let later = 0;
+    while (first > 0 && currentRuns[first - 1].imageHeight === undefined && !currentRuns[first - 1].floating) {
+      const run = currentRuns[--first];
+      const blanks = run.text.length - inkEnd(run);
+      if (blanks > 0 && squeezable > 0) later += blanks * share(run, run.text.length - 1);
+      if (blanks < run.text.length) break;
+    }
+    const runs = currentRuns.splice(first);
+    if (runs.length === 0) return;
+    lineWidth = runs[0].x - lineStartX;
+    let onLine = 0;
+    let wrapped = false;
+    for (const run of runs) {
+      const { charOffsets, charStart, text } = run;
+      let from = 0;
+      let left = 0;
+      const put = (to: number) => {
+        if (to <= from) return;
+        const width = (charOffsets[to - 1] ?? 0) - left;
+        currentRuns.push(from === 0 && to === text.length ? { ...run, x: lineStartX + lineWidth } : {
+          ...run, text: text.slice(from, to), x: lineStartX + lineWidth, width, charStart: charStart + from, charEnd: charStart + to,
+          charOffsets: charOffsets.slice(from, to).map((offset) => offset - left),
+        });
+        lineWidth += width;
+        from = to;
+        left += width;
+      };
+      for (let i = inkEnd(run); i < text.length; i++) {
+        const start = lineWidth + (charOffsets[i - 1] ?? 0) - left;
+        if (onLine >= 2 && effectiveWidth > 0 && start > effectiveWidth + ROUNDING_SLACK + squeezable - later) {
+          put(i);
+          flushLine();
+          onLine = 0;
+          later = 0;
+          wrapped = true;
+        }
+        onLine++;
+        if (later > 0) later -= share(run, i);
+      }
+      put(text.length);
+    }
+    if (wrapped) spaceWidth += lineWidth;
+  };
+
   // Tracks whether the most recent segment was a soft line break. A
   // trailing `\n` should produce an empty visual line after the
   // content so the cursor can sit on it (PowerPoint's Shift+Enter
@@ -1336,7 +1395,7 @@ export function layoutBlock(
       end++;
       unitWidth += segments[end].width;
     }
-    // Hangul lets all of its spaces hang, also where their formatting changes.
+    // Hangul lets its spaces hang also where their formatting changes.
     // A fixed-width one does only where the paragraph ends, or a line break does.
     const lastOfText = end === segments.length - 1 || !!segments[end + 1].softBreak;
     const fixedEnd = fit && lastOfText && isFixedSpace(segments[end].text);
@@ -1346,7 +1405,7 @@ export function layoutBlock(
     const visibleWidth = unitWidth - hanging;
     const heldWidth = visibleWidth - (hangs ? hangingWidth(segments[end]) : 0)
       - (fit ? tracking(segments[inked], end === segments.length - 1) : 0);
-    const edge = fit ? effectiveWidth + ROUNDING_SLACK : effectiveWidth;
+    const edge = effectiveWidth + (!fit ? 0 : isMalgun(segments[inked].inline.style.fontFamily) ? MALGUN_SLACK : ROUNDING_SLACK);
     // A unit wider than a whole line falls back to breaking anywhere.
     const breakAnywhere = heldWidth > effectiveWidth + slack();
     if (lineWidth + heldWidth > edge && lineHasContent() && !(fit && breakAnywhere && block.style.breakLatin)) {
@@ -1363,11 +1422,13 @@ export function layoutBlock(
     }
     if (fit && breakAnywhere) {
       pushLongWord(si, end);
+      wrapBlanks();
       si = end;
       continue;
     }
-    for (; si < end; si++) pushText(segments[si], breakAnywhere);
-    pushText(segments[end], breakAnywhere);
+    for (let i = si; i <= end; i++) pushText(segments[i], breakAnywhere);
+    if (fit) wrapBlanks();
+    si = end;
   }
 
   // Flush remaining runs, OR an empty trailing line when the block
@@ -2057,6 +2118,16 @@ export function lastLetterSpacing(line: LayoutLine): number {
   return 0;
 }
 
+/** Whether the text of a paragraph, or a manual break, ends on line `index`: at most blanks follow it. */
+export function endsText(lines: LayoutLine[], index: number): boolean {
+  for (let i = index; i < lines.length; i++) {
+    const { runs } = lines[i];
+    if (i > index && runs.some(({ text, floating }) => !floating && /[^ \n]/.test(text))) return false;
+    if (runs[runs.length - 1]?.text === '\n') return true;
+  }
+  return true;
+}
+
 /**
  * Whether a justified `line` is spread between its letters: by the paragraph's
  * `justifyKind`, or because Hangul wrapped it with one word on it, so there is
@@ -2065,7 +2136,7 @@ export function lastLetterSpacing(line: LayoutLine): number {
 export function spreadsLetters({ runs }: LayoutLine, style: BlockStyle, isLast: boolean): boolean {
   if (style.alignment !== 'justify') return false;
   if (style.justifyKind === 'distribute' || (style.justifyKind === 'thai' && !isLast)) return true;
-  if (!style.hangulWidths || isLast || runs[runs.length - 1]?.text === '\n') return false;
+  if (!style.hangulWidths || isLast) return false;
   return !/[^\S\u2007]/.test(runs.map((run) => run.text).join('').trim());
 }
 

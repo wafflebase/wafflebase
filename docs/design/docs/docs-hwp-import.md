@@ -257,6 +257,19 @@ Checked by rendering samples side by side with rhwp's SVG export:
   a merged cell's lines run on past its row borders. All follow
   `cellLayout: 'hwp'`. In the body a line of `hangulWidths` text that ends in a
   manual break is not stretched either (109 of 116 lines in 44 PDFs end short).
+- **Where a line ends.** Read off the line ends that public files record, for
+  `hangulWidths` text (`canBreakBefore` with `'hangul'`, `wrapBlanks`):
+  - Never before `·` (0 of 670), unless a space is before it. `ㆍ` and `‧` may
+    start a line.
+  - After a fixed-width space, after a hyphen between digits and between `∼` and
+    a digit. `~` does not break (one case each way).
+  - Two spaces hang past the end. Each further one stays only if it starts
+    inside the line, and the rest go on the next line, also where no text
+    follows (60 of 62 runs). The text before them is still the last of its
+    paragraph and is not justified (`endsText`).
+  - Text in 맑은 고딕 may be 0.26 px too wide: it stays up to 19 HWPUNIT and wraps
+    from 31. In the other faces 4 units are forgiven; no other value or rounding
+    of widths does better there.
 - **List indents.** Hangul adds no indent per level. The importer keeps the
   paragraph's margins (`marker.marginLevel`). It starts the text of the first
   line half an em after the marker, whatever the indent: 1 em after the left

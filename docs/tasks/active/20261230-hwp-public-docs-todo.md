@@ -63,16 +63,19 @@ worse. None that had the page count of the PDF lost it.
 
 ### Lines against the record of Hangul
 
-Many files record where Hangul ended each line. Of 6,060 such line ends 5,810
-(96 %) are where the import puts them. In 2,251 of these the PDF has another
+Many files record where Hangul ended each line. Of 6,060 such line ends 5,823
+(96 %) are where the import puts them. In 2,252 of these the PDF has another
 one, so a line score against the PDF counts them as wrong: the PDF was made with
-other fonts than the file. 77 (1.3 %) are where the file and the PDF agree and
-the import does not: 48 lines, and those that follow from them. About half of the
-48 miss by 0.03 to 0.16 pt. There Hangul itself goes both ways: with the same
-face and size it kept some lines that are that much too long and broke others.
-Moving the tolerance trades one kind for the other: between 0.08 and 0.28 pt 94
-to 98 of 6,900 lines are wrong wherever it is. The rest are far off in the
-record too, or have a character of unknown width (four).
+other fonts than the file. 65 (1.1 %) are where the file and the PDF agree and
+the import does not.
+
+They were 77. Counting which pairs of characters Hangul never breaks between, or
+breaks where the import could not, found four rules, now in `docs-hwp-import.md`
+("Where a line ends"). For what is left no rule was found. Many miss by 0.03 to
+0.16 pt in 휴먼명조, 바탕 and 돋움, where Hangul goes both ways with the same face
+and size: other widths, other roundings and other tolerances all get as many
+wrong. The rest are far off in the record too, or have a character of unknown
+width.
 
 ## Left over
 
@@ -81,7 +84,9 @@ record too, or have a character of unknown width (four).
   and the reference mark. The other weights and KoPub바탕체 keep 1 em.
 - The documents that got worse keep their page count. Known causes: a line that
   Hangul moves on for 0.05 px, and 300 spaces behind a table that it wraps into a
-  line of their own.
+  line of their own (blanks behind text wrap since).
+- Behind a word longer than its line, blanks wrap as if the spaces could not be
+  squeezed: one or a few go to the next line too early.
 - Labels of a picture in front of the text: a group with a text box becomes a
   table and takes the room of the picture. Drawing only the picture over the
   text hid the label and part of a line under it, so it was not kept.

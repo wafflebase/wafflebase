@@ -145,3 +145,9 @@
   spacing, fractions of a pixel, a second section, a cell. A review found five.
 - Say "each fix has a test" only after undoing each fix and watching one fail. A
   review found six without one, and a test that never reached its condition.
+- "No tolerance does better" held for all faces together and was wrong for one.
+  Split by face, and count refused breaks by character pair, before calling a
+  difference a limit.
+- The corpus score did not move while the last word of justified paragraphs with
+  blanks behind it was spread over the line. A new way to end a line needs tests
+  for what asks "is this the last line", not only for where it ends.

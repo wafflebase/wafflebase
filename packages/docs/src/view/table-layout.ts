@@ -6,7 +6,7 @@ import { MAX_TABLE_NESTING_DEPTH } from '../model/table-nesting.js';
 import { effectiveBlockSpacing } from '../model/named-styles.js';
 import type { BlockSpacingContext, DocStyles, StyleSurface } from '../model/named-styles.js';
 import type { ComposingContext, LayoutLine } from './layout.js';
-import { applyAlignment, assignLineHeights, distributeLine, lastLetterSpacing, layoutBlock, lineAlignWidth, spreadsLetters } from './layout.js';
+import { applyAlignment, assignLineHeights, distributeLine, lastLetterSpacing, layoutBlock, lineAlignWidth, endsText, spreadsLetters } from './layout.js';
 import { ptToPx, Theme } from './theme.js';
 import type { TextMeasurer } from './measurer.js';
 import { pushContentDown, rowBorderRoom } from './word-rows.js';
@@ -233,7 +233,8 @@ function layoutCellBlocks(
     for (let li = 0; li < blockLines.length; li++) {
       const line = blockLines[li];
       const width = lineAlignWidth(maxWidth, effectiveBlock.style, li);
-      const isLast = li === blockLines.length - 1;
+      const { hangulWidths } = effectiveBlock.style;
+      const isLast = hangulWidths ? endsText(blockLines, li) : li === blockLines.length - 1;
       if (spreadsLetters(line, effectiveBlock.style, isLast)) {
         distributeLine(line, width);
       } else if (hwpCells) {
