@@ -307,9 +307,8 @@ Header and footer parts reuse the same `<w:p>`/`<w:tbl>` walk as the body:
 `parseHeaderFooter` dispatches tables through `convertTable` with the
 part-scoped image map, so a letterhead layout table in a header imports as
 a native `table` block (rendered via the shared `computeLayout`). On export,
-`buildHeaderFooterXml` appends a trailing empty `<w:p/>` when the last
-header/footer block is a table, since OOXML requires that a header/footer
-part not end with a table.
+a paragraph 1 pt high follows a last block that is a table, since OOXML
+requires that a header/footer part not end with one (see "Tables" in 3.3).
 
 Word has up to three headers and footers per section, the model one set of
 three for the document. `import/docx-header-footer.ts` takes the default part
@@ -810,6 +809,11 @@ The same normalizer backs the PPTX exporter's `<a:srgbClr val>` — see
 - Columns are written in whole twips with `w:tblLayout` `fixed`, else Word
   widens one for its longest word. A column of none, which Hangul files have
   under merged cells, is 1 twip wide: a grid with a 0 counts as having no widths.
+- Word joins two tables that follow each other, and wants a paragraph after one
+  that ends a cell, a header, a note or the body. Between and after them goes a
+  paragraph 1 pt high (`TABLE_SPACER`), with the margins of the tables above it.
+  The importer takes it out again and gives the margins back
+  (`withoutTableSpacers`).
 - A line break inside a paragraph (`\n`) is a `w:br`.
 
 ### 3.4 Image Export Flow

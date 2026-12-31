@@ -17,7 +17,7 @@ import { blockListsOf, shownFootnotes, withReferencesApart } from '../model/foot
 import { normalizeFloat } from '../model/image-float.js';
 import { pxToTwips, pxToEmus } from '../import/units.js';
 import { cellPaddingY } from '../view/table-geometry.js';
-import { CONTENT_TYPES, ROOT_RELS, STYLES, SETTINGS, DOC_RELS } from './docx-templates.js';
+import { CONTENT_TYPES, ROOT_RELS, STYLES, SETTINGS, DOC_RELS, LOW_LINE, TABLE_SPACER, TABLE_SPACER_TWIPS } from './docx-templates.js';
 import { externalHref } from '../import/docx-links.js';
 import { blockTextIndents, listMarkerX } from '../model/list-geometry.js';
 import { DocxLists } from './docx-lists.js';
@@ -278,13 +278,16 @@ export class DocxExporter {
       const afterBreak = doc.blocks[i - 1]?.type === 'page-break';
       // A section begins on a new page, so it stands for the break before it.
       if (turns || ((i === 0 || afterBreak) && (next.margins.top !== top || next.margins.bottom !== bottom))) {
-        if (afterBreak) body[body.length - 1] = `    <w:p><w:pPr>${endSection()}</w:pPr></w:p>`;
+        if (afterBreak) body[body.length - 1] = `    <w:p><w:pPr>${LOW_LINE}${endSection()}</w:pPr></w:p>`;
         // Without a break it needs a paragraph to hang on, which is to take no room.
-        else if (i > 0) body.push(`    <w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/>${endSection()}</w:pPr></w:p>`);
+        else if (i > 0) body.push(`    <w:p><w:pPr>${LOW_LINE}${endSection()}</w:pPr></w:p>`);
         section = next;
       }
+      else if (followsTable(doc.blocks, i)) body.push(`    ${spacerXml(doc.blocks[i - 1], block)}`);
       body.push(DocxExporter.blockToXml(block, docPart, pxToTwips(textWidth(section))));
     }
+    // Word would add a paragraph of its own, which may be one page more.
+    if (isTable(doc.blocks[doc.blocks.length - 1])) body.push(`    ${spacerXml()}`);
     const bodyXml = body.join('\n');
     const sectPr = endSection();
     const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -320,6 +323,22 @@ ${bodyXml}
     return new Blob([buffer], {
       type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     });
+  }
+
+  /**
+   * Blocks that have no page break among them: those of a cell, a header, a
+   * footer or a note. Word calls a file broken where one ends in a table.
+   */
+  private static blocksToXml(
+    blocks: readonly Block[], part: Part, textTwips: number, separator: string, keepNext = false, lead = '',
+  ): string {
+    const xml = blocks.flatMap((block, i) => [
+      ...(followsTable(blocks, i) ? [`    ${spacerXml(blocks[i - 1], block, keepNext)}`] : []),
+      DocxExporter.blockToXml(block, part, textTwips, keepNext, i === 0 ? lead : ''),
+    ]);
+    const last = blocks[blocks.length - 1];
+    if (isTable(last)) xml.push(`    ${spacerXml(last, undefined, keepNext)}`);
+    return xml.join(separator);
   }
 
   private static blockToXml(
@@ -600,12 +619,8 @@ ${bodyXml}
 
         const cellTextTwips = Math.max(0, cellTwips - 2 * margin(beside)) || cellTwips || totalTwips;
         part.lists.add(cell.blocks, true);
-        const cellContent = cell.blocks
-          .map((b) => DocxExporter.blockToXml(b, part, cellTextTwips, keepNext))
-          .join('');
-        // Word calls a file broken where a cell ends in a table.
-        const closing = !cellContent || cell.blocks[cell.blocks.length - 1].type === 'table' ? emptyPara : '';
-        cells.push(`<w:tc>${tcPr}${cellContent}${closing}</w:tc>`);
+        const cellContent = DocxExporter.blocksToXml(cell.blocks, part, cellTextTwips, '', keepNext);
+        cells.push(`<w:tc>${tcPr}${cellContent || emptyPara}</w:tc>`);
       }
 
       const trPrParts: string[] = [];
@@ -655,13 +670,7 @@ ${bodyXml}
   ): string {
     const tag = type === 'header' ? 'hdr' : 'ftr';
     part.lists.add(hf.blocks);
-    let blocks = hf.blocks.map((b) => DocxExporter.blockToXml(b, part, textTwips)).join('\n');
-    // OOXML requires that a header/footer part not end with a table — Word
-    // repairs the file otherwise. Append a trailing empty paragraph when the
-    // last block is a table, mirroring Word's own output.
-    if (hf.blocks[hf.blocks.length - 1]?.type === 'table') {
-      blocks += '\n    <w:p/>';
-    }
+    const blocks = DocxExporter.blocksToXml(hf.blocks, part, textTwips, '\n');
     return DocxExporter.partXml(tag, blocks);
   }
 
@@ -675,10 +684,8 @@ ${bodyXml}
       const own = blocks.filter(({ type }) => type !== 'page-break');
       part.lists.add(own);
       const holds = own.length > 0 && own[0].type !== 'table' && own[0].type !== 'horizontal-rule';
-      const xml = own.map((block, b) => DocxExporter.blockToXml(block, part, textTwips, false, b === 0 && holds ? number : ''));
-      if (!holds) xml.unshift(`    <w:p>${number}</w:p>`);
-      if (own[own.length - 1]?.type === 'table') xml.push('    <w:p/>');
-      return `  <w:footnote w:id="${i + 1}">\n${xml.join('\n')}\n  </w:footnote>`;
+      const xml = DocxExporter.blocksToXml(own, part, textTwips, '\n', false, holds ? number : '');
+      return `  <w:footnote w:id="${i + 1}">\n${holds ? '' : `    <w:p>${number}</w:p>\n`}${xml}\n  </w:footnote>`;
     });
     return DocxExporter.partXml('footnotes', [
       line('separator', -1, 'separator'), line('continuationSeparator', 0, 'continuationSeparator'), ...notes,
@@ -781,6 +788,18 @@ ${partRels(part).join('\n')}
     }
   }
 }
+
+/** The paragraph below `above`, as high as the margins it and `below` were imported with. */
+function spacerXml(above?: Block, below?: Block, keepNext = false): string {
+  const margins = (above?.style.authoredMarginBottom ? above.style.marginBottom : 0)
+    + (below?.style.authoredMarginTop ? below.style.marginTop : 0);
+  return TABLE_SPACER(Math.max(0, pxToTwips(margins || 0) - TABLE_SPACER_TWIPS), keepNext);
+}
+
+const isTable = (block: Block | undefined) => block?.type === 'table' && !!block.tableData;
+
+/** Whether block `i` is a table right under another one. */
+const followsTable = (blocks: readonly Block[], i: number) => isTable(blocks[i]) && isTable(blocks[i - 1]);
 
 /** The first that `read` finds in the styles of `blocks`, for what Word has once for the whole file. */
 function firstStyle<T>(blocks: readonly Block[], read: (style: BlockStyle) => T | undefined): T | undefined {
