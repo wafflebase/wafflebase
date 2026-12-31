@@ -52,7 +52,8 @@ flowchart TD
 ```
 
 - **HomeOrRedirect** — `/` renders the marketing landing page for anonymous
-  visitors and redirects authenticated users into the app.
+  visitors and redirects authenticated users into the app, unless the URL
+  names a homepage section (`/#features`).
 - **PublicRoute** — Redirects to `/` if already authenticated.
 - **PrivateRoute** — Calls `fetchMe()` to verify the JWT cookie. Wraps
   children in `YorkieProvider`. Redirects to `/login` on failure.

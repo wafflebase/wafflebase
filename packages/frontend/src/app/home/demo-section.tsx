@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { resolveShareLink } from "@/api/share-links";
 import { useTheme } from "@/components/theme-provider";
 import { cn } from "@/lib/utils";
+import { scrollToHashTarget } from "./hash-scroll";
 import { SectionHead } from "./primitives/section-head";
 import { WbButton } from "./primitives/wb-button";
 import { homeMessages } from "./messages";
@@ -75,6 +76,12 @@ function useDemoAvailability(): Availability {
  */
 export function DemoSection() {
   const availability = useDemoAvailability();
+  // Collapsing moves every later section up, after the page may already have
+  // scrolled to one of them (`/#features`); go to where it is now.
+  useEffect(() => {
+    if (availability !== "unavailable" || !window.location.hash) return;
+    scrollToHashTarget(window.location.hash.slice(1));
+  }, [availability]);
   if (availability === "unavailable") return null;
   return <LiveDemo canCopy={availability === "available"} />;
 }

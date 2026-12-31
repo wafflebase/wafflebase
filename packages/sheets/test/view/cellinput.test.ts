@@ -45,6 +45,20 @@ describe('CellInput primed placement', () => {
   });
 });
 
+describe('CellInput focus', () => {
+  // The browser's own scroll-into-view reaches past the grid: in an embedded
+  // sheet it scrolls the page around the iframe to the sheet.
+  it('takes focus for the selected cell without scrolling anything', () => {
+    const input = new CellInput();
+    const focus = vi.spyOn(input.getInput(), 'focus');
+
+    input.prime(10, 20);
+    expect(focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true });
+
+    input.cleanup();
+  });
+});
+
 describe('CellInput line-break suppression', () => {
   const lineBreak = (input: CellInput) => {
     const event = new InputEvent('beforeinput', {

@@ -5,8 +5,8 @@ import { LOCALES, LOCALE_NAMES, getLocale, type Locale } from "@wafflebase/core/
 import { applyLocaleChoice } from "@/lib/i18n/account-locale";
 import { offerDesktopDownload } from "./desktop-download";
 import { scrollToHashTarget } from "./hash-scroll";
-import { CHAT_GUIDE_URL, CLI_URL, REST_API_URL } from "./docs-links";
-import { DOCUMENTATION_URL, SITE_PAGES } from "./site-pages";
+import { chatGuideUrl, cliUrl, restApiUrl } from "./docs-links";
+import { SITE_PAGES, docsUrl } from "./site-pages";
 import { WaffleLogo } from "@/components/waffle-logo";
 import { homeMessages } from "./messages";
 import { compareMessages } from "./compare/compare.messages";
@@ -30,10 +30,10 @@ const columns = [
       { id: "features", href: "/#features", route: true },
       // Hidden inside the app shells, like the section it points at.
       { id: "apps", href: "/#apps", route: true, web: true },
-      { id: "chat", href: CHAT_GUIDE_URL },
-      { id: "documentation", href: DOCUMENTATION_URL },
-      { id: "REST API", href: REST_API_URL },
-      { id: "CLI", href: CLI_URL },
+      { id: "chat", get href() { return chatGuideUrl(); } },
+      { id: "documentation", get href() { return docsUrl(); } },
+      { id: "REST API", get href() { return restApiUrl(); } },
+      { id: "CLI", get href() { return cliUrl(); } },
     ],
   },
   {

@@ -9,7 +9,7 @@ import {
   IconUser,
 } from "@tabler/icons-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { DOCUMENTATION_URL } from "@/app/home/site-pages";
+import { docsUrl } from "@/app/home/site-pages";
 import { cn } from "@/lib/utils";
 import { AppearanceSection } from "./appearance-section";
 import { ConnectedAppsSection } from "./connected-apps-section";
@@ -48,7 +48,7 @@ const ICONS: Record<SettingsSectionId, React.ComponentType<{ className?: string 
  * pages are the static files `SITE_PAGES` lists.
  */
 const FOOTER_LINKS = [
-  { key: "documentation", href: DOCUMENTATION_URL },
+  { key: "documentation", get href() { return docsUrl(); } },
   { key: "support", href: "/support" },
   { key: "privacy", href: "/privacy" },
   { key: "terms", href: "/terms" },

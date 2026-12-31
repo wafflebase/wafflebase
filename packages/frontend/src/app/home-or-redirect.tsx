@@ -3,17 +3,23 @@ import { fetchMeOptional } from "@/api/auth";
 import { fetchWorkspaces } from "@/api/workspaces";
 import { Suspense, useEffect } from "react";
 import { lazyWithRetry } from "@/lib/lazy-with-retry";
-import { Navigate } from "react-router-dom";
+import { Navigate, useLocation } from "react-router-dom";
 import { Loader } from "@/components/loader";
 import { workspaceHomePath } from "@/app/workspaces/workspace-paths";
 
 const loadHomePage = () => import("@/app/home/page");
 const HomePage = lazyWithRetry(loadHomePage);
 
+/**
+ * `/`: the homepage for a visitor, the workspace for someone signed in. A
+ * link to a homepage section (`/#features`) is for reading, so it shows the
+ * homepage to everyone; the nav there offers the way to the workspace.
+ */
 export function HomeOrRedirect() {
+  const { hash } = useLocation();
   // Start the homepage chunk alongside the session check rather than after
   // it, so a signed-out visitor waits for one round trip, not two. A
-  // signed-in visitor is redirected and pays only for a small unused chunk.
+  // redirected visitor pays only for a small unused chunk.
   useEffect(() => {
     void loadHomePage().catch(() => {});
   }, []);
@@ -32,13 +38,13 @@ export function HomeOrRedirect() {
 
   if (userLoading || (user && workspacesLoading)) return <Loader />;
 
-  if (user && workspaces && workspaces.length > 0) {
-    return <Navigate to={workspaceHomePath(workspaces[0].slug)} replace />;
-  }
+  const first = user ? workspaces?.[0] : undefined;
+  const workspacePath = first ? workspaceHomePath(first.slug) : null;
+  if (workspacePath && !hash) return <Navigate to={workspacePath} replace />;
 
   return (
     <Suspense fallback={<Loader />}>
-      <HomePage workspacePath={null} />
+      <HomePage workspacePath={workspacePath} />
     </Suspense>
   );
 }

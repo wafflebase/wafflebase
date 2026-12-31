@@ -46,10 +46,11 @@ ruled ledger layouts instead of icon-tile card grids.
   comparison pages; deeper content lives under `/docs`.
 - No root-relative `/docs/...` links. The docs are a separate VitePress
   site that only wafflebase.io serves beside the app, so every link into
-  them is built by `docsUrl(page)` from `DOCUMENTATION_URL`
-  (`site-pages.ts`); pages more than one section links to are constants in
-  `docs-links.ts`. Paths below are docs pages, written short.
-  `__tests__/docs-links.test.ts` checks each `docsUrl("...")` page exists
+  them is built by `docsUrl(page)` (`site-pages.ts`), which picks the English
+  or Korean edition from the UI language when the link renders; pages more
+  than one section links to are functions in `docs-links.ts`. Paths below are docs
+  pages, written short. `__tests__/docs-links.test.ts` checks each
+  `docsUrl("...")` page in the app exists in both languages
   and fails on any quoted root-relative `/docs` link.
 
 ## Design
@@ -144,8 +145,8 @@ Single column, centered, max-width 1040px, padded `pt-16 md:pt-28 pb-14 md:pb-20
 - Three doors in a `role="group"` (`aria-label` "Get started"), one filled:
   primary "Start a workspace →" (or "Go to workspace →" if signed in), then
   ghost "Connect an AI agent" (spark icon, `/docs/agents/connect`,
-  `CONNECT_AGENT_URL`) and ghost "Self-host" (server icon,
-  `/docs/developers/self-hosting/deploy`, `SELF_HOST_DEPLOY_URL`). The two ghost
+  `connectAgentUrl`) and ghost "Self-host" (server icon,
+  `/docs/developers/self-hosting/deploy`, `selfHostDeployUrl`). The two ghost
   doors are plain `<a href>`, since `/docs` is a separate site. On a phone
   they stack as one column of equal width (max 320px) instead of wrapping
   into pills of uneven width.
@@ -373,7 +374,7 @@ on the left and the facts ledger on the right from `md` up:
 - Left-aligned `<SectionHead>`: "Yours to run, read and change", sub saying
   you can use wafflebase.io or run the whole stack — every editor, the
   backend and the MCP server agents connect to — from one public repository.
-- Actions: primary "Read the self-host guide" (`SELF_HOST_DEPLOY_URL`), ghost
+- Actions: primary "Read the self-host guide" (`selfHostDeployUrl`), ghost
   "★ Star on GitHub", and a quiet "Contribute →" text link. One column of
   equal pills on a phone, as in the hero.
 - **Facts ledger** — a ruled two-by-two `<dl>` (`aria-label` "Wafflebase by
@@ -436,7 +437,7 @@ the platform choice live in `desktop-download.ts`.
 
 Below the rows, two guide links: "Mac install notes →" to
 `/docs/start/desktop` and "iPhone and iPad guide →" to `/docs/start/ios`
-(`IOS_GUIDE_URL`). The visitor's own platform's guide comes first in syrup
+(`iosGuideUrl`). The visitor's own platform's guide comes first in syrup
 and the other stays quiet in sub ink — iPhone/iPad first on a phone, Mac
 first elsewhere — ordered in the DOM so tab order matches.
 
@@ -637,10 +638,19 @@ removed with its device mockup.)
 
 ### Routing
 
-Unchanged. `/` resolves through `<HomeOrRedirect>`:
+`/` resolves through `<HomeOrRedirect>`:
 
-- Authenticated → redirect to default workspace.
 - Unauthenticated → render `<HomePage>`.
+- Authenticated at `/` → redirect to default workspace.
+- Authenticated at `/#<section>` → render `<HomePage>` with "Go to
+  workspace". The nav and footer link sections from `/templates` and
+  `/compare`, and someone following one is reading the site, not opening
+  the app.
+
+Two things used to move the page off the section it had scrolled to. The
+demo's sheet takes focus as it loads, so the grid focuses its cell input with
+`preventScroll`; and on a server without the demo documents the demo section
+collapses, after which `DemoSection` scrolls to the section again.
 
 `/login` route is unchanged.
 
