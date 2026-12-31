@@ -300,6 +300,11 @@ export { serializeText } from './serialize/text.js';
 export type { TextOptions } from './serialize/text.js';
 
 export type * from './model/fields.js';
+export { FieldListError, checkFieldList, parseFieldList } from './fields/field-list.js';
+export { readFieldStates } from './fields/field-states.js';
+export { planFill } from './fields/plan-fill.js';
+export type { FillMeasure } from './fields/fit.js';
+export { applyFillEdits } from './fields/fill-edits.js';
 
 // PDF/DOCX export — used by the Docs CLI for `wafflebase docs export`.
 // PdfExporter and DocxExporter take a TextMeasurer / ImageFetcher rather
