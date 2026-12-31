@@ -361,6 +361,10 @@ Draw order per table fragment on a page:
 3. Cell content (delegate runs back to the main painter, with the cell's
    inner clip rectangle as bounds)
 
+A row or footnote parted between pages is clipped to what each page shows of it,
+and lines outside the clip are not painted: hidden text would still be copied
+and searched. A line the break cuts through is on both pages (`PaintContext.band`).
+
 Merged cells (`colSpan` / `rowSpan`) follow the same coordinate logic as
 `table-renderer.ts:computeTableRangeForPageLine` — that file's geometry
 helpers are extracted into a shared `view/table-geometry.ts` so both

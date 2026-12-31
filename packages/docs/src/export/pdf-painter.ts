@@ -245,6 +245,12 @@ export interface PaintContext {
   /** Nor below this height. */
   clipBottomPx?: number;
   /**
+   * What this page shows of a table row or note that is parted between pages,
+   * in page-local px. A clip hides the rest, but hidden text is still copied
+   * and searched, so a line outside is not painted at all.
+   */
+  band?: { top: number; bottom: number };
+  /**
    * The document was imported from Hangul: its words are drawn exactly where
    * the layout has them, Latin ones in the Korean face of their run.
    */
@@ -447,12 +453,14 @@ export class PdfPainter {
             pages, pages.indexOf(layoutPage), i, lb.layoutTable.rowYOffsets,
             range.renderStartRow, 0,
           );
+          const own = pl.rowSplitOffset !== undefined && pl.rowSplitHeight !== undefined
+            ? { ...ctx, band: { top: pl.y, bottom: pl.y + pl.rowSplitHeight } } : ctx;
           paintTablePageRange(
             page, layoutPage, pl, i, lb, pageHeightPt,
             (cell, layoutCell, layoutTable, r, _c, rect, pageStartRow, endRowIndex, clipBottomPx) => {
               PdfPainter.paintCellContent(
                 page, cell, layoutCell, layoutTable, r, rect,
-                pageStartRow, endRowIndex, pageHeightPt, fonts, cutAt(ctx, clipBottomPx), earlier,
+                pageStartRow, endRowIndex, pageHeightPt, fonts, cutAt(own, clipBottomPx), earlier,
                 (layoutPage.margins ?? pageSetup.margins).top,
               );
             },
@@ -488,13 +496,14 @@ export class PdfPainter {
       const [topPx, bottomPx] = [top + from, top + to];
       const cut = from > 0 || to < layout.totalHeight - 0.01;
       if (cut) PdfPainter.clipBand(page, topPx, bottomPx, pageHeightPt);
-      const lines = cut ? { ...ctx, clipTopPx: topPx, clipBottomPx: bottomPx } : ctx;
+      const lines = cut
+        ? { ...ctx, clipTopPx: topPx, clipBottomPx: bottomPx, band: { top: topPx, bottom: bottomPx } } : ctx;
       PdfPainter.paintHFRegion(page, layout, xPx, top, pageHeightPt, fonts, lines, layoutPage.pageIndex + 1);
       const blocks = layout.blocks.map(({ block }) => block);
       if (blocks.some((block) => block.type === 'list-item')) {
         const marked = { ...lines, doc: { ...ctx.doc, blocks }, listCounters: computeListCounters(blocks) };
         layout.blocks.forEach(({ lines: [line], y: blockY }, blockIndex) => {
-          if (!line) return;
+          if (!line || !isInBand(lines.band, top + blockY + line.y, line.height)) return;
           PdfPainter.paintListMarker(page, {
             blockIndex, lineIndex: 0, line, x: xPx, y: top + blockY + line.y, pageIndex: layoutPage.pageIndex + 1,
           }, pageHeightPt, fonts, marked);
@@ -621,6 +630,7 @@ export class PdfPainter {
       }
       for (let li = 0; li < lb.lines.length; li++) {
         const line = lb.lines[li];
+        if (!isInBand(ctx.band, regionTopPx + lb.y + line.y, line.height)) continue;
         const pseudoPl: PageLine = {
           blockIndex: 0,
           lineIndex: li,
@@ -797,6 +807,7 @@ export class PdfPainter {
         continue;
       }
       const lineYpx = tableY + lineLayout.runLineY;
+      if (!isInBand(ctx.band, lineYpx, line.height)) continue;
       const carried = lineLayout.ownerRow < pageStartRow;
       if (carried) PdfPainter.clipAbove(page, contentTopPx, pageHeightPt);
       if (line.nestedTable) {
@@ -900,6 +911,7 @@ export class PdfPainter {
           continue;
         }
         const markerLineY = tableY + markerLayout.runLineY;
+        if (!isInBand(ctx.band, markerLineY, firstLine.height)) continue;
 
         const markerXpx = cellX + padding + listMarkerX(cellBlock, firstLine.runs[0]?.x);
 
@@ -1333,6 +1345,18 @@ function paintUnderlineStrokes(
 function footerTop(page: LayoutPage, { layout, marginFromEdge }: NonNullable<ReturnType<typeof regionOnPage>>, margins: PageSetup['margins']): number {
   const { bottom } = page.margins ?? margins;
   return page.height - footerFromEdge(layout, marginFromEdge, bottom) - layout.totalHeight;
+}
+
+/**
+ * Whether a line shows in `band`. One cut by its edge shows on both pages; under
+ * half a pixel is no visible cut, as in `isLineInBand`. The page with the middle
+ * of a line always has it, however low the line is.
+ */
+function isInBand(band: PaintContext['band'], y: number, height: number): boolean {
+  if (!band) return true;
+  const middle = y + height / 2;
+  return Math.min(y + height, band.bottom) - Math.max(y, band.top) > 0.5
+    || (middle > band.top - 0.01 && middle < band.bottom + 0.01);
 }
 
 /** `ctx` for content that is cut off at `bottomPx`, if it is. */

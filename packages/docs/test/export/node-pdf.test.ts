@@ -121,6 +121,36 @@ describe('measureDocument', () => {
   });
 });
 
+describe('measureDocument of tables over several pages', () => {
+  it('gives each row once, in document order, also one that is split or repeated', async () => {
+    const table = (heights: number[]) => {
+      const made = createTableBlock(heights.length, 2);
+      heights.forEach((lines, r) => {
+        made.tableData!.rows[r].cells[0].blocks = Array.from({ length: lines }, () => block('한'));
+      });
+      return made;
+    };
+    const long = table([1, 150, 2]);
+    long.tableData!.rows[0].repeatHeader = true;
+    // A merged cell and a table inside a cell add no rows of their own.
+    const merged = table([1, 3, 1]);
+    merged.tableData!.rows[0].cells[1].rowSpan = 2;
+    merged.tableData!.rows[1].cells[1].colSpan = 0;
+    merged.tableData!.rows[2].cells[0].blocks = [table([1, 1])];
+    const doc: Document = { blocks: [block('앞'), long, merged] };
+    const fonts = new PdfFonts({ sources: sourcesOf(KOREAN), sourcesOnly: true });
+    const measurer = await prepareMeasurer(doc, fonts);
+    const { pages, rowHeights } = measureDocument(doc, measurer);
+    expect(pages).toBeGreaterThan(2);
+    expect(rowHeights).toHaveLength(6);
+    // The whole height of the split row, more than a page.
+    expect(rowHeights[1]).toBeGreaterThan(1000);
+    expect(rowHeights[0]).toBeLessThan(rowHeights[2]);
+    expect(rowHeights[3]).toBeLessThan(rowHeights[4]);
+    expect(measureDocument({ blocks: [merged] }, measurer).rowHeights).toEqual(rowHeights.slice(3));
+  });
+});
+
 describe('missingGlyphs', () => {
   const fonts = () => new PdfFonts({ sources: sourcesOf(KOREAN), sourcesOnly: true });
 
