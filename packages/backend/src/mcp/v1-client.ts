@@ -40,6 +40,8 @@ export class V1Error extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** The body's machine-readable `code`, where a route sends one. */
+    readonly code?: string,
   ) {
     super(message);
     this.name = 'V1Error';
@@ -118,7 +120,11 @@ export class V1Client {
     const text = await res.text();
     const parsed = parseJson(text);
     if (!res.ok) {
-      throw new V1Error(res.status, errorMessage(parsed, text, res.status));
+      throw new V1Error(
+        res.status,
+        errorMessage(parsed, text, res.status),
+        errorCode(parsed),
+      );
     }
     return parsed as T;
   }
@@ -149,6 +155,11 @@ function parseJson(text: string): unknown {
   } catch {
     return text;
   }
+}
+
+function errorCode(parsed: unknown): string | undefined {
+  const code = (parsed as { code?: unknown } | null | undefined)?.code;
+  return typeof code === 'string' ? code : undefined;
 }
 
 /** Nest's error body is `{ statusCode, message, error }`; `message` may be a list. */

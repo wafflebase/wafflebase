@@ -42,7 +42,8 @@ OAuth 앱이 없는 인스턴스에 사용합니다. [비밀번호로 로그인�
 | `BACKEND_TRUST_PROXY` | 아니요 | `0` | 클라이언트 IP를 판단할 때 신뢰할 프록시 홉 수. TLS 프록시 하나 뒤에 있으면 `1`로 설정하세요 |
 | `BACKEND_JSON_BODY_LIMIT` | 아니요 | `25mb` | JSON, 폼, 텍스트 본문의 요청 크기 제한. 인라인 이미지가 있는 큰 가져오기가 거부되면 늘리세요 |
 | `WAFFLEBASE_API_ORIGIN` | 아니요 | `GITHUB_CALLBACK_URL`의 오리진 | `PUBLIC_API_URL`을 설정하지 않은 배포에서 쓰는 백엔드의 공개 오리진 |
-| `PUBLIC_API_URL` | 아니요 | `WAFFLEBASE_API_ORIGIN` | 끝에 슬래시가 없는 백엔드의 공개 URL. [MCP 서버](/ko/developers/mcp) 주소(`<url>/mcp`)와 에이전트가 연결하는 OAuth 발급자에 이 값을 씁니다. 프로덕션에서는 `VITE_BACKEND_API_URL`과 같은 오리진으로 직접 설정하세요 |
+| `PDF_FONT_DIR` | 아니요 | `packages/backend/.pdf-fonts`. 이미지에서는 `/app/.pdf-fonts` | 서버에서 PDF로 내보낼 때 쓰는 한글 글꼴의 위치. 이미지에는 들어 있습니다. 이미지를 쓰지 않으면 `pnpm --filter @wafflebase/backend fonts:pdf`를 한 번 실행하세요 |
+| `PUBLIC_API_URL` | 아니요 | `WAFFLEBASE_API_ORIGIN` | 끝에 슬래시가 없는 백엔드의 공개 URL. [MCP 서버](/ko/developers/mcp) 주소(`<url>/mcp`), 에이전트가 연결하는 OAuth 발급자, PDF 다운로드 링크에 이 값을 씁니다. 프로덕션에서는 `VITE_BACKEND_API_URL`과 같은 오리진으로 직접 설정하세요 |
 
 ::: danger 위험
 `BACKEND_TRUST_PROXY`는 앞에 실제로 프록시가 있을 때만 설정하세요. 프록시 뒤에서 `0`이면 모든 요청이 속도 제한 버킷 하나를 함께 씁니다. 프록시가 없는데 `0`보다 크면 클라이언트가 `X-Forwarded-For`를 위조해 속도 제한을 피할 수 있습니다.

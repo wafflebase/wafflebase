@@ -14,6 +14,7 @@ once per session, not before every edit.
 | \`boards\` | drawing on a board: sections, text, connectors, moving elements |
 | \`diagrams\` | any flow, architecture, timeline or 2×2, on a board or a slide |
 | \`sheets\` | building a spreadsheet, its formatting and charts |
+| \`fields\` | filling in an official form for somebody |
 
 ## The loop for every document
 

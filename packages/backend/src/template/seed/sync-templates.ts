@@ -8,6 +8,8 @@ import { ImageService } from '../../image/image.service';
 import { YorkieService } from '../../yorkie/yorkie.service';
 import { TemplateService } from '../template.service';
 import { TEMPLATE_CATALOG } from './catalog';
+import { loadCatalog } from './forms/form-catalog';
+import { createFormStore } from './forms/form-store';
 import { readContentHash, writeContent } from './seed-templates';
 import {
   acquireSyncLock,
@@ -45,7 +47,6 @@ const logger = new Logger('SyncTemplates');
 
 async function main(): Promise<void> {
   const args = parseSyncArgs(process.argv.slice(2));
-  const seeds = selectSeeds(TEMPLATE_CATALOG, args.slugs);
   const thumbnails = await ThumbnailDirectory.open(args.thumbnails);
 
   const app = await NestFactory.createApplicationContext(AppModule, {
@@ -58,6 +59,21 @@ async function main(): Promise<void> {
 
     const user = await prisma.user.findUnique({ where: { id: args.authorId } });
     if (!user) throw new Error(`No such user: ${args.authorId}`);
+
+    const { catalog, failures } = await loadCatalog(
+      TEMPLATE_CATALOG,
+      () => createFormStore(app.get(ConfigService).getOrThrow('file')),
+      args.slugs,
+    );
+    for (const { slug, problems } of failures) {
+      logger.error(`${slug}: failed — ${problems.join('; ')}`);
+      process.exitCode = 1;
+    }
+    const seeds = selectSeeds(
+      catalog,
+      args.slugs,
+      failures.map((failure) => failure.slug),
+    );
 
     // Constructed before the lock: `TemplateSync` refuses an `--author`
     // outside the admin allowlist, or a deployment whose Yorkie auth

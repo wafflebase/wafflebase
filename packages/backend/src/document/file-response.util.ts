@@ -79,7 +79,7 @@ function attachmentFilename(title: string, fileId?: string): string {
  * defense in depth — `encodeURIComponent` would percent-encode them anyway,
  * but header safety should not rest on that detail.
  */
-function encodeRfc5987(value: string): string {
+export function encodeRfc5987(value: string): string {
   return encodeURIComponent(value.replace(/[\r\n]/g, ' ')).replace(
     /['()*]/g,
     (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase(),

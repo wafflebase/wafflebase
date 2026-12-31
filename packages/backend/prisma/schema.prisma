@@ -80,6 +80,7 @@ model User {
   shareTokens            ShareToken[]
   oauthCodes             OAuthAuthorizationCode[]
   oauthGrants            OAuthGrant[]
+  pdfExportLinks         PdfExportLink[]
   localCredential        LocalCredential?
   contentReportsFiled    ContentReport[] @relation("ContentReporter")
   contentReportsAbout    ContentReport[] @relation("ContentReportTargetAuthor")
@@ -209,6 +210,7 @@ model Document {
   templateSeedRecord TemplateSeedRecord?
   webhookContentPending WebhookContentPending?
   chatRefs  ChatDocumentRef[]
+  pdfExportLinks PdfExportLink[]
   /// Forms (docs/design/forms/forms.md): a `form` document's publication and
   /// response link, and the links of forms whose responses land in this sheet.
   formPublication FormPublication?
@@ -241,6 +243,13 @@ model Document {
   shareCardId  String?
   shareCardKey String?
   shareCardAt  DateTime?
+  /// Where the answers of a fillable form go
+  /// (docs/design/docs/docs-fillable-forms.md); null for everything else.
+  /// Never an answer. Only the template commands (`sync:templates`,
+  /// `seed:templates`) write it, and a copy carries it.
+  /// `PrismaService` omits it from every query that does not ask for it, so a
+  /// row spread into a response cannot carry it.
+  fieldList    Json?
 
   @@index([workspaceId, folderId])
   @@index([workspaceId, deletedAt])
@@ -1159,6 +1168,25 @@ model ShareToken {
   createdAt   DateTime  @default(now())
 
   @@index([userId, deviceId])
+}
+
+/// A link that downloads one document as a PDF without signing in
+/// (docs/design/docs/docs-fillable-forms.md). Only the sha256 of its token is
+/// stored, and the PDF is made on each use. See `src/docs-render/`.
+model PdfExportLink {
+  tokenHash  String   @id
+  documentId String
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  /// Who made it. Each use checks that they may still read the document.
+  userId     Int
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt  DateTime
+  usesLeft   Int
+  createdAt  DateTime @default(now())
+
+  @@index([documentId])
+  @@index([userId])
+  @@index([expiresAt])
 }
 
 /// An OAuth 2.1 client of the built-in authorization server

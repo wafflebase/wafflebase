@@ -1,0 +1,253 @@
+import type { Document } from '../model/types.js';
+import type {
+  Field,
+  FieldList,
+  FieldValue,
+  FillEdit,
+  FillError,
+  FillOptions,
+  FillOutcome,
+  FillPlan,
+  FillSpan,
+} from '../model/fields.js';
+import { FieldReader } from './field-states.js';
+import type { SlotPlace } from './field-states.js';
+import { MAX_TOTAL, blankCopies, checkValue, valueSize } from './field-values.js';
+import type { SlotWrite } from './field-values.js';
+import { applyFillEdits } from './fill-edits.js';
+import { fitUnits, writeVariants } from './fit.js';
+import type { FillMeasure, FitUnit, Overflow } from './fit.js';
+import { isBlank } from './line-reader.js';
+
+/**
+ * Work out the edits that fill `values` into `doc`. Nothing is changed: the
+ * outcome is either every edit, with values set smaller where a table row
+ * would grow, or every error.
+ *
+ * The layout is compared with the same document with the given fields blank, so
+ * neither a person's edits nor answers already there count as running over.
+ */
+export function planFill(
+  doc: Document,
+  list: FieldList,
+  values: Record<string, FieldValue>,
+  options: FillOptions,
+  measure: (doc: Document) => FillMeasure,
+): FillOutcome {
+  const reader = new FieldReader(doc, list);
+  const { writes, errors } = collectWrites(list, values, options, reader);
+  if (errors.length > 0) return { ok: false, errors };
+
+  const fixed: { slot: SlotPlace; span: FillSpan }[] = [];
+  const units: FitUnit[] = [];
+  for (const { field, write } of writes) {
+    const slot = reader.slot(write.slot);
+    if (write.strike !== undefined) {
+      if (!reader.struck(write.slot, write.strike)) {
+        const { start, end, text } = slot.gap;
+        fixed.push({ slot, span: { start, end, text, strikethrough: write.strike } });
+      }
+    } else if (write.text === null) {
+      const span = blankSpan(slot);
+      if (span) fixed.push({ slot, span });
+    } else {
+      const { variants, excess } = writeVariants(slot, write.text, field.type === 'choice');
+      units.push({ field: field.id, part: write.part, slot, variants, excess, at: 0 });
+    }
+  }
+
+  const edits = (): FillEdit[] => {
+    const spans = [...fixed];
+    for (const { slot, variants, at } of units) {
+      const variant = variants[at];
+      const span = variant ? gapSpan(slot, variant.text, variant.fontSize) : blankSpan(slot);
+      if (span) spans.push({ slot, span });
+    }
+    return mergeSpans(spans);
+  };
+  const layout = (): FillMeasure => {
+    const result = measure(applyFillEdits(doc, edits()));
+    // Without this a wrong count would hide values that run over.
+    if (result.rowHeights.length !== reader.index.rowCount) throw new Error('Layout and document differ in table rows');
+    return result;
+  };
+
+  const { overflows, pages } = fitUnits(units, options.allowOverflow === true, layout);
+  if (overflows.length > 0 && !options.allowOverflow) return { ok: false, errors: overflowErrors(list, overflows) };
+
+  return { ok: true, plan: { edits: edits(), ...summary(list, values, options, reader, units), pages } };
+}
+
+function collectWrites(
+  list: FieldList,
+  values: Record<string, FieldValue>,
+  options: FillOptions,
+  reader: FieldReader,
+): { writes: { field: Field; write: SlotWrite }[]; errors: FillError[] } {
+  const fields = new Map(list.fields.map((field) => [field.id, field]));
+  const errors: FillError[] = [];
+  const writes: { field: Field; write: SlotWrite }[] = [];
+  const usable = (id: string): Field | undefined => {
+    const field = fields.get(id);
+    if (!field) {
+      // The caller chose this text, so only something shaped like an id is repeated.
+      const named = /^[A-Za-z0-9_-]{1,64}$/.test(id) ? id : '?';
+      errors.push({ field: named, code: 'UNKNOWN_FIELD', message: 'The document has no such field; list its fields first.' });
+      return undefined;
+    }
+    if (field.personOnly) {
+      errors.push({
+        field: id,
+        code: 'PERSON_ONLY',
+        message: `"${field.label}" is for the person to write, in the document or on paper.`,
+      });
+      return undefined;
+    }
+    const problem = reader.problem(field);
+    if (problem) {
+      errors.push({ field: id, code: 'FIELD_BROKEN', message: `${problem.message.slice(0, -1)}; only a person can fill it now.` });
+      return undefined;
+    }
+    return field;
+  };
+
+  const clear = [...new Set(options.clear ?? [])];
+  for (const id of clear) {
+    const field = usable(id);
+    if (!field) continue;
+    if (Object.prototype.hasOwnProperty.call(values, id)) {
+      errors.push({ field: id, code: 'BAD_VALUE', message: `"${field.label}" is both filled and cleared.` });
+      continue;
+    }
+    for (const copy of blankCopies(field)) for (const write of copy.writes) writes.push({ field, write });
+  }
+
+  let total = 0;
+  for (const [id, value] of Object.entries(values)) {
+    if (clear.includes(id)) continue;
+    total += valueSize(value);
+    if (total > MAX_TOTAL) {
+      const named = fields.has(id) ? id : '?';
+      errors.push({ field: named, code: 'BAD_VALUE', message: `The values are over ${MAX_TOTAL} characters together.` });
+      break;
+    }
+    const field = usable(id);
+    if (!field) continue;
+    const checked = checkValue(field, value, reader);
+    if ('error' in checked) {
+      errors.push(checked.error);
+      continue;
+    }
+    // Fewer rows than before: without overwrite, the ones after them stay.
+    const changing = checked.copies.filter((copy) => !copy.same && !(copy.extra && !options.overwrite));
+    if (!options.overwrite && changing.some((copy) => !copy.blank)) {
+      errors.push({
+        field: id,
+        code: 'ALREADY_FILLED',
+        message: `"${field.label}" has a different value; pass overwrite to replace it.`,
+      });
+      continue;
+    }
+    for (const copy of changing) for (const write of copy.writes) writes.push({ field, write });
+  }
+  return { writes, errors };
+}
+
+/**
+ * Replace the gap's text with `target`, leaving the spaces both have at either
+ * end, so they keep their own style.
+ */
+function gapSpan({ gap }: SlotPlace, target: string, fontSize?: number): FillSpan | undefined {
+  if (gap.text === target) return undefined;
+  const shorter = Math.min(gap.text.length, target.length);
+  const isSpace = (char: string): boolean => isBlank(char);
+  let head = 0;
+  while (head < shorter && gap.text[head] === target[head] && isSpace(target[head])) head++;
+  let tail = 0;
+  while (
+    tail < shorter - head &&
+    gap.text[gap.text.length - 1 - tail] === target[target.length - 1 - tail] &&
+    isSpace(target[target.length - 1 - tail])
+  ) {
+    tail++;
+  }
+  const span: FillSpan = {
+    start: gap.start + head,
+    end: gap.end - tail,
+    text: target.slice(head, target.length - tail),
+  };
+  if (fontSize !== undefined) span.fontSize = fontSize;
+  return span;
+}
+
+/** Put the blank document's text back, at the size the line's values have. */
+function blankSpan(slot: SlotPlace): FillSpan | undefined {
+  return gapSpan(slot, slot.blank, isBlank(slot.gap.text) ? undefined : slot.line.fontSize);
+}
+
+function mergeSpans(spans: { slot: SlotPlace; span: FillSpan }[]): FillEdit[] {
+  const edits = new Map<string, FillEdit>();
+  for (const { slot, span } of spans) {
+    const { block } = slot.line;
+    let edit = edits.get(block);
+    if (!edit) edits.set(block, (edit = { block, expected: slot.place.text, spans: [] }));
+    edit.spans.push(span);
+  }
+  for (const edit of edits.values()) edit.spans.sort((a, b) => a.start - b.start);
+  return [...edits.values()];
+}
+
+function overflowErrors(list: FieldList, overflows: Overflow[]): FillError[] {
+  const errors: (FillError & { lines: number; part?: string })[] = [];
+  for (const { unit, height } of overflows) {
+    const size = unit.variants[unit.variants.length - 1].fontSize;
+    // Points to pixels, with the space between lines.
+    const lines = height === undefined ? 0 : Math.max(1, Math.round(height / (size * (4 / 3) * 1.3)));
+    // Copies of one answer differ in width; the worst of them says it all.
+    const other = errors.find((error) => error.field === unit.field && error.part === unit.part);
+    if (other && other.lines >= lines) continue;
+    if (other) errors.splice(errors.indexOf(other), 1);
+    const label = list.fields.find((field) => field.id === unit.field)?.label ?? unit.field;
+    const how = lines === 0 ? 'onto another page' : `by about ${lines} ${lines === 1 ? 'line' : 'lines'}`;
+    errors.push({
+      field: unit.field,
+      code: 'OVERFLOW',
+      message: `"${label}"${unit.part ? ` (${unit.part})` : ''} runs over ${how}, even at ${size} pt; shorten it, or allow overflow.`,
+      lines,
+      part: unit.part,
+    });
+  }
+  return errors.map(({ field, code, message }) => ({ field, code, message }));
+}
+
+function summary(
+  list: FieldList,
+  values: Record<string, FieldValue>,
+  { clear = [] }: FillOptions,
+  reader: FieldReader,
+  units: FitUnit[],
+): Pick<FillPlan, 'filled' | 'shrunk' | 'missingRequired' | 'personOnly'> {
+  const given = new Set(Object.keys(values));
+  const shrunk = new Map<string, { field: string; from: number; to: number }>();
+  for (const { field, slot, variants, at } of units) {
+    const from = slot.line.fontSize;
+    const to = variants[at].fontSize;
+    const other = shrunk.get(field);
+    if (to < from && (!other || to < other.to)) shrunk.set(field, { field, from, to });
+  }
+  const ids = (keep: (field: Field) => boolean): string[] => list.fields.filter(keep).map((field) => field.id);
+  return {
+    filled: ids((field) => given.has(field.id)),
+    shrunk: [...shrunk.values()],
+    missingRequired: ids(
+      (field) =>
+        field.required === true &&
+        !field.personOnly &&
+        !given.has(field.id) &&
+        // A broken field may well be filled; `problems` lists it.
+        !reader.problem(field) &&
+        (clear.includes(field.id) || reader.value(field) === null),
+    ),
+    personOnly: ids((field) => field.personOnly === true && (reader.problem(field) !== undefined || !reader.filled(field))),
+  };
+}

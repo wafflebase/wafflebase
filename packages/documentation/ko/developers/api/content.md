@@ -196,6 +196,43 @@ curl -s -X POST \
 
 텍스트는 보낸 그대로 추가되므로, 노트가 줄바꿈으로 끝나지 않으면 줄바꿈으로 시작하세요.
 
+## 서식 필드 {#form-fields}
+
+`fillable` 템플릿으로 만든 문서는 이름이 있는 필드를 갖춘 서식입니다. 이 엔드포인트는 필드 목록을 조회하고 필드에 답을 씁니다. 서식 자체의 문구와 배치는 그대로 유지됩니다. 다른 문서에서는 `NO_FIELD_LIST` 코드와 함께 `404`로 응답합니다.
+
+### 필드 목록 조회 {#list-fields}
+
+`GET /fields`
+
+`{ "source": { "name", "revised", "url" }, "fields": [ ... ], "problems": [ ... ] }`를 반환합니다. 각 필드에는 `id`, `label`, `type`과 현재 `value`가 있고, 해당하는 경우 `group`, `help`, `required`, `options`도 있습니다. `personOnly`가 있는 필드는 사용자가 손으로 쓰거나 편집기에서 직접 써야 합니다. `problems`는 서식에서 자리가 바뀐 필드의 목록입니다.
+
+### 필드 채우기 {#fill-fields}
+
+`POST /fields/fill`
+
+| 필드 | 유형 | 필수 | 설명 |
+|---|---|---|---|
+| `values` | object | 예 | 필드 ID별 답. 텍스트, 숫자, 날짜(`YYYY-MM-DD`)는 문자열, 선택은 선택지 하나나 선택지 목록, 행은 열을 키로 하는 객체의 목록입니다 |
+| `clear` | string[] | 아니요 | 다시 비울 필드 ID |
+| `overwrite` | boolean | 아니요 | 서식에 이미 있는 답을 바꿉니다. 기본값은 `false`입니다 |
+| `allowOverflow` | boolean | 아니요 | 칸에 들어가지 않는 답도 씁니다. 서식이 길어질 수 있습니다. 기본값은 `false`입니다 |
+
+```bash
+curl -s -X POST \
+  -H "Authorization: Bearer $WFB_KEY" -H "Content-Type: application/json" \
+  -d '{"values": {"applicant_name": "Kim Minji", "request_date": "2026-12-31"}}' \
+  "$WFB_API/workspaces/$WS/documents/$DOC/fields/fill"
+```
+
+`{ "filled", "shrunk", "missingRequired", "personOnly", "pages" }`를 반환합니다. 차례대로 채운 필드, 칸에 맞추려고 글자를 줄인 필드, 아직 비어 있는 필수 필드, 사용자가 직접 써야 하는 필드, 페이지 수입니다. 서식의 문구를 그대로 되풀이하는 답을 쓰면 그 줄을 읽지 못하게 될 수 있습니다. 이때 `problems`는 다시 읽을 수 없는 필드의 목록입니다.
+
+답은 모두 쓰거나 하나도 쓰지 않습니다. 거부되면 `errors`에 필드마다 `{ "field", "code", "message" }`가 들어 있습니다.
+
+- 서식에 이미 답이 있거나(`ALREADY_FILLED`), 서식의 문구가 바뀌었거나(`FIELD_BROKEN`), 채우는 동안 누군가 그 줄을 편집했으면(`CHANGED_MEANWHILE`) `409`입니다.
+- `BAD_VALUE`, `UNKNOWN_OPTION`, `OVERFLOW`, `PERSON_ONLY`처럼 답이 필드에 맞지 않으면 `422`입니다.
+
+사용자마다 1분에 20번까지 채울 수 있습니다.
+
 ## 슬라이드 {#slides}
 
 이 엔드포인트는 `slides` 문서에서 한 번에 슬라이드 하나를 편집합니다. 다른 사람이 다른 슬라이드를 편집한 내용은 유지됩니다. 다른 문서 유형에서는 `400 Slide operations are only available on slides documents; ...`가 반환됩니다.

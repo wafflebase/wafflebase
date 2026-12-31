@@ -22,6 +22,7 @@ export const MCP_INSTRUCTIONS = [
   '- Start from a template when one fits (list_templates,',
   '  create_from_template). Plan the outline first, then write a new',
   '  document whole in a few large calls, not piece by piece.',
+  '- To fill in an official form for someone, read guide topic fields.',
   '- Revise by rewriting a section to its current state, not by appending',
   '  "Update:" notes.',
   '- Check visual work with render_preview and the lint tools (docs_lint,',

@@ -79,6 +79,7 @@ Each tool is marked for the client as read-only, a write, or a sensitive write. 
 | `render_preview` | Render a slide, a board region, or a doc page to a PNG so the agent can see its work | Read |
 | `docs_lint` | Check a doc for structural writing problems, such as sections without a lead sentence, bullet walls, long table cells, and appended change notes | Read |
 | `sheets_list_charts` | List the charts on a sheet tab with their IDs, data ranges, and settings | Read |
+| `docs_list_fields` | List the fields of a fillable form, with each one's type, options, and current value | Read |
 | `create_document` | Create an empty sheet, doc, deck, note, board, or form, optionally in a folder | Write |
 | `copy_document` | Copy a document into the same folder as "*title* (copy)" | Write |
 | `create_from_template` | Create a document from a template, optionally in a folder | Write |
@@ -117,6 +118,8 @@ Each tool is marked for the client as read-only, a write, or a sensitive write. 
 | `board_add_connectors` | Draw labeled arrows between board elements | Write |
 | `board_update_elements` | Move, resize, recolor, or retext board elements | Write (overwrites) |
 | `sheets_update_chart` | Change a chart's type, data, place, or look | Write (overwrites) |
+| `docs_fill_fields` | Fill a form's fields with the answers you give the agent | Write (overwrites) |
+| `docs_export_pdf` | Make a PDF of a docs document and get a download link for the person | Write |
 | `docs_delete_block` | Delete one block from a doc | Sensitive |
 | `slides_delete_slide` | Delete one slide from a deck | Sensitive |
 | `sheets_delete_tab` | Delete a sheet tab with its cells, charts, and images | Sensitive |
@@ -141,6 +144,12 @@ These docs are also published as plain Markdown for agents. [llms.txt](https://w
 ### Start from a template or a copy
 
 `list_templates` finds a template, and `create_from_template` makes a document from it. `copy_document` duplicates an existing document. Both, like `create_document`, return the new document's ID and a `url` that opens it in the browser.
+
+### Fill in a form
+
+Some gallery templates are official forms with fields to fill in; `list_templates` marks them `fillable`. After `create_from_template`, `docs_list_fields` tells the agent what the form asks for, and `docs_fill_fields` writes your answers without changing the form's text or layout. A fill writes every answer or none, and does not replace an answer already there unless the agent asks for that.
+
+Do not give the agent a resident registration number or a signature. Those fields are refused: write them yourself, then check the form and submit it.
 
 ### Work through comments
 

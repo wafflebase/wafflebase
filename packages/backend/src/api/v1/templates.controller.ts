@@ -33,6 +33,9 @@ const USE_THROTTLE = { default: { ttl: 60_000, limit: 20 } };
  * is always the route's workspace. A use is further bounded by the
  * credential's workspace (`readerWorkspaceId`): another workspace's template
  * must be public or unlisted. A template the caller may not see is 404.
+ *
+ * Both also say whether the template is `fillable`: whether the document it
+ * starts has fields (`fields.controller.ts`).
  */
 @Controller('api/v1/workspaces/:workspaceId/templates')
 @UseGuards(CombinedAuthGuard, WorkspaceScopeGuard, ApiKeyWriteScopeGuard)
@@ -45,10 +48,20 @@ export class ApiV1TemplatesController {
     @Req() req: AuthenticatedRequest,
     @Query() query: ApiV1BrowseTemplatesDto,
   ) {
-    return this.templateService.browse(
+    const page = await this.templateService.browse(
       { ...query, scope: query.scope ?? 'workspace', workspaceId },
       Number(req.user.id),
     );
+    const fillable = await this.templateService.fillableIds(
+      page.items.map((item) => item.id),
+    );
+    return {
+      ...page,
+      items: page.items.map((item) => ({
+        ...item,
+        fillable: fillable.has(item.id),
+      })),
+    };
   }
 
   /**
@@ -65,7 +78,7 @@ export class ApiV1TemplatesController {
     @Req() req: AuthenticatedRequest,
     @Body() body: ApiV1UseTemplateDto,
   ) {
-    return withThumbnail(
+    const doc = withThumbnail(
       await this.templateService.use(
         templateId,
         Number(req.user.id),
@@ -75,5 +88,7 @@ export class ApiV1TemplatesController {
         { readerWorkspaceId: workspaceId },
       ),
     );
+    const fillable = await this.templateService.fillableIds([templateId]);
+    return { ...doc, fillable: fillable.has(templateId) };
   }
 }

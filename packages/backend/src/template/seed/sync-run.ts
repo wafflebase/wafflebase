@@ -101,12 +101,18 @@ export function parseSyncArgs(
   };
 }
 
-/** The catalogue entries a run covers: all of them, or the named slugs. */
+/**
+ * The catalogue entries a run covers: all of them, or the named slugs. A slug
+ * in `failed` is known but unusable; it is left out and the others go on.
+ */
 export function selectSeeds(
   catalog: readonly TemplateSeed[],
   slugs: readonly string[],
+  failed: readonly string[] = [],
 ): readonly TemplateSeed[] {
-  const unknown = slugs.filter((s) => !catalog.some((seed) => seed.slug === s));
+  const unknown = slugs.filter(
+    (s) => !failed.includes(s) && !catalog.some((seed) => seed.slug === s),
+  );
   if (unknown.length > 0) {
     throw new Error(`Unknown seed slug(s): ${unknown.join(', ')}`);
   }

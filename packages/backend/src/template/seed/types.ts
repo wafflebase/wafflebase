@@ -1,5 +1,6 @@
 import type { Locale } from '@wafflebase/core/i18n';
 import type { FormDefinition } from '@wafflebase/core/forms';
+import type { FieldList } from '@wafflebase/docs';
 import type {
   Cell,
   ConditionalFormatRule,
@@ -85,6 +86,12 @@ export interface TemplateSeed {
   tags: string[];
   content: SeedContent;
   /**
+   * Where the answers go, for a `doc` seed people fill in
+   * (docs/design/docs/docs-fillable-forms.md). It points at `content` by
+   * block id, so the ids are fixed in the source, not generated.
+   */
+  fieldList?: FieldList;
+  /**
    * The language the seed is written in. Optional because the slug already
    * says it — a `.ko` suffix is Korean, anything else English — and
    * `seedLocale()` in `locale.ts` derives it from there; when set it must
@@ -107,6 +114,42 @@ export interface TemplateSeed {
    * entry that matches nothing fails as stale. See `provenance.ts`.
    */
   assets?: SeedAsset[];
+  /** Set for an official form (`forms/`): where the whole of it is from. */
+  provenance?: ImportedProvenance;
+}
+
+/** Where an official form is from; its `provenance.json`. */
+export interface ImportedProvenance {
+  license: string;
+  /** The file that was converted. It is not kept. */
+  source: {
+    /** A page a person can open to see the official file. */
+    url: string;
+    sha256: string;
+    /** Who issued it. */
+    author: string;
+    retrievedAt: string;
+  };
+  form: {
+    name: string;
+    /** The rule it belongs to, with its number. */
+    law: string;
+    /** Revision date printed on it. */
+    revised: string;
+  };
+  attribution?: string;
+  /** Everything changed after the conversion. The form's words never are. */
+  modifications: string[];
+  /** Whether `revised` was the form in force on `checkedAt`, and how we know. */
+  currency: {
+    status: 'confirmed' | 'unconfirmed';
+    checkedAt: string;
+    note: string;
+  };
+  assets: SeedAsset[];
+  /** Who compared the page with the official one. Say so when it was an agent. */
+  checkedBy: string;
+  checkedAt: string;
 }
 
 /**

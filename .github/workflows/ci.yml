@@ -741,6 +741,17 @@ jobs:
             "wafflebase-backend-smoke-${{ matrix.arch }}" \
             test/smoke-workspace-deps.cjs
 
+      # Jest runs the TypeScript sources, so only this starts the built render
+      # thread, and only the image has the fonts its build bundled. Networking
+      # is off because a server must not fetch a font per request.
+      - name: Fill and export a form to PDF offline (${{ matrix.arch }})
+        if: env.RUN_HEAVY == 'true'
+        run: |
+          docker run --rm --network none --entrypoint node \
+            -v "$PWD/packages/backend/test/smoke-docs-render.cjs:/app/packages/backend/test/smoke-docs-render.cjs:ro" \
+            "wafflebase-backend-smoke-${{ matrix.arch }}" \
+            test/smoke-docs-render.cjs
+
   # THE SELF-HOSTED INSTALL, as an operator runs it: `docker/selfhost/install.sh`
   # builds both images from this checkout, starts the whole stack, and
   # `smoke.mjs` signs two people in through the one public port, edits, uploads,

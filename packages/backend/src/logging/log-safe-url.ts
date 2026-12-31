@@ -81,6 +81,7 @@ const UUID = new RegExp(`^${SHARE_TOKEN_PATTERN}$`);
  *   write a still-live invite into the log for anyone who reads it.
  * - `GET /s/:token` and `GET /s/:token/image` are the share-link preview
  *   routes: the same share token, as the URL people paste into chat.
+ * - `GET /exports/pdf/:token` downloads a document without signing in.
  *
  * Only these shapes: `DELETE /workspaces/:id/invites/:inviteId` and
  * `DELETE /share-links/:id` carry a row id rather than a credential, and
@@ -105,6 +106,8 @@ const SECRET_PATH_SEGMENTS: ReadonlyArray<{
   // Share dialog hands out, and its card image.
   { shape: ['s', '*'], index: 1 },
   { shape: ['s', '*', 'image'], index: 1 },
+  // PDF download links (docs-render/pdf-export.controller.ts).
+  { shape: ['exports', 'pdf', '*'], index: 2 },
   // The same routes on `PUBLIC_SHARE_URL`'s host (share-link/share-host.ts),
   // which serves them at the root. Both the access log (pino reads
   // `req.originalUrl`) and Sentry's HTTP instrumentation record the path as it

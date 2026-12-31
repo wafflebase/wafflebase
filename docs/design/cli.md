@@ -998,15 +998,13 @@ call sites (renderer, editor, PDF exporter, frontend integration, test
 fixtures) pass a `CanvasTextMeasurer`. Tests that previously relied on
 Canvas mocks use a deterministic stub measurer.
 
-#### 6.2 `FontkitMeasurer` in the CLI
+#### 6.2 Measuring without a Canvas
 
-`packages/cli/src/docs/fontkit-measurer.ts` implements `TextMeasurer` by
-loading fonts through `fontkit` directly (`fontkit.create()`), keeping
-its own `register()` method and private `fonts` Map rather than reusing
-the PDF exporter's font loader. Width is computed as `advanceWidth ÷
-unitsPerEm × size`. The in-memory font cache is keyed by a lowercased
-`${family}|${weight}|${style}` variant. NotoKR loaders stay lazy so they
-only run when a command actually paginates.
+The measurers and the export itself live in `@wafflebase/docs/node`, which the
+backend uses too ([docs-pdf-export.md](docs/docs-pdf-export.md), "Without a
+browser"). `docs export` measures with the faces the PDF draws. `docs content
+--pages` loads no fonts: its `FontkitMeasurer` takes every character as 0.5 em
+wide, and the command warns that page boundaries may drift.
 
 #### 6.3 DOCX / HWP Import via Backend Endpoints
 
@@ -1121,7 +1119,7 @@ packages/cli/
       templates.ts       templates list/publish/use (gallery; publish/use need login)
     docs/                Word-processor pipeline
       content.ts         runDocsContent orchestrator (json/md/text + --pages)
-      pdf-export.ts      exportPdf via PdfExporter + FontkitMeasurer + pdf-lib slicing
+      pdf-export.ts      exportPdf of @wafflebase/docs/node + error classes + page slicing
       docx-export.ts     exportDocx wrapper around DocxExporter
       docx-import.ts     importDocx + base64 ImageUploader + InvalidDocxError
       hwp-import.ts      importHwp + InvalidHwpError (INVALID_HWP / ENCRYPTED_HWP)
@@ -1129,7 +1127,6 @@ packages/cli/
       paginate.ts        paginateForCli helper (computeLayout + paginateLayout)
       page-range.ts      parsePageRange (1-3,5,7-9 + clamp warnings)
       page-slice.ts      sliceBlocksByPages
-      fontkit-measurer.ts FontkitMeasurer (TextMeasurer for Node)
       image-fetcher.ts   Fetch remote/data image bytes for inline embedding
       dom-polyfill.ts    @xmldom/xmldom shim for DocxImporter's DOMParser usage
     slides/              Presentation pipeline

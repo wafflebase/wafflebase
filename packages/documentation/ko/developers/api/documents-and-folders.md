@@ -184,13 +184,14 @@ curl -s -X PATCH \
 |---|---|
 | `scope` | 이 워크스페이스의 템플릿은 `workspace`(기본값), 공개 갤러리는 `public` |
 | `type` | 이 문서 유형의 템플릿만. 예: `sheet`, `slides` |
+| `locale` | 이 언어의 템플릿만. `en` 또는 `ko` |
 | `category` | 이 카테고리의 템플릿만 |
 | `q` | 제목과 설명에서 찾을 텍스트. 1~200자 |
 | `sort` | `popular` 또는 `recent` |
 | `limit` | 1~50, 기본값 24 |
 | `cursor` | 이전 페이지의 `nextCursor` |
 
-`{ "items": [ ... ], "nextCursor" }`를 반환합니다. 각 항목에는 `id`, `documentType`, `title`, `description`, `category`, `tags`, `useCount`가 있습니다. 마지막 페이지에서는 `nextCursor`가 `null`입니다.
+`{ "items": [ ... ], "nextCursor" }`를 반환합니다. 각 항목에는 `id`, `documentType`, `title`, `description`, `category`, `tags`, `locale`, `useCount`, `fillable`이 있습니다. [필드를 조회하고 채울](/ko/developers/api/content#form-fields) 수 있는 서식이면 `fillable`이 `true`입니다. 마지막 페이지에서는 `nextCursor`가 `null`입니다.
 
 ### 템플릿으로 문서 만들기 {#create-a-document-from-a-template}
 
@@ -207,7 +208,7 @@ curl -s -X POST \
   "$WFB_API/workspaces/$WS/templates/$TEMPLATE/use"
 ```
 
-템플릿을 워크스페이스로 복사하고 새 문서 행을 반환합니다. 호출자가 작성자가 됩니다.
+템플릿을 워크스페이스로 복사하고 `fillable`이 포함된 새 문서 행을 반환합니다. 호출자가 작성자가 됩니다.
 
 - 볼 수 없는 템플릿은 `404 Template not found`입니다.
 - 멤버마다 1분에 템플릿을 최대 20개까지 사용할 수 있습니다.

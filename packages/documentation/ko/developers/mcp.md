@@ -79,6 +79,7 @@ API 키로는 그 워크스페이스에서 키를 만든 사람이 할 수 있�
 | `render_preview` | 에이전트가 작업 결과를 볼 수 있도록 슬라이드, 보드 영역, 문서 페이지를 PNG로 렌더링 | 읽기 |
 | `docs_lint` | 첫 문장이 없는 섹션, 길게 이어지는 글머리 기호, 긴 표 셀, 덧붙인 변경 메모 같은 구조 문제가 있는지 문서 점검 | 읽기 |
 | `sheets_list_charts` | 시트 탭의 차트 목록을 ID, 데이터 범위, 설정과 함께 표시 | 읽기 |
+| `docs_list_fields` | 작성용 서식의 필드 목록을 유형, 선택지, 현재 값과 함께 표시 | 읽기 |
 | `create_document` | 빈 스프레드시트, 문서, 프레젠테이션, 노트, 보드, 설문 만들기. 폴더 지정 가능 | 쓰기 |
 | `copy_document` | 문서를 같은 폴더에 "*제목* (copy)"로 복사 | 쓰기 |
 | `create_from_template` | 템플릿으로 문서 만들기. 폴더 지정 가능 | 쓰기 |
@@ -117,6 +118,8 @@ API 키로는 그 워크스페이스에서 키를 만든 사람이 할 수 있�
 | `board_add_connectors` | 보드 요소 사이에 레이블이 있는 화살표 그리기 | 쓰기 |
 | `board_update_elements` | 보드 요소의 위치, 크기, 색, 텍스트 변경 | 쓰기(덮어씀) |
 | `sheets_update_chart` | 차트의 종류, 데이터, 위치, 모양 변경 | 쓰기(덮어씀) |
+| `docs_fill_fields` | 에이전트에게 알려 준 답을 서식의 필드에 채우기 | 쓰기(덮어씀) |
+| `docs_export_pdf` | 문서를 PDF로 만들고 사용자에게 전달할 다운로드 링크 받기 | 쓰기 |
 | `docs_delete_block` | 문서에서 블록 하나 삭제 | 민감 |
 | `slides_delete_slide` | 프레젠테이션에서 슬라이드 하나 삭제 | 민감 |
 | `sheets_delete_tab` | 시트 탭을 셀, 차트, 이미지와 함께 삭제 | 민감 |
@@ -141,6 +144,12 @@ API 키로는 그 워크스페이스에서 키를 만든 사람이 할 수 있�
 ### 템플릿이나 사본으로 시작하기 {#start-from-a-template-or-a-copy}
 
 `list_templates`로 템플릿을 찾고 `create_from_template`으로 그 템플릿에서 문서를 만듭니다. `copy_document`는 기존 문서를 복제합니다. 두 도구 모두 `create_document`처럼 새 문서의 ID와 브라우저에서 문서를 여는 `url`을 반환합니다.
+
+### 서식 작성하기 {#fill-in-a-form}
+
+갤러리 템플릿 중에는 필드를 채워 쓰는 공공 서식이 있습니다. `list_templates`는 이런 템플릿을 `fillable`로 표시합니다. `create_from_template`으로 문서를 만든 다음, `docs_list_fields`는 서식이 무엇을 묻는지 에이전트에게 알려 주고 `docs_fill_fields`는 서식의 문구와 배치를 바꾸지 않고 답을 씁니다. 답은 모두 쓰거나 하나도 쓰지 않으며, 에이전트가 따로 요청하지 않으면 이미 있는 답을 바꾸지 않습니다.
+
+주민등록번호나 서명은 에이전트에게 알려 주지 마세요. 이런 필드는 거부됩니다. 직접 쓴 다음 서식을 확인하고 제출하세요.
 
 ### 댓글 처리하기 {#work-through-comments}
 

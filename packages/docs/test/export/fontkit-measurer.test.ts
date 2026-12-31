@@ -3,12 +3,12 @@ import { readFileSync } from 'node:fs';
 import { Buffer } from 'node:buffer';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { FontkitMeasurer } from '../src/docs/fontkit-measurer.js';
+import { FontkitMeasurer } from '../../src/export/fontkit-measurer.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const FONT_PATH = resolve(
   __dirname,
-  '../../docs/test/export/fixtures/fonts/test-cjk.ttf',
+  'fixtures/fonts/test-cjk.ttf',
 );
 const FONT_BYTES = readFileSync(FONT_PATH);
 

@@ -43,6 +43,7 @@ The file opens in a spreadsheet. It holds up to 50,000 events, newest first. A m
 | Subject | Events |
 |---------|--------|
 | Share links | Created, revoked, with the role and expiry |
+| PDF download links | Created by an agent or the API, with the document and expiry |
 | API keys | Created, revoked |
 | Invites | Created, revoked, used |
 | Members | Joined, removed, left, role changed |

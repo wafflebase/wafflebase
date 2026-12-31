@@ -24,7 +24,8 @@ export const GUIDE_TOOLS: ToolDef[] = [
       'topic for its type: docs, slides, boards, sheets, diagrams (flows, ' +
       'architectures, timelines), editorial (writing and choosing tables, ' +
       'charts or diagrams), markdown (the extended syntax ' +
-      'docs_insert_markdown accepts: images, callouts, colour). No topic ' +
+      'docs_insert_markdown accepts: images, callouts, colour), fields ' +
+      '(filling in an official form for somebody). No topic ' +
       'lists them all. Example: { "topic": "slides" }.',
     inputSchema: z.object({
       topic: z

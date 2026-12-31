@@ -36,4 +36,5 @@ plugins
 .hunt
 .superpowers
 **/.vitepress/cache
+packages/backend/.pdf-fonts
 packages/desktop

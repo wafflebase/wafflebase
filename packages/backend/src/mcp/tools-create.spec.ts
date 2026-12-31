@@ -167,6 +167,8 @@ describe('create, copy and template tools', () => {
               description: 'A one-page status update',
               category: 'reports',
               tags: ['weekly'],
+              locale: 'ko',
+              fillable: true,
               useCount: 12,
               thumbnailId: 'x',
               visibility: 'workspace',
@@ -190,6 +192,7 @@ describe('create, copy and template tools', () => {
         arg: {
           scope: 'workspace',
           type: undefined,
+          locale: undefined,
           q: undefined,
           limit: 24,
           cursor: undefined,
@@ -204,6 +207,8 @@ describe('create, copy and template tools', () => {
             description: 'A one-page status update',
             category: 'reports',
             tags: ['weekly'],
+            locale: 'ko',
+            fillable: true,
             useCount: 12,
           },
         ],
@@ -211,7 +216,7 @@ describe('create, copy and template tools', () => {
       });
     });
 
-    it('passes scope, type, query, limit and cursor through', async () => {
+    it('passes scope, type, locale, query, limit and cursor through', async () => {
       const { v1, calls } = fakeV1({
         'GET templates': { items: [], nextCursor: 'c2' },
       });
@@ -220,6 +225,7 @@ describe('create, copy and template tools', () => {
         {
           scope: 'public',
           type: 'slides',
+          locale: 'ko',
           query: 'pitch',
           limit: 5,
           cursor: 'a3bb189e-8bf9-4888-9912-ace4e6543002',
@@ -229,6 +235,7 @@ describe('create, copy and template tools', () => {
       expect(calls[0].arg).toEqual({
         scope: 'public',
         type: 'slides',
+        locale: 'ko',
         q: 'pitch',
         limit: 5,
         cursor: 'a3bb189e-8bf9-4888-9912-ace4e6543002',
@@ -265,7 +272,20 @@ describe('create, copy and template tools', () => {
         title: 'Weekly report',
         type: 'doc',
         url: 'https://app.example.com/d/d9',
+        fillable: false,
       });
+    });
+
+    it('says when the new document is a form to fill in', async () => {
+      const { v1 } = fakeV1({
+        'POST templates/t1/use': { id: 'd9', type: 'doc', fillable: true },
+      });
+      const result = await runTool(
+        def('create_from_template'),
+        { template_id: 't1' },
+        { v1 },
+      );
+      expect(result.structuredContent).toMatchObject({ fillable: true });
     });
 
     it('files the new document into a folder when asked', async () => {

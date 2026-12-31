@@ -564,7 +564,9 @@ Where the shipped command differs from the proposal above, and why:
   hash over raw content changed on every run. `seedContentHash` renumbers
   every `id` (and strings that are, or are prefixed by, one) in traversal
   order before hashing, so it captures which element refers to which, not the
-  names. A spec loads the catalogue twice and asserts equal hashes.
+  names. A spec loads the catalogue twice and asserts equal hashes. A seed's
+  field list is part of the hash, so a changed list is rewritten; a seed
+  without one hashes as before.
 - **`thumbnailHash` is the sha256 of the uploaded bytes**, the literal
   "identical bytes skip the upload" condition. Freshness against content is
   enforced separately: `render:thumbnails` echoes the `contentHash` it
@@ -1021,11 +1023,26 @@ element kind is covered without a field list. Each reference needs exactly
 one entry with an allowed license; an entry that matches nothing is stale.
 A `data:` URI is keyed by digest (`data:sha256-<hex>`). The README's
 Attribution section must equal `renderAttribution(TEMPLATE_CATALOG)`
-(pasted, spec-enforced; no generator). Today no seed references anything
-external. The future `imported/` loader reuses `validateAsset`,
-`classifyLicense` and `renderAttribution`. Fonts are not gated here: the
+(pasted, spec-enforced; no generator). No template in the
+code references anything external; the official forms do, and their check
+reuses `validateSeedProvenance`. Fonts are not gated here: the
 license data is the frontend's `FONT_CATALOG_DATA`, so the font check stays
 the frontend-side test described under *Fonts* above (follow-up).
+
+#### As implemented: official forms
+
+Korean statutory forms ([docs-fillable-forms.md](docs/docs-fillable-forms.md)
+§2) are the first imported templates, and are **data in object storage, not
+files under `catalog/imported/`**: their number may grow far past what a
+repository can hold. `seed/forms/` has the package format, its checks and the
+store; `loadCatalog` adds the stored forms to `TEMPLATE_CATALOG` for the three
+seed commands. Differences from the plan above: the review a committed snapshot
+would get is replaced by checks at push and again at publish; `provenance.json`
+adds `form` (name, rule, revision) and `currency` (whether that revision was in
+force when checked), and leaves out `slug` and `fontMap`; `modifications` is a
+list; a picture stays in the content as a `data:` URI with an `assets` entry,
+since the only one so far is a 346-byte QR code.
+`LicenseRef-KR-Copyright-Act-Art7` joins the allowlist.
 
 #### Listing attribution
 

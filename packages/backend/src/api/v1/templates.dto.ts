@@ -10,8 +10,10 @@ import {
   Min,
 } from 'class-validator';
 import {
+  TEMPLATE_LOCALES,
   TEMPLATE_SCOPES,
   TEMPLATE_SORTS,
+  type TemplateLocale,
   type TemplateScope,
   type TemplateSort,
 } from '../../template/template.dto';
@@ -38,6 +40,11 @@ export class ApiV1BrowseTemplatesDto {
   @IsOptional()
   @IsIn(BROWSE_CATEGORY_VALUES)
   category?: string;
+
+  /** Only templates written in this language. Omitted = every one. */
+  @IsOptional()
+  @IsIn(TEMPLATE_LOCALES)
+  locale?: TemplateLocale;
 
   /** Free text over title and description. */
   @IsOptional()

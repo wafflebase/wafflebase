@@ -33,6 +33,7 @@ that no longer matches a reference. Allowed licences (`ALLOWED_LICENSES` in
 | `CC-BY-4.0` | Figma Community, LibreOffice templates | **yes** |
 | `MIT`, `Apache-2.0`, `ISC` | icon sets (Lucide is ISC), Excalidraw libraries | no |
 | `OFL-1.1` | fonts | no |
+| `LicenseRef-KR-Copyright-Act-Art7` | official forms only: forms attached to Korean laws and rules, unprotected under Article 7 of the Korean Copyright Act; a maintainer accepts each | no |
 | `LicenseRef-Unsplash`, `LicenseRef-Pexels` | photos *embedded in a composition*, never a browsable image library | no |
 
 Rejected: anything NC or ND, `NOASSERTION`, any id not in the table, and
@@ -127,6 +128,56 @@ glob.
    in `near-duplicate-allow.ts` with a reason), checks provenance
    (`provenance.spec.ts`) and checks locale and family consistency
    (`locale.spec.ts`).
+
+## Official forms
+
+A form is a `doc` template converted from the agency's own Hangul file, with a
+list of its blanks so an agent can fill it
+(`docs/design/docs/docs-fillable-forms.md`). **Forms are not in this
+repository.** The code (`../forms/`) holds their format and the checks; each
+form is one JSON package in object storage, which `template:dump`,
+`seed:templates` and `sync:templates` read after the templates here.
+
+You write a form as a directory of small files, outside the repository:
+
+```
+<dir>/<slug>/          # the slug ends in .ko
+  card.json            # title, description, category, tags
+  provenance.json      # source, licence, revision, who compared it
+  content.json         # the form; block ids are fixed from the import on
+  fields.json          # its blanks
+  samples.json         # a made-up answer for every field an agent may write
+```
+
+1. Check that the revision you have is the one in force, on law.go.kr.
+2. `pnpm backend catalog:import-form <file.hwp> <dir>/<slug>` writes
+   `content.json` and the files to complete. Compare the page with the official
+   PDF by eye; drop a form that does not match.
+3. Where a blank would take an answer badly (right-aligned, no paragraph under
+   a label, a stray font), correct `content.json` and say so in
+   `modifications`. Never change the form's words or its page count.
+4. `pnpm backend catalog:fields <dir>/<slug>` drafts `fields.json`. Finish it
+   by hand: ids, labels, groups, `help` from the form's own instructions,
+   `required`, copies of one answer, and `personOnly` for identity and account
+   numbers and signatures. Leave out what the office fills. Run it again to
+   check the list and get a PDF with each id in its blanks.
+5. Complete `card.json` and `samples.json`. The description names the rule and
+   the revision date, and says `해당 기관이 제공하는 것이 아닙니다`.
+6. `pnpm backend forms:push <dir> --check` runs every check, filling the form
+   with the samples among them. Without `--check` it then stores the forms.
+   Publishing them is `sync:templates`, as for any template.
+
+`currency` records whether the revision was confirmed and how; `checkedBy`
+says who compared the page, and says so when it was an agent. A new revision
+is a new import: block ids change, so `fields.json` is written again.
+
+A form keeps its slug across revisions, and one rule's form has one slug. To
+withdraw a form, delete `form-templates/current/<slug>.json` and unpublish its
+listing; the packages stay.
+
+No pull request reviews a stored form. Whoever can write to the bucket decides
+what the next `sync:templates` publishes, so the same checks run again there
+and somebody has to have read the form first.
 
 ## Slugs
 

@@ -2,6 +2,7 @@ import { BOARDS_GUIDE } from './boards';
 import { DIAGRAMS_GUIDE } from './diagrams';
 import { DOCS_GUIDE } from './docs';
 import { EDITORIAL_GUIDE } from './editorial';
+import { FIELDS_GUIDE } from './fields';
 import { MARKDOWN_GUIDE } from './markdown';
 import { OVERVIEW_GUIDE } from './overview';
 import { SHEETS_GUIDE } from './sheets';
@@ -17,6 +18,7 @@ export const GUIDE_TOPICS = [
   'diagrams',
   'editorial',
   'markdown',
+  'fields',
 ] as const;
 
 export type GuideTopic = (typeof GUIDE_TOPICS)[number];
@@ -30,4 +32,5 @@ export const GUIDES: Record<GuideTopic, string> = {
   diagrams: DIAGRAMS_GUIDE,
   editorial: EDITORIAL_GUIDE,
   markdown: MARKDOWN_GUIDE,
+  fields: FIELDS_GUIDE,
 };

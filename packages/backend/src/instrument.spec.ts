@@ -203,6 +203,7 @@ describe('scrubEvent', () => {
     [`/s/${TOKEN}/image?v=3`, '/s/<redacted>/image?v=3'],
     [`/share-links/${TOKEN}/resolve`, '/share-links/<redacted>/resolve'],
     [`/invites/${TOKEN}/accept`, '/invites/<redacted>/accept'],
+    [`/exports/pdf/${TOKEN}`, '/exports/pdf/<redacted>'],
     [
       `/documents/d1/file?token=${TOKEN}&x=1`,
       '/documents/d1/file?token=<redacted>&x=1',
@@ -217,6 +218,20 @@ describe('scrubEvent', () => {
     expect(event.request?.url).toBe(`https://api.example.com${expected}`);
     expect(event.request?.query_string).toBe(expected.split('?')[1]);
     expect(JSON.stringify(event)).not.toContain(TOKEN);
+  });
+
+  it('drops the request body, which the SDK attaches by default', () => {
+    const event = scrubEvent({
+      request: {
+        url: 'https://api.example.com/mcp',
+        method: 'POST',
+        data: '{"values":{"applicant_name":"Hong Gildong"}}',
+      },
+    });
+    expect(event.request).toEqual({
+      url: 'https://api.example.com/mcp',
+      method: 'POST',
+    });
   });
 
   it('redacts transaction names, span data and breadcrumbs', () => {

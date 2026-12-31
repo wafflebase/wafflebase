@@ -25,6 +25,7 @@
         "src/main.ts",
         "src/selfhost/start.ts",
         "src/auth/reset-local-password.ts",
+        "src/docs-render/render.worker.ts",
         "test/**/*.{spec,e2e-spec}.ts",
         "src/template/seed/*-templates.ts"
       ],

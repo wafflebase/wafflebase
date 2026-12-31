@@ -218,6 +218,11 @@ export class DocumentCopyService {
     if (source.fileId && !VALID_FILE_ID_PATTERN.test(source.fileId)) {
       throw new BadRequestException('Document has an invalid file reference');
     }
+    // The copy keeps the block ids, so a form's blanks are where they were.
+    const fieldList =
+      source.type === 'doc'
+        ? await this.documentService.fieldList(source.id)
+        : null;
     const fileId = source.fileId
       ? await this.fileService.copy(source.fileId)
       : undefined;
@@ -237,6 +242,7 @@ export class DocumentCopyService {
                 mimeType: source.mimeType,
               }
             : {}),
+          ...(fieldList !== null ? { fieldList } : {}),
           author: { connect: { id: userId } },
           workspace: { connect: { id: workspaceId } },
           ...(folderId ? { folder: { connect: { id: folderId } } } : {}),

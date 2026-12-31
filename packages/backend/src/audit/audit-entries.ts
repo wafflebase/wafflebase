@@ -45,6 +45,29 @@ export function shareLinkEntry(
   };
 }
 
+/**
+ * An audit row about a PDF download link. About the document: the link has no
+ * id but its token's hash, which is not stored here.
+ */
+export function pdfLinkEntry(
+  document: AuditedDocument,
+  expiresAt: Date,
+  actorUserId: number,
+): AuditEntry {
+  return {
+    action: 'pdf_link.created',
+    actorUserId,
+    workspaceId: document.workspaceId,
+    targetType: 'document',
+    targetId: document.id,
+    targetName: document.title,
+    metadata: {
+      documentType: document.type,
+      expiresAt: expiresAt.toISOString(),
+    },
+  };
+}
+
 /** The columns {@link apiKeyEntry} describes a key by. */
 export const AUDITED_API_KEY = {
   id: true,

@@ -299,6 +299,13 @@ export type { MarkdownOptions } from './serialize/markdown.js';
 export { serializeText } from './serialize/text.js';
 export type { TextOptions } from './serialize/text.js';
 
+export type * from './model/fields.js';
+export { FieldListError, checkFieldList, parseFieldList } from './fields/field-list.js';
+export { readFieldStates } from './fields/field-states.js';
+export { planFill } from './fields/plan-fill.js';
+export type { FillMeasure } from './fields/fit.js';
+export { applyFillEdits } from './fields/fill-edits.js';
+
 // PDF/DOCX export — used by the Docs CLI for `wafflebase docs export`.
 // PdfExporter and DocxExporter take a TextMeasurer / ImageFetcher rather
 // than reaching for Canvas/`Image` directly, so they're DOM-free for
@@ -307,6 +314,11 @@ export type { TextOptions } from './serialize/text.js';
 // support those.
 export { PdfExporter } from './export/pdf-exporter.js';
 export type { PdfExportOptions } from './export/pdf-exporter.js';
+export { exportPdf, prepareMeasurer, measureDocument, missingGlyphs } from './export/node-pdf.js';
+export type { NodePdfOptions } from './export/node-pdf.js';
+export { FontkitMeasurer } from './export/fontkit-measurer.js';
+export type { FontkitMeasurerOptions } from './export/fontkit-measurer.js';
+export { disposeMeasureCache } from './view/layout.js';
 export { PdfFonts, scanFontsUsed } from './export/pdf-fonts.js';
 export type {
   PdfFontKey,

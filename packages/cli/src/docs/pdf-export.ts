@@ -1,16 +1,6 @@
 import { PDFDocument } from 'pdf-lib';
-import {
-  PdfExporter,
-  PdfFonts,
-  scanFontsUsed,
-  type Document,
-  type DocxImageFetcher,
-  type FontUsage,
-  type PdfFontKey,
-  type PdfFontsOptions,
-  type ResolvedFont,
-} from '@wafflebase/docs';
-import { FontkitMeasurer } from './fontkit-measurer.js';
+import type { Document, DocxImageFetcher, PdfFontsOptions } from '@wafflebase/docs';
+import { exportPdf as exportDocPdf } from '@wafflebase/docs/node';
 import { reportSkippedImage } from './image-fetcher.js';
 import { fetchOrThrow, httpError, redactUrl } from '../errors.js';
 import type { PageRange } from './page-range.js';
@@ -84,103 +74,28 @@ export interface CliPdfExportOptions {
 }
 
 /**
- * Render `doc` to a PDF byte buffer using the same `PdfExporter` the
- * editor uses, with a `fontkit`-backed measurer in place of the browser
- * Canvas measurer. Korean fonts referenced by the document are
- * pre-loaded through `PdfFonts` and registered with the measurer so
- * pagination matches what the painter then draws.
- *
- * Latin text falls back to the measurer's coarse 0.5em estimate
- * (Helvetica/Times metrics aren't bundled). Pure-ASCII docs may
- * therefore line-break differently in the CLI than in the browser; the
- * paint output stays correct because `PdfPainter` uses pdf-lib's
- * StandardFonts at draw time.
+ * Render `doc` to a PDF byte buffer with the exporter of `@wafflebase/docs`,
+ * and add what is the CLI's own: how a failed download is classified, where a
+ * lost image is reported, and the selection of pages.
  */
 export async function exportPdf(
   doc: Document,
   opts: CliPdfExportOptions = {},
 ): Promise<Uint8Array> {
-  const usage = scanFontsUsed(doc);
-  const fonts = new PdfFonts({
+  const fullBytes = await exportDocPdf(doc, {
     sources: opts.fontSources,
     fetchImpl: classifiedFontFetch(opts.fontFetch),
-  });
-  const measurer = new FontkitMeasurer();
-  await preloadKoreanFonts(fonts, measurer, usage);
-
-  const blob = await PdfExporter.export(doc, {
-    measurer,
-    fonts,
     imageFetcher: opts.imageFetcher,
     // Opt the CLI into losing an image rather than the export: a refused or
     // unreachable `src` is an ordinary outcome behind the SSRF guard, and it
     // is reported on stderr rather than swallowed.
     onImageError: reportSkippedImage,
   });
-  const fullBytes = new Uint8Array(await blob.arrayBuffer());
 
   if (!opts.pages || opts.pages.pages.size === 0) {
     return fullBytes;
   }
   return extractPages(fullBytes, opts.pages);
-}
-
-/**
- * Load every Korean variant `usage` reports as needed and register each
- * loaded buffer with the measurer under both the canonical `'Noto …'`
- * family name and the editor-side aliases (`바탕`, `Batang`) so inline
- * styles that pick a non-canonical family still hit a real font instead
- * of the fallback estimate.
- */
-async function preloadKoreanFonts(
-  fonts: PdfFonts,
-  measurer: FontkitMeasurer,
-  usage: FontUsage,
-): Promise<void> {
-  // The HWP importer maps Hancom sans faces to Gothic A1 and keeps 돋움 and the
-  // fixed-pitch ones; the PDF draws their Hangul with Noto Sans KR, so measure
-  // those runs with the same face.
-  const KR_SANS_FAMILIES = ['Noto Sans KR', 'Gothic A1', '돋움', 'Dotum', '돋움체', 'DotumChe', '굴림체', 'GulimChe'];
-  const variants: Array<{
-    key: PdfFontKey;
-    weight: ResolvedFont['weight'];
-    families: string[];
-  }> = [];
-  if (usage.needsKR) {
-    variants.push({
-      key: 'kr-sans-regular',
-      weight: 'normal',
-      families: KR_SANS_FAMILIES,
-    });
-  }
-  if (usage.needsKR && usage.needsBold) {
-    variants.push({
-      key: 'kr-sans-bold',
-      weight: 'bold',
-      families: KR_SANS_FAMILIES,
-    });
-  }
-  if (usage.needsKRSerif) {
-    variants.push({
-      key: 'kr-serif-regular',
-      weight: 'normal',
-      families: ['Noto Serif KR', '바탕', 'Batang'],
-    });
-  }
-  if (usage.needsKRSerif && usage.needsBold) {
-    variants.push({
-      key: 'kr-serif-bold',
-      weight: 'bold',
-      families: ['Noto Serif KR', '바탕', 'Batang'],
-    });
-  }
-
-  for (const v of variants) {
-    const buf = await fonts.load(v.key);
-    for (const family of v.families) {
-      measurer.register(family, v.weight, 'normal', buf);
-    }
-  }
 }
 
 /**

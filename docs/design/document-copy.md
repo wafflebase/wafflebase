@@ -175,7 +175,8 @@ Order matters, because a partially-created copy is worse than none:
 1. Resolve the title (a read).
 2. Copy the blob, if any. Failure → nothing has been created; the error
    surfaces.
-3. Create the `Document` row. Failure → delete the just-copied blob, then
+3. Create the `Document` row, with the source's `fieldList` for a fillable
+   form ([docs-fillable-forms.md](docs/docs-fillable-forms.md)). Failure → delete the just-copied blob, then
    rethrow (mirrors `ApiV1FilesController`'s upload rollback).
 4. Copy the Yorkie content, if any. Failure → delete the row we just created,
    then rethrow, so the user never sees an empty document claiming to be a

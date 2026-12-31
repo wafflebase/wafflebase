@@ -345,6 +345,12 @@ PUBLIC_SHARE_URL=                       # Optional, a host of its own for share
                                         # a boundary). Cards use it for
                                         # og:url/og:image. Pair with the
                                         # frontend's VITE_SHARE_LINK_URL.
+PDF_FONT_DIR=                           # Optional, the directory with the Noto
+                                        # KR fonts that server-side PDF export
+                                        # and form filling lay text out with.
+                                        # Set in the image. Unset falls back to
+                                        # packages/backend/.pdf-fonts; see
+                                        # "PDF export: fonts are bundled".
 MUSE_DOMAIN_CHALLENGES=                 # Optional, comma-separated Muse (Meta)
                                         # host-ownership challenge tokens.
                                         # GET /.well-known/muse-challenge/<token>
@@ -531,6 +537,21 @@ Outside the image — a developer machine, or an image built without that step �
 `LAKEHOUSE_DUCKDB_EXTENSION_DIR` is unset, DuckDB falls back to `~/.duckdb`,
 and the service downloads any extension whose `LOAD` fails. Loading is always
 tried first, so nothing hits the network when the binaries are already there.
+
+### PDF export: fonts are bundled into the image
+
+`docs_export_pdf` and form filling lay documents out in a worker thread
+(`src/docs-render/`) that has no network, so the fonts are on disk. The image
+build runs `scripts/bundle-pdf-fonts.cjs`, which downloads four Noto KR files
+(25 MB, SIL OFL 1.1) by tagged URL and checks each SHA-256. On a developer's
+machine, run it once:
+
+```bash
+pnpm --filter @wafflebase/backend fonts:pdf   # into packages/backend/.pdf-fonts
+```
+
+Without the files both answer `503` with code `PDF_FONTS_MISSING`.
+`test/smoke-docs-render.cjs` fills and exports a form through the built worker.
 
 ### Yorkie auth webhook (per-document access control)
 
@@ -777,6 +798,16 @@ listings survive and come back on restore; the blob is kept until the
 permanent delete. There is **no automatic purge** yet. Design:
 [`docs/design/document-trash.md`](../../docs/design/document-trash.md).
 
+### PDF export (`/exports/pdf/:token`)
+
+| Method | Path | Description |
+| --- | --- | --- |
+| `POST` | `/api/v1/workspaces/:wid/documents/:did/exports/pdf` | `write` scope, `doc` documents, 20/min per user. Renders the document and answers `{ url, expiresAt, pages, expectedPages, missingRequired, personOnly, problems }`. `503` with `code` (`RENDERER_BUSY` + `Retry-After`, `RENDER_TIMEOUT`, `RENDER_FAILED`, `PDF_FONTS_MISSING`) |
+| `GET` | `/exports/pdf/:token` | No sign-in, 30/min per address. The PDF of the document as it is now, 5 times within 15 minutes, while the link's maker may still read it. A link that does not work is always the same `404`; a busy renderer is `503` and costs no use; a PDF that fails is `500` and costs one. `HEAD` renders nothing |
+
+Only the token's SHA-256 is stored, and no PDF is. See
+[`docs/design/docs/docs-fillable-forms.md`](../../docs/design/docs/docs-fillable-forms.md).
+
 ### Share link previews (`/s/:token`)
 
 The URL the Share dialog copies, so pasting it into Slack, Facebook, X or
@@ -928,8 +959,9 @@ teaching every deployment a new setting.
 #### Seeding the gallery
 
 Four operator commands fill a deployment's public gallery from the catalogue in
-`src/template/seed/catalog/` (everything there is authored for this repo and
-Apache-2.0 licensed; see that directory's `README.md` before adding to it).
+`src/template/seed/catalog/` (authored for this repo and Apache-2.0 licensed;
+see that directory's `README.md` before adding to it) and from the official
+forms in object storage, if any.
 
 ```bash
 pnpm backend seed:templates:build --workspace <workspaceId> --author <userId>
@@ -948,6 +980,17 @@ The Nest commands run from `dist`, not through `tsx`: esbuild emits no
 `design:paramtypes`, so a Nest context booted under `tsx` resolves every
 injected dependency to `undefined`. The `:build` variants compile first.
 `template:dump` boots no Nest context and runs through `tsx`.
+
+**Official forms are data in the file bucket**, not code: `forms:push <dir>`
+checks a directory of them and stores it (`form-templates/` under
+`FILE_STORAGE_PREFIX`), and the three backend commands read them from there. A
+deployment that stored none has none. In the image, which has no sources, run
+`node dist/template/seed/forms/push-forms.js <dir>`. The storage key needs
+`s3:ListBucket` for this, besides reading and writing objects. A form that
+fails its checks is reported, left as it was, and makes the run exit non-zero.
+Naming only templates of the code (`[slug...]`), or `template:dump --no-forms`,
+does not touch the storage; otherwise storage that does not answer stops the
+run.
 
 **`seed:templates` only creates the documents** and writes their content
 through the same writers the v1 content endpoints use. It does not publish
@@ -1571,6 +1614,8 @@ unaffected; their authority is workspace membership and document ownership.
 | `POST` | `/api/v1/workspaces/:wid/documents/:did/copy` | Duplicate as `<title> (copy)` |
 | `DELETE` | `/api/v1/workspaces/:wid/documents/:did` | Move to the trash; `?permanent=true` deletes a trashed document for good |
 | `POST` | `/api/v1/workspaces/:wid/documents/:did/restore` | Restore a trashed document |
+| `GET` | `/api/v1/workspaces/:wid/documents/:did/fields` | List the fields of a fillable form (`doc` only; `404` `NO_FIELD_LIST` when it has none) |
+| `POST` | `/api/v1/workspaces/:wid/documents/:did/fields/fill` | Fill them (`{ values, clear?, overwrite?, allowOverflow? }`), all or nothing; 20/min per user |
 
 `PATCH` reads `title` and `folderId` independently — omitting `folderId` leaves
 the document where it is, and `null` returns it to the workspace root. A rename
@@ -1579,6 +1624,11 @@ is open to any member; filing it elsewhere is manager-gated, matching the web
 API key is bound to one workspace. `POST .../copy` runs the same
 `DocumentCopyService` the web "Make a copy" does and is gated on membership
 alone, since a copy never touches the source.
+
+`Document.fieldList` holds what a form's blanks are. Only `sync:templates`
+and `seed:templates` write it, and a copy carries it. `PrismaService` omits the column from every
+query that does not ask for it, so no response returns it by accident. Design:
+[`docs/design/docs/docs-fillable-forms.md`](../../docs/design/docs/docs-fillable-forms.md).
 
 #### Folders
 

@@ -81,6 +81,7 @@ There are no foreign keys, for the same reason.
 | --- | --- | --- |
 | `share_link.created` | `ShareLinkService.create` | role, expiry, document id and type |
 | `share_link.revoked` | `ShareLinkService.delete`, `revokeInWorkspace`, `revokeTemplatePreview`; account deletion | same, and why |
+| `pdf_link.created` | `PdfExportLinkService.create` | document type, expiry. The target is the document: a link has no id but its token's hash |
 | `api_key.created`, `api_key.revoked` | `ApiKeyService`, `BotService.disconnectHost`, member and bot teardown | prefix, scopes, expiry, whose key, why |
 | `invite.created`, `invite.revoked`, `invite.accepted` | `WorkspaceService`; account deletion | role, expiry |
 | `member.joined` | `WorkspaceService.create` and `acceptInvite`, `UserService` (sign-up, GitHub claim), `BotService.create` | role, email, why |
@@ -117,7 +118,7 @@ expire, readable by nobody.
 
 ### What is never stored
 
-Share and invite tokens, API key values and hashes, webhook secrets, and
+Share, invite and PDF link tokens, API key values and hashes, webhook secrets, and
 webhook URLs, which are often credentials themselves; the host is kept. Tests
 search the stored rows for the real values.
 

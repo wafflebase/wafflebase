@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import type { FieldList } from '@wafflebase/docs';
 import type { SeedContent, TemplateSeed } from './types';
 
 /**
@@ -92,7 +93,10 @@ const LITERAL_KEYS = new Set(['text', 'content', 'v', 'f']);
 /** A string that already reads as a token, or as a `~`-escaped one. */
 const TOKEN_LIKE = /^~*#\d+(?:-|$)/;
 
-function canonicalizeIds(value: unknown): unknown {
+function canonicalizeIds(value: unknown): {
+  value: unknown;
+  rename: (id: string) => string;
+} {
   const tokens = new Map<string, string>();
   const collect = (v: unknown): void => {
     if (Array.isArray(v)) {
@@ -131,15 +135,33 @@ function canonicalizeIds(value: unknown): unknown {
     }
     return v;
   };
-  return rewrite(value);
+  return { value: rewrite(value), rename };
 }
 
 /**
  * What the seeded document holds, independent of the ids the catalogue
- * happened to generate on this load.
+ * happened to generate on this load, and its field list if it has one.
+ *
+ * In the list only `block` names something in the content, so only it takes
+ * the content's tokens. A field's own `id` is what an agent calls it by and is
+ * hashed as written. A seed without a list hashes as it did before lists
+ * existed.
  */
-export function seedContentHash(content: SeedContent): string {
-  return sha256(stableStringify(canonicalizeIds(content)));
+export function seedContentHash(
+  content: SeedContent,
+  fieldList?: FieldList,
+): string {
+  const { value, rename } = canonicalizeIds(content);
+  if (!fieldList) return sha256(stableStringify(value));
+  const lines = Object.fromEntries(
+    Object.entries(fieldList.lines).map(([name, line]) => [
+      name,
+      { ...line, block: rename(line.block) },
+    ]),
+  );
+  return sha256(
+    stableStringify({ content: value, fieldList: { ...fieldList, lines } }),
+  );
 }
 
 /**

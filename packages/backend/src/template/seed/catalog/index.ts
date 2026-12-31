@@ -29,7 +29,8 @@ import { seeds as slidesWork } from './slides/work';
  *
  * Licensing: see `README.md` in this directory. Every entry is original to
  * this repository; nothing derived from a third-party template gallery may be
- * added.
+ * added. Official forms are not here: they are data in object storage, and
+ * `loadCatalog` (`../forms/form-catalog.ts`) adds them.
  */
 export const TEMPLATE_CATALOG: TemplateSeed[] = [
   ...slidesCore,

@@ -184,13 +184,14 @@ Templates are the documents in the [template gallery](/collaborate/templates). U
 |---|---|
 | `scope` | `workspace` for this workspace's templates (default), or `public` for the public gallery |
 | `type` | Only templates of this document type, such as `sheet` or `slides` |
+| `locale` | Only templates in this language, `en` or `ko` |
 | `category` | Only templates in this category |
 | `q` | Text to find in titles and descriptions, 1 to 200 characters |
 | `sort` | `popular` or `recent` |
 | `limit` | 1 to 50, default 24 |
 | `cursor` | `nextCursor` from the previous page |
 
-Returns `{ "items": [ ... ], "nextCursor" }`. Each item has `id`, `documentType`, `title`, `description`, `category`, `tags`, and `useCount`. `nextCursor` is `null` on the last page.
+Returns `{ "items": [ ... ], "nextCursor" }`. Each item has `id`, `documentType`, `title`, `description`, `category`, `tags`, `locale`, `useCount`, and `fillable`. `fillable` is `true` for a form whose fields you can [list and fill](/developers/api/content#form-fields). `nextCursor` is `null` on the last page.
 
 ### Create a document from a template
 
@@ -207,7 +208,7 @@ curl -s -X POST \
   "$WFB_API/workspaces/$WS/templates/$TEMPLATE/use"
 ```
 
-This copies the template into the workspace and returns the new document row. The caller is the author.
+This copies the template into the workspace and returns the new document row with `fillable`. The caller is the author.
 
 - A template you cannot see is `404 Template not found`.
 - Each member can use up to 20 templates a minute.
