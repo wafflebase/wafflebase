@@ -9,8 +9,6 @@
 // Labels follow docs/design/i18n-glossary.md. A sidebar label matches the
 // page's H1, as on the English site (STYLE.md, "Korean pages").
 
-export const KO_PREFIX = "/ko/";
-
 /** English nav or sidebar label -> Korean. */
 export const KO_LABELS = {
   // Top nav and sidebar groups

@@ -316,7 +316,7 @@ Every page has a Korean twin at the same path under `ko/`, served at
 `/docs/ko/…`. English is the source; the Korean page says the same thing.
 
 - **Same PR.** A PR that adds, removes, or rewords an English page updates its
-  Korean page too. `scripts/test/docs-ko.test.mjs` fails when the two differ in
+  Korean page too. `pnpm verify:docs-ko` fails when the two differ in
   headings, links, images, tables, containers, or code. It cannot see a
   sentence reworded in place, so check that yourself.
 - **Run `node packages/documentation/scripts/sync-ko.mjs`** after editing. It

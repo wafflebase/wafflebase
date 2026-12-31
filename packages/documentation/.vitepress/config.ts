@@ -696,6 +696,7 @@ export default defineConfig({
       pages: siteConfig.pages.filter((p) => p.startsWith("ko/")),
       description: koDescription,
       sidebar: localizeSidebar(sidebar),
+      title: koTitle,
       prefix: "ko/",
       otherLanguages: [{ name: "English", prefix: "" }],
     });
@@ -710,6 +711,8 @@ export default defineConfig({
   themeConfig: {
     logo: "/logo.svg",
     siteTitle: "Wafflebase",
+    // Not rewritten with `base`: the logo leaves the docs for the homepage, in
+    // both languages.
     logoLink: { link: "/", target: "_self" },
 
     nav,

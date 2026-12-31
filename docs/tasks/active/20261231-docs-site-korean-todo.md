@@ -30,7 +30,7 @@ desktop and phone.
 - [x] `scripts/test/docs-ko.test.mjs`; llms tests for the Korean index
 - [x] README, STYLE.md, `docs/design/docs-site.md`
 - [x] Build, link check, browser check (desktop, phone, search, switch)
-- [ ] Self-review and PR
+- [x] Self-review (2 rounds, clean) and PR
 
 ## Found on the English pages, not fixed here
 

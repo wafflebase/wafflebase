@@ -21,7 +21,8 @@
 //   node packages/documentation/scripts/sync-ko.mjs [page…]          rewrite, then check
 //   node packages/documentation/scripts/sync-ko.mjs --check [page…]  check only
 // `page` is a path under `ko/` or its English twin, such as `sheets/charts.md`.
-// `scripts/test/docs-ko.test.mjs` runs the check over every page.
+// `pnpm verify:docs-ko` (`scripts/test/docs-ko.test.mjs`) runs the check over
+// every page; `pnpm verify:fast` and a `verify:self` lane include it.
 
 import { existsSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -140,7 +141,9 @@ export function outline(body) {
   return { lines, headings, fences, containers, targets, tables };
 }
 
-const stripKo = (target) => target.replace(/^(!?)\/ko(?=\/)/, "$1");
+/** A Korean page's link as its English twin has it; full site URLs count too. */
+const stripKo = (target) =>
+  target.replace(/^(!?)\/ko(?=\/)/, "$1").replace(/^(https:\/\/wafflebase\.io\/docs)\/ko(?=\/)/, "$1");
 
 /** `body` of a Korean page with anchors, `/ko/` links, and container titles. */
 export function syncBody(body, englishBody, koPages) {
@@ -165,7 +168,8 @@ export function syncBody(body, englishBody, koPages) {
   if (sameHeadings) {
     ko.headings.forEach((h, i) => {
       if (h.level === 1) return;
-      lines[h.index] = `${"#".repeat(h.level)} ${h.text} {#${en.headings[i].id}}`;
+      // From the rewritten line, so a link inside the heading keeps its `/ko/`.
+      lines[h.index] = `${lines[h.index].replace(/[ \t]*\{#[^}]+\}[ \t]*$/, "").trimEnd()} {#${en.headings[i].id}}`;
     });
   }
   return lines.join("\n");
@@ -201,9 +205,15 @@ export function pageProblems(englishSource, koreanSource) {
   for (const key of ["type", "audience"]) {
     if (en.data[key] !== ko.data[key]) problems.push(`frontmatter ${key} is ${ko.data[key]}, not ${en.data[key]}`);
   }
-  const title = koLabel(String(en.data.title));
-  if (ko.data.title !== title) problems.push(`title is "${ko.data.title}", not "${title}"`);
-  if (b.headings[0]?.text !== title) problems.push(`H1 is "${b.headings[0]?.text}", not "${title}"`);
+  // A title with no label is this page's problem, not a reason to stop.
+  let title = null;
+  try {
+    title = koLabel(String(en.data.title));
+  } catch (error) {
+    problems.push(error.message);
+  }
+  if (title && ko.data.title !== title) problems.push(`title is "${ko.data.title}", not "${title}"`);
+  if (title && b.headings[0]?.text !== title) problems.push(`H1 is "${b.headings[0]?.text}", not "${title}"`);
   if (!/[가-힣]/.test(ko.data.description ?? "")) problems.push("description is not in Korean");
 
   const shape = (hs) => hs.map((h) => (h.level === 1 ? "h1" : `h${h.level}#${h.id}`));
@@ -219,7 +229,9 @@ export function pageProblems(englishSource, koreanSource) {
   for (const t of links.missing) problems.push(`link or image ${t} is missing`);
   for (const t of links.extra) problems.push(`link or image ${t} is not on the English page`);
   for (const t of b.targets) {
-    if (t.startsWith("/") && !t.startsWith("/ko/")) problems.push(`link ${t} leaves the Korean pages`);
+    if (t.startsWith("/") && !t.startsWith("/ko/")) {
+      problems.push(`link ${t} leaves the Korean pages (if it names a moved-page stub, link the new page in both languages)`);
+    }
   }
 
   // Markdown does not close `**이동…**을`: a mark after punctuation needs a
@@ -309,6 +321,12 @@ if (isDirectRun()) {
   const args = process.argv.slice(2);
   const named = args.filter((a) => a !== "--check").map((a) => a.replace(/^ko\//, ""));
   const only = named.length ? named : null;
+  const known = new Set(sitePages());
+  const unknown = named.filter((p) => !known.has(p));
+  if (unknown.length) {
+    console.error(`${PREFIX} no such page: ${unknown.join(", ")}`);
+    process.exit(2);
+  }
   if (!args.includes("--check")) {
     // Links resolve against the English pages, so one page can be synced
     // before the page it links to is translated.

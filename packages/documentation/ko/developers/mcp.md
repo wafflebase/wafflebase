@@ -135,7 +135,7 @@ API 키로는 그 워크스페이스에서 키를 만든 사람이 할 수 있�
 에이전트에게 평소 쓰는 말로 요청하세요. 아래는 그때 에이전트가 사용하는 도구입니다. 프롬프트 예시는 [AI 에이전트 활용 예시](/ko/agents/recipes)를 참고하세요.
 
 ::: tip 에이전트가 이 문서를 읽게 하세요
-이 문서는 에이전트용 일반 Markdown으로도 게시됩니다. [llms.txt](https://wafflebase.io/docs/llms.txt)는 모든 페이지의 목록입니다. [llms-full.txt](https://wafflebase.io/docs/llms-full.txt)에는 모든 페이지가 한 파일에 들어 있습니다. 각 페이지의 Markdown은 URL 끝에 `.md`를 붙이면 열립니다(예: `https://wafflebase.io/docs/developers/mcp.md`).
+이 문서는 에이전트용 일반 Markdown으로도 게시됩니다. [llms.txt](https://wafflebase.io/docs/ko/llms.txt)는 한국어 페이지의 목록입니다. [llms-full.txt](https://wafflebase.io/docs/ko/llms-full.txt)에는 모든 페이지가 한 파일에 들어 있습니다. 각 페이지의 Markdown은 URL 끝에 `.md`를 붙이면 열립니다(예: `https://wafflebase.io/docs/ko/developers/mcp.md`).
 :::
 
 ### 템플릿이나 사본으로 시작하기 {#start-from-a-template-or-a-copy}

@@ -7,7 +7,7 @@
 // (https://llmstxt.org) is the index an agent reads first; each entry links the
 // page's `.md` so the next fetch is clean text too.
 //
-// GROUPING COMES FROM THE SIDEBAR, read from the resolved site config at build
+// GROUPING COMES FROM THE SIDEBAR, passed in by `config.ts` for each language at build
 // time, so a new sidebar section shows up here with no edit to this file. A
 // listed page the sidebar does not reach still lands, under "More pages".
 //

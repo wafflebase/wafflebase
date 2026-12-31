@@ -163,7 +163,7 @@ AI agents read the site as Markdown, not as the VitePress shell. A
 (and so into `/docs/` on the deployed site):
 
 - `llms.txt` — an [llmstxt.org](https://llmstxt.org) index. Sections are the
-  sidebar groups, read from the resolved `themeConfig.sidebar` (shortest
+  sidebar groups, read from the sidebar `config.ts` passes in (shortest
   key first, so the root sidebar leads), so a new sidebar section needs no
   change here. A page goes under the section of the sidebar that owns it:
   the longest sidebar key that prefixes the link and lists it. So a
@@ -205,8 +205,11 @@ emits `hreflang` alternates, and local search indexes each language apart.
 
 - **English is the source; Korean mirrors it page for page.** A structural
   mirror can be checked by a script. `scripts/sync-ko.mjs --check` compares
-  headings, link and image targets, tables, containers, and code, and
-  `scripts/test/docs-ko.test.mjs` runs it over the site in `verify:self`. An
+  headings, link and image targets, tables, containers, and code.
+  `pnpm verify:docs-ko` (`scripts/test/docs-ko.test.mjs`) runs it over the
+  site, checks every anchor in both languages, and compares the MCP tool
+  table. It is part of `verify:fast` and a `verify:self` lane that a docs-only
+  change selects. An
   English page added or restructured without its Korean twin therefore fails
   CI. A sentence reworded in place passes: `STYLE.md` asks for both languages
   in one PR.

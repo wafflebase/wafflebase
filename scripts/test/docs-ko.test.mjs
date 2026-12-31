@@ -3,7 +3,8 @@
 // for packages/documentation/scripts/sync-ko.mjs and .vitepress/ko.mjs.
 
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
@@ -62,8 +63,9 @@ test('nav and sidebar are derived, and a missing label throws', () => {
   assert.deepEqual(localizeSidebar({ '/': [{ text: 'Sheets', collapsed: true, items: [{ text: '1. Deploy to production', link: '/d#x' }] }] }), {
     '/ko/': [{ text: '스프레드시트', collapsed: true, items: [{ text: '1. 프로덕션에 배포하기', link: '/ko/d#x' }] }],
   });
-  assert.deepEqual(localizeNav([{ text: 'Build', link: '/developers/', activeMatch: '^/developers/(?!self-hosting/)' }]), [
+  assert.deepEqual(localizeNav([{ text: 'Build', link: '/developers/', activeMatch: '^/developers/(?!self-hosting/)' }, { text: 'Build', link: 'https://example.com' }]), [
     { text: '개발하기', link: '/ko/developers/', activeMatch: '^/ko/developers/(?!self-hosting/)' },
+    { text: '개발하기', link: 'https://example.com' },
   ]);
   assert.throws(() => koLabel('No such page'), /No such page/);
 });
@@ -89,6 +91,24 @@ test('syncing writes anchors, /ko/ links, and container titles, once', () => {
   assert.deepEqual(pageProblems(EN, synced), []);
 });
 
+test('a link in a heading keeps its /ko/ when the anchor is written', () => {
+  const heading = '## [차트](/sheets/charts) 보기';
+  assert.match(sync(KO.replace('## 행 추가하기', heading)), /^## \[차트\]\(\/ko\/sheets\/charts\) 보기 \{#add-a-row\}$/m);
+});
+
+test('a page with no twin is reported, in either direction', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'docs-ko-'));
+  try {
+    mkdirSync(path.join(root, 'ko'));
+    writeFileSync(path.join(root, 'only-en.md'), EN);
+    writeFileSync(path.join(root, 'ko/only-ko.md'), KO);
+    writeFileSync(path.join(root, 'moved.md'), '---\nsearch: false\n---\n');
+    assert.deepEqual([...koProblems(root)], [['ko/only-en.md', ['no Korean page']], ['ko/only-ko.md', ['no English page']]]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('a drifted page is reported', () => {
   const synced = sync(KO);
   const found = (from, to) => pageProblems(EN, synced.replace(from, to)).join('\n');
@@ -101,10 +121,13 @@ test('a drifted page is reported', () => {
   assert.match(found('::: tip', '::: warning'), /containers/);
   assert.match(found('::: tip', '**이동…**을 클릭하세요.\n\n::: tip'), /is not bold/);
   assert.doesNotMatch(found('::: tip', '**이동…** 항목과 **저장**을 클릭하세요.\n\n::: tip'), /not bold/);
+  assert.match(found('type: how-to', 'type: tutorial'), /frontmatter type is tutorial/);
+  assert.match(found('description: 설명.', 'description: D.'), /description is not in Korean/);
+  assert.match(pageProblems(EN.replace('title: Sheets', 'title: New page'), synced).join('\n'), /no Korean label for "New page"/);
   assert.match(found('title: 스프레드시트', 'title: 시트'), /title is "시트"/);
 });
 
-test('slugify matches the anchors VitePress writes', () => {
+test('slugify follows the rules VitePress uses for anchors', () => {
   assert.equal(slugify('Couldn’t upload: 2 rows'), 'couldn-t-upload-2-rows');
   assert.equal(slugify('1. Create the sheet'), '_1-create-the-sheet');
 });
