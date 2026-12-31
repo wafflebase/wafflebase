@@ -86,7 +86,11 @@ describe('hangulForWord', () => {
   });
 
   it('does not let what is empty under a table open a page', () => {
-    const { blocks } = hangulForWord({ blocks: [table([para('')], 900, { marginBottom: 20 }), para('')] });
+    const full = () => table([para('')], 900, { marginBottom: 20 });
+    // The export writes a line of 1 pt after a table that ends the body.
+    expect(hangulForWord({ blocks: [full(), para('')] }).blocks.map((b) => b.type)).toEqual(['table']);
+    const pageBreak: Block = { ...para(''), type: 'page-break', inlines: [] };
+    const { blocks } = hangulForWord({ blocks: [full(), para(''), pageBreak, para('나')] });
     expect(blocks[1].style).toMatchObject({ lineHeightPt: 1, marginTop: 0, marginBottom: 0 });
   });
 

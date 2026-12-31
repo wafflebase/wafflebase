@@ -36,6 +36,21 @@ describe('drawingSvg', () => {
     expect(width * height).toBeLessThanOrEqual(1024 * 1024 + 2048);
   });
 
+  it('leaves out dashes too many to draw', () => {
+    // A pen of 1 unit with dashes of 1 unit, along 200 lines across the picture.
+    const { bytes } = drawingToEmf([{ ...LINE, stroke: { color: '#000000', width: 1, lineType: 'dash' }, path: Array.from({ length: 200 }, (_, i) => [i ? 'L' : 'M', i % 2 ? 75000 : 0, i]) }], { width: 75000, height: 750 })!;
+    const view = new DataView(bytes.buffer, bytes.byteOffset);
+    const small = bytes.slice();
+    const out = new DataView(small.buffer);
+    // EMR_EXTCREATEPEN is 95: its dash entries are the last of the record.
+    for (let at = 0; at < bytes.length; at += view.getUint32(at + 4, true)) {
+      if (view.getUint32(at, true) !== 95) continue;
+      const count = view.getUint32(at + 48, true);
+      for (let i = 0; i < count; i++) out.setUint32(at + 52 + 4 * i, 1, true);
+    }
+    expect(drawingSvg(small, 'image/emf')).toBeUndefined();
+  });
+
   it('leaves out what it can not draw in full', () => {
     const text: HwpDrawItem = { path: RECT.path, text: { text: 'a', x: 0, y: 500, size: 500, color: '#000000', align: 'left' } as HwpDrawItem['text'] };
     expect(svgOf([RECT, text])).toBeUndefined();

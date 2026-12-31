@@ -359,6 +359,9 @@ export interface HwpParagraph {
   number?: number;
 }
 
+/** The most columns Hangul sets text in. */
+export const MAX_TEXT_COLUMNS = 255;
+
 /** 단 정의: columns side by side. */
 export interface HwpColumns {
   count: number;

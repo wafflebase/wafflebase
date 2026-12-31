@@ -88,9 +88,14 @@ const LONG_NUMBER = 13;
 
 /** Whether `index` is inside a number of digits and hyphens that is longer than a phone number, as that of a property. */
 export function insideLongNumber(text: string, index: number): boolean {
-  const before = /[0-9-]*$/.exec(text.slice(0, index))![0];
-  const after = /^[0-9-]*/.exec(text.slice(index))![0];
-  return before !== '' && after !== '' && (before + after).replace(/-/g, '').length >= LONG_NUMBER;
+  // One character at a time: this is asked at every hyphen of a text.
+  let digits = 0;
+  const count = (from: number, step: 1 | -1): boolean => {
+    let i = from;
+    for (; digits < LONG_NUMBER && /^[0-9-]$/.test(text[i] ?? ''); i += step) if (text[i] !== '-') digits++;
+    return i !== from || digits >= LONG_NUMBER;
+  };
+  return /^[0-9-]$/.test(text[index] ?? '') && count(index - 1, -1) && count(index, 1) && digits >= LONG_NUMBER;
 }
 
 /**

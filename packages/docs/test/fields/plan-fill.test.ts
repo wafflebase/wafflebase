@@ -561,6 +561,20 @@ describe('planFill: numbers and Latin words stay whole', () => {
     expect(errors(low.document, low.fields, { f: '가나다라마바사아자차카타파하' })).toEqual(['f OVERFLOW']);
   });
 
+  it('gives a later answer behind a label the width of the form again', () => {
+    const value = 'kim@example.com';
+    const own = para('p', '전화        원');
+    Object.assign(own.style, { breakCjk: true, breakLatin: true, hangulWidths: true });
+    const document = doc(table('t', [[cell(own), cell(para('q', 'x'))]], [70 / 600, 530 / 600]));
+    document.pageSetup = { paperSize: { name: 'x', width: 660, height: 1123 }, orientation: 'portrait', margins: { top: 40, bottom: 40, left: 30, right: 30 } };
+    const fields = list({ f: line('p', '전화 ', gap('      '), ' 원') }, [text('f')]);
+    const { after } = fill(document, fields, { f: value });
+    const scales = (d: Document) => find(d, 'p').inlines.map(({ style }) => style.charScale ?? 1);
+    expect(Math.min(...scales(after))).toBeLessThan(1);
+    expect(Math.min(...scales(fill(after, fields, { f: '김' }, { overwrite: true }).after))).toBe(1);
+    expect(Math.min(...scales(fill(after, fields, {}, { clear: ['f'] }).after))).toBe(1);
+  });
+
   it('parts a long number behind a hyphen before it gets hard to read', () => {
     const number = '0000-1111-2222-333333';
     const fitted = (room: number, value = number, size = 10) => {

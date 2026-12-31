@@ -277,7 +277,9 @@ Checked by rendering samples side by side with rhwp's SVG export:
   of its own. The editor ends a list at every paragraph that is none of its
   items, so an item it would number wrongly gets `marker.numbering` and
   `marker.startAt`; all others are left as they are. Of 613 public forms three
-  need it. The look is still the editor's (`1.`, `a.`, `i.`; in a cell `1.`), not
+  need it. Where a list starts over at the very `startAt` of the one before it,
+  with items of a third in between, it goes on counting: the marker has no way to
+  tell the two apart. The look is still the editor's (`1.`, `a.`, `i.`; in a cell `1.`), not
   the format of the file.
 - **List indents.** Hangul adds no indent per level. The importer keeps the
   paragraph's margins (`marker.marginLevel`). It starts the text of the first
@@ -663,7 +665,7 @@ one of the page. Text, bitmaps, clips, hatches, unknown records, a truncated
 stream, more than 256 KB or 5000 points, or a point far outside the picture
 make it leave the picture out, which is counted as before. The raster is at
 most 1 MP, and at most 64 KB in a form. The same drawing gives the same bytes,
-so a form lists all its arrows in `provenance.json` as one asset; the importer
+so a form lists all its arrows in its provenance as one asset; the importer
 writes and prints what to list. The SVG has only numbers and colours in it, so
 it can name no file.
 
@@ -753,8 +755,9 @@ Pagination behaviour, and how `keepTogether` survives a DOCX export
 
 A column definition (HWP5 `cold`, HWPX `hp:colPr`) among the paragraphs of a
 cell sets the text after it in columns, as far as the next definition
-(`cell-columns.ts`). The model has no columns, so they are a table of one row
-without lines or padding, which edits and exports as any nested table:
+(`cell-columns.ts`), at most Hangul's 255. The model has no columns, so they are
+a table of one row without lines or padding, with one cell for all columns that
+have no text, which edits and exports as any nested table:
 
 - **Which paragraph goes where.** A new column starts at a column break, and
   where the file has a paragraph laid out higher than the one before it: text
@@ -1088,7 +1091,7 @@ count converted to text.
   it onto the canvas), uploaded as `<id>-crop.<ext>` under
   `cropKey(id, crop)`. The hidden part is lost, which an import can
   afford; it dates from when a model crop was not painted. A crop that cannot
-  be baked (CLI without a converter, a WMF/EMF source, a failed re-encode, a bitmap
+  be baked (the CLI, whose converter only draws simple metafiles, a WMF/EMF source, a failed re-encode, a bitmap
   whose header size is unreadable or over `maxDecodePixels` /
   `maxTotalCropPixels`)
   falls back to the uncropped upload with the model fields set, which

@@ -1,7 +1,7 @@
 import { normalizeCrop, normalizeRotation, turnedSize, visiblePart, type ImageCrop } from '../model/image-crop.js';
 import { imagePixelSize, sniffImage } from '../import/hwp/images.js';
 import JSZip from 'jszip';
-import type { Document, Block, BlockStyle, ImageData, Inline, TableData, PageSetup, HeaderFooter, Footnote } from '../model/types.js';
+import type { Document, Block, BlockStyle, CellStyle, ImageData, Inline, TableData, PageSetup, HeaderFooter, Footnote } from '../model/types.js';
 import { DEFAULT_BORDER_STYLE, DEFAULT_CELL_STYLE, DEFAULT_HEADER_MARGIN_FROM_EDGE, getEffectiveDimensions, resolvePageSetup } from '../model/types.js';
 import { normalizeCellPadding, normalizeFontSize } from '../model/numeric-attrs.js';
 import { readDefaultTab } from '../model/tab-stops.js';
@@ -500,11 +500,12 @@ ${bodyXml}
     const keepTogether = tableData.keepTogether === true;
     const lastRow = tableData.rows.length - 1;
     // Per covered position below a merged cell: the columns of that cell.
-    const mergedFrom: ({ first: number; end: number } | undefined)[][] = tableData.rows.map(() => []);
-    tableData.rows.forEach(({ cells }, r) => cells.forEach(({ colSpan = 1, rowSpan = 1 }, c) => {
+    const mergedFrom: ({ first: number; end: number; last: number; style: CellStyle } | undefined)[][] = tableData.rows.map(() => []);
+    tableData.rows.forEach(({ cells }, r) => cells.forEach(({ colSpan = 1, rowSpan = 1, style }, c) => {
       if (colSpan === 0) return;
-      const owner = { first: c, end: Math.min(c + Math.max(1, colSpan), cells.length) };
-      for (let below = r + 1; below < Math.min(r + rowSpan, tableData.rows.length); below++) {
+      const last = Math.min(r + rowSpan, tableData.rows.length) - 1;
+      const owner = { first: c, end: Math.min(c + Math.max(1, colSpan), cells.length), last, style };
+      for (let below = r + 1; below <= last; below++) {
         for (let at = owner.first; at < owner.end; at++) {
           if (tableData.rows[below].cells[at]?.colSpan === 0) mergedFrom[below][at] = owner;
         }
@@ -572,7 +573,12 @@ ${bodyXml}
           let end = c + 1;
           while (owner && end < nCols - gridAfter && !hAbsorbed[end] && mergedFrom[rowIdx][end] === owner) end++;
           const span = end - c > 1 ? `<w:gridSpan w:val="${end - c}"/>` : '';
-          cells.push(`<w:tc><w:tcPr>${widthXml(c, end)}${span}<w:vMerge/></w:tcPr>${emptyPara}</w:tc>`);
+          // Word draws the lines of each of them, not those of the first one all around.
+          const lines = owner ? buildCellBordersXml({
+            borderLeft: owner.style.borderLeft, borderRight: owner.style.borderRight,
+            borderBottom: owner.last === rowIdx ? owner.style.borderBottom : undefined,
+          }) : '';
+          cells.push(`<w:tc><w:tcPr>${widthXml(c, end)}${span}<w:vMerge/>${lines}</w:tcPr>${emptyPara}</w:tc>`);
           c = end - 1;
           continue;
         }

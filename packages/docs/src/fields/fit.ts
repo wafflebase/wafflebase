@@ -124,7 +124,8 @@ export function narrowVariants(slot: SlotPlace, variants: Variant[]): Variant[] 
  */
 export function ownScale(slot: SlotPlace): number | undefined {
   const { line, gap, place } = slot;
-  const { fontSize, charScale } = styleOf(slot);
+  // Of the value: the spaces before it keep the form's own style.
+  const { fontSize, charScale } = styleOf(slot, gap.start + gap.text.length - gap.text.trimStart().length);
   if (isBlank(gap.text) || charScale === undefined || charScale >= 1) return undefined;
   if (fontSize === undefined || fontSize > Math.min(line.fontSize, ...smallerSizes(line.fontSize))) return undefined;
   let pos = 0;
@@ -136,11 +137,11 @@ export function ownScale(slot: SlotPlace): number | undefined {
   return 1;
 }
 
-function styleOf({ place, gap }: SlotPlace): InlineStyle {
+function styleOf({ place, gap }: SlotPlace, at = gap.start): InlineStyle {
   let pos = 0;
   for (const { text, style } of place.block.inlines) {
     pos += text.length;
-    if (pos > gap.start) return style;
+    if (pos > at) return style;
   }
   return place.block.inlines[place.block.inlines.length - 1]?.style ?? {};
 }

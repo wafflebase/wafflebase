@@ -688,7 +688,14 @@ class HwpMapper {
   // ── Paragraphs ──────────────────────────────────────────────────────
 
   mapParagraphs(source: HwpParagraph[], ctx: ParaContext): Block[] {
-    if (ctx.tableDepth === 0) return this.fromTheirCells(this.mapOneColumn(source, ctx), ctx.width);
+    if (ctx.tableDepth === 0) {
+      // A note is mapped in the middle of the text that has it.
+      const outer = this.acrossPage;
+      this.acrossPage = new Set();
+      const blocks = this.fromTheirCells(this.mapOneColumn(source, ctx), ctx.width);
+      this.acrossPage = outer;
+      return blocks;
+    }
     if (ctx.tableDepth >= MAX_TABLE_NESTING_DEPTH) return this.mapOneColumn(source, ctx);
     return columnRuns(source).flatMap(({ columns, parts }) =>
       (columns ? this.mapTableOrFlatten(columnTable(columns, parts, ctx.width), ctx, () => 0) : this.mapOneColumn(parts[0], ctx)));
@@ -700,7 +707,7 @@ class HwpMapper {
     if (picture.acrossPage && inline.style.image?.float) this.acrossPage.add(inline.style.image);
     return inline;
   }
-  private readonly acrossPage = new Set<Inline['style']['image']>();
+  private acrossPage = new Set<Inline['style']['image']>();
 
   /**
    * `blocks` of a text `width` px wide, with the pictures in their tables that
@@ -714,7 +721,6 @@ class HwpMapper {
       const { image } = run.inline.style;
       if (image?.float && this.acrossPage.delete(image)) image.float = { ...image.float, x: round2(2 * image.float.x - x) };
     }
-    this.acrossPage.clear();
     return blocks;
   }
 
@@ -1936,14 +1942,19 @@ function dropEmptyLastPages(blocks: Block[]): void {
   for (let i = blocks.length - 1; i >= 0; i--) {
     const { type, inlines } = blocks[i];
     if (type === 'page-break') blocks.length = i;
-    else if (type !== 'paragraph' || inlines.some(({ text }) => text.trim() !== '')) return;
+    else if (type !== 'paragraph' || inlines.some(({ text, style }) => text.trim() !== ''
+      || (text !== '' && (style.underline || style.strikethrough || style.backgroundColor)))) return;
   }
 }
 
-/** Columns of text in a cell `width` px wide, as a table: a cell for each, which has the gap after it. */
+/** Columns of text in a cell `width` px wide, as a table: a cell for each with text, which has the gap after it. */
 function columnTable(columns: HwpColumns, parts: HwpParagraph[][], width: number): HwpTable {
   const size = width / hwpUnitToPx(1);
-  return oneRowTable({ width: size, height: 0, placement: 'inline' }, columnSizes(columns, size).map(({ width: own, gap }, i) => ({
+  const sizes = columnSizes(columns, size);
+  // The columns without text are one cell: how many a file asks for has no bound.
+  const empty = sizes.splice(parts.length).reduce((sum, { width: own, gap }) => sum + own + gap, 0);
+  if (empty > 0) sizes.push({ width: empty, gap: 0 });
+  return oneRowTable({ width: size, height: 0, placement: 'inline' }, sizes.map(({ width: own, gap }, i) => ({
     width: own + gap, gapAfter: gap, padding: [0, 0, 0, 0], verticalAlign: 'top', paragraphs: parts[i] ?? [],
   })));
 }

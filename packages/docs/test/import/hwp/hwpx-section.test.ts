@@ -512,4 +512,8 @@ describe('readHwpx section: columns in a list', () => {
     expect(await columnsOf('<hp:colPr colCount="2" sameSz="0" sameGap="0"><hp:colSz width="10000" gap="768"/><hp:colSz width="22000" gap="0"/></hp:colPr>'))
       .toEqual({ count: 2, gap: 0, sizes: [[10000, 768], [22000, 0]] });
   });
+
+  it('takes no more columns than Hangul has, and no gap below nothing', async () => {
+    expect(await columnsOf('<hp:colPr colCount="5000000000" sameSz="1" sameGap="-5"/>')).toEqual({ count: 255, gap: 0 });
+  });
 });

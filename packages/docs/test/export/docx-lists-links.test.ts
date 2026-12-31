@@ -7,7 +7,7 @@ import { listMarkerText, listMarkerX, blockTextIndents, markerFontSize } from '.
 import {
   createTableBlock, DEFAULT_BLOCK_STYLE, generateBlockId, type Block, type BlockMarker, type Document, type InlineStyle, type TableCell,
 } from '../../src/model/types.js';
-import { computeListCounters } from '../../src/view/layout.js';
+import { cellListLabels, computeListCounters } from '../../src/view/layout.js';
 
 const readBlob = (blob: Blob) => new Promise<ArrayBuffer>((resolve, reject) => {
   const reader = new FileReader();
@@ -165,6 +165,24 @@ describe('lists in a DOCX export', () => {
     const { blocks } = doc.blocks[0].tableData!.rows[0].cells[0];
     const text = (b: Block) => b.inlines.map((i) => i.text).join('').trim();
     expect(blocks.map((b, i) => `${labels(blocks)[i]}${text(b)}`.replace(/\s/g, ''))).toEqual(['1.a', '2.b', 'x', '3.c', '4.d']);
+  });
+
+  it('counts as the cell does where a plain list meets one with a start', async () => {
+    const own = (startAt: number) => ({ numbering: 'arabicPeriod', startAt });
+    const cells = [
+      [item('a', 'ordered'), item('b', 'ordered', 0, own(1)), item('c', 'ordered', 0, own(1)), item('d', 'ordered')],
+      [item('a', 'ordered'), item('b', 'ordered', 1, own(3)), item('c', 'ordered')],
+    ];
+    for (const blocks of cells) {
+      const shown = cellListLabels(blocks);
+      const table = createTableBlock(1, 1);
+      table.tableData!.rows[0].cells[0].blocks = blocks;
+      const back = (await roundTrip({ blocks: [table] })).doc.blocks[0].tableData!.rows[0].cells[0].blocks;
+      const counted = cellListLabels(back);
+      const text = (b: Block) => b.inlines.map((i) => i.text).join('');
+      expect(back.map((b) => `${counted.get(b.id) ?? ''}${text(b)}`.replace(/\s/g, '')))
+        .toEqual(blocks.map((b) => `${shown.get(b.id)}${text(b)}`));
+    }
   });
 
   it('counts the list of a cell on its own, in the numbers a cell shows', async () => {

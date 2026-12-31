@@ -3,6 +3,9 @@
  */
 import type { BlockStyle } from '../model/types.js';
 
+/** The style of a `TABLE_SPACER`, by which the importer knows it from a low line of the author's. */
+export const TABLE_SPACER_STYLE_ID = 'WafflebaseTableSpacer';
+
 export const CONTENT_TYPES = (extras: string) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
   <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
@@ -69,6 +72,11 @@ export const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
     <w:qFormat/>
     <w:pPr><w:contextualSpacing/></w:pPr>
   </w:style>
+  <w:style w:type="paragraph" w:customStyle="1" w:styleId="${TABLE_SPACER_STYLE_ID}">
+    <w:name w:val="Table Spacer"/>
+    <w:basedOn w:val="Normal"/>
+    <w:semiHidden/>
+  </w:style>
 </w:styles>`;
 
 /**
@@ -95,7 +103,7 @@ export const LOW_LINE = lowLine(0);
  * `beforeTwips` above it. The importer takes it out again (`withoutTableSpacers`).
  */
 export const TABLE_SPACER = (beforeTwips = 0, keepNext = false) =>
-  `<w:p><w:pPr>${keepNext ? '<w:keepNext/>' : ''}${lowLine(beforeTwips)}<w:rPr><w:sz w:val="2"/><w:szCs w:val="2"/></w:rPr></w:pPr></w:p>`;
+  `<w:p><w:pPr><w:pStyle w:val="${TABLE_SPACER_STYLE_ID}"/>${keepNext ? '<w:keepNext/>' : ''}${lowLine(beforeTwips)}<w:rPr><w:sz w:val="2"/><w:szCs w:val="2"/></w:rPr></w:pPr></w:p>`;
 
 export const DOC_RELS = (extras: string) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">

@@ -829,6 +829,13 @@ describe('text of a cell in columns', () => {
     expect(texts(blocks[0])).toEqual([[['1', '2', '3'], ['4', '5']]]);
   });
 
+  it('makes no more cells than there is text for, however many columns a file asks for', async () => {
+    const columns = { count: 255, gap: 0 };
+    const { blocks } = await inCell([line('1', undefined, { columns }), line('2', undefined, { breakBefore: 'column' })]);
+    expect(texts(blocks[0])).toEqual([[['1'], ['2'], ['']]]);
+    expect(blocks[0].tableData!.columnWidths[0]).toBeCloseTo(1 / 255);
+  });
+
   it('starts the columns over on the next page as a row of their own table', async () => {
     const broken = { breakBefore: 'column' } as const;
     const { blocks } = await inCell([line('1', undefined, { columns: TWO }), line('2', undefined, broken), line('3', undefined, broken)]);
@@ -954,6 +961,12 @@ describe('a picture in a cell placed from the paper', () => {
     // 500 px from the paper is 404 from its text; the cell starts 100 px into that.
     expect(await placed(holding(none))).toEqual([{ x: 304, y: 0, fromPage: true }]);
     expect(await placed(holding([750, 750, 0, 0]))).toEqual([{ x: 294, y: 0, fromPage: true }]);
+    // The text of a note is mapped while that of the body still is.
+    const note = control({ kind: 'footnote', paragraphs: [para([text('note')])] });
+    const { doc } = await run(
+      makeDoc({ sections: [section([para([control(holding(none))]), para([text('나'), note])])], ...pictures }), { imageUploader: async () => 'u' },
+    );
+    expect(placeOf(doc.blocks)).toEqual([{ x: 304, y: 0, fromPage: true }]);
     // Its 500 px are fitted into 400 px of cell, and so its first column is 80 px.
     const [nested] = await placed(holding(none, para([control(holding(none))]))) as { x: number }[];
     expect(nested.x).toBeCloseTo(224, 0);

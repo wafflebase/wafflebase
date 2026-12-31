@@ -369,7 +369,8 @@ between any two letters (`breakLatin`). `answer-words.ts` finds these words.
 Only a paragraph where one is cut is changed, by the first of these that helps:
 
 1. Its lines end only between words (`BlockStyle.keepWords`), so the word goes
-   to the next line if the cell has one.
+   to the next line if the cell has one. The paragraph stays that way for later
+   answers.
 2. The value is set smaller, within the limits above.
 3. At the smallest size its letters are set narrower (`charScale`), to 70 % of
    the form's own width. A later answer in that blank is as wide as the form's.

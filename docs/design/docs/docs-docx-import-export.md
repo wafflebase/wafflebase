@@ -759,7 +759,7 @@ Document ──► Build XML strings ──► Fetch images ──►
    between two items (`computeListCounters`), Word only where the `w:num`
    changes, so every run of numbers is a `w:num` with `w:startOverride`, and
    runs that look the same share a `w:abstractNum`. In table cells every level
-   is `1.`, which is all the cell painter shows. The paragraph carries the
+   is `1.` unless the item has a start of its own (`cellListLabels`). The paragraph carries the
    place of text and marker as `w:ind`, over the indent of the level.
    An empty paragraph writes its style on the paragraph mark, which gives the
    line its height in Word. `w:eastAsia` names the run's own font when that has
@@ -812,9 +812,12 @@ The same normalizer backs the PPTX exporter's `<a:srgbClr val>` — see
   under merged cells, is 1 twip wide: a grid with a 0 counts as having no widths.
 - Word joins two tables that follow each other, and wants a paragraph after one
   that ends a cell, a header, a note or the body. Between and after them goes a
-  paragraph 1 pt high (`TABLE_SPACER`), with the margins of the tables above it.
-  The importer takes it out again and gives the margins back
+  paragraph 1 pt high (`TABLE_SPACER`), with the margins of the tables above it;
+  the one that ends the body has none, as it could open a page. The importer
+  knows it by its paragraph style, takes it out again and gives the margins back
   (`withoutTableSpacers`).
+- Word draws the lines of every cell a merged one covers, so those below the
+  first repeat its left and right line, and the last one its bottom line.
 - A table that has a cell without a border of its own gets `w:tblBorders` with
   our default line, and every table `w:tblCellMar` with our 4 px: Word's
   defaults are no line and 5.4 pt.
@@ -846,7 +849,8 @@ millimetre, so a row that is a little too high is a page more.
 - **Headers and footers** higher than their margin push the text in Word and not
   in Hangul. They start nearer to the edge of the page, as the editor has them.
 - An empty paragraph under a table that ends a page is 1 pt high, and so is the
-  paragraph of a page break, in every document.
+  paragraph of a page break, in every document. At the end of the body the
+  spacer after the table stands for it, so it does not come back on import.
 - Not carried over: Hangul's width of spaces and `spaceSqueeze`, `breakLatin`,
   and the names of its own faces (`hangulFaces`), for which Word takes the
   substitute's name.

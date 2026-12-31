@@ -9,6 +9,7 @@
  * prefixes such as `ns1:`). Unknown elements are skipped, never fatal.
  */
 import {
+  MAX_TEXT_COLUMNS,
   type HwpCellZone,
   type HwpColumns,
   type HwpControl,
@@ -103,10 +104,10 @@ interface FieldFrame {
 
 /** `hp:colPr`: columns of one width, or a `hp:colSz` for each. */
 function readColumns(el: Element): HwpColumns {
-  const sizes = children(el, 'colSz').map((size): [number, number] => [intAttr(size, 'width', 0), intAttr(size, 'gap', 0)]);
+  const sizes = children(el, 'colSz').map((size): [number, number] => [intAttr(size, 'width', 0), Math.max(0, intAttr(size, 'gap', 0))]);
   return {
-    count: Math.max(1, intAttr(el, 'colCount', 1)),
-    gap: intAttr(el, 'sameGap', 0),
+    count: Math.min(MAX_TEXT_COLUMNS, Math.max(1, intAttr(el, 'colCount', 1))),
+    gap: Math.max(0, intAttr(el, 'sameGap', 0)),
     ...(sizes.length > 0 && !boolAttr(el, 'sameSz') && { sizes }),
   };
 }

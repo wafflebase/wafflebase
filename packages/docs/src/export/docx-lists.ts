@@ -78,7 +78,7 @@ export class DocxLists {
   /** Number the items of one container: the body, a header, a table cell. */
   add(blocks: readonly Block[], inCell = false): void {
     let builtIn: number | undefined;
-    const running: ({ scheme: string; startAt: number; numId: number } | undefined)[] = [];
+    const running: ({ scheme: string; startAt: number; numId: number; plain: boolean } | undefined)[] = [];
     for (const block of blocks) {
       const level = normalizeListLevel(block.listLevel);
       running.length = Math.min(running.length, level + 1);
@@ -91,10 +91,11 @@ export class DocxLists {
       if (ordered && isListNumbering(scheme)) {
         builtIn = undefined;
         const startAt = plain ? 1 : normalizeListStart(block.marker?.startAt);
-        const numId = before?.scheme === scheme && before.startAt === startAt
+        if (!plain) running.forEach((list, at) => { if (list?.plain) running[at] = undefined; });
+        const numId = before?.scheme === scheme && before.startAt === startAt && before.plain === plain
           ? before.numId
           : this.num(this.abstract(builtInLook, block, level, schemeLook(scheme, level)), [[level, startAt]]);
-        running[level] = { scheme, startAt, numId };
+        running[level] = { scheme, startAt, numId, plain };
         this.references.set(block, { numId, level });
       } else if (ordered) {
         builtIn ??= this.num(

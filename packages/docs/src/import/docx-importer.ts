@@ -32,7 +32,7 @@ import { childElements, childNamed, isOn, wAttr } from './docx-xml.js';
 import type { ImageConverter } from './hwp/hwp-to-document.js';
 import { DISPLAYABLE_MIME, sniffImage, toDisplayable } from './hwp/images.js';
 import { MAX_TABLE_NESTING_DEPTH } from '../model/table-nesting.js';
-import { TABLE_SPACER_TWIPS } from '../export/docx-templates.js';
+import { TABLE_SPACER_STYLE_ID, TABLE_SPACER_TWIPS } from '../export/docx-templates.js';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -250,12 +250,12 @@ function makeCoveredCell(): TableCell {
  * Take out the paragraphs our export puts between and after tables
  * (`TABLE_SPACER`). The space above one is the margin the tables had.
  */
-function withoutTableSpacers(blocks: Block[]): Block[] {
+function withoutTableSpacers(blocks: Block[], { contextual }: PartContext): Block[] {
   return blocks.filter((block, i) => {
     const [above, below] = [blocks[i - 1], blocks[i + 1]];
     const isSpacer = block.type === 'paragraph' && above?.type === 'table' && (!below || below.type === 'table')
-      && block.style.lineHeightPt === TABLE_SPACER_TWIPS / 20
-      && block.inlines.every(({ text, style }) => text === '' && style.fontSize === 1);
+      && contextual.get(block)?.styleId === TABLE_SPACER_STYLE_ID
+      && block.inlines.every(({ text, style }) => text === '' && !style.image);
     if (isSpacer && block.style.marginTop > 0) {
       const margin = block.style.marginTop + twipsToPx(TABLE_SPACER_TWIPS);
       if (below) Object.assign(below.style, { marginTop: margin, authoredMarginTop: true });
@@ -630,7 +630,7 @@ export class DocxImporter {
    * as neighbours are what a reader sees.
    */
   private static finishBlocks(blocks: Block[], part: PartContext, inCell: boolean): void {
-    const shown = withoutTableSpacers(blocks.filter((block) => !part.hidden.has(block)));
+    const shown = withoutTableSpacers(blocks.filter((block) => !part.hidden.has(block)), part);
     // Not by spreading: a long document has more blocks than a call takes arguments.
     shown.forEach((block, i) => { blocks[i] = block; });
     blocks.length = shown.length;

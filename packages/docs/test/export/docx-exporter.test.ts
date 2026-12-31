@@ -532,6 +532,27 @@ describe('DocxExporter', () => {
     expect(td.rows.map((r) => r.cantSplit)).toEqual([true, true]);
   });
 
+  it('writes the lines of a merged cell on every cell Word has for it', async () => {
+    const table = createTableBlock(3, 2);
+    const { rows } = table.tableData!;
+    const none = { style: 'none', width: 0, color: '#000000' } as const;
+    rows[0].cells[0].rowSpan = 3;
+    rows[0].cells[0].style = { borderTop: none, borderLeft: none, borderBottom: none, borderRight: none };
+    for (const r of [1, 2]) rows[r].cells[0].colSpan = 0;
+    const zip = await JSZip.loadAsync(await (await DocxExporter.export({ blocks: [table] })).arrayBuffer());
+    const xml = await zip.file('word/document.xml')!.async('string');
+    const covered = [...xml.matchAll(/<w:vMerge\/>(.*?)<\/w:tcPr>/g)].map(([, more]) => [...more.matchAll(/<w:(left|bottom|right|top) w:val="(\w+)"/g)].map(([, side, line]) => `${side} ${line}`));
+    expect(covered).toEqual([['left nil', 'right nil'], ['left nil', 'bottom nil', 'right nil']]);
+  });
+
+  it('takes out only its own paragraphs between tables', async () => {
+    const low = { ...DEFAULT_BLOCK_STYLE, lineHeightPt: 1, marginTop: 0, marginBottom: 20, authoredMarginTop: true, authoredMarginBottom: true };
+    const own = { id: generateBlockId(), type: 'paragraph' as const, inlines: [{ text: '', style: { fontSize: 1 } }], style: low };
+    const shape = async (blocks: Document['blocks']) => (await DocxImporter.import(await (await DocxExporter.export({ blocks })).arrayBuffer())).blocks.map((b) => b.type);
+    expect(await shape([createTableBlock(1, 1), own, createTableBlock(1, 1)])).toEqual(['table', 'paragraph', 'table']);
+    expect(await shape([createTableBlock(1, 1), createTableBlock(1, 1)])).toEqual(['table', 'table']);
+  });
+
   it('should emit gridBefore for leading placeholders with no vMerge owner above', async () => {
     // Leading covered cell in the first row cannot be a vMerge continue
     // (no row above), so it must round-trip as <w:gridBefore w:val="1"/>

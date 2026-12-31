@@ -142,6 +142,7 @@ export function hangulBlocksForWord(
     if (own && inCell && typeof width === 'number') return squeezed(wordParagraph(fitIndents(block, width)), width);
     return own ? wordParagraph(block) : { ...block, style: { ...block.style } };
   });
+  let end = out.length;
   out.forEach((block, i) => {
     if (block.tableData?.cellLayout !== 'hwp') return;
     const [above, below] = [out[i - 1], out[i + 1]];
@@ -153,12 +154,14 @@ export function hangulBlocksForWord(
     if (!inCell && isParagraph(below) && isEmpty(below) && below.type === 'paragraph' && (!out[i + 2] || out[i + 2].type === 'page-break')) {
       Object.assign(below.style, { lineHeightPt: 1, minLineHeightPt: undefined, marginTop: 0, authoredMarginTop: true, marginBottom: 0, authoredMarginBottom: true });
       below.inlines = [{ text: '', style: { ...below.inlines[0]?.style, fontSize: 1 } }];
+      // The export ends a body on such a line by itself, which the import knows as its own.
+      if (!out[i + 2] && below.style.pageTop === undefined) end = i + 1;
     } else if (block.style.authoredMarginBottom && isParagraph(below)) {
       setSpacing(below.style, 'Top', (below.style.marginTop || 0) + block.style.marginBottom);
       setSpacing(block.style, 'Bottom', 0);
     }
   });
-  return out;
+  return out.slice(0, end);
 }
 
 function wordTable(data: TableData, width: number): TableData {

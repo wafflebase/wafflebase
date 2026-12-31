@@ -1,6 +1,7 @@
 import { hangulPaging } from '../../../src/view/header-footer-layout.js';
 import { blockTextIndents, listMarkerX } from '../../../src/model/list-geometry.js';
 import { describe, it, expect, vi } from 'vitest';
+import { defaultCharShape } from '../../../src/import/hwp/ir.js';
 import type { HwpMasterPage, HwpObjectPosition, HwpPageDef, HwpParagraph, HwpSection, HwpShape } from '../../../src/import/hwp/ir.js';
 import { mapPageSetup } from '../../../src/import/hwp/hwp-to-document.js';
 import { docsFirstBaseline } from '../../../src/import/hwp/master-page.js';
@@ -187,6 +188,12 @@ describe('block kinds', () => {
       expect(await typesOf([para([text('a')]), page(''), page('b')])).toEqual(['paragraph', 'page-break', 'paragraph', 'page-break', 'paragraph']);
       const headers: HwpSection['headers'] = [{ kind: 'header', apply: 'both', paragraphs: [para([text('h')])] }];
       expect(await typesOf([para([text('a')]), page('')], { headers })).toEqual(['paragraph', 'page-break', 'paragraph']);
+    });
+
+    it('keeps a page with a line to write on', async () => {
+      const charShapes = [defaultCharShape(), { ...defaultCharShape(), underline: 'bottom' as const }];
+      const { doc } = await run(makeDoc({ charShapes, sections: [section([para([text('a')]), para([text('      ', 1)], { breakBefore: 'page' })])] }));
+      expect(doc.blocks.map((b) => b.type)).toEqual(['paragraph', 'page-break', 'paragraph']);
     });
 
     it('keeps the empty lines before it', async () => {
