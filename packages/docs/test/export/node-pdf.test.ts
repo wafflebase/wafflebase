@@ -53,6 +53,30 @@ describe('exportPdf in Node', () => {
   });
 });
 
+describe('an answer set narrower in a Hangul document', () => {
+  it('is drawn narrower once, up to the end of a line spread between its letters', async () => {
+    const word = 'NGUYEN';
+    /** The widths its letters are drawn at, in percent. */
+    const drawn = async (charScale: number, more: Partial<Block['style']>) => {
+      const filled = block(word, { fontFamily: '굴림체', charScale });
+      filled.style = { ...filled.style, keepWords: true, ...more };
+      const push = vi.spyOn(PDFPage.prototype, 'pushOperators');
+      await exportPdf({ blocks: [filled] }, { sources: sourcesOf(KOREAN), sourcesOnly: true });
+      const operators = push.mock.calls.flat().map(String);
+      push.mockRestore();
+      return operators.filter((op) => op.endsWith(' Tz')).map(parseFloat);
+    };
+    for (const more of [{}, { alignment: 'justify', justifyKind: 'distribute' }] as const) {
+      const [own, narrower] = [await drawn(1, more), await drawn(0.8, more)];
+      // A letter of 굴림체 has half an em, less than the painted ones.
+      expect(own).toHaveLength(1);
+      expect(own[0]).toBeLessThan(95);
+      expect(narrower).toHaveLength(1);
+      expect(narrower[0]).toBeCloseTo(own[0] * 0.8, 6);
+    }
+  });
+});
+
 describe('prepareMeasurer', () => {
   const fonts = () => new PdfFonts({ sources: sourcesOf(KOREAN), sourcesOnly: true });
 

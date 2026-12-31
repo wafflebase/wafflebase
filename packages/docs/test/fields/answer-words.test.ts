@@ -26,6 +26,13 @@ describe('cutAt', () => {
     expect(at('120 가나', 4)).toBeUndefined();
   });
 
+  it('parts a number longer than a phone number at its hyphens at need', () => {
+    expect(at('0000-0000-000000', 10)).toBe('at a hyphen');
+    expect(at('0000-0000-000000', 11)).toBe('inside');
+    expect(at('0000-0000-000000', 9)).toBe('inside');
+    for (const phone of ['010-1234-5678', '0505-1234-5678', '82-10-1234-5678']) expect(at(phone, phone.length - 4)).toBe('inside');
+  });
+
   it('allows a hyphen between letters', () => {
     expect(at('Jean-Pierre', 5)).toBeUndefined();
     expect(at('Jean-Pierre', 3)).toBe('inside');

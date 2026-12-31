@@ -255,6 +255,8 @@ export function fitUnits(
 const SEAL = /서명|날인|\(\s*인\s*\)|[㊞印]/;
 /** Any other line end that only looks bad is worth this much of the size of an answer. */
 const LEAST_FOR_LOOKS = 0.85;
+/** A long number is parted at a hyphen before it is set smaller than this, in pt. */
+const LEAST_FOR_HYPHEN_PT = 7.5;
 /** Px by which the form's words may be off their place before their spaces are changed. */
 const VISIBLE_SHIFT = 4;
 
@@ -393,6 +395,23 @@ function keepWhole(units: FitUnit[], blank: FillMeasure, measure: Measure, start
     return wordsBehind(unit) !== '' && !unit.value.includes('\n') ? 'at a space' : undefined;
   };
 
+  /**
+   * Whether the next variant is not one that makes letters too narrow. The
+   * layout draws some words narrower by itself (`withHangulWidth`), and only it
+   * knows by how much.
+   */
+  const canNarrow = (unit: FitUnit, { lines }: FillMeasure): boolean => {
+    const [now, next] = [unit.variants[unit.at], unit.variants[unit.at + 1]];
+    if (next?.charScale === undefined) return true;
+    const from = startOf(unit) + leadOf(unit);
+    const drawn = (lines.get(unit.slot.line.block) ?? []).flatMap(({ start, scales }) =>
+      scales.filter((_, i) => start + i >= from && start + i < from + unit.value.length));
+    const own = ownScale(unit.slot) ?? styleOf(unit.slot).charScale ?? 1;
+    // The author's own width of letters is no narrowing.
+    const least = (Math.min(...drawn) / own) * (next.charScale / (now.charScale ?? own));
+    return least >= NARROWEST_PERCENT / 100 - 0.005;
+  };
+
   const fitted = measure();
   const grew = ({ slot: { place } }: FitUnit, { rowHeights, pages }: FillMeasure): boolean => {
     if (pages > fitted.pages) return true;
@@ -400,8 +419,8 @@ function keepWhole(units: FitUnit[], blank: FillMeasure, measure: Measure, start
     for (let row = place.rows[0]; row <= place.rows[1]; row++) if (rowHeights[row] - fitted.rowHeights[row] > TOLERANCE) return true;
     return false;
   };
-  /** Of each unit in work: where it began, and the first size at which only spaces are cut. */
-  const open = new Map<FitUnit, { from: number; second?: number; cut: Cut }>();
+  /** Of each unit in work: where it began, and the first size at which lines end between words, and where. */
+  const open = new Map<FitUnit, { from: number; second?: { at: number; cut: Cut }; cut: Cut }>();
   const failed: FitUnit[] = [];
   const done = new Set<FitUnit>();
   for (;;) {
@@ -414,17 +433,22 @@ function keepWhole(units: FitUnit[], blank: FillMeasure, measure: Measure, start
       const over = state !== undefined && grew(unit, now);
       if (!cut && !over) continue;
       moved = true;
-      if (!state) {
-        open.set(unit, (state = { from: unit.at, cut: cut! }));
-        if (cut === 'inside') {
-          unit.variants = [...unit.variants, ...unit.narrow];
-          unit.keepWords = true;
-          continue;
-        }
+      if (!state) open.set(unit, (state = { from: unit.at, cut: cut! }));
+      if (cut === 'inside' && !unit.keepWords) {
+        unit.variants = [...unit.variants, ...unit.narrow];
+        unit.keepWords = true;
+        // Lines end elsewhere now: begin again.
+        unit.at = state.from;
+        state.second = undefined;
+        continue;
       }
-      if (cut === 'at a space' && !over) state.second ??= unit.at;
-      const next = unit.variants[unit.at + 1];
-      const tooSmall = (): boolean => !SEAL.test(wordsBehind(unit)) && next.fontSize < unit.slot.line.fontSize * LEAST_FOR_LOOKS;
+      // A number in one piece is better than one parted at a hyphen.
+      if (cut && cut !== 'inside' && !over && (!state.second || (state.second.cut === 'at a hyphen' && cut !== 'at a hyphen'))) {
+        state.second = { at: unit.at, cut };
+      }
+      const next = canNarrow(unit, now) ? unit.variants[unit.at + 1] : undefined;
+      const tooSmall = (): boolean => state.second!.cut === 'at a hyphen' ? next!.fontSize < LEAST_FOR_HYPHEN_PT
+        : !SEAL.test(wordsBehind(unit)) && next!.fontSize < unit.slot.line.fontSize * LEAST_FOR_LOOKS;
       // Only a word cut in two is worth any size.
       if (next && !(state.second !== undefined && tooSmall())) {
         unit.at++;
@@ -432,7 +456,7 @@ function keepWhole(units: FitUnit[], blank: FillMeasure, measure: Measure, start
       }
       done.add(unit);
       if (state.second !== undefined) {
-        unit.at = state.second;
+        unit.at = state.second.at;
       } else {
         unit.at = state.from;
         unit.keepWords = false;

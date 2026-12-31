@@ -373,11 +373,18 @@ Only a paragraph where one is cut is changed, by the first of these that helps:
 2. The value is set smaller, within the limits above.
 3. At the smallest size its letters are set narrower (`charScale`), to 70 % of
    the form's own width. A later answer in that blank is as wide as the form's.
+   The layout may have set a Latin word narrower already, for a face with
+   narrower letters than ours (`withHangulWidth`). `FillLine.scales` tells by how
+   much, and both together stay within the 70 %.
 4. It is refused as `OVERFLOW`, which names the reason. `allow_overflow` writes
    it as it was, cut.
 
 A line may end after `~` and at a hyphen between letters. A word over 40
-characters may be cut, since few blanks hold one. A date or phone number written
+characters may be cut, since few blanks hold one. A number of 13 digits or more
+with hyphens, such as that of a property (`0000-0000-000000`), is easier to read
+on two lines than very small: it is set smaller down to 7.5 pt, then ends a line
+behind a hyphen at the form's size, and gets smaller than 7.5 pt only if it has
+no second line. Phone numbers are shorter and stay whole. A date or phone number written
 with spaces is kept on one line at 85 % of the size or more, and never refused
 for it. Short answers of one line that fit alone but not together are all set
 smaller.

@@ -561,6 +561,38 @@ describe('planFill: numbers and Latin words stay whole', () => {
     expect(errors(low.document, low.fields, { f: '가나다라마바사아자차카타파하' })).toEqual(['f OVERFLOW']);
   });
 
+  it('parts a long number behind a hyphen before it gets hard to read', () => {
+    const number = '0000-1111-2222-333333';
+    const fitted = (room: number, value = number, size = 10) => {
+      const { document, fields } = form('', room);
+      fields.lines.f.fontSize = size;
+      const result = fill(document, fields, { f: value });
+      expect(heights(result.after)).toEqual(heights(document));
+      return { lines: linesOf(result.after), to: result.plan.shrunk[0]?.to };
+    };
+    // On one line at 7 pt, or on two as the form has it.
+    expect(fitted(3)).toEqual({ lines: ['0000-1111-2222-', '333333'], to: undefined });
+    const shorter = fitted(3, '0000-0000-0000000');
+    expect(shorter.lines).toEqual(['0000-0000-0000000']);
+    expect(shorter.to).toBeGreaterThanOrEqual(7.5);
+    expect(fitted(3, `${number}-444`, 7)).toEqual({ lines: ['0000-1111-2222-', '333333-444'], to: undefined });
+    // A phone number stays whole, and so does this one where there is no second line.
+    expect(fitted(3, '0505-1234-5678 (자택)').lines[0]).toBe('0505-1234-5678');
+    expect(fitted(1)).toEqual({ lines: [number], to: 7 });
+  });
+
+  it('does not narrow letters again that are drawn narrow already', () => {
+    const { document, fields } = form('', 3);
+    find(document, 'p').inlines[0].style.fontFamily = '굴림체';
+    const small = 'n'.repeat(26);
+    // Both are laid out half an em a letter; the capitals are drawn at two thirds of their own width for that.
+    expect(find(fill(document, fields, { f: small }).after, 'p').inlines[0].style.charScale).toBeLessThan(1);
+    expect(errors(document, fields, { f: small.toUpperCase() })).toEqual(['f OVERFLOW']);
+    const { after, plan: made } = fill(document, fields, { f: 'N'.repeat(20) });
+    expect(made.shrunk[0].to).toBeLessThan(8);
+    expect(find(after, 'p').inlines[0].style.charScale).toBeUndefined();
+  });
+
   it('refuses a word that no size keeps whole, and writes it when it may run over', () => {
     const { document, fields } = form('', 5);
     const value = 'hong.gildong.of.the.north@example.com';

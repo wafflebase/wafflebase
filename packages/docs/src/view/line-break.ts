@@ -37,7 +37,8 @@ const HANGUL = /[\u1100-\u11FF\u3130-\u318F\uA960-\uA97F\uAC00-\uD7FF]/;
  * Where CJK text breaks besides spaces: nowhere, between any characters as
  * PowerPoint does, the same but for Hangul words (`'hanja'`), by Word's rules
  * (`'word'`), or by those and Hangul's own (`'hangul'`; with `'hangul-numbers'`
- * a number is not broken at its hyphens, and one may start a line after `~`).
+ * a number is not broken at its hyphens unless it is longer than a phone
+ * number, and one may start a line after `~`).
  */
 export type CjkBreaks = boolean | 'hanja' | 'word' | 'hangul' | 'hangul-numbers';
 
@@ -82,6 +83,16 @@ function codePointAt(text: string, index: number): string {
   return code === undefined ? '' : String.fromCodePoint(code);
 }
 
+/** More digits than a phone number with its country code has. */
+const LONG_NUMBER = 13;
+
+/** Whether `index` is inside a number of digits and hyphens that is longer than a phone number, as that of a property. */
+export function insideLongNumber(text: string, index: number): boolean {
+  const before = /[0-9-]*$/.exec(text.slice(0, index))![0];
+  const after = /^[0-9-]*/.exec(text.slice(index))![0];
+  return before !== '' && after !== '' && (before + after).replace(/-/g, '').length >= LONG_NUMBER;
+}
+
 /**
  * Whether a line may break between `text[index - 1]` and `text[index]`: after
  * whitespace, after a hyphen between letters (with `hyphenDigits` also beside
@@ -115,7 +126,7 @@ export function canBreakBefore(
   if (hangul) {
     if (prev === '\u2007') return true;
     if (next === '·') return false;
-    const splits = breakCjk === 'hangul' ? /[0-9]-[0-9]|∼[0-9]$/ : /[~∼][0-9]$/;
+    const splits = breakCjk === 'hangul' || (prev === '-' && insideLongNumber(text, index)) ? /[0-9]-[0-9]|∼[0-9]$/ : /[~∼][0-9]$/;
     if (splits.test(text.slice(Math.max(0, index - 2), index + 1))) return true;
   }
   if (prev === '-') {

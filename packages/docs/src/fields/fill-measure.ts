@@ -9,6 +9,8 @@ export interface FillLine {
   start: number;
   /** Left edge in px of each character, then the right edge of the last. */
   edges: number[];
+  /** Share of its own width that each character is drawn at (`InlineStyle.charScale` as laid out). */
+  scales: number[];
 }
 
 /** What a fill needs to know of a layout. */
@@ -68,6 +70,7 @@ function fillLines(block: Block, lines: LayoutLine[]): FillLine[] {
     return {
       start: starts[runs[0].inlineIndex] + runs[0].charStart,
       edges: [...runs.flatMap(({ x, charOffsets }) => charOffsets.map((_, i) => x + (charOffsets[i - 1] ?? 0))), last.x + last.width],
+      scales: runs.flatMap(({ inline, charOffsets }) => charOffsets.map(() => inline.style.charScale ?? 1)),
     };
   });
 }

@@ -1,3 +1,5 @@
+import { insideLongNumber } from '../view/line-break.js';
+
 /** A piece of an answer that reads as something else, or badly, when a line ends inside it. */
 export interface AnswerWord {
   start: number;
@@ -26,12 +28,13 @@ export function answerWords(text: string): AnswerWord[] {
   return [...found(WORD, false), ...found(SPACED, true).filter(({ start, end }) => text.slice(start, end).includes(' '))];
 }
 
-export type Cut = 'inside' | 'at a space';
+export type Cut = 'inside' | 'at a space' | 'at a hyphen';
 
 /** Whether a line that starts at `at` cuts one of `words`, and how. A double name may be parted at its hyphen. */
 export function cutAt(text: string, words: AnswerWord[], at: number): Cut | undefined {
   if (/\p{L}-$/u.test(text.slice(0, at)) && /^\p{L}/u.test(text.slice(at))) return undefined;
   const cut = words.filter(({ start, end }) => start < at && at < end);
   if (cut.length === 0) return undefined;
+  if (text[at - 1] === '-' && insideLongNumber(text, at)) return 'at a hyphen';
   return cut.some(({ spaced }) => !spaced) ? 'inside' : 'at a space';
 }
