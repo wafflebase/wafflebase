@@ -278,7 +278,7 @@ describe('the record of an imported template', () => {
     expect(validateImported(blank).length).toBeGreaterThan(8);
   });
 
-  it('is part of what a seed is checked for, and is credited', () => {
+  it('is part of what a seed is checked for', () => {
     const seed: TemplateSeed = {
       ...seedWithImage('#x'),
       provenance: { ...imported(), license: 'CC-BY-NC-4.0' },
@@ -286,9 +286,6 @@ describe('the record of an imported template', () => {
     expect(validateSeedProvenance(seed)).toEqual([
       expect.stringContaining('CC-BY-NC-4.0'),
     ]);
-    expect(renderAttribution([{ ...seed, provenance: imported() }])).toBe(
-      '- `synthetic`: Form, Rule No. 1 (Ministry), LicenseRef-KR-Copyright-Act-Art7 (https://law.example.com/form).',
-    );
   });
 });
 

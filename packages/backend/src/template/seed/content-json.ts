@@ -1,14 +1,14 @@
 import type { DocsDocument } from '../../yorkie/yorkie.types';
 
 /**
- * The committed form of an imported document (`catalog/imported/<slug>/content.json`).
+ * The `content.json` of an official form, as a person edits it (forms/).
  *
  * It is the document's own JSON, with two changes that make a revision
  * readable in a diff and cut the file by more than half: everything that fits
  * on a line stays on one line, and a cell covered by a merged one (`colSpan: 0`,
  * always empty) is written as just the id of its paragraph.
  *
- * No imports beyond types, so the catalogue loader stays cheap.
+ * A stored package holds the document in full instead.
  */
 
 type Block = DocsDocument['blocks'][number];
@@ -18,7 +18,7 @@ type StoredCell = Cell | string;
 const LINE_WIDTH = 160;
 
 /** What `createTableCell` and the importers put in a covered cell. */
-function coveredCell(id: string): Cell {
+export function coveredCell(id: string): Cell {
   return {
     blocks: [
       {

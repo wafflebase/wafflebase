@@ -35,6 +35,7 @@
     "sync:templates:build": "nest build && node dist/template/seed/sync-templates.js",
     "template:dump": "tsx src/template/seed/template-dump.ts",
     "catalog:import-form": "tsx src/template/seed/import-form.ts",
+    "forms:push": "tsx src/template/seed/forms/push-forms.ts",
     "catalog:fields": "tsx src/template/seed/catalog-fields.ts",
     "template:pin-order": "tsx src/template/seed/pin-catalog-order.ts"
   },

@@ -21,7 +21,8 @@ This document decides three things:
 
 1. A **field list**: the answers a form takes, and the exact blank each one
    goes into.
-2. **Where it is stored**: a column on `Document`, beside the content, not in it.
+2. **Where it is stored**: a column on `Document`, beside the content, not in it;
+   and the forms themselves as packages in object storage, not in the code.
 3. **Three MCP tools**: `docs_list_fields`, `docs_fill_fields`,
    `docs_export_pdf`.
 
@@ -219,31 +220,51 @@ Consequences:
   `locale`. The web gallery's `GET /templates` has that filter; the v1 route
   does not yet.
 
-#### Source files
+#### Where the forms are kept
 
-Forms extend the planned `catalog/imported/<slug>/` directory
-([template-catalog-scaling.md](../template-catalog-scaling.md) §5):
+**Decided 2026-12-31: forms are data in object storage; the repository holds
+their format, checks and tools.** The number of forms may reach hundreds of
+thousands. At the size of the first ten (about 77 KB each) that is over 20 GB,
+which neither this repository nor another one can hold usefully.
 
 ```
-catalog/imported/<slug>/
-  provenance.json   # source, sha256, license
-  content.json      # imported once; block ids are fixed from here on
-  fields.json       # the field list
+form-templates/packages/<sha256>.json   # one form, whole; never changed
+form-templates/current/<slug>.json      # { "sha256": … }, the one in use
 ```
 
-- The seed's `contentHash` covers content and list, and `sync:templates` writes
-  both even when only the list changed. The content write is what moves
-  `contentChangedAt`, so a changed list goes through approval again.
-- `provenance.json` needs a license id for statutory forms, for example
-  `LicenseRef-KR-Copyright-Act-Art7`. Whether Article 7 covers 별지 서식 has no
-  ruling we know of; a maintainer accepts that before the first form ships.
-- **Authoring.** `pnpm backend catalog:fields <slug>` drafts a list from tables,
+- A **package** (`seed/forms/form-package.ts`) is one form: card, provenance,
+  field list, content, and a made-up answer for every open field. Its name is
+  the hash of its bytes, so every revision stays, and a push that stops halfway
+  changes nothing.
+- They are in the uploaded-files bucket under its prefix (`FILE_STORAGE_*`). No
+  HTTP route takes such a key.
+- `template:dump`, `seed:templates` and `sync:templates` read the packages
+  after the templates in the code. A copy a user makes never needs them.
+- **Checks.** `packageProblems` runs before a form is stored and again before
+  it is published: the content is valid, every line equals its paragraph, every
+  gap is used by one field, identity and account numbers are `personOnly`, the
+  licence is allowed, card, list, record and page name one revision, and the
+  sample answers fill the form without changing its page count. A form that
+  fails is reported and left as it was; the others go on.
+- **Trust.** No pull request shows a stored form. Write access to the bucket is
+  therefore the right to change what the next `sync:templates` publishes.
+- CI has no real form, so a change to layout can break one unnoticed until
+  `forms:push --check` or `sync:templates` runs on it.
+
+This moves the data only. Publishing still makes a document and a thumbnail per
+form, one at a time, and search is a substring match, so it suits hundreds of
+forms. See Open questions for the rest.
+
+#### Writing a form
+
+A person edits a directory of five small files outside the repository
+([catalog README](../../../packages/backend/src/template/seed/catalog/README.md),
+"Official forms").
+
+- **Authoring.** `pnpm backend catalog:fields <dir>/<slug>` drafts a list from tables,
   boxes and date blanks, then draws each field's id onto a page image. A person
   compares the image with the official PDF, renames, removes the office's own
   cells, and fixes the formatting of blank paragraphs.
-- **CI** checks that every line equals its paragraph in `content.json`, every
-  slot exists and is used by one field, ids are unique, and a sample answer for
-  every field leaves the page count at `pages`.
 
 #### When a form is revised
 
@@ -453,8 +474,8 @@ a field has no slots: it is listed so the agent can remind the person, and
 
 ### Risks and Mitigation
 
-- **An answer in the wrong place.** Lines must match exactly, CI fills every
-  field of every form, and a person compares the marked page with the original.
+- **An answer in the wrong place.** Lines must match exactly, every
+  field of a form is filled before it is stored, and a person compares the marked page with the original.
   The person reviews before signing.
 - **An outdated form is submitted.** The version date is in every
   `docs_list_fields` result and on the gallery card, with a link to the source.
@@ -479,7 +500,7 @@ a field has no slots: it is listed so the agent can remind the person, and
    the copy, `docs_list_fields`, `docs_fill_fields`. One form: 정보공개 청구서.
 2. **PDF.** Move the exporter, bundle fonts, worker, links, `docs_export_pdf`,
    and the clipped-text fix.
-3. **Catalog.** `catalog:fields`, the CI checks, and about 10 one-page forms
+3. **Catalog.** `catalog:fields`, the checks, and about 10 one-page forms
    people submit themselves. 세금계산서 stays a test fixture: businesses issue
    those electronically.
 4. **Try it in Muse and Claude** with people who did not build it, before
@@ -487,6 +508,11 @@ a field has no slots: it is listed so the agent can remind the person, and
 
 ## Open questions
 
+- **Hundreds of thousands of forms.** Four things have to change, in a design of
+  their own: create the document when a person picks a form instead of
+  publishing one for each; a database index with search by agency, rule and
+  form number; which forms may be filled when no person has compared each field
+  list; and the terms of use of sources other than rules' own forms.
 - **Noticing revisions.** Compare against 국가법령정보센터 by hand every quarter,
   or poll its API? Decide after phase 3, when the number of forms is known.
 - **Agency requirements.** Some agencies take only their own web form or a

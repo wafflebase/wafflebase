@@ -3,7 +3,6 @@ import { join } from 'path';
 import type { SeedDocumentType, TemplateSeed } from '../types';
 import type { TemplateBrief } from './brief';
 import { TEMPLATE_BRIEFS } from './briefs';
-import { seeds as importedForms } from './imported';
 import { TEMPLATE_CATALOG } from './index';
 
 /**
@@ -94,8 +93,7 @@ describe('catalogue file registration', () => {
   it('concatenates every file, each once', () => {
     const total = seedModules.reduce(
       (n, m) => n + (load(m).seeds as TemplateSeed[]).length,
-      // `imported/` has a directory per form; its own spec checks those.
-      importedForms.length,
+      0,
     );
     expect(TEMPLATE_CATALOG).toHaveLength(total);
   });

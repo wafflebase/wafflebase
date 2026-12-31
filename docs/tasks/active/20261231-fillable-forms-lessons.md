@@ -14,6 +14,10 @@
 - **A default `omit` turns a missing read into a silent no.** With `fieldList`
   omitted globally, code that read it off the row saw "no list" and no error.
   Give such a column one accessor and use only that.
+- **Ask how large the data can get before choosing where it lives.** Ten forms
+  as files looked natural beside the existing templates; the plan was 300,000.
+  The user moved them out after the pull request was open. For anything that is
+  collected rather than written, ask for the expected number at design time.
 
 ## Self-review log
 

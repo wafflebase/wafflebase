@@ -959,9 +959,9 @@ teaching every deployment a new setting.
 #### Seeding the gallery
 
 Four operator commands fill a deployment's public gallery from the catalogue in
-`src/template/seed/catalog/` (authored for this repo and Apache-2.0 licensed,
-except the official forms under `imported/`, each of which records its own
-source and terms; see that directory's `README.md` before adding to it).
+`src/template/seed/catalog/` (authored for this repo and Apache-2.0 licensed;
+see that directory's `README.md` before adding to it) and from the official
+forms in object storage, if any.
 
 ```bash
 pnpm backend seed:templates:build --workspace <workspaceId> --author <userId>
@@ -980,6 +980,15 @@ The Nest commands run from `dist`, not through `tsx`: esbuild emits no
 `design:paramtypes`, so a Nest context booted under `tsx` resolves every
 injected dependency to `undefined`. The `:build` variants compile first.
 `template:dump` boots no Nest context and runs through `tsx`.
+
+**Official forms are data in the file bucket**, not code: `forms:push <dir>`
+checks a directory of them and stores it (`form-templates/` under
+`FILE_STORAGE_PREFIX`), and the three backend commands read them from there. A
+deployment that stored none has none. In the image, which has no sources, run
+`node dist/template/seed/forms/push-forms.js <dir>`. The storage key needs
+`s3:ListBucket` for this, besides reading and writing objects. A form that
+fails its checks is reported, left as it was, and makes the run exit non-zero.
+Naming only templates of the code (`[slug...]`) does not touch the storage.
 
 **`seed:templates` only creates the documents** and writes their content
 through the same writers the v1 content endpoints use. It does not publish

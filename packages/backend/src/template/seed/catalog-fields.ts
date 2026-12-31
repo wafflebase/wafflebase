@@ -11,15 +11,14 @@ import {
   prepareMeasurer,
   type FieldList,
 } from '@wafflebase/docs';
-import { importedDir } from './catalog/imported/load';
 import { parseContent } from './content-json';
 import { draftFields, markFields } from './field-draft';
 import type { ImportedProvenance } from './types';
 
 /**
- * Draft or check the field list of an imported form.
+ * Draft or check the field list of an official form.
  *
- *   pnpm backend catalog:fields <slug> [--out <file.pdf>]
+ *   pnpm backend catalog:fields <dir>/<slug> [--out <file.pdf>]
  *
  * Without a `fields.json` it writes a draft to finish by hand. With one it
  * checks it and names the blanks the list leaves out. Both write a PDF with
@@ -36,13 +35,14 @@ async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const outAt = args.indexOf('--out');
   const out = outAt < 0 ? undefined : args.splice(outAt, 2)[1];
-  const [slug] = args;
-  if (!slug || (outAt >= 0 && !out)) {
+  const [target] = args;
+  if (!target || (outAt >= 0 && !out)) {
     throw new Error(
-      'Usage: pnpm backend catalog:fields <slug> [--out <file.pdf>]',
+      'Usage: pnpm backend catalog:fields <dir>/<slug> [--out <file.pdf>]',
     );
   }
-  const dir = importedDir(slug);
+  const cwd = process.env.INIT_CWD ?? process.cwd();
+  const dir = path.resolve(cwd, target);
   const read = (file: string) => readFile(path.join(dir, file), 'utf8');
   const doc = parseContent(await read('content.json'));
   const draft = draftFields(doc);
@@ -87,12 +87,9 @@ async function main(): Promise<void> {
   const pdf = await exportPdf(marked, {
     imageFetcher: (url) => Promise.resolve(dataUrlBlob(url)),
   });
-  const target = path.resolve(
-    process.env.INIT_CWD ?? process.cwd(),
-    out ?? `${slug}.fields.pdf`,
-  );
-  await writeFile(target, pdf);
-  console.log(`marked page: ${target}`);
+  const page = path.resolve(cwd, out ?? `${path.basename(dir)}.fields.pdf`);
+  await writeFile(page, pdf);
+  console.log(`marked page: ${page}`);
 }
 
 if (require.main === module) {

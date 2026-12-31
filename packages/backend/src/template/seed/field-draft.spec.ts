@@ -1,7 +1,11 @@
 import type { DocsDocument } from '../../yorkie/yorkie.types';
 import { eachBlock } from '../../docs-render/doc-blocks';
-import { seeds } from './catalog/imported';
-import { parseContent, renumberBlocks, stringifyContent } from './content-json';
+import {
+  coveredCell,
+  parseContent,
+  renumberBlocks,
+  stringifyContent,
+} from './content-json';
 import { draftFields, markFields } from './field-draft';
 
 type Block = DocsDocument['blocks'][number];
@@ -129,8 +133,28 @@ describe('markFields', () => {
 });
 
 describe('content.json', () => {
-  const doc = seeds[0].content;
-  if (doc.kind !== 'doc') throw new Error('not a doc');
+  // A merged cell covers the one beside it, and a table sits in a cell.
+  const inner = form([cell([para('x', '안'), para('y', '')])]);
+  const document = renumberBlocks(
+    form([
+      { ...cell([para('a', '성명'), ...inner.blocks]), colSpan: 2 },
+      coveredCell('b'),
+      { ...cell([para('c', '남은 글')]), colSpan: 0 },
+    ] as ReturnType<typeof cell>[]),
+  );
+  const doc = { document };
+
+  it('writes a covered cell as the id of its paragraph', () => {
+    const [table] = (
+      JSON.parse(stringifyContent(document)) as {
+        blocks: { tableData: { rows: { cells: unknown[] }[] } }[];
+      }
+    ).blocks;
+    const [, covered, unusual] = table.tableData.rows[0].cells;
+    expect(covered).toBe('b0006');
+    // Text in a covered cell would be lost that way, so it stays.
+    expect(unusual).toMatchObject({ colSpan: 0 });
+  });
 
   it('reads back what it wrote', () => {
     const text = stringifyContent(doc.document);

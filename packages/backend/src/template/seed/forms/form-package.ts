@@ -1,0 +1,259 @@
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import * as path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
+import {
+  applyFillEdits,
+  checkFieldList,
+  measureDocument,
+  parseFieldList,
+  planFill,
+  readFieldStates,
+  type FieldList,
+  type FieldSlot,
+  type FieldValue,
+  type FillMeasure,
+  type TextMeasurer,
+} from '@wafflebase/docs';
+import { assertValidDocsBody } from '../../../api/v1/docs-content.controller';
+import type { DocsDocument } from '../../../yorkie/yorkie.types';
+import { ALL_CATEGORY_SLUGS } from '../../template-taxonomy';
+import { parseContent, walkBlocks } from '../content-json';
+import { fieldSlots } from '../field-draft';
+import { validateSeedProvenance } from '../provenance';
+import type { ImportedProvenance, TemplateSeed } from '../types';
+
+/**
+ * One official form as a single JSON value: everything `sync:templates` needs
+ * to publish it (docs/design/docs/docs-fillable-forms.md §2).
+ *
+ * Forms are data, not code. This module holds the format and its checks; the
+ * forms themselves are in object storage (`form-store.ts`), and are written in
+ * a directory of small files ({@link readFormDirectory}).
+ */
+export interface FormPackage {
+  version: 1;
+  slug: string;
+  card: Pick<TemplateSeed, 'title' | 'description' | 'category' | 'tags'>;
+  provenance: ImportedProvenance;
+  fieldList: FieldList;
+  content: DocsDocument;
+  /** A made-up answer for every field an agent may write. Never real data. */
+  samples: Record<string, FieldValue>;
+}
+
+/** An official form is Korean, so its slug always ends in `.ko`. */
+const FORM_SLUG = /^[a-z0-9]+(-[a-z0-9]+)*\.ko$/;
+const MAX_SLUG_LENGTH = 48;
+
+export function isFormSlug(slug: string): boolean {
+  return FORM_SLUG.test(slug) && slug.length <= MAX_SLUG_LENGTH;
+}
+
+/** The bytes that are stored, and the hash they are stored under. */
+export function encodePackage(form: FormPackage): {
+  bytes: Buffer;
+  sha256: string;
+} {
+  const bytes = Buffer.from(JSON.stringify(form));
+  return { bytes, sha256: packageHash(bytes) };
+}
+
+export function packageHash(bytes: Uint8Array): string {
+  return createHash('sha256').update(bytes).digest('hex');
+}
+
+export function formSeed(form: FormPackage): TemplateSeed {
+  return {
+    slug: form.slug,
+    ...form.card,
+    content: { kind: 'doc', document: form.content },
+    fieldList: form.fieldList,
+    assets: form.provenance.assets,
+    provenance: form.provenance,
+  };
+}
+
+/** Read `<root>/<slug>/`, the files a person edits, as one package. */
+export async function readFormDirectory(dir: string): Promise<FormPackage> {
+  const text = (file: string) => readFile(path.join(dir, file), 'utf8');
+  const json = async <T>(file: string) => JSON.parse(await text(file)) as T;
+  return {
+    version: 1,
+    slug: path.basename(path.resolve(dir)),
+    card: await json('card.json'),
+    provenance: await json('provenance.json'),
+    fieldList: await json('fields.json'),
+    content: parseContent(await text('content.json')),
+    samples: await json('samples.json'),
+  };
+}
+
+/**
+ * Widths of the fonts the forms are set in: a Hangul or full-width character
+ * is one em, anything else half. Close enough to notice a form that no longer
+ * keeps its pages, without the fonts.
+ */
+const measurer: TextMeasurer = {
+  measureWidth: (text, font) => {
+    let ems = 0;
+    for (const ch of text) ems += ch.codePointAt(0)! >= 0x1100 ? 1 : 0.5;
+    return ems * font.size + (font.letterSpacing ?? 0) * text.length;
+  },
+};
+
+const measure = (doc: DocsDocument): FillMeasure =>
+  measureDocument(doc, measurer);
+
+/** What only the person may write. Matched against a field's label. */
+const PERSON_ONLY = /주민|외국인등록|여권|계좌번호|카드번호|서명 또는/;
+
+/**
+ * Everything wrong with a package; empty when it may be published. Nobody
+ * reviews a stored form the way a pull request is reviewed, so the same checks
+ * run before one is stored and again before one is published.
+ */
+export function packageProblems(form: FormPackage): string[] {
+  try {
+    if (form?.version !== 1) {
+      return [`unknown package version ${String(form?.version)}`];
+    }
+    // The rest reads the content and the list, so their shape comes first.
+    assertValidDocsBody(form.content);
+    const list = parseFieldList(form.fieldList);
+    return [
+      ...cardProblems(form),
+      ...validateSeedProvenance(formSeed(form)),
+      ...sourceProblems(form),
+      ...checkFieldList(form.content, list),
+      ...slotProblems(list),
+      ...sampleProblems(form, list),
+    ];
+  } catch (err) {
+    return [err instanceof Error ? err.message : String(err)];
+  }
+}
+
+function cardProblems({ slug, card }: FormPackage): string[] {
+  const problems: string[] = [];
+  if (!isFormSlug(slug)) {
+    problems.push(
+      `slug must be lower kebab case ending in .ko, at most ${MAX_SLUG_LENGTH} characters`,
+    );
+  }
+  if (!card.title.trim()) problems.push('card.title is empty');
+  if (!card.description.trim()) problems.push('card.description is empty');
+  if (!ALL_CATEGORY_SLUGS.includes(card.category)) {
+    problems.push(`unknown category ${card.category}`);
+  }
+  if (card.tags.length === 0 || card.tags.some((tag) => !tag.trim())) {
+    problems.push('card.tags must name at least one tag, none of them empty');
+  }
+  return problems;
+}
+
+/** The card, the list, the record and the page itself name the same form. */
+function sourceProblems(form: FormPackage): string[] {
+  const { card, provenance, fieldList, content } = form;
+  const problems: string[] = [];
+  const same = (what: string, a: string, b: string) => {
+    if (a !== b) problems.push(`${what} differs from provenance.json`);
+  };
+  same('source.name', fieldList.source.name, provenance.form.name);
+  same('source.law', fieldList.source.law, provenance.form.law);
+  same('source.revised', fieldList.source.revised, provenance.form.revised);
+  same('source.url', fieldList.source.url, provenance.source.url);
+  same('source.checkedAt', fieldList.source.checkedAt, provenance.checkedAt);
+  same('card.title', card.title, provenance.form.name);
+
+  const [y, m, d] = provenance.form.revised.split('-').map(Number);
+  if (
+    !card.description.includes(provenance.form.law) ||
+    !card.description.includes(`${y}. ${m}. ${d}.`)
+  ) {
+    problems.push('card.description must name the rule and its revision date');
+  }
+  let page = '';
+  walkBlocks(content.blocks, (block) => {
+    page += block.inlines.map((inline) => inline.text).join('');
+  });
+  // Printed as `<개정 2014. 5. 28.>`, with or without the last dot.
+  const printed = new RegExp(`${y}\\.${m}\\.${d}\\.?>`);
+  if (!printed.test(page.replace(/\s/g, ''))) {
+    problems.push(
+      `the form does not print its revision date ${y}. ${m}. ${d}.`,
+    );
+  }
+  return problems;
+}
+
+function slotProblems(list: FieldList): string[] {
+  const problems: string[] = [];
+  const key = (slot: FieldSlot) => `${slot.line}/${slot.gap}`;
+  const uses = new Map<string, number>();
+  for (const { slot } of list.fields.flatMap(fieldSlots)) {
+    uses.set(key(slot), (uses.get(key(slot)) ?? 0) + 1);
+  }
+  for (const [line, { parts }] of Object.entries(list.lines)) {
+    let gap = 0;
+    for (const part of parts) {
+      if (typeof part === 'string') continue;
+      const n = uses.get(key({ line, gap })) ?? 0;
+      if (n !== 1) problems.push(`gap ${line}/${gap} is used ${n} times`);
+      gap++;
+    }
+    const last = parts[parts.length - 1];
+    const label = parts[parts.length - 2];
+    if (
+      typeof last !== 'string' &&
+      typeof label === 'string' &&
+      !/\s$/.test(label)
+    ) {
+      problems.push(
+        `line ${line} has no space between its label and the blank`,
+      );
+    }
+  }
+  for (const field of list.fields) {
+    if (!field.personOnly && PERSON_ONLY.test(field.label)) {
+      problems.push(`field ${field.id} (${field.label}) must be personOnly`);
+    }
+  }
+  return problems;
+}
+
+/** Fill every field, and see that the form keeps its pages and reads back. */
+function sampleProblems(form: FormPackage, list: FieldList): string[] {
+  const { content, samples } = form;
+  const problems: string[] = [];
+  const pages = measure(content).pages;
+  if (pages !== list.pages) {
+    problems.push(`the blank form has ${pages} page(s), not ${list.pages}`);
+  }
+  const open = list.fields.filter((f) => !f.personOnly).map((f) => f.id);
+  const missing = open.filter((id) => !(id in samples));
+  const extra = Object.keys(samples).filter((id) => !open.includes(id));
+  if (missing.length > 0) problems.push(`no sample for ${missing.join(', ')}`);
+  if (extra.length > 0) {
+    problems.push(`sample for no open field: ${extra.join(', ')}`);
+  }
+  if (problems.length > 0) return problems;
+
+  const outcome = planFill(content, list, samples, {}, measure);
+  if (!outcome.ok) {
+    return outcome.errors.map((e) => `sample ${e.field}: ${e.message}`);
+  }
+  const filled = applyFillEdits(content, outcome.plan.edits);
+  const filledPages = measure(filled).pages;
+  if (filledPages !== list.pages) {
+    problems.push(`the filled form has ${filledPages} page(s)`);
+  }
+  const states = readFieldStates(filled, list);
+  problems.push(...states.problems.map((p) => `filled: ${JSON.stringify(p)}`));
+  for (const { id, value } of states.fields) {
+    if (id in samples && !isDeepStrictEqual(value, samples[id])) {
+      problems.push(`sample ${id} does not read back as it was written`);
+    }
+  }
+  return problems;
+}

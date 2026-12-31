@@ -1023,22 +1023,26 @@ element kind is covered without a field list. Each reference needs exactly
 one entry with an allowed license; an entry that matches nothing is stale.
 A `data:` URI is keyed by digest (`data:sha256-<hex>`). The README's
 Attribution section must equal `renderAttribution(TEMPLATE_CATALOG)`
-(pasted, spec-enforced; no generator). Only the forms under
-`imported/` reference anything external. Their loader reuses `validateAsset`,
-`classifyLicense` and `renderAttribution`. Fonts are not gated here: the
+(pasted, spec-enforced; no generator). No template in the
+code references anything external; the official forms do, and their check
+reuses `validateSeedProvenance`. Fonts are not gated here: the
 license data is the frontend's `FONT_CATALOG_DATA`, so the font check stays
 the frontend-side test described under *Fonts* above (follow-up).
 
 #### As implemented: official forms
 
-`imported/<slug>/` exists for Korean statutory forms
-([docs-fillable-forms.md](docs/docs-fillable-forms.md)), with a `fields.json`
-beside the two files above. Differences from the plan: `provenance.json` adds
-`form` (name, rule, revision) and `currency` (whether that revision was in
+Korean statutory forms ([docs-fillable-forms.md](docs/docs-fillable-forms.md)
+§2) are the first imported templates, and are **data in object storage, not
+files under `catalog/imported/`**: their number may grow far past what a
+repository can hold. `seed/forms/` has the package format, its checks and the
+store; `loadCatalog` adds the stored forms to `TEMPLATE_CATALOG` for the three
+seed commands. Differences from the plan above: the review a committed snapshot
+would get is replaced by checks at push and again at publish; `provenance.json`
+adds `form` (name, rule, revision) and `currency` (whether that revision was in
 force when checked), and leaves out `slug` and `fontMap`; `modifications` is a
-list; a picture stays in `content.json` as a `data:` URI with an `assets` entry,
-since the only one so far is a 346-byte QR code. `LicenseRef-KR-Copyright-Act-Art7`
-joins the allowlist.
+list; a picture stays in the content as a `data:` URI with an `assets` entry,
+since the only one so far is a 346-byte QR code.
+`LicenseRef-KR-Copyright-Act-Art7` joins the allowlist.
 
 #### Listing attribution
 

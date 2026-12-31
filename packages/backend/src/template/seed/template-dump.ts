@@ -1,6 +1,10 @@
+import { existsSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
+import { fileConfig } from '../../file/file.config';
 import { TEMPLATE_CATALOG } from './catalog';
+import { loadCatalog } from './forms/form-catalog';
+import { createFormStore } from './forms/form-store';
 import { seedContentHash } from './seed-hash';
 import type { SeedContent, TemplateSeed } from './types';
 
@@ -10,7 +14,8 @@ import type { SeedContent, TemplateSeed } from './types';
  *
  *   pnpm backend template:dump [slug...] --out <file>
  *
- * No Nest context and no database: the catalogue is plain TypeScript, and the
+ * No Nest context and no database: the templates are plain TypeScript and the
+ * official forms are read from object storage (`FILE_STORAGE_*`), and the
  * consumer is `pnpm frontend render:thumbnails`, which has no backend either.
  * Each entry carries its `contentHash` so the renderer can echo it into its
  * manifest, and `sync:templates` can refuse a thumbnail of stale content.
@@ -69,7 +74,19 @@ function parseArgs(argv: string[]): { out: string; slugs: string[] } {
 
 async function main(): Promise<void> {
   const { out, slugs } = parseArgs(process.argv.slice(2));
-  const dump = dumpCatalog(TEMPLATE_CATALOG, slugs);
+  const { catalog, failures } = await loadCatalog(
+    TEMPLATE_CATALOG,
+    () => {
+      if (existsSync('.env')) process.loadEnvFile('.env');
+      return createFormStore(fileConfig());
+    },
+    slugs,
+  );
+  for (const { slug, problems } of failures) {
+    console.error(`${slug}: left out: ${problems.join('; ')}`);
+    process.exitCode = 1;
+  }
+  const dump = dumpCatalog(catalog, slugs);
   // `pnpm --filter` runs this from the package directory; resolve against
   // where the operator actually typed the command.
   const file = path.resolve(process.env.INIT_CWD ?? process.cwd(), out);

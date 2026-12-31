@@ -17,7 +17,8 @@ One PR. Not deployed and not merged by this task.
 - [x] Backend: column, copy, sync, v1 routes, `docs_list_fields`,
       `docs_fill_fields`, guide topic, `list_templates` locale and fillable
 - [x] Backend: worker, bundled fonts, download links, `docs_export_pdf`
-- [x] Catalog: about 10 statutory forms with field lists and CI checks
+- [x] Catalog: about 10 statutory forms with field lists and checks
+- [x] Forms moved out of the repository: package format, store, `forms:push`
 
 ## Verification
 
@@ -26,6 +27,12 @@ One PR. Not deployed and not merged by this task.
 - [x] `/self-review`, `verify:self`, integration tests
 
 ## Review
+
+The ten forms are data in object storage, not in this repository, since their
+number may reach hundreds of thousands. Moved before the merge, so `main` never
+holds them. Checked with a scratch bucket and database: all ten packages come
+back with the content hash they had in the code, publish, and fill to PDFs with
+the same pixels as before. Next: a design for that many forms.
 
 Ten forms ship. Run through `/mcp` on a built server with a scratch database:
 found with `list_templates`, copied, listed, filled with made-up answers,

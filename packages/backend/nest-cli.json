@@ -3,7 +3,6 @@
   "collection": "@nestjs/schematics",
   "sourceRoot": "src",
   "compilerOptions": {
-    "deleteOutDir": true,
-    "assets": ["template/seed/catalog/imported/**/*.json"]
+    "deleteOutDir": true
   }
 }

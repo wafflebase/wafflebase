@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import yorkieSdk from '@yorkie-js/sdk';
 import { Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import { Prisma } from '@prisma/client';
 import type { FormDefinition } from '@wafflebase/core/forms';
@@ -28,6 +29,8 @@ import { SlidesYorkieRoot, writeSlidesRoot } from '../../yorkie/slides-tree';
 import { NoteYorkieRoot, writeNoteRoot } from '../../yorkie/note-content';
 import type { BoardRoot } from './board';
 import { TEMPLATE_CATALOG } from './catalog';
+import { loadCatalog } from './forms/form-catalog';
+import { createFormStore } from './forms/form-store';
 import { seedDocumentId, stableStringify } from './seed-hash';
 import type { SeedContent, TemplateSeed } from './types';
 
@@ -546,8 +549,15 @@ async function main(): Promise<void> {
       forceContent: process.argv.includes('--force-content'),
     };
 
+    const { catalog, failures } = await loadCatalog(TEMPLATE_CATALOG, () =>
+      createFormStore(app.get(ConfigService).getOrThrow('file')),
+    );
     const tally: Record<string, number> = {};
-    for (const seed of TEMPLATE_CATALOG) {
+    for (const { slug, problems } of failures) {
+      logger.error(`${slug}: not seeded: ${problems.join('; ')}`);
+      process.exitCode = 1;
+    }
+    for (const seed of catalog) {
       const outcome = await seedOne(ctx, seed);
       tally[outcome] = (tally[outcome] ?? 0) + 1;
       logger.log(`${seed.slug}: ${outcome}`);

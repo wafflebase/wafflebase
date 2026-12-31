@@ -6,16 +6,15 @@ import { DOMParser } from '@xmldom/xmldom';
 import { HwpImporter } from '@wafflebase/docs';
 import type { DocsDocument } from '../../yorkie/yorkie.types';
 import { renumberBlocks, stringifyContent } from './content-json';
-import { importedDir } from './catalog/imported/load';
 import { collectExternalRefs } from './provenance';
 
 /**
- * Turn a Hangul file into the committed content of an imported form.
+ * Turn a Hangul file into the directory of an official form.
  *
- *   pnpm backend catalog:import-form <file.hwp|hwpx> <slug>
+ *   pnpm backend catalog:import-form <file.hwp|hwpx> <dir>/<slug>
  *
- * Writes `content.json`, and a `provenance.json` to complete when there is
- * none. Run it once per revision of the form: a field list refers to the block
+ * Writes `content.json`, and the other files to complete when there are none:
+ * `card.json`, `provenance.json`, `samples.json`. Run it once per revision of the form: a field list refers to the block
  * ids, and corrections made by hand afterwards would be lost.
  */
 
@@ -40,15 +39,16 @@ export async function importForm(
 }
 
 async function main(): Promise<void> {
-  const [file, slug] = process.argv.slice(2);
-  if (!file || !slug) {
-    throw new Error('Usage: pnpm backend catalog:import-form <file> <slug>');
+  const [file, target] = process.argv.slice(2);
+  if (!file || !target) {
+    throw new Error(
+      'Usage: pnpm backend catalog:import-form <file> <dir>/<slug>',
+    );
   }
-  const bytes = await readFile(
-    path.resolve(process.env.INIT_CWD ?? process.cwd(), file),
-  );
+  const cwd = process.env.INIT_CWD ?? process.cwd();
+  const bytes = await readFile(path.resolve(cwd, file));
   const { document, notices } = await importForm(bytes);
-  const dir = importedDir(slug);
+  const dir = path.resolve(cwd, target);
   await mkdir(dir, { recursive: true });
   const content = path.join(dir, 'content.json');
   if (existsSync(content)) {
@@ -59,10 +59,16 @@ async function main(): Promise<void> {
   await writeFile(content, stringifyContent(document));
 
   const sha256 = createHash('sha256').update(bytes).digest('hex');
-  const provenance = path.join(dir, 'provenance.json');
-  if (!existsSync(provenance)) {
-    const today = new Date().toISOString().slice(0, 10);
-    const skeleton = {
+  const today = new Date().toISOString().slice(0, 10);
+  const skeletons = {
+    'card.json': {
+      title: '',
+      description: '',
+      category: 'operations/requests',
+      tags: [],
+    },
+    'samples.json': {},
+    'provenance.json': {
       license: '',
       source: { url: '', sha256, author: '', retrievedAt: today },
       form: { name: '', law: '', revised: '' },
@@ -77,8 +83,12 @@ async function main(): Promise<void> {
       })),
       checkedBy: '',
       checkedAt: '',
-    };
-    await writeFile(provenance, `${JSON.stringify(skeleton, null, 2)}\n`);
+    },
+  };
+  for (const [name, value] of Object.entries(skeletons)) {
+    const skeleton = path.join(dir, name);
+    if (existsSync(skeleton)) continue;
+    await writeFile(skeleton, `${JSON.stringify(value, null, 2)}\n`);
   }
   console.log(`${content}\nsha256 ${sha256}`);
   for (const notice of notices) console.warn(`not imported: ${notice}`);

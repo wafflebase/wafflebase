@@ -114,14 +114,14 @@ export interface TemplateSeed {
    * entry that matches nothing fails as stale. See `provenance.ts`.
    */
   assets?: SeedAsset[];
-  /** Set for a template under `catalog/imported/`: where the whole of it is from. */
+  /** Set for an official form (`forms/`): where the whole of it is from. */
   provenance?: ImportedProvenance;
 }
 
-/** `catalog/imported/<slug>/provenance.json`. */
+/** Where an official form is from; its `provenance.json`. */
 export interface ImportedProvenance {
   license: string;
-  /** The file that was converted. It is not in the repository. */
+  /** The file that was converted. It is not kept. */
   source: {
     /** A page a person can open to see the official file. */
     url: string;

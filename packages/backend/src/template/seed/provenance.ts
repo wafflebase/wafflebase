@@ -20,7 +20,7 @@ import type { ImportedProvenance, SeedAsset, TemplateSeed } from './types';
  * `LicenseRef-KR-Copyright-Act-Art7` is for forms printed in Korean laws and
  * rules, which Article 7 of the Korean Copyright Act leaves unprotected. No
  * ruling says that it covers a rule's attached forms, so a maintainer accepts
- * each one in review.
+ * each one before it is stored.
  */
 export const ALLOWED_LICENSES: ReadonlySet<string> = new Set([
   'CC0-1.0',
@@ -283,19 +283,12 @@ export const NO_ATTRIBUTION =
 
 /**
  * The body of the catalogue README's `## Attribution` section, one line per
- * imported template and one per asset, in catalogue order.
- * `provenance.spec.ts` asserts the README carries exactly this, so an asset added without its credit fails the test.
+ * asset in catalogue order. `provenance.spec.ts` asserts the README carries
+ * exactly this, so an asset added without its credit fails the test.
  */
 export function renderAttribution(catalog: readonly TemplateSeed[]): string {
   const lines: string[] = [];
   for (const seed of catalog) {
-    if (seed.provenance) {
-      const { form, source, license, attribution } = seed.provenance;
-      const credit =
-        attribution?.trim() ||
-        `${form.name}, ${form.law} (${source.author}), ${license}`;
-      lines.push(`- \`${seed.slug}\`: ${credit} (${source.url}).`);
-    }
     for (const asset of seed.assets ?? []) {
       const credit =
         asset.attribution?.trim() || `${asset.author}, ${asset.license}`;
