@@ -269,8 +269,8 @@ A person edits a directory of five small files outside the repository
 #### When a form is revised
 
 `revised` is part of the list because both change together. A revision is a new
-`content.json` and `fields.json` under the same slug. Copies already made keep
-their own content and list, and `docs_list_fields` always returns `revised`, so
+package, with its own content and field list, under the same slug. Copies already
+made keep theirs, and `docs_list_fields` always returns `revised`, so
 the agent can tell the person which version they have. Noticing a revision is
 manual at first (Open questions).
 
