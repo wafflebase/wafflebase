@@ -33,7 +33,9 @@ Design doc: [docs-wordprocessor-roadmap.md](../../design/docs/docs-wordprocessor
 
 - [x] 4.1 Header / Footer — fixed regions, page numbers
 - [x] 4.2 Page Break — Ctrl+Enter, forced split
-- [ ] 4.3 Section Break — per-section PageSetup
+- [~] 4.3 Section Break — per-section PageSetup. Imported sections keep their
+      margins (#1401) and orientation (#1407); there is no command to insert
+      one or to edit its setup.
 - [ ] 4.4 Table of Contents — heading-based auto-generation, outline sidebar
 
 ## Phase 5: Advanced Collaboration
@@ -54,7 +56,9 @@ Design doc: [docs-wordprocessor-roadmap.md](../../design/docs/docs-wordprocessor
 ## Phase 6: Advanced Features
 
 - [ ] 6.1 Multi-Column Layout
-- [ ] 6.2 Footnotes / Endnotes
+- [~] 6.2 Footnotes / Endnotes — footnotes shipped in #1407 (insert, edit,
+      layout, PDF, DOCX / HWP / HWPX). Endnotes are still listed at the end of
+      the document on import.
 - [x] 6.3 Spell Check
 - [x] 6.4 Print / PDF Export
 - [x] **6.5 Named Styles** — Google Docs paragraph-style model: redefinable per-document registry (Normal/Title/Subtitle/Heading 1–6), Update to match / Reset, refreshed GS built-in values, per-user default styles. See [20260629-docs-named-styles-todo.md](../archive/2026/06/20260629-docs-named-styles-todo.md)
@@ -114,13 +118,15 @@ Wafflebase cannot:
   `indentChangeCb`), and it round-trips DOCX. Still missing: an explicit
   *hanging-indent* affordance, a right-indent ruler marker, and a numeric/menu
   indent entry (Format → Align & indent → Indentation options).
-- [ ] B.4 **Tab stops** (both) — ruler-set tab stops (left/center/right/decimal).
-  No `tabStops` in `BlockStyle` yet; DOCX style-map has a placeholder only.
+- [~] B.4 **Tab stops** (both) — ruler-set tab stops (left/center/right/decimal).
+  `BlockStyle.tabStops` lays out and round-trips DOCX since #1361; setting them
+  on the ruler is still missing.
 - [~] B.5 **Paragraph spacing UI** (both) — `marginTop` / `marginBottom` (space
   before/after) exist in the model; only line-spacing has a control.
 - [ ] B.6 **Bullets & numbering customization** (both) — choose marker glyph /
   number format / restart numbering. Today list markers are fixed per level.
-- [ ] B.7 **Text direction / RTL** (both) — paragraph-level direction; out of
+- [~] B.7 **Text direction / RTL** (both) — paragraph-level direction.
+  `BlockStyle.rtl` lays out since #1361; there is no control for it, out of
   scope for v1 unless an RTL locale is prioritized.
 
 ### C. Tools / navigation
@@ -166,12 +172,13 @@ context menus, and `@`-style pickers rather than a top menu bar.
   offers DOCX, PDF, Markdown and plain text.
 - [x] F.2 **Plain-text export** — **shipped in #985** (v0.6.7), through the same
   export path as F.1.
-- [ ] F.3 **Markdown import** — no importer; pairs with C.3 substitution work.
+- [~] F.3 **Markdown import** — the importer shipped in #1286 for the MCP
+  tools; the app has no way to open a `.md` file as a doc. Pairs with C.3 substitution work.
 
 ### G. Review / collaboration (already tracked above, restated for parity map)
 
 - Suggestion / track-changes mode → **Phase 5.2** (still open).
-- Version history → **Phase 5.3** (still open).
+- Version history → shipped (Phase 5.3).
 - Comments → shipped (Phase 5.1).
 
 ### Non-goals (explicitly out of scope per roadmap)

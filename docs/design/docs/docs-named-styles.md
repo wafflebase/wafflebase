@@ -198,9 +198,9 @@ retired.
 
 #### Leading is font-relative
 
-> **Status: docs shipped, slides planned**
-> ([task](../../tasks/active/20261121-font-relative-leading-todo.md),
-> [measurements](../../tasks/active/20261121-font-relative-leading-lessons.md)).
+> **Status: shipped, docs in #1182 and slides in #1369**
+> ([task](../../tasks/archive/2026/11/20261121-font-relative-leading-todo.md),
+> [measurements](../../tasks/archive/2026/11/20261121-font-relative-leading-lessons.md)).
 > The "line box" column above is `size × leading × 1.1499` (Arial's single
 > line); before this change it was `size × leading`.
 

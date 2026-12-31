@@ -23,7 +23,10 @@ disjoint files. Design docs are integrated centrally at the end.
 ## After merge (operator)
 
 - [ ] Deploy, then `sync:templates --adopt` for the 12 hand-published
-      sheet/board listings and the 4 doc listings
+      sheet/board listings and the 4 doc listings. The deploy half is done
+      (v0.7.1 and later). The sync is not, checked 2026-12-31: production
+      still lists SWOT analysis, NPS Survey and others under their categories
+      from before taxonomy v3. v0.7.1 handed the same step to this task.
 
 ## Review
 

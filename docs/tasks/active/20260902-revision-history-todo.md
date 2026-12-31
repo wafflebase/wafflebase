@@ -38,17 +38,24 @@ registration against the enum and accepts all four names.
       (Task 8's e2e suite), but no production or staging project has had
       the methods registered or enforcement flipped on as part of this
       plan. This is the actual release gate for the whole feature.
-- [ ] Do NOT register `CreateRevision` until the upstream fix below: the
+      **2026-12-31:** production runs with
+      `YORKIE_AUTH_WEBHOOK_ENFORCE=true` (yorkie-team/devops
+      `k8s/wafflebase/deployment.yaml`). Whether the three methods are
+      registered there was not checked, so this stays open.
+- [ ] Do NOT register `CreateRevision` until production runs a Yorkie with
+      the upstream fix below (then decide whether to): without it the
       server sends it `attributes: null`, so `decide()` fails closed and
       denies it to everyone, the owner included.
-- [ ] `yorkie-team/yorkie`: populate `{key, verb}` attributes on the
+- [x] `yorkie-team/yorkie`: populate `{key, verb}` attributes on the
       `CreateRevision` auth-webhook call, as the other three already do.
-- [ ] `yorkie-team/yorkie` (separate, unrelated): fix the
+      Fixed upstream: yorkie-team/yorkie#2105, closed 2026-10-05.
+- [x] `yorkie-team/yorkie` (separate, unrelated): fix the
       `ListRevisionsByAdmin` panic under `API-Key` auth —
       `interface conversion: interface {} is nil, not *types.User` at
       `server/rpc/admin_server.go:1165` via `server/users.From`. Kills the
       connection with `NGHTTP2_INTERNAL_ERROR`; works with an admin login
       token. `YorkieAdminService` authenticates with `API-Key`.
+      Fixed upstream: yorkie-team/yorkie#2151, closed 2026-10-08.
 - [ ] File upstream asks: record the acting client on a revision (so
       automatic revisions can show an author), and a revision retention
       policy + delete RPC. **No issues filed** — no `yorkie-team/yorkie`
