@@ -248,6 +248,9 @@ describe("TemplateGallery language facet", () => {
     renderPublic();
     await waitFor(() => expect(browseTemplates).toHaveBeenCalled());
     expect(vi.mocked(browseTemplates).mock.calls[0][0]).not.toHaveProperty("locale");
+    expect(screen.getByRole("combobox", { name: "Language" })).toHaveTextContent(
+      "All languages",
+    );
     languages.mockRestore();
   });
 

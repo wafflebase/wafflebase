@@ -76,9 +76,13 @@ describe("fetchFeaturedTemplates", () => {
 
   it("asks for every language for a Korean reader", async () => {
     vi.mocked(browserLanguages).mockReturnValueOnce(["ko-KR"]);
-    browse.mockResolvedValueOnce({ items: cards(6), nextCursor: null });
-    await fetchFeaturedTemplates(null);
-    expect(browse.mock.calls[0][0].locale).toBeUndefined();
+    browse.mockResolvedValue({ items: cards(1), nextCursor: null });
+    await fetchFeaturedTemplates("team");
+    // Both the category page and the fallback.
+    expect(browse.mock.calls.map(([q]) => q.locale)).toEqual([
+      undefined,
+      undefined,
+    ]);
   });
 
   it("does not refetch when there was no category to drop", async () => {
