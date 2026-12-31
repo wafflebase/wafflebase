@@ -161,6 +161,14 @@ export function normalizeListStart(raw: unknown): number {
   return Math.min(MAX_LIST_START, Math.max(1, Math.floor(raw)));
 }
 
+/**
+ * Whether an ordered item of a table cell counts by its own numbering, as one
+ * outside a table does. The others are `1.` at every level, whatever they say.
+ */
+export function countsInCell(marker: { numbering?: string; startAt?: number } | undefined): boolean {
+  return marker?.startAt !== undefined && isListNumbering(marker.numbering);
+}
+
 /** The label of the `n`-th number under `scheme`; `1.` style when unknown. */
 export function formatListNumber(scheme: string, n: number): string {
   return (SCHEMES.get(scheme) ?? period(plain))(n);

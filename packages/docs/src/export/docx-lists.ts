@@ -1,7 +1,7 @@
 /** Which Word numbering each list item belongs to, and `word/numbering.xml`. */
 import { listMarkerText, markerFontSize, markerShare } from '../model/list-geometry.js';
 import { MAX_LIST_LEVEL, normalizeListLevel } from '../model/list-level.js';
-import { isListNumbering, normalizeListStart, splitListNumbering } from '../model/list-numbering.js';
+import { countsInCell, isListNumbering, normalizeListStart, splitListNumbering } from '../model/list-numbering.js';
 import { normalizeFontSize } from '../model/numeric-attrs.js';
 import { LIST_INDENT_PX, UNORDERED_MARKERS, type Block, type BlockMarker } from '../model/types.js';
 import { pxToTwips } from '../import/units.js';
@@ -85,11 +85,12 @@ export class DocxLists {
       const before = running[level];
       running[level] = undefined;
       const ordered = block.type === 'list-item' && block.listKind === 'ordered';
-      // The cell painter numbers `1.` at every level, whatever the item says.
-      const scheme = inCell ? 'arabicPeriod' : block.marker?.numbering;
+      // As `cellListLabels` has it.
+      const plain = inCell && !countsInCell(block.marker);
+      const scheme = plain ? 'arabicPeriod' : block.marker?.numbering;
       if (ordered && isListNumbering(scheme)) {
         builtIn = undefined;
-        const startAt = inCell ? 1 : normalizeListStart(block.marker?.startAt);
+        const startAt = plain ? 1 : normalizeListStart(block.marker?.startAt);
         const numId = before?.scheme === scheme && before.startAt === startAt
           ? before.numId
           : this.num(this.abstract(builtInLook, block, level, schemeLook(scheme, level)), [[level, startAt]]);

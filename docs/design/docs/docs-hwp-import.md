@@ -271,6 +271,14 @@ Checked by rendering samples side by side with rhwp's SVG export:
   - Text in 맑은 고딕 may be 0.26 px too wide: it stays up to 19 HWPUNIT and wraps
     from 31. In the other faces 4 units are forgiven; no other value or rounding
     of widths does better there.
+- **List numbers** (`list-numbers.ts`). Hangul counts by the numbering a
+  paragraph refers to, through plain paragraphs and tables between two items:
+  "1, 2, 가, 나, 3, 4". A list that starts over has another numbering, with a start
+  of its own. The editor ends a list at every paragraph that is none of its
+  items, so an item it would number wrongly gets `marker.numbering` and
+  `marker.startAt`; all others are left as they are. Of 613 public forms three
+  need it. The look is still the editor's (`1.`, `a.`, `i.`; in a cell `1.`), not
+  the format of the file.
 - **List indents.** Hangul adds no indent per level. The importer keeps the
   paragraph's margins (`marker.marginLevel`). It starts the text of the first
   line half an em after the marker, whatever the indent: 1 em after the left

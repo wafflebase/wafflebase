@@ -19,7 +19,7 @@ import {
   emptyLineCaretX, isEmptyListItem, listMarkerText, listMarkerX, markerRoom, withTextIndents,
 } from '../model/list-geometry.js';
 import { listMarkerFont } from './list-marker.js';
-import { formatListNumber, isListNumbering, normalizeListStart, toRoman } from '../model/list-numbering.js';
+import { countsInCell, formatListNumber, isListNumbering, normalizeListStart, toRoman } from '../model/list-numbering.js';
 import { normalizeListLevel } from '../model/list-level.js';
 import { laidOutLineHeight, normalizeFontSize, normalizeLineHeightPt, normalizeSpaceSqueeze } from '../model/numeric-attrs.js';
 import { FOOTNOTE_TEXT, referenceParts } from '../model/footnotes.js';
@@ -2438,6 +2438,37 @@ export function computeListCounters(blocks: Block[]): Map<string, string> {
     counters.set(block.id, formatOrderedMarker(levelCounters[level], level));
   }
   return counters;
+}
+
+/**
+ * The numbers of the ordered items of a table cell, by block id: `1.` at every
+ * level, counted from the start of the cell. A bullet ends only its own level
+ * and the deeper ones. Items with a start of their own (`countsInCell`) count
+ * as in `computeListCounters`.
+ */
+export function cellListLabels(blocks: Block[]): Map<string, string> {
+  const own = blocks.some((block) => countsInCell(block.marker)) ? computeListCounters(blocks) : undefined;
+  const labels = new Map<string, string>();
+  const counts: number[] = [];
+  for (const block of blocks) {
+    if (block.type !== 'list-item') {
+      counts.length = 0;
+      continue;
+    }
+    // A poisoned level is as bad for an array here as in `computeListCounters`.
+    const level = normalizeListLevel(block.listLevel);
+    counts.length = Math.min(counts.length, block.listKind === 'ordered' ? level + 1 : level);
+    if (block.listKind !== 'ordered') continue;
+    const label = countsInCell(block.marker) ? own?.get(block.id) : undefined;
+    if (label !== undefined) {
+      counts.length = 0;
+      labels.set(block.id, label);
+      continue;
+    }
+    counts[level] = (counts[level] ?? 0) + 1;
+    labels.set(block.id, `${counts[level]}.`);
+  }
+  return labels;
 }
 
 function formatOrderedMarker(num: number, level: number): string {

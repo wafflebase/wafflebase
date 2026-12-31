@@ -91,6 +91,7 @@ import { mapTable } from './map-table.js';
 import { mapSymbolChars, symbolRuns, symbolTableFor } from './symbol-chars.js';
 import { equationToRuns } from './equation.js';
 import { plainBoldFaces } from './bold-face.js';
+import { keepNumbers, numberParagraphs } from './list-numbers.js';
 import { fitToRecord, recordFit } from './recorded-lines.js';
 import { countPoints } from './drawing.js';
 import {
@@ -408,6 +409,8 @@ class HwpMapper {
   private contentHeight = Infinity;
   /** The same of the section's own page, which the places the file records are on. */
   private recordedHeight = Infinity;
+  /** Numbers of list items in Hangul, by block id. */
+  private readonly numbers = new Map<string, number>();
   /** The lowest bottom margin (px) of any section. */
   private lowestMargin = Infinity;
   /** Page margins (px) beside that content. */
@@ -513,6 +516,8 @@ class HwpMapper {
         }
       }
     }
+
+    keepNumbers(blocks, this.numbers);
 
     // Not those of text that was left out.
     const cited = new Set(footnoteIds(blocks));
@@ -1102,6 +1107,8 @@ class HwpMapper {
     const after: Block[] = [];
     let current: Inline[] = [];
     let emittedText = false;
+    /** Whether a block has its number; one paragraph can become several. */
+    let numbered = false;
     /** Whether what is a block of its own is a character of this paragraph: spaces beside it are on its line. */
     let blockInLine = false;
     /** Whether a line break came right after that table. */
@@ -1146,6 +1153,8 @@ class HwpMapper {
         block.listLevel = kind.listLevel;
         // Hangul indents a list by its own margins only, whatever the level.
         block.marker = { marginLevel: kind.listLevel };
+        if (p.number !== undefined && !numbered) this.numbers.set(block.id, p.number);
+        numbered = true;
         if (kind.bullet !== undefined) {
           block.marker.char = kind.bullet;
           // An indent of the file's own holds from the second line on.
@@ -2417,6 +2426,7 @@ export async function mapHwpToDocument(source: HwpDocument, options: MapOptions)
       onSkip: () => {},
     },
   );
+  numberParagraphs(ir);
   return new HwpMapper(ir, options, images, drawings, drawingImages).map();
 }
 

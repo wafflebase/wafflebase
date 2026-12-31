@@ -355,6 +355,8 @@ export interface HwpParagraph {
   lines?: readonly { start: number; width: number }[];
   /** What the page it is on leaves out (감추기), here or in an object of it. */
   hides?: HwpHidden;
+  /** The number Hangul gives it in its list; set before mapping (`numberParagraphs`). */
+  number?: number;
 }
 
 /** 단 정의: columns side by side. */

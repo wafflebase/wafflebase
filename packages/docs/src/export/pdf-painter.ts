@@ -11,10 +11,9 @@ import {
 import type { Block, Document, ImageData, InlineStyle, PageSetup, TableCell } from '../model/types.js';
 import { exactUnderline, underlineSpans, underlineStrokes, wavePoints, type UnderlineStroke } from '../model/underline.js';
 import { isMarkerCollapsed, listMarkerText, listMarkerX, markerShare } from '../model/list-geometry.js';
-import { normalizeListLevel } from '../model/list-level.js';
 import type { LayoutPage, PageLine } from '../view/pagination.js';
 import { floatsInRegion, floatsOnPage, type PlacedFloat } from '../view/floats.js';
-import { computeListCounters, type DocumentLayout, type LayoutBlock, type LayoutLine, type LayoutRun } from '../view/layout.js';
+import { cellListLabels, computeListCounters, type DocumentLayout, type LayoutBlock, type LayoutLine, type LayoutRun } from '../view/layout.js';
 import { footerFromEdge, runsOver, type regionOnPage } from '../view/header-footer-layout.js';
 import type { LayoutTable, LayoutTableCell } from '../view/table-layout.js';
 import {
@@ -926,32 +925,13 @@ export class PdfPainter {
       if (carried) page.pushOperators(popGraphicsState());
     }
 
-    // 2. List markers for list-item blocks inside the cell. Tracks an
-    // ordered counter per level (resets on non-list-item blocks and
-    // when the kind changes), mirroring the canvas pass.
+    // 2. List markers for list-item blocks inside the cell, as on the canvas.
     const { blockBoundaries } = layoutCell;
     if (cell.blocks && blockBoundaries.length > 0) {
-      const listCounters = new Map<number, number>();
+      const labels = cellListLabels(cell.blocks);
       for (let bi = 0; bi < cell.blocks.length; bi++) {
         const cellBlock = cell.blocks[bi];
-        if (cellBlock.type !== 'list-item') {
-          listCounters.clear();
-          continue;
-        }
-        const level = normalizeListLevel(cellBlock.listLevel);
-        for (const [k] of listCounters) {
-          if (k > level) listCounters.delete(k);
-        }
-        if (cellBlock.listKind === 'unordered') {
-          listCounters.delete(level);
-        }
-        const count = cellBlock.listKind === 'ordered'
-          ? (listCounters.get(level) ?? 0) + 1
-          : 0;
-        if (cellBlock.listKind === 'ordered') {
-          listCounters.set(level, count);
-        }
-
+        if (cellBlock.type !== 'list-item') continue;
         if (isMarkerCollapsed(cellBlock)) continue;
         const firstLineIdx = blockBoundaries[bi];
         if (firstLineIdx === undefined || firstLineIdx >= layoutCell.lines.length) continue;
@@ -983,7 +963,7 @@ export class PdfPainter {
         // in U+25xx and aren't in Helvetica's WinAnsi coverage, so route them
         // through the embedded Korean font.
         const font = markerFont(cellBlock, fonts, ctx);
-        const marker = drawableMarker(cellBlock, font, `${count}.`);
+        const marker = drawableMarker(cellBlock, font, labels.get(cellBlock.id));
         const carried = markerLayout.ownerRow < pageStartRow;
         if (carried) PdfPainter.clipAbove(page, contentTopPx, pageHeightPt);
         drawMarkerText(page, marker, fonts, font, {

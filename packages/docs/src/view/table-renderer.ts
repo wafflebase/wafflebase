@@ -1,10 +1,9 @@
 import { drawCropped } from '../model/image-crop.js';
 import type { LayoutTable, LayoutTableCell } from './table-layout.js';
-import type { LayoutRun } from './layout.js';
+import { cellListLabels, type LayoutRun } from './layout.js';
 import type { TableCell, TableData, BorderStyle } from '../model/types.js';
 import { DEFAULT_BORDER_STYLE, borderDashPattern, borderStrokeOffsets } from '../model/types.js';
 import { isMarkerCollapsed, listMarkerText, listMarkerX } from '../model/list-geometry.js';
-import { normalizeListLevel } from '../model/list-level.js';
 import { automaticColor, defaultColorResolver, resolveStoredColor } from '../model/color.js';
 import { Theme, buildFont, ptToPx, lineBaselineY, lineContentBottom } from './theme.js';
 import { getOrLoadImage } from './image-cache.js';
@@ -502,33 +501,10 @@ export function renderTableContent(
       // Render list markers for list-item blocks in this cell
       const { blockBoundaries } = layoutCell;
       if (cell.blocks && blockBoundaries.length > 0) {
-        // Track ordered list counter per level within this cell
-        const listCounters = new Map<number, number>();
+        const labels = cellListLabels(cell.blocks);
         for (let bi = 0; bi < cell.blocks.length; bi++) {
           const cellBlock = cell.blocks[bi];
-          if (cellBlock.type !== 'list-item') {
-            listCounters.clear();
-            continue;
-          }
-          // Normalized: this is a `Map` key as well as a marker offset, so a
-          // NaN level would never match itself on reset and would place the
-          // marker at a NaN x. It also has to agree with the clamped indent
-          // `table-layout` laid the cell out with.
-          const level = normalizeListLevel(cellBlock.listLevel);
-          // Reset counters for deeper levels and when kind changes
-          for (const [k] of listCounters) {
-            if (k > level) listCounters.delete(k);
-          }
-          if (cellBlock.listKind === 'unordered') {
-            listCounters.delete(level);
-          }
-          const count = cellBlock.listKind === 'ordered'
-            ? (listCounters.get(level) ?? 0) + 1
-            : 0;
-          if (cellBlock.listKind === 'ordered') {
-            listCounters.set(level, count);
-          }
-
+          if (cellBlock.type !== 'list-item') continue;
           if (isMarkerCollapsed(cellBlock)) continue;
           const firstLineIdx = blockBoundaries[bi];
           if (firstLineIdx === undefined || firstLineIdx >= layoutCell.lines.length) continue;
@@ -544,7 +520,7 @@ export function renderTableContent(
           const markerLineY = tableY + markerLayout.runLineY;
 
           const markerX = cellX + padding + listMarkerX(cellBlock, firstLine.runs[0]?.x);
-          const marker = listMarkerText(cellBlock, `${count}.`);
+          const marker = listMarkerText(cellBlock, labels.get(cellBlock.id));
 
           const fontSize = cellBlock.inlines[0]?.style.fontSize ?? Theme.defaultFontSize;
           const fontSizePx = ptToPx(fontSize);

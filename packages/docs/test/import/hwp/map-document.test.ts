@@ -6,7 +6,7 @@ import { mapPageSetup } from '../../../src/import/hwp/hwp-to-document.js';
 import { docsFirstBaseline } from '../../../src/import/hwp/master-page.js';
 import { recordFit } from '../../../src/import/hwp/recorded-lines.js';
 import { getEffectiveDimensions, resolvePageSetup, type Block } from '../../../src/model/types.js';
-import { computeLayout, DOCS_LAYOUT_OPTIONS } from '../../../src/view/layout.js';
+import { cellListLabels, computeLayout, computeListCounters, DOCS_LAYOUT_OPTIONS } from '../../../src/view/layout.js';
 import { bodyPageSetup } from '../../../src/view/header-footer-layout.js';
 import { paginateLayout } from '../../../src/view/pagination.js';
 import { docsSingleLineMetrics } from '../../../src/view/font-metrics.js';
@@ -69,6 +69,51 @@ describe('block kinds', () => {
     expect(doc.blocks[1]).toMatchObject({ type: 'list-item', listKind: 'unordered', listLevel: 2 });
     // The margins are Hangul's own, not those the editor gives a level.
     expect(doc.blocks.map((b) => b.marker)).toEqual([{ marginLevel: 0 }, { marginLevel: 2, char: '●' }]);
+  });
+
+  describe('numbers of a list that other paragraphs interrupt', () => {
+    const level = (start = 1) => ({ format: '^1.', numberFormat: 'digit' as const, start });
+    const numbered = (paragraphs: string, starts = [1, 1]) => ({
+      numberings: starts.map((start) => ({ levels: [level(start), level()] })),
+      // Paragraph shapes: plain, then a list and its second level for each numbering.
+      paraShapes: [paraShape({}), ...starts.flatMap((_, headingRefId) => [0, 1].map((headingLevel) =>
+        paraShape({ headingType: 'number', headingRefId, headingLevel })))],
+      paragraphs: [...paragraphs].map((c) => para([text(c)], { paraShapeId: Number(c) })),
+    });
+    const inBody = async (paragraphs: string, starts?: number[]) => {
+      const { paragraphs: own, ...ir } = numbered(paragraphs, starts);
+      const { blocks } = (await run(makeDoc({ ...ir, sections: [section(own)] }))).doc;
+      const labels = computeListCounters(blocks);
+      return { blocks, labels: blocks.map((b) => labels.get(b.id) ?? '') };
+    };
+
+    it('goes on behind them, as Hangul does', async () => {
+      const { blocks, labels } = await inBody('1100112');
+      expect(labels).toEqual(['1.', '2.', '', '', '3.', '4.', 'a.']);
+      // Only those the editor would number wrongly say so.
+      expect(blocks.map((b) => b.marker?.startAt)).toEqual([undefined, undefined, undefined, undefined, 3, 3, undefined]);
+    });
+
+    it('starts over, and where the file says', async () => {
+      expect((await inBody('110330')).labels).toEqual(['1.', '2.', '', '1.', '2.', '']);
+      expect((await inBody('110331', [1, 5])).labels).toEqual(['1.', '2.', '', '5.', '6.', '3.']);
+      expect((await inBody('1133')).labels).toEqual(['1.', '2.', '1.', '2.']);
+      expect((await inBody('12201202')).labels).toEqual(['1.', 'a.', 'b.', '', '2.', 'a.', '', 'b.']);
+    });
+
+    it('leaves a list alone that the editor numbers the same', async () => {
+      const { blocks } = await inBody('11221033');
+      expect(blocks.every((b) => b.marker?.numbering === undefined && b.marker?.startAt === undefined)).toBe(true);
+    });
+
+    it('does so in a table cell, on from the text before it', async () => {
+      const { paragraphs, ...ir } = numbered('1011');
+      const table = control({ kind: 'table', rowCount: 1, colCount: 1, cells: [cell(0, 0, '', { paragraphs })] } as never);
+      const { doc } = await run(makeDoc({ ...ir, sections: [section([para([text('x')], { paraShapeId: 1 }), para([table])])] }));
+      const { blocks } = doc.blocks.find((b) => b.tableData)!.tableData!.rows[0].cells[0];
+      const labels = cellListLabels(blocks);
+      expect(blocks.map((b) => labels.get(b.id) ?? '')).toEqual(['2.', '', '3.', '4.']);
+    });
   });
 
   it('puts the text of a list item at its own indent, not at the built-in one', async () => {

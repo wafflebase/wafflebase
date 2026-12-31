@@ -438,8 +438,9 @@ editor counts a list from its neighbours, so a paragraph becomes a native
 `marker.marginLevel`, `marker.numbering` and `marker.startAt` set to make that
 so. Otherwise the label is written into the text: multi-level numbers (`1.1`),
 templates (`제1조`), formats without a scheme (`가.`), numbered headings, and in
-table cells anything but `1.` counted from the start of the cell (the cell
-painter knows no other). Such a label is right at import but does not renumber.
+table cells anything but `1.` counted from the start of the cell. (A cell shows a
+scheme only of an item with a `startAt`, see `cellListLabels`; the export writes
+that one, the import does not make it.) Such a label is right at import but does not renumber.
 Each header and footer counts on its own.
 
 #### Links and images
