@@ -167,3 +167,6 @@
   Among 85 small misses was a paragraph 15 letters off, which was the wrong font.
 - The harness has to load the fonts the app loads. It had no Carlito, so text in
   Calibri was measured in Arial.
+- A background command that ends in `tail` reports the exit code of `tail`. A
+  failed browser run was called passed that way, in the PR text too. Read the
+  result line of the log before writing it down.
