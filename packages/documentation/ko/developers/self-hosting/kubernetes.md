@@ -21,7 +21,7 @@ Helm으로 앱, 백엔드, Yorkie와 필요한 데이터베이스를 포함한 �
 1. 차트를 받으세요. 차트는 저장소 안에 있습니다.
 
    ```bash
-   git clone --depth 1 --branch v0.7.4 https://github.com/wafflebase/wafflebase.git
+   git clone --depth 1 --branch v0.7.5 https://github.com/wafflebase/wafflebase.git
    cd wafflebase
    ```
 

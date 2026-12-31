@@ -5,7 +5,7 @@ type: application
 version: 0.1.0
 # The default image tag. Release images are tagged like the GitHub release.
 # v0.7.4 is the first release with the images this chart needs.
-appVersion: v0.7.4
+appVersion: v0.7.5
 # gRPC probes are stable from 1.27.
 kubeVersion: ">=1.27.0-0"
 home: https://wafflebase.io

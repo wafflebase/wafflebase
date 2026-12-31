@@ -1,6 +1,6 @@
 ---
 title: docs-hwp-import
-target-version: 0.8.0
+target-version: 0.7.5
 ---
 
 # HWP / HWPX Import
