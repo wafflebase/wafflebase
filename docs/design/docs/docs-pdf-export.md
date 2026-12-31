@@ -47,7 +47,8 @@ statically.
   glyph metrics may differ by ±1 px).
 - Round-trip with DOCX export (the two formats share the model but are
   generated independently).
-- Server-side PDF generation (entirely client-side).
+- Server-side PDF generation (entirely client-side). A server path for
+  agents is designed in [docs-fillable-forms.md](docs-fillable-forms.md).
 - PDF/A, PDF/UA, or other certified PDF standards.
 - PDF form fields, digital signatures, comments, redlines, or attachments.
 - A general-purpose font library — only Noto Sans KR, Noto Serif KR,

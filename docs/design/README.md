@@ -50,6 +50,7 @@ Word processor engine — rich text, tables, pagination, collaboration.
 | [docs-footnotes-sections.md](docs/docs-footnotes-sections.md) | Footnotes at the bottom of their page, and landscape sections in one document — storage, layout, editing, files |
 | [docs-hwp-export.md](docs/docs-hwp-export.md) | HWPX export — `Document` → OWPML package, client-side and in the CLI, with a report of what it could not write |
 | [docs-pdf-export.md](docs/docs-pdf-export.md)                                    | PDF export — vector PDF via pdf-lib + fontkit, reuses `paginateLayout`, lazy Noto KR fonts        |
+| [docs-fillable-forms.md](docs/docs-fillable-forms.md) | Fillable forms for agents — a field list per form (whole lines of fixed text and blanks, addressed by block id) in `Document.fieldList`, and MCP tools to list fields, fill them all-or-nothing and export a PDF through a short-lived link |
 | [docs-collaboration.md](docs/docs-collaboration.md)                              | Docs collaboration — Yorkie Tree CRDT, `YorkieDocStore`, snapshot/restore (block-level history; current text-edit path lives in docs-intent-preserving-edits.md) |
 | [docs-intent-preserving-edits.md](docs/docs-intent-preserving-edits.md)          | Intent-preserving Yorkie edits — character-level Tree editing for concurrent same-paragraph edits |
 | [docs-presence.md](docs/docs-presence.md)                                        | Docs presence — peer cursor carets + name labels and avatar click-to-jump in the collaborative docs editor |

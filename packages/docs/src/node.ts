@@ -299,6 +299,8 @@ export type { MarkdownOptions } from './serialize/markdown.js';
 export { serializeText } from './serialize/text.js';
 export type { TextOptions } from './serialize/text.js';
 
+export type * from './model/fields.js';
+
 // PDF/DOCX export — used by the Docs CLI for `wafflebase docs export`.
 // PdfExporter and DocxExporter take a TextMeasurer / ImageFetcher rather
 // than reaching for Canvas/`Image` directly, so they're DOM-free for
