@@ -121,6 +121,8 @@ const CARD_KEYS = ['title', 'description', 'category', 'tags'];
  * 주민등록지 (an address) and 여권상 영문성명 (a name) with nothing else asked.
  */
 const PERSON_ONLY = /주민|외국인등록|여권|계좌번호|카드번호|서명 또는/;
+/** 주민센터 and 주민자치센터 are the local office, not a resident number. */
+const LOCAL_OFFICE = /주민(?:자치|센터)/g;
 const NOT_A_NUMBER = /^(주민등록지|여권상\s*(영문\s*)?성명)$/;
 
 /**
@@ -265,7 +267,7 @@ function slotProblems(list: FieldList): string[] {
     if (
       !field.personOnly &&
       field.type !== 'choice' &&
-      PERSON_ONLY.test(field.label) &&
+      PERSON_ONLY.test(field.label.replace(LOCAL_OFFICE, '')) &&
       !NOT_A_NUMBER.test(field.label.trim())
     ) {
       problems.push(`field ${field.id} (${field.label}) must be personOnly`);

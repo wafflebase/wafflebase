@@ -74,13 +74,15 @@ async function main(): Promise<void> {
       form: { name: '', law: '', revised: '' },
       modifications: [],
       currency: { status: 'unconfirmed', checkedAt: '', note: '' },
-      assets: collectExternalRefs(document).map(({ ref }) => ({
-        ref,
-        sourceUrl: '',
-        license: '',
-        author: '',
-        retrievedAt: today,
-      })),
+      assets: collectExternalRefs(document, { printedText: true }).map(
+        ({ ref }) => ({
+          ref,
+          sourceUrl: '',
+          license: '',
+          author: '',
+          retrievedAt: today,
+        }),
+      ),
       checkedBy: '',
       checkedAt: '',
     },
