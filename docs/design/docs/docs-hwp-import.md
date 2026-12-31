@@ -454,7 +454,8 @@ Checked by rendering samples side by side with rhwp's SVG export:
   Hancom output; 0x9E → "·"). Hancom's own plane-15 symbols in that table
   (`U+F0854` 『, `U+F080F` ─ …) are decoded for every face. Codes not in a
   table are kept as stored, not guessed, and not reported.
-  U+F012B, the seal mark of forms ("인" in a circle), becomes ㊞.
+  U+F012B, the seal mark of forms ("인" in a circle), becomes ㊞, and so does
+  U+F00E1, the same in a square. U+F0095, before a postal code, is ㉾.
   U+F02B0–U+F02C4 are the numbers 0–20 in a box (rhwp `boxed_pua_number`).
   Unicode has them only as digits with U+20DE, which no font of ours joins, so
   `drawnPieces` marks them and the canvas and PDF painters draw the box and
@@ -546,6 +547,11 @@ were laid out (`HwpParagraph.laidOut`, a hint that may be stale).
 - **Pictures of one paragraph.** The lowest one is the line of a paragraph no
   higher than it, and the others float from there, so they keep their places
   whether they overlap or not.
+- **A picture in a cell placed from the paper.** A float counts its x from the
+  text of its cell, and Hangul from the paper. Where the cell is, only the
+  layout knows (centred and nested tables, shares of a width), so the paragraph
+  is laid out once and the x corrected (`fromTheirCells`). The emblem in the
+  corner of two petition forms was printed 21 mm too far right.
 - **Kept on the page.** An object that would end below the text area moves up
   until it does not.
 - **A text box at the end of a page.** One that need not stay in the text area,

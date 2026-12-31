@@ -926,3 +926,28 @@ describe('tables that are characters of one line', () => {
     expect(show((await mapLine([text('가'), low('1'), low('')]))[0])).toEqual([['가'], [[['1']]], [[['']]]]);
   });
 });
+
+describe('a picture in a cell placed from the paper', () => {
+  it('counts from the text of its cell, in a nested table too', async () => {
+    const picture = control({
+      kind: 'picture', binDataId: 'p', width: 1500, height: 1500, placement: 'floating',
+      position: { horzRelTo: 'paper', horzAlign: 'left', horzOffset: 37500, vertRelTo: 'paper', vertAlign: 'top', vertOffset: 9000, wrap: 'front' },
+    } as HwpControl);
+    const none: [number, number, number, number] = [0, 0, 0, 0];
+    const holding = (padding: [number, number, number, number], inner = para([text('가'), picture])) => table(
+      [cell(0, 0, 'a', { width: 7500 }), cell(0, 1, '', { width: 30000, padding, paragraphs: [inner] })], { width: 37500, colCount: 2 });
+    const placeOf = (blocks: Block[]): unknown => blocks.flatMap((b) => b.type === 'table'
+      ? b.tableData!.rows.flatMap((r) => r.cells.map((c) => placeOf(c.blocks))).flat()
+      : b.inlines.flatMap(({ style }) => (style.image?.float ? [style.image.float] : [])));
+    const pictures = { binData: new Map([['p', bin(PNG_BYTES)]]) };
+    const placed = async (t: HwpTable) => placeOf((await run(
+      makeDoc({ sections: [section([para([control(t)])])], ...pictures }), { imageUploader: async () => 'u' },
+    )).doc.blocks);
+    // 500 px from the paper is 404 from its text; the cell starts 100 px into that.
+    expect(await placed(holding(none))).toEqual([{ x: 304, y: 0, fromPage: true }]);
+    expect(await placed(holding([750, 750, 0, 0]))).toEqual([{ x: 294, y: 0, fromPage: true }]);
+    // Its 500 px are fitted into 400 px of cell, and so its first column is 80 px.
+    const [nested] = await placed(holding(none, para([control(holding(none))]))) as { x: number }[];
+    expect(nested.x).toBeCloseTo(224, 0);
+  });
+});

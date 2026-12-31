@@ -76,6 +76,8 @@ export interface PlacedPicture {
   /** Outer margin below it. */
   below: number;
   fromPage?: boolean;
+  /** `x` is from the text area of the page instead, for one in a table. */
+  acrossPage?: boolean;
   behind?: boolean;
   /** Place in the stack of its layer. */
   z?: number;

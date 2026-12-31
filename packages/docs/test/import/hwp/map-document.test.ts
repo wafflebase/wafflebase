@@ -662,9 +662,9 @@ describe('sections and page setup', () => {
 
 describe('symbol characters', () => {
   it('decodes Wingdings private-use characters under a Korean face', async () => {
-    const ir = makeDoc({ sections: [section([para([text('신고\uf09e신청서 \uf0a7 \uf081 \u{f0854}책\u{f0855} \u{f012b}')])])] });
+    const ir = makeDoc({ sections: [section([para([text('신고\uf09e신청서 \uf0a7 \uf081 \u{f0854}책\u{f0855} \u{f012b}\u{f00e1} \u{f0095} \uf0ea')])])] });
     const { doc } = await run(ir);
-    expect(blockText(doc.blocks[0])).toBe('신고·신청서 ▪ ① 『책』 ㊞');
+    expect(blockText(doc.blocks[0])).toBe('신고·신청서 ▪ ① 『책』 ㊞㊞ ㉾ \u{1F87B}');
   });
 
   it('decodes with the Symbol table when the run names the Symbol face', async () => {

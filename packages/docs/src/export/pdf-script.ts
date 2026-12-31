@@ -91,5 +91,5 @@ function drawableHangul(text: string): string {
     // a triangular bullet and the middle dot as a bullet operator.
     .replace(/\u2024/g, '.')
     .replace(/\u2023/g, '\u25B8')
-    .replace(/[\u2219\u22C5\u0387]/g, '\u00B7');
+    .replace(/[\u2219\u22C5\u0387\u2E31]/g, '\u00B7');
 }

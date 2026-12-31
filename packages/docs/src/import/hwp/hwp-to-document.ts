@@ -25,6 +25,7 @@ import type {
 } from '../../model/types.js';
 import { FOOTNOTE_TEXT, footnoteFormat, footnoteIds, footnoteReference } from '../../model/footnotes.js';
 import { lineBaselineY } from '../../view/theme.js';
+import { floatsInRegion } from '../../view/floats.js';
 import {
   DEFAULT_BLOCK_STYLE,
   DEFAULT_CELL_STYLE,
@@ -682,9 +683,34 @@ class HwpMapper {
   // ── Paragraphs ──────────────────────────────────────────────────────
 
   mapParagraphs(source: HwpParagraph[], ctx: ParaContext): Block[] {
-    if (ctx.tableDepth === 0 || ctx.tableDepth >= MAX_TABLE_NESTING_DEPTH) return this.mapOneColumn(source, ctx);
+    if (ctx.tableDepth === 0) return this.fromTheirCells(this.mapOneColumn(source, ctx), ctx.width);
+    if (ctx.tableDepth >= MAX_TABLE_NESTING_DEPTH) return this.mapOneColumn(source, ctx);
     return columnRuns(source).flatMap(({ columns, parts }) =>
       (columns ? this.mapTableOrFlatten(columnTable(columns, parts, ctx.width), ctx, () => 0) : this.mapOneColumn(parts[0], ctx)));
+  }
+
+  /** `picture` as an inline; one placed from the page is noted until its table is in place. */
+  private floating(picture: PlacedPicture, top: number, style?: Inline['style']): Inline {
+    const inline = floatInline(picture, top, style);
+    if (picture.acrossPage && inline.style.image?.float) this.acrossPage.add(inline.style.image);
+    return inline;
+  }
+  private readonly acrossPage = new Set<Inline['style']['image']>();
+
+  /**
+   * `blocks` of a text `width` px wide, with the pictures in their tables that
+   * the file places from the paper counted from the text of their cell, as the
+   * model does. Where that is comes from laying the tables out.
+   */
+  private fromTheirCells(blocks: Block[], width: number): Block[] {
+    if (this.acrossPage.size === 0) return blocks;
+    const { layout } = computeLayout(blocks.filter((b) => b.type === 'table'), this.recordFit.measurers[0], width, undefined, undefined, undefined, undefined, DOCS_LAYOUT_OPTIONS);
+    for (const { x, run } of floatsInRegion(layout.blocks, 0, 0)) {
+      const { image } = run.inline.style;
+      if (image?.float && this.acrossPage.delete(image)) image.float = { ...image.float, x: round2(2 * image.float.x - x) };
+    }
+    this.acrossPage.clear();
+    return blocks;
   }
 
   private mapOneColumn(source: HwpParagraph[], ctx: ParaContext): Block[] {
@@ -1256,7 +1282,9 @@ class HwpMapper {
         }
       }
       if (how === 'text') blockInLine = true;
-      const x = this.objectLeft(object, width, ctx, blockStyle, ps, false, how === 'text' ? this.spacesBefore(p, object as HwpControl) : 0);
+      const acrossPage = how === 'over' && ctx.tableDepth > 0 && object.position?.horzRelTo === 'paper';
+      const x = this.objectLeft(object, width, acrossPage ? { ...ctx, tableDepth: 0, width: this.contentWidth } : ctx, blockStyle, ps, false,
+        how === 'text' ? this.spacesBefore(p, object as HwpControl) : 0);
       const fromPage = how === 'over' && object.position?.vertRelTo !== 'para';
       let y = fromPage ? this.topOnPage(object) : topInParagraph(object, how === 'over');
       if (how === 'block' && ctx.body && object.position?.inPage && p.laidOut) {
@@ -1268,7 +1296,7 @@ class HwpMapper {
       if (how === 'over' && wrap === 'beside') beside = Math.max(beside, width + hwpUnitToPx((object.outerMargin?.[0] ?? 0) + (object.outerMargin?.[1] ?? 0)));
       for (const picture of pictures) {
         (how === 'over' ? over : stacked).push({
-          image: picture.image, x: x + picture.x, y: y + picture.y, fromPage, behind: wrap === 'behind', z: object.position?.zOrder,
+          image: picture.image, x: x + picture.x, y: y + picture.y, fromPage, acrossPage, behind: wrap === 'behind', z: object.position?.zOrder,
           below: below + Math.max(0, height - picture.y - picture.image.height),
         });
       }
@@ -1290,8 +1318,8 @@ class HwpMapper {
         const under = hasLine && Math.min(...stacked.map((o) => o.y)) >= firstLine;
         const own = (o: PlacedPicture) => o !== lowest;
         carrier = pictureBlock(lowest, ctx.width, [
-          ...stacked.filter(own).map((o) => floatInline(o, lowest.y)),
-          ...(hasLine ? [] : over.map((o) => floatInline(o, lowest.y))),
+          ...stacked.filter(own).map((o) => this.floating(o, lowest.y)),
+          ...(hasLine ? [] : over.map((o) => this.floating(o, lowest.y))),
         ]);
         carrier.style.marginTop = round2(under ? Math.max(0, lowest.y - linesBottom - blockStyle.marginBottom)
           : lowest.y + (hasLine ? 0 : blockStyle.marginTop));
@@ -1305,14 +1333,14 @@ class HwpMapper {
       }
       if (over.length === 0) return;
       const line = out.slice(start).find((b) => b !== carrier && b.type !== 'table' && b.type !== 'page-break');
-      const inlines = over.map((o) => floatInline(o, top, style));
+      const inlines = over.map((o) => this.floating(o, top, style));
       if (line) line.inlines = [...inlines, ...line.inlines.filter((i) => i.text.length > 0)];
       else if (out.length === start) {
         flush(true);
         out[out.length - 1].inlines = inlines;
       } else {
         // Only tables are left of the paragraph: a line next to nothing holds them.
-        out.splice(start, 0, pictureBlock(undefined, ctx.width, over.map((o) => floatInline(o, top))));
+        out.splice(start, 0, pictureBlock(undefined, ctx.width, over.map((o) => this.floating(o, top))));
       }
     };
 
