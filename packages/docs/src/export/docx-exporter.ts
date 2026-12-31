@@ -455,7 +455,9 @@ ${bodyXml}
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
-      .replace(/\t/g, '</w:t><w:tab/><w:t xml:space="preserve">');
+      .replace(/\t/g, '</w:t><w:tab/><w:t xml:space="preserve">')
+      // A line feed in the text would show as a space.
+      .replace(/\r\n?|\n/g, '</w:t><w:br/><w:t xml:space="preserve">');
     return `<w:r>${rPr}<w:t xml:space="preserve">${escapedText}</w:t></w:r>`;
   }
 

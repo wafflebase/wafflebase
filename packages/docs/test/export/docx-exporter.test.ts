@@ -57,6 +57,19 @@ describe('DocxExporter', () => {
     expect((await flags([block({})])).settings).toBeNull();
   });
 
+  it('writes a line break as `w:br`, since Word shows a line feed as a space', async () => {
+    const text = 'one\ntwo\r\n\tthree';
+    const blob = await DocxExporter.export({
+      blocks: [{ id: 'b', type: 'paragraph', inlines: [{ text, style: {} }], style: { ...DEFAULT_BLOCK_STYLE } }],
+    });
+    const zip = await JSZip.loadAsync(await blob.arrayBuffer());
+    const xml = await zip.file('word/document.xml')!.async('string');
+    expect(xml.match(/<w:br\/>/g)).toHaveLength(2);
+    expect(xml).not.toMatch(/<w:t[^>]*>[^<]*[\r\n]/);
+    const again = await DocxImporter.import(await blob.arrayBuffer());
+    expect(again.blocks[0].inlines.map((inline) => inline.text).join('')).toBe('one\ntwo\n\tthree');
+  });
+
   it('should export styled text', async () => {
     const doc: Document = {
       blocks: [{
