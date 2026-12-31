@@ -1158,6 +1158,20 @@ describe('Formula', () => {
     expect(evaluate('=MROUND(10,0)')).toBe('0');
   });
 
+  it('should read functions named like a cell as functions', () => {
+    expect(evaluate('=LOG10(100)')).toBe('2');
+    expect(evaluate('=log10 (100)')).toBe('2');
+    expect(evaluate('=1+LOG10(LOG10(10^10))')).toBe('2');
+    expect(evaluate('=BIN2DEC("101")')).toBe('5');
+    expect(evaluate('=DEC2BIN(5)')).toBe('101');
+    expect(evaluate('=ATAN2(1,0)')).toBe('0');
+    expect(evaluate('=LOG10(1000)')).toBe('3');
+    expect(evaluate('=LOG10(0)')).toBe('#NUM!');
+    const cells: Grid = new Map([['LOG10', { v: '7' }], ['A1', { v: '10' }]]);
+    expect(evaluate('=LOG10+LOG10(A1)', cells)).toBe('8');
+    expect([...extractReferences('=LOG10(A1)+LOG10')]).toEqual(['A1', 'LOG10']);
+  });
+
   it('should correctly evaluate EXACT function', () => {
     expect(evaluate('=EXACT("hello","hello")')).toBe('TRUE');
     expect(evaluate('=EXACT("hello","Hello")')).toBe('FALSE');

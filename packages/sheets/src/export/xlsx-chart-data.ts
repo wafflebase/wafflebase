@@ -54,10 +54,8 @@ export type ChartDataSeries = {
 export type ChartData = {
   series: ChartDataSeries[];
   categories?: ChartCells;
-  /** The category of each point as the chart shows it; '' when it has none. */
-  names: string[];
-  /** The place of each point in its range, from 1. */
-  positions: number[];
+  /** What the editor may call each point, and keeps its style by. */
+  names: string[][];
   isCached: boolean;
 };
 
@@ -405,12 +403,18 @@ export function readChartData(
     }),
     categories:
       categoriesAt === undefined ? undefined : cellsOf(categoriesAt, inRows),
-    positions: shownPoints.map((point) => position.get(point)!),
     names: shownPoints.map((point) => {
-      if (inRows) return headerRow ? reader.raw(from.r, point) : '';
-      return columns.label === undefined
-        ? String(position.get(point))
-        : reader.display(point, columns.label);
+      // Without a name the editor makes one up, in its own language.
+      if (inRows) {
+        const header = headerRow ? reader.raw(from.r, point) : '';
+        const label = toColumnLabel(point);
+        return header ? [header] : [`Column ${label}`, `${label}열`];
+      }
+      const at = position.get(point);
+      if (columns.label === undefined && !isPie) return [String(at)];
+      const name =
+        columns.label === undefined ? '' : reader.display(point, columns.label);
+      return name ? [name] : [`Row ${at}`, `${at}행`];
     }),
     isCached,
   };

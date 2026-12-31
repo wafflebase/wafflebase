@@ -11,6 +11,7 @@ import {
   shiftColumnLabel,
   moveA1Range,
   moveColumnLabel,
+  moveFormula,
 } from '../../src/model/worksheet/shifting';
 import {
   parseColumnLabel,
@@ -533,5 +534,48 @@ describe('moveA1Range', () => {
     // Move col 3 (C) to col 10. "C1:D10" → start C→I, end D→C → inverted.
     // Should normalize to "C1:I10".
     expect(moveA1Range('C1:D10', 'column', 3, 1, 10)).toBe('C1:I10');
+  });
+});
+
+describe('LOG10 is a function before a parenthesis', () => {
+  it('keeps its name when the formula moves', () => {
+    expect(relocateFormula('=LOG10(A1)', 1, 0)).toBe('=LOG10(A2)');
+    expect(relocateFormula('=log10 (A1)', 1, 0)).toBe('=log10 (A2)');
+    expect(shiftFormula('=LOG10(A5)', 'row', 2, 1)).toBe('=LOG10(A6)');
+    expect(moveFormula('=LOG10(A1)', 'row', 10, 1, 1)).toBe('=LOG10(A2)');
+  });
+
+  it('is still a cell anywhere else', () => {
+    expect(relocateFormula('=LOG10+SUM(LOG10:LOG12)', 1, 0)).toBe('=LOG11+SUM(LOG11:LOG13)');
+    expect(relocateFormula('=$LOG$10', 1, 0)).toBe('=$LOG$10');
+  });
+});
+
+describe('whole-column, whole-row and open-ended ranges', () => {
+  it('relocates only the parts a reference has', () => {
+    expect(relocateFormula('=SUM(A:A)', 3, 1)).toBe('=SUM(B:B)');
+    expect(relocateFormula('=SUM($A:B)', 3, 1)).toBe('=SUM($A:C)');
+    expect(relocateFormula('=SUM(1:$2)', 3, 1)).toBe('=SUM(4:$2)');
+    expect(relocateFormula('=SUM(A2:A)', 3, 1)).toBe('=SUM(B5:B)');
+    expect(relocateFormula('=SUM(A:A)', 0, -1)).toBe('=SUM(#REF!)');
+    expect(relocateFormula('=SUM(A:A)', -5, 0)).toBe('=SUM(A:A)');
+  });
+
+  it('shifts them when rows or columns are inserted or deleted', () => {
+    expect(shiftFormula('=SUM(B:B)', 'row', 1, 1)).toBe('=SUM(B:B)');
+    expect(shiftFormula('=SUM(B:B)', 'column', 1, 1)).toBe('=SUM(C:C)');
+    expect(shiftFormula('=SUM(B:B)', 'column', 2, -1)).toBe('=SUM(#REF!)');
+    expect(shiftFormula('=SUM(2:3)', 'row', 1, 2)).toBe('=SUM(4:5)');
+    expect(shiftFormula('=SUM(A2:A)', 'row', 1, 1)).toBe('=SUM(A3:A)');
+  });
+
+  it('moves them with their row or column', () => {
+    expect(moveFormula('=SUM(A:A)', 'column', 1, 1, 3)).toBe('=SUM(B:B)');
+    expect(moveFormula('=SUM(A:A)', 'row', 1, 1, 3)).toBe('=SUM(A:A)');
+  });
+
+  it('leaves them where they are when cells are cut', () => {
+    const map = new Map([['A1', 'C1']]);
+    expect(redirectFormula('=SUM(A:A)+A1', map)).toBe('=SUM(A:A)+C1');
   });
 });

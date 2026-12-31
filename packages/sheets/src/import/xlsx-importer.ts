@@ -109,6 +109,8 @@ const MAX_SHARED_FORMULA_CHARS = 200_000_000;
 
 /** Cells read and marked for the array formulas of one sheet. */
 const MAX_ARRAY_FORMULA_CELLS = 1_000_000;
+/** Products one `MMULT` of an array formula may add up. */
+const MAX_MATRIX_PRODUCTS = 100_000_000;
 
 /**
  * Everything a drawing-object parser needs to turn one anchored
@@ -453,9 +455,9 @@ function applyFrozenPane(worksheet: Worksheet, doc: Document): void {
 }
 
 /**
- * Whether the result of a formula is known to be small before it is computed.
- * `MMULT` and an operator on a column and a row give as many rows as the one
- * has and as many columns as the other.
+ * Whether a formula is known to be small before it is computed: every array in
+ * it, and for `MMULT` also the work. That one gives as many rows as one matrix
+ * has and as many columns as the other, and `TRANSPOSE` can turn either around.
  */
 function hasBoundedResult(
   formula: string,
@@ -468,8 +470,10 @@ function hasBoundedResult(
     rows = Math.max(rows, Math.abs(to.r - from.r) + 1);
     columns = Math.max(columns, Math.abs(to.c - from.c) + 1);
   }
+  const longest = Math.max(rows, columns);
   return (
     rows * columns <= MAX_ARRAY_FORMULA_CELLS &&
+    (longest ** 3 <= MAX_MATRIX_PRODUCTS || !/\bMMULT\s*\(/i.test(formula)) &&
     // Its size is an argument.
     !/\bMUNIT\s*\((?!\s*\d{1,3}\s*\))/i.test(formula)
   );

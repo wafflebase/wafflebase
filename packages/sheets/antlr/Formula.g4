@@ -1,4 +1,14 @@
 grammar Formula;
+
+@lexer::members {
+	/** Whether a `(` comes next, after any spaces. */
+	private isCall(): boolean {
+		let i = 1;
+		while (this._input.LA(i) === 32 || this._input.LA(i) === 9) i++;
+		return this._input.LA(i) === 40;
+	}
+}
+
 formula: expr+ ;
 
 expr: FUNCNAME '(' args? ')'         # Function
@@ -23,6 +33,10 @@ arrayRow: expr (',' expr)* ;
 args: expr (',' expr)* ;
 
 SEMI: ';' ;
+
+// The one function with a name that is also a cell. It has to come before
+// REFERENCE, which matches the same text.
+CELL_NAMED_FUNC: [Ll] [Oo] [Gg] '10' {this.isCall()}? -> type(FUNCNAME) ;
 
 REFERENCE: QUOTED_SHEET_NAME '!' REFRANGE
          | QUOTED_SHEET_NAME '!' REF

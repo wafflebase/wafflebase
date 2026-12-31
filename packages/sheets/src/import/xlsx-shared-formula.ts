@@ -20,8 +20,8 @@ type Master = { ref: Ref; formula: string; parts?: Part[] };
 
 /**
  * The pieces of a formula, as a file writes it. The lexer of our own grammar
- * would misread some of it: `LOG10(`, `A1:INDEX(` and the column of `T[Q1]`
- * come out as references. A missing end quote or bracket is accepted, so that
+ * would misread some of it: `A1:INDEX(` and the column of `T[Q1]` come out as
+ * references. A missing end quote or bracket is accepted, so that
  * no text makes the expression backtrack.
  */
 const Pieces =

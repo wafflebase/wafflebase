@@ -209,13 +209,9 @@ class ChartWriter {
 
   /** The style of a point, which the editor keeps by the name it shows. */
   private pointStyle(look: ChartSeriesStyle, index: number) {
-    const at = this.data.positions[index];
-    // Without a name, that is one of these, in the language of the editor.
-    for (const name of [this.data.names[index], `Row ${at}`, `${at}행`]) {
-      const style = name ? look.points?.[chartPointKey(name)] : undefined;
-      if (style) return style;
-    }
-    return undefined;
+    return this.data.names[index]
+      .map((name) => look.points?.[chartPointKey(name)])
+      .find((style) => style !== undefined);
   }
 
   // ----------------------------------------------------------- title, legend

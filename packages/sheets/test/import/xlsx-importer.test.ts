@@ -267,7 +267,11 @@ describe('array formulas', () => {
   });
 
   it('does not compute a result that could be huge', async () => {
-    for (const formula of ['MMULT(A1:A10000,A1:NTP1)', 'MUNIT(100000)']) {
+    for (const formula of [
+      'MMULT(A1:A10000,A1:NTP1)',
+      'MMULT(A1:A10000,TRANSPOSE(A1:A10000))',
+      'MUNIT(100000)',
+    ]) {
       const { worksheet } = await importRows(rows(formula));
       expect(cellAt(worksheet, 'D1')).toEqual({ f: `=${formula}`, v: '1' });
     }

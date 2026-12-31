@@ -30,3 +30,7 @@
 - Most of those were one mistake: the exporter decided by a part of the data (the
   first series, the cached points, the first name) what holds for all of it. When
   data is cut to a limit, name what still has to look at the rest.
+- CodeRabbit answered the fixes: two were too narrow. The size limit of an array
+  formula looked at the ranges, and `TRANSPOSE` inside `MMULT` got around it; the
+  style of an unnamed point was looked up by row names only, and also for named
+  ones. Test a limit against a nested form, and a fallback against both axes.

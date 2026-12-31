@@ -566,6 +566,22 @@ describe('XLSX chart export: look', () => {
     expect(colors(written(own, { worksheet }))).toEqual(['112233', '2266A4']);
     seriesStyles.B.points = { [chartPointKey('Row 1')]: { color: '#445566' } };
     expect(colors(written(own, { worksheet }))[0]).toBe('445566');
+    // One with a name does not go by its place.
+    seriesStyles.B.points = { [chartPointKey('Row 2')]: { color: '#445566' } };
+    expect(colors(written(own, { worksheet }))[1]).toBe('2266A4');
+  });
+
+  it('finds the styles of columns without a header', () => {
+    const worksheet = sheet([['', null, 'b'], ['s', 1, 2]]);
+    const seriesStyles = { '2': { points: {
+      [chartPointKey('Column B')]: { color: '#112233' },
+      [chartPointKey('Row 2')]: { color: '#445566' },
+    } } };
+    const root = written(
+      { type: 'pie', seriesInRows: true, headerRow: true, sourceRange: 'A1:C2', seriesStyles },
+      { worksheet },
+    );
+    expect(vals(root, 'dPt/spPr/solidFill/srgbClr')).toEqual(['112233', '2266A4']);
   });
 
   it('gives a value that no line leads to a dot', () => {
