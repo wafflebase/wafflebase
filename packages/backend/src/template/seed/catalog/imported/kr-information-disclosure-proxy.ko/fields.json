@@ -1,0 +1,107 @@
+{
+  "version": 1,
+  "source": {
+    "name": "정보공개 위임장",
+    "law": "공공기관의 정보공개에 관한 법률 시행규칙 별지 제8호서식",
+    "revised": "2014-05-28",
+    "url": "https://www.law.go.kr/LSW/lsBylInfoPLinkR.do?lsNm=%EA%B3%B5%EA%B3%B5%EA%B8%B0%EA%B4%80%EC%9D%98+%EC%A0%95%EB%B3%B4%EA%B3%B5%EA%B0%9C%EC%97%90+%EA%B4%80%ED%95%9C+%EB%B2%95%EB%A5%A0+%EC%8B%9C%ED%96%89%EA%B7%9C%EC%B9%99&bylNo=0008&bylBrNo=00&bylCls=BF&bylEfYd=&bylEfYdYn=Y",
+    "checkedAt": "2026-12-31"
+  },
+  "pages": 1,
+  "lines": {
+    "principal_name": {"block":"b0016","parts":["성명(법인ㆍ단체명 및 대표자 성명)  ",{"gap":""}],"fontSize":9},
+    "principal_id": {"block":"b0017","parts":["주민등록번호(사업자등록번호 등)  ",{"gap":""}],"fontSize":9},
+    "principal_address": {"block":"b0020","parts":["주소(소재지)  ",{"gap":""}],"fontSize":9},
+    "agent_name": {"block":"b0028","parts":["성명  ",{"gap":""}],"fontSize":12},
+    "agent_id": {"block":"b0029","parts":["주민등록번호 등  ",{"gap":""}],"fontSize":9},
+    "agent_address": {"block":"b0032","parts":["주소  ",{"gap":""}],"fontSize":12},
+    "relation": {"block":"b0036","parts":["위임인과의 관계  ",{"gap":""}],"fontSize":12},
+    "content": {"block":"b0044","parts":[{"gap":""}],"fontSize":12},
+    "date": {"block":"b0053","parts":[{"gap":""},"년",{"gap":"         "},"월",{"gap":"         "},"일"],"fontSize":12},
+    "signer": {"block":"b0057","parts":["위임인",{"gap":"                                "},"(서명 또는 인)"],"fontSize":12}
+  },
+  "fields": [
+    {
+      "id": "principal_name",
+      "label": "성명(법인ㆍ단체명 및 대표자 성명)",
+      "group": "청구인(위임인)",
+      "required": true,
+      "help": "아래 \"위임인\" 서명란의 이름에도 같이 적힙니다.",
+      "type": "text",
+      "slots": [{"line":"principal_name","gap":0},{"line":"signer","gap":0}]
+    },
+    {
+      "id": "principal_id",
+      "label": "주민등록번호(사업자등록번호 등)",
+      "group": "청구인(위임인)",
+      "required": true,
+      "personOnly": true,
+      "type": "text",
+      "slots": [{"line":"principal_id","gap":0}]
+    },
+    {
+      "id": "principal_address",
+      "label": "주소(소재지)",
+      "group": "청구인(위임인)",
+      "required": true,
+      "type": "text",
+      "slots": [{"line":"principal_address","gap":0}]
+    },
+    {
+      "id": "agent_name",
+      "label": "성명",
+      "group": "수임인",
+      "required": true,
+      "type": "text",
+      "slots": [{"line":"agent_name","gap":0}]
+    },
+    {
+      "id": "agent_id",
+      "label": "주민등록번호 등",
+      "group": "수임인",
+      "required": true,
+      "personOnly": true,
+      "type": "text",
+      "slots": [{"line":"agent_id","gap":0}]
+    },
+    {
+      "id": "agent_address",
+      "label": "주소",
+      "group": "수임인",
+      "required": true,
+      "type": "text",
+      "slots": [{"line":"agent_address","gap":0}]
+    },
+    {
+      "id": "relation",
+      "label": "위임인과의 관계",
+      "group": "수임인",
+      "required": true,
+      "type": "text",
+      "slots": [{"line":"relation","gap":0}]
+    },
+    {
+      "id": "information",
+      "label": "정보 내용",
+      "required": true,
+      "type": "text",
+      "slots": [{"line":"content","gap":0}],
+      "multiline": true
+    },
+    {
+      "id": "date",
+      "label": "위임일",
+      "required": true,
+      "type": "date",
+      "slots": [{"y":{"line":"date","gap":0},"m":{"line":"date","gap":1},"d":{"line":"date","gap":2}}]
+    },
+    {
+      "id": "signature",
+      "label": "위임인 서명 또는 인",
+      "personOnly": true,
+      "help": "출력한 뒤 직접 서명하거나 도장을 찍습니다.",
+      "type": "text",
+      "slots": []
+    }
+  ]
+}

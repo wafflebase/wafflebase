@@ -1,0 +1,33 @@
+{
+  "license": "LicenseRef-KR-Copyright-Act-Art7",
+  "source": {
+    "url": "https://www.law.go.kr/LSW/lsBylInfoPLinkR.do?lsNm=%EA%B5%AD%EC%84%B8%EA%B8%B0%EB%B3%B8%EB%B2%95+%EC%8B%9C%ED%96%89%EA%B7%9C%EC%B9%99&bylNo=0003&bylBrNo=00&bylCls=BF&bylEfYd=&bylEfYdYn=Y",
+    "sha256": "614780b945684e5f2a04622808086d76614c27e71df0ce880dfdd5364ebf69fb",
+    "author": "재정경제부",
+    "retrievedAt": "2026-12-30"
+  },
+  "form": {
+    "name": "송달장소(변경)신고서",
+    "law": "국세기본법 시행규칙 별지 제3호서식",
+    "revised": "2020-03-13"
+  },
+  "modifications": [
+    "Added 2 spaces after \"성명\", so the answer does not touch it.",
+    "Added 2 spaces after \"주민등록번호\", so the answer does not touch it.",
+    "Added 2 spaces after \"상호\", so the answer does not touch it.",
+    "Added 2 spaces after \"사업자등록번호\", so the answer does not touch it.",
+    "Added 2 spaces after \"주소 또는 영업소\", so the answer does not touch it.",
+    "Added 2 spaces after \"전화번호\", so the answer does not touch it.",
+    "Added 2 spaces after \"전자우편주소\", so the answer does not touch it.",
+    "Added 2 spaces after \"신고(변경)사유\", so the answer does not touch it.",
+    "Added an empty paragraph under \"신고(변경) 전 장소\" for the answer."
+  ],
+  "currency": {
+    "status": "confirmed",
+    "checkedAt": "2026-12-31",
+    "note": "The form shown at source.url, which is the one in force, has the same revision date and the same characters as the official PDF this was compared with."
+  },
+  "assets": [],
+  "checkedBy": "Claude (agent); a maintainer confirms in review",
+  "checkedAt": "2026-12-31"
+}

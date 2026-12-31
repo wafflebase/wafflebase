@@ -1,0 +1,125 @@
+{
+  "version": 1,
+  "source": {
+    "name": "제3자 의견서(비공개 요청서)",
+    "law": "공공기관의 정보공개에 관한 법률 시행규칙 별지 제5호서식",
+    "revised": "2021-06-23",
+    "url": "https://www.law.go.kr/LSW/lsBylInfoPLinkR.do?lsNm=%EA%B3%B5%EA%B3%B5%EA%B8%B0%EA%B4%80%EC%9D%98+%EC%A0%95%EB%B3%B4%EA%B3%B5%EA%B0%9C%EC%97%90+%EA%B4%80%ED%95%9C+%EB%B2%95%EB%A5%A0+%EC%8B%9C%ED%96%89%EA%B7%9C%EC%B9%99&bylNo=0005&bylBrNo=00&bylCls=BF&bylEfYd=&bylEfYdYn=Y",
+    "checkedAt": "2026-12-31"
+  },
+  "pages": 1,
+  "lines": {
+    "name": {"block":"b0034","parts":[{"gap":""}],"fontSize":12},
+    "phone": {"block":"b0036","parts":["전화번호  ",{"gap":""}],"fontSize":9},
+    "fax": {"block":"b0042","parts":["팩스번호  ",{"gap":""}],"fontSize":9},
+    "email": {"block":"b0048","parts":["전자우편주소  ",{"gap":""}],"fontSize":9},
+    "address": {"block":"b0052","parts":[{"gap":""}],"fontSize":12},
+    "requester_name": {"block":"b0064","parts":[{"gap":""}],"fontSize":12},
+    "requester_address": {"block":"b0070","parts":[{"gap":""}],"fontSize":12},
+    "information": {"block":"b0082","parts":[{"gap":""}],"fontSize":12},
+    "opinion": {"block":"b0087","parts":[{"gap":""}],"fontSize":12},
+    "conclusion": {
+      "block": "b0095",
+      "parts": ["［",{"gap":"  "},"］정보공개 허용                 ［",{"gap":"  "},"］비공개 요청"],
+      "fontSize": 12
+    },
+    "date": {"block":"b0103","parts":[{"gap":""},"년",{"gap":"          "},"월",{"gap":"          "},"일"],"fontSize":9},
+    "signer": {"block":"b0106","parts":["의견 제출인(비공개 요청인)",{"gap":"         "},"(서명 또는 인)"],"fontSize":12},
+    "agency": {"block":"b0109","parts":["   ",{"gap":"기관의 장"},"  귀하"],"fontSize":13}
+  },
+  "fields": [
+    {
+      "id": "name",
+      "label": "성명",
+      "group": "제3자",
+      "required": true,
+      "help": "의견을 내는 사람. 아래 \"의견 제출인\" 서명란의 이름에도 같이 적힙니다.",
+      "type": "text",
+      "slots": [{"line":"name","gap":0},{"line":"signer","gap":0}]
+    },
+    {
+      "id": "phone",
+      "label": "전화번호",
+      "group": "제3자",
+      "required": true,
+      "type": "text",
+      "slots": [{"line":"phone","gap":0}]
+    },
+    {"id":"fax","label":"팩스번호","group":"제3자","type":"text","slots":[{"line":"fax","gap":0}]},
+    {"id":"email","label":"전자우편주소","group":"제3자","type":"text","slots":[{"line":"email","gap":0}]},
+    {
+      "id": "address",
+      "label": "주소",
+      "group": "제3자",
+      "required": true,
+      "type": "text",
+      "slots": [{"line":"address","gap":0}]
+    },
+    {
+      "id": "requester_name",
+      "label": "성명",
+      "group": "청구인",
+      "help": "정보공개를 청구한 사람",
+      "type": "text",
+      "slots": [{"line":"requester_name","gap":0}]
+    },
+    {
+      "id": "requester_address",
+      "label": "주소",
+      "group": "청구인",
+      "type": "text",
+      "slots": [{"line":"requester_address","gap":0}]
+    },
+    {
+      "id": "information",
+      "label": "정보 내용",
+      "required": true,
+      "type": "text",
+      "slots": [{"line":"information","gap":0}],
+      "multiline": true
+    },
+    {
+      "id": "opinion",
+      "label": "공개 청구된 정보에 대한 의견",
+      "required": true,
+      "help": "내용이 많을 경우에는 별지를 사용할 수 있습니다.",
+      "type": "text",
+      "slots": [{"line":"opinion","gap":0}],
+      "multiline": true
+    },
+    {
+      "id": "conclusion",
+      "label": "종합의견",
+      "required": true,
+      "type": "choice",
+      "mark": "check",
+      "options": [
+        {"value":"정보공개 허용","slots":[{"line":"conclusion","gap":0}]},
+        {"value":"비공개 요청","slots":[{"line":"conclusion","gap":1}]}
+      ]
+    },
+    {
+      "id": "date",
+      "label": "제출일",
+      "required": true,
+      "type": "date",
+      "slots": [{"y":{"line":"date","gap":0},"m":{"line":"date","gap":1},"d":{"line":"date","gap":2}}]
+    },
+    {
+      "id": "agency",
+      "label": "기관의 장",
+      "required": true,
+      "help": "의견서를 낼 기관의 장. 예: \"가나시장\"",
+      "type": "text",
+      "slots": [{"line":"agency","gap":0}]
+    },
+    {
+      "id": "signature",
+      "label": "의견 제출인 서명 또는 인",
+      "personOnly": true,
+      "help": "출력한 뒤 직접 서명하거나 도장을 찍습니다.",
+      "type": "text",
+      "slots": []
+    }
+  ]
+}

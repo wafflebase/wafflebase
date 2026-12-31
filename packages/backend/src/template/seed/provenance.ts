@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { SeedAsset, TemplateSeed } from './types';
+import type { ImportedProvenance, SeedAsset, TemplateSeed } from './types';
 
 /**
  * Provenance for template seeds (docs/design/template-catalog-scaling.md §5).
@@ -17,6 +17,10 @@ import type { SeedAsset, TemplateSeed } from './types';
  * Licences the catalogue may redistribute an asset under. ISC is here for
  * Lucide icons; the `LicenseRef-*` ids name the Unsplash / Pexels licences
  * (which have no SPDX id) and public-domain works.
+ * `LicenseRef-KR-Copyright-Act-Art7` is for forms printed in Korean laws and
+ * rules, which Article 7 of the Korean Copyright Act leaves unprotected. No
+ * ruling says that it covers a rule's attached forms, so a maintainer accepts
+ * each one in review.
  */
 export const ALLOWED_LICENSES: ReadonlySet<string> = new Set([
   'CC0-1.0',
@@ -28,6 +32,7 @@ export const ALLOWED_LICENSES: ReadonlySet<string> = new Set([
   'LicenseRef-Unsplash',
   'LicenseRef-Pexels',
   'LicenseRef-PD',
+  'LicenseRef-KR-Copyright-Act-Art7',
 ]);
 
 /** Licences whose credit line is a condition of use, so `attribution` is required. */
@@ -195,6 +200,50 @@ export function validateAsset(asset: SeedAsset): string[] {
   return problems;
 }
 
+/** Problems with the record of an imported template. */
+export function validateImported(p: ImportedProvenance): string[] {
+  const problems: string[] = [];
+  const verdict = classifyLicense(p.license ?? '');
+  if (!verdict.ok) {
+    problems.push(`licence "${p.license}" rejected (${verdict.reason})`);
+  }
+  if (ATTRIBUTION_REQUIRED.has(p.license) && !p.attribution?.trim()) {
+    problems.push(`${p.license} requires a non-empty attribution`);
+  }
+  if (!/^https:\/\//.test(p.source?.url ?? '')) {
+    problems.push('source.url must be an https URL');
+  }
+  if (!/^[0-9a-f]{64}$/.test(p.source?.sha256 ?? '')) {
+    problems.push('source.sha256 must be a SHA-256');
+  }
+  const text = {
+    'source.author': p.source?.author,
+    'form.name': p.form?.name,
+    'form.law': p.form?.law,
+    'currency.note': p.currency?.note,
+    checkedBy: p.checkedBy,
+  };
+  for (const [key, value] of Object.entries(text)) {
+    if (!value?.trim()) problems.push(`${key} is empty`);
+  }
+  const dates = {
+    'source.retrievedAt': p.source?.retrievedAt,
+    'form.revised': p.form?.revised,
+    'currency.checkedAt': p.currency?.checkedAt,
+    checkedAt: p.checkedAt,
+  };
+  for (const [key, value] of Object.entries(dates)) {
+    if (!ISO_DATE.test(value ?? '')) problems.push(`${key} must be YYYY-MM-DD`);
+  }
+  if (!['confirmed', 'unconfirmed'].includes(p.currency?.status)) {
+    problems.push('currency.status must be confirmed or unconfirmed');
+  }
+  if (!Array.isArray(p.modifications)) {
+    problems.push('modifications must be a list');
+  }
+  return problems;
+}
+
 /**
  * Every provenance problem in one seed: a reference with no asset entry, a
  * reference with more than one, an entry that matches no reference (stale),
@@ -224,6 +273,7 @@ export function validateSeedProvenance(seed: TemplateSeed): string[] {
     }
     problems.push(...validateAsset(asset));
   }
+  if (seed.provenance) problems.push(...validateImported(seed.provenance));
   return problems.map((p) => `${seed.slug}: ${p}`);
 }
 
@@ -233,12 +283,19 @@ export const NO_ATTRIBUTION =
 
 /**
  * The body of the catalogue README's `## Attribution` section, one line per
- * asset in catalogue order. `provenance.spec.ts` asserts the README carries
- * exactly this, so an asset added without its credit fails the test.
+ * imported template and one per asset, in catalogue order.
+ * `provenance.spec.ts` asserts the README carries exactly this, so an asset added without its credit fails the test.
  */
 export function renderAttribution(catalog: readonly TemplateSeed[]): string {
   const lines: string[] = [];
   for (const seed of catalog) {
+    if (seed.provenance) {
+      const { form, source, license, attribution } = seed.provenance;
+      const credit =
+        attribution?.trim() ||
+        `${form.name}, ${form.law} (${source.author}), ${license}`;
+      lines.push(`- \`${seed.slug}\`: ${credit} (${source.url}).`);
+    }
     for (const asset of seed.assets ?? []) {
       const credit =
         asset.attribution?.trim() || `${asset.author}, ${asset.license}`;

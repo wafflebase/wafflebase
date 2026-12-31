@@ -1,0 +1,34 @@
+{
+  "license": "LicenseRef-KR-Copyright-Act-Art7",
+  "source": {
+    "url": "https://www.law.go.kr/LSW/lsBylInfoPLinkR.do?lsNm=%EA%B3%B5%EA%B3%B5%EA%B8%B0%EA%B4%80%EC%9D%98+%EC%A0%95%EB%B3%B4%EA%B3%B5%EA%B0%9C%EC%97%90+%EA%B4%80%ED%95%9C+%EB%B2%95%EB%A5%A0+%EC%8B%9C%ED%96%89%EA%B7%9C%EC%B9%99&bylNo=0005&bylBrNo=00&bylCls=BF&bylEfYd=&bylEfYdYn=Y",
+    "sha256": "480b7afb4e30452f2990467c05cc5f41adb0c0dff848ed7f4bdb3752ab5aaaca",
+    "author": "행정안전부",
+    "retrievedAt": "2026-12-30"
+  },
+  "form": {
+    "name": "제3자 의견서(비공개 요청서)",
+    "law": "공공기관의 정보공개에 관한 법률 시행규칙 별지 제5호서식",
+    "revised": "2021-06-23"
+  },
+  "modifications": [
+    "Added 2 spaces after \"전화번호\", so the answer does not touch it.",
+    "Added 2 spaces after \"팩스번호\", so the answer does not touch it.",
+    "Added 2 spaces after \"전자우편주소\", so the answer does not touch it.",
+    "Aligned the blank for \"주소\" left.",
+    "Aligned the blank for \"청구인 성명\" left.",
+    "Aligned the blank for \"청구인 주소\" left.",
+    "Aligned the blank for \"성명\" left.",
+    "Joined the 3 blank paragraphs of \"정보 내용\" into one, aligned left; the row keeps its height.",
+    "Joined the 8 blank paragraphs of \"공개 청구된 정보에 대한 의견\" into one, aligned left; the row keeps its height.",
+    "Set the blank of \"정보 내용\" in the font of the other blanks."
+  ],
+  "currency": {
+    "status": "confirmed",
+    "checkedAt": "2026-12-31",
+    "note": "The form shown at source.url, which is the one in force, has the same revision date and the same characters as the official PDF this was compared with."
+  },
+  "assets": [],
+  "checkedBy": "Claude (agent); a maintainer confirms in review",
+  "checkedAt": "2026-12-31"
+}

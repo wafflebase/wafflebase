@@ -1,0 +1,31 @@
+{
+  "license": "LicenseRef-KR-Copyright-Act-Art7",
+  "source": {
+    "url": "https://www.law.go.kr/LSW/lsBylInfoPLinkR.do?lsNm=%ED%96%89%EC%A0%95%EC%A0%88%EC%B0%A8%EB%B2%95+%EC%8B%9C%ED%96%89%EA%B7%9C%EC%B9%99&bylNo=0011&bylBrNo=00&bylCls=BF&bylEfYd=&bylEfYdYn=Y",
+    "sha256": "e97d239d0574c68fd50ecc48fc07ff8ee64c00a3ab1d9c0161d07882dbc8b2e7",
+    "author": "행정안전부",
+    "retrievedAt": "2026-12-30"
+  },
+  "form": {
+    "name": "의견제출서",
+    "law": "행정절차법 시행규칙 별지 제11호서식",
+    "revised": "2022-07-11"
+  },
+  "modifications": [
+    "Added an empty paragraph under \"성명\" for the answer.",
+    "Added an empty paragraph under \"주소\" for the answer.",
+    "Added an empty paragraph under \"전화번호\" for the answer.",
+    "Added an empty paragraph under \"성명(명칭)\" for the answer.",
+    "Added 2 spaces after \"주소\", so the answer does not touch it.",
+    "Aligned the blank for \"의견\" left.",
+    "Aligned the blank for \"귀하\" right."
+  ],
+  "currency": {
+    "status": "confirmed",
+    "checkedAt": "2026-12-31",
+    "note": "The form shown at source.url, which is the one in force, has the same revision date and the same characters as the official PDF this was compared with."
+  },
+  "assets": [],
+  "checkedBy": "Claude (agent); a maintainer confirms in review",
+  "checkedAt": "2026-12-31"
+}
