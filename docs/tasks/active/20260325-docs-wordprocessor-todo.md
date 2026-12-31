@@ -33,9 +33,10 @@ Design doc: [docs-wordprocessor-roadmap.md](../../design/docs/docs-wordprocessor
 
 - [x] 4.1 Header / Footer — fixed regions, page numbers
 - [x] 4.2 Page Break — Ctrl+Enter, forced split
-- [~] 4.3 Section Break — per-section PageSetup. Imported sections keep their
-      margins (#1401) and orientation (#1407); there is no command to insert
-      one or to edit its setup.
+- [~] 4.3 Section Break — per-section PageSetup. Imported sections on the
+      document's paper size keep their margins (#1401) and orientation
+      (#1407); one on another paper size takes the document's page setup.
+      There is no command to insert a section or to edit its setup.
 - [ ] 4.4 Table of Contents — heading-based auto-generation, outline sidebar
 
 ## Phase 5: Advanced Collaboration
@@ -126,8 +127,9 @@ Wafflebase cannot:
 - [ ] B.6 **Bullets & numbering customization** (both) — choose marker glyph /
   number format / restart numbering. Today list markers are fixed per level.
 - [~] B.7 **Text direction / RTL** (both) — paragraph-level direction.
-  `BlockStyle.rtl` lays out since #1361; there is no control for it, out of
-  scope for v1 unless an RTL locale is prioritized.
+  The shared layout handles `BlockStyle.rtl` since #1361, for Slides only.
+  Docs still needs a CRDT attribute for it, `LayoutOptions.bidi` turned on,
+  and a control. Out of scope for v1 unless an RTL locale is prioritized.
 
 ### C. Tools / navigation
 
