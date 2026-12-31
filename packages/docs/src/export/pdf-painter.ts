@@ -181,7 +181,7 @@ const px2pt = (px: number) => px / PX_PER_PT;
  * use the built-in Helvetica/Times families baked into every PDF reader,
  * so we don't embed binaries — just reference the standard names.
  */
-const LATIN_STANDARD_FONTS: Record<string, StandardFonts> = {
+export const LATIN_STANDARD_FONTS: Record<string, StandardFonts> = {
   'sans-regular':     StandardFonts.Helvetica,
   'sans-bold':        StandardFonts.HelveticaBold,
   'sans-italic':      StandardFonts.HelveticaOblique,

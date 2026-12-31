@@ -6,8 +6,8 @@ import {
   type Document,
   type PaginatedLayout,
 } from '@wafflebase/docs';
+import { FontkitMeasurer } from '@wafflebase/docs/node';
 import { InvalidFormatError } from '../output/formatter.js';
-import { FontkitMeasurer } from './fontkit-measurer.js';
 import { parsePageRange } from './page-range.js';
 import { sliceBlocksByPages, type SliceFormat } from './page-slice.js';
 import { paginateForCli } from './paginate.js';

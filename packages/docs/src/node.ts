@@ -309,6 +309,11 @@ export type * from './model/fields.js';
 // support those.
 export { PdfExporter } from './export/pdf-exporter.js';
 export type { PdfExportOptions } from './export/pdf-exporter.js';
+export { exportPdf, prepareMeasurer, measureDocument, missingGlyphs } from './export/node-pdf.js';
+export type { NodePdfOptions } from './export/node-pdf.js';
+export { FontkitMeasurer } from './export/fontkit-measurer.js';
+export type { FontkitMeasurerOptions } from './export/fontkit-measurer.js';
+export { disposeMeasureCache } from './view/layout.js';
 export { PdfFonts, scanFontsUsed } from './export/pdf-fonts.js';
 export type {
   PdfFontKey,

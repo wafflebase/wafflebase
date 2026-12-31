@@ -66,6 +66,35 @@ export interface PdfExportOptions {
   onProgress?: (done: number, total: number, phase: string) => void;
 }
 
+/** The layout a PDF of `doc` is painted from: its body, its headers, footers and notes, and its pages. */
+export function layoutForPdf(doc: Document, measurer: TextMeasurer) {
+  // Through the resolver, not raw. This is the model's single read path
+  // for a stored page setup, and export is one of the places that most
+  // needs it: `EditorAPI.setPageSetup` validates the write it owns, but a
+  // `.docx` import stores its parsed geometry through `setDocument`, and a
+  // collaborator's CRDT write lands in `document.pageSetup` with no local
+  // check — where `YorkieDocStore.readPageSetup` renders a missing or
+  // non-numeric field as `NaN`. Read raw, that NaN reaches the content
+  // width, the pagination, and finally `addPage`, which rejects it with an
+  // opaque type error from inside pdf-lib.
+  const setup = resolvePageSetup(doc.pageSetup);
+  // `DOCS_LAYOUT_OPTIONS` carries no `surface`, and that omission is
+  // load-bearing rather than incidental: this exporter runs *in the browser*,
+  // in the same module instance where the editor may have already called
+  // `setThemeMode('dark')`. Resolving the named styles on the light surface
+  // is what keeps a PDF exported from a dark-mode editor black-on-white
+  // instead of baking `#B0B0B0` headings onto white paper. Never pass the
+  // editor's options object here (see `LayoutOptions.surface`).
+  const { layout } = computeLayout(doc.blocks, measurer, contentWidths(doc.blocks, setup), undefined, undefined, undefined, doc.styles, docsLayoutOptions(doc));
+  // Headers and footers do not depend on how the body is paginated: each is
+  // laid out once and reused by every page that shows it (with only
+  // `pageNumber` sized and substituted per page below).
+  const regionLayouts = layoutRegions(doc, setup, (blocks, width) =>
+    computeLayout(blocks, measurer, width, undefined, undefined, undefined, doc.styles, DOCS_LAYOUT_OPTIONS).layout, measurer);
+  const pagination = paginateLayout(layout, pushPageMargins(doc, setup, regionLayouts));
+  return { layout, regionLayouts, pagination };
+}
+
 export class PdfExporter {
   /**
    * Export a `Document` to a PDF blob using the full layout +
@@ -89,31 +118,8 @@ export class PdfExporter {
 
     // 2. Compute layout using the caller-supplied measurer (browser:
     // CanvasTextMeasurer; CLI: fontkit-backed; tests: stub).
-    // Through the resolver, not raw. This is the model's single read path
-    // for a stored page setup, and export is one of the places that most
-    // needs it: `EditorAPI.setPageSetup` validates the write it owns, but a
-    // `.docx` import stores its parsed geometry through `setDocument`, and a
-    // collaborator's CRDT write lands in `document.pageSetup` with no local
-    // check — where `YorkieDocStore.readPageSetup` renders a missing or
-    // non-numeric field as `NaN`. Read raw, that NaN reaches the content
-    // width, the pagination, and finally `addPage`, which rejects it with an
-    // opaque type error from inside pdf-lib.
-    const setup = resolvePageSetup(doc.pageSetup);
     const measurer = opts.measurer;
-    // `DOCS_LAYOUT_OPTIONS` carries no `surface`, and that omission is
-    // load-bearing rather than incidental: this exporter runs *in the browser*,
-    // in the same module instance where the editor may have already called
-    // `setThemeMode('dark')`. Resolving the named styles on the light surface
-    // is what keeps a PDF exported from a dark-mode editor black-on-white
-    // instead of baking `#B0B0B0` headings onto white paper. Never pass the
-    // editor's options object here (see `LayoutOptions.surface`).
-    const { layout } = computeLayout(doc.blocks, measurer, contentWidths(doc.blocks, setup), undefined, undefined, undefined, doc.styles, docsLayoutOptions(doc));
-    // Headers and footers do not depend on how the body is paginated: each is
-    // laid out once and reused by every page that shows it (with only
-    // `pageNumber` sized and substituted per page below).
-    const regionLayouts = layoutRegions(doc, setup, (blocks, width) =>
-      computeLayout(blocks, measurer, width, undefined, undefined, undefined, doc.styles, DOCS_LAYOUT_OPTIONS).layout, measurer);
-    const pagination = paginateLayout(layout, pushPageMargins(doc, setup, regionLayouts));
+    const { layout, regionLayouts, pagination } = layoutForPdf(doc, measurer);
     const regionAt = (side: RegionSide, pageIndex: number) => {
       const page = pagination.pages[pageIndex];
       const { left, right } = pageMargins(pagination, pageIndex);

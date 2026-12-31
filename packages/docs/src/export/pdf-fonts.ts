@@ -192,6 +192,8 @@ export interface PdfFontsOptions {
    *  system error, not bad user input); the browser leaves it unset.
    */
   fetchImpl?: typeof globalThis.fetch;
+  /** Download nothing: a font without a source fails to load. For a server. */
+  sourcesOnly?: boolean;
 }
 
 const NOTO_FONTS = 'https://cdn.jsdelivr.net/gh/notofonts/notofonts.github.io@noto-monthly-release-24.5.1/fonts';
@@ -236,10 +238,12 @@ export class PdfFonts {
    *  registered at embed time from the injected resolver. */
   private customUrls = new Map<PdfFontKey, string>();
   private fetchImpl: typeof globalThis.fetch;
+  private sourcesOnly: boolean;
 
   constructor(opts: PdfFontsOptions = {}) {
     this.sources = opts.sources ?? {};
     this.fetchImpl = opts.fetchImpl ?? ((...args) => fetch(...args));
+    this.sourcesOnly = opts.sourcesOnly ?? false;
   }
 
   /** Register a download URL for a custom font key so `load(key)` (and
@@ -267,6 +271,7 @@ export class PdfFonts {
   }
 
   private defaultSource(key: PdfFontKey): FontSource | undefined {
+    if (this.sourcesOnly) return undefined;
     const url = this.customUrls.get(key)
       ?? (key.startsWith('custom:') ? undefined : DEFAULT_URLS[key as PdfStandardFontKey]);
     if (!url) return undefined;

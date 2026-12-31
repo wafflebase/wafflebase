@@ -47,8 +47,8 @@ statically.
   glyph metrics may differ by ±1 px).
 - Round-trip with DOCX export (the two formats share the model but are
   generated independently).
-- Server-side PDF generation (entirely client-side). A server path for
-  agents is designed in [docs-fillable-forms.md](docs-fillable-forms.md).
+- Server-side PDF generation for the editor, whose export stays client-side.
+  Agents and the CLI export in Node ("Without a browser" below).
 - PDF/A, PDF/UA, or other certified PDF standards.
 - PDF form fields, digital signatures, comments, redlines, or attachments.
 - A general-purpose font library — only Noto Sans KR, Noto Serif KR,
@@ -123,6 +123,8 @@ packages/docs/src/export/
   cff-subset.ts                # subsets of the CFF Korean fonts
   pdf-table-painter.ts         # NEW — table-renderer.ts equivalent for PDF
   pdf-image-painter.ts         # NEW — embed PNG/JPEG, convert GIF/WebP/BMP
+  node-pdf.ts                  # export and measuring in Node
+  fontkit-measurer.ts          # text widths without a Canvas
 ```
 
 Separation rationale:
@@ -450,6 +452,26 @@ async function exportPdf(doc, title) {
   await exportPdfAndDownload(doc, title);
 }
 ```
+
+### Without a browser
+
+`node-pdf.ts`, exported from `@wafflebase/docs/node` only, is the export for the
+CLI and the backend ([docs-fillable-forms.md](docs-fillable-forms.md) §4).
+
+- `exportPdf(doc, options)` returns the bytes. The CLI adds its own error
+  classes, stderr reports and page selection. A server passes `sources` and
+  `sourcesOnly: true`, and then nothing is downloaded: a fallback font without
+  a source costs its characters, a Korean one fails the export.
+- `prepareMeasurer(doc, fonts)` and `measureDocument(doc, measurer)` lay a
+  document out as `exportPdf` does (`layoutForPdf`) without drawing it. Free the
+  widths a measurer collected with `disposeMeasureCache`.
+- `missingGlyphs(doc, fonts)` lists the characters that would be a box or blank.
+
+`PdfFaceMeasurer` splits a run and picks its faces with the functions the
+painter uses, so what fits when measured fits when drawn: Noto KR for Korean,
+and for Latin in a Korean face of a Hangul document; the built-in Helvetica and
+Times, by pdf-lib's own metrics, for other Latin. It keeps the width of each
+part it measured, because layout asks for every prefix of a run.
 
 ### Error Handling
 

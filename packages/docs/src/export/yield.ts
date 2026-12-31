@@ -10,7 +10,11 @@ export function yieldToPaint(): Promise<void> {
   }
   return new Promise((resolve) => {
     const channel = new MessageChannel();
-    channel.port1.onmessage = () => resolve();
+    channel.port1.onmessage = () => {
+      // An open port keeps a Node process alive.
+      channel.port1.close();
+      resolve();
+    };
     channel.port2.postMessage(0);
   });
 }
