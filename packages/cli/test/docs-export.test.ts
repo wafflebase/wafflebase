@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 import { mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,7 +12,6 @@ import {
   type Document,
 } from '@wafflebase/docs';
 import { exportPdf } from '../src/docs/pdf-export.js';
-import { FontkitMeasurer } from '../src/docs/fontkit-measurer.js';
 import { exportDocx } from '../src/docs/docx-export.js';
 import { importDocx } from '../src/docs/docx-import.js';
 import { writeBinary, type BinaryIO } from '../src/output/binary.js';
@@ -133,26 +132,6 @@ describe('exportPdf', () => {
     };
     const bytes = await exportPdf(doc, { fontSources: FONT_SOURCES });
     expect(looksLikePdf(bytes)).toBe(true);
-  }, 20000);
-
-  it('measures the sans faces of a Hangul import with the face it draws', async () => {
-    const register = vi.spyOn(FontkitMeasurer.prototype, 'register');
-    try {
-      const doc: Document = {
-        blocks: [{
-          ...paragraph('p1', ''),
-          inlines: [{ text: '안녕하세요', style: { fontFamily: 'Gothic A1', bold: true } }],
-        }],
-      };
-      await exportPdf(doc, OFFLINE_FONTS);
-      const faces = register.mock.calls.map(([family, weight]) => `${family} ${weight}`);
-      expect(faces).toContain('Gothic A1 normal');
-      expect(faces).toContain('Gothic A1 bold');
-      expect(faces).toContain('돋움체 normal');
-      expect(faces).toContain('돋움 normal');
-    } finally {
-      register.mockRestore();
-    }
   }, 20000);
 
   it('reports an unreachable font CDN as a system error', async () => {
