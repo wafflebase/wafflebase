@@ -20,8 +20,18 @@ export abstract class DocsRenderer {
     options: FillOptions,
   ): Promise<FillOutcome>;
 
-  abstract exportPdf(doc: Document, title: string): Promise<DocsPdf>;
+  /**
+   * `images` holds the bytes of the images to draw, by `src`. The renderer has
+   * no network: an image that is not in it is left out.
+   */
+  abstract exportPdf(
+    doc: Document,
+    title: string,
+    images?: DocsPdfImages,
+  ): Promise<DocsPdf>;
 }
+
+export type DocsPdfImages = ReadonlyMap<string, Uint8Array>;
 
 export interface DocsPdf {
   bytes: Uint8Array;

@@ -342,7 +342,8 @@ Works for any `doc` document, with or without a field list.
 ```
 
 The tool does not refuse an incomplete form, since many are finished by hand.
-It returns what is missing and tells the agent to pass that on.
+It returns what is missing and tells the agent to pass that on. For a document
+without a field list `expectedPages` is null.
 
 **The link.** Agents run where the person may not be signed in, and base64 in a
 tool result is of no use to a chat client. So the answer is a link:
@@ -358,7 +359,12 @@ tool result is of no use to a chat client. So the answer is a link:
   `X-Robots-Tag: noindex` and `Content-Disposition: attachment`. The token is
   redacted from request logs, as `log-safe-url.ts` does for auth paths.
 - The tool is in the Write class because it creates a link that works without
-  signing in.
+  signing in. Making one is in the [audit log](../audit-log.md) as
+  `pdf_link.created`, for the same reason.
+- Whatever is wrong with a link, the answer is the same 404. Only a busy renderer
+  answers 503, and gives the use back. `HEAD` neither renders nor uses one up.
+- A review account may make one, though it may not make a share link: a share
+  link would outlive the account, and this one stops with it.
 
 Rendering on open means an edit made in between is in the PDF. The tool result
 says so. A stored file would be exact, but would need a second deletion
@@ -377,12 +383,20 @@ unchanged.
 - **Fonts are in the image.** `PdfFonts` downloads Noto KR from jsDelivr. A
   server must not depend on that per request, or tell a CDN when someone
   exports, so the build adds the files, pinned by checksum, and passes them as
-  `sources`. A character none of them has is reported in `problems`.
+  `sources`. A character none of them has is reported in `problems`. The build
+  downloads the four Noto KR files (`scripts/bundle-pdf-fonts.cjs`); the symbol
+  fonts are the npm packages the preview already uses. Simplified Chinese has no
+  file yet, so characters only that font has are reported. A server without the
+  files answers 503 `PDF_FONTS_MISSING`, to a fill as well.
 - **Off the event loop.** Layout, subsetting and PDF writing are CPU work in
   JavaScript. They run in a worker thread: one job at a time per process, up to
-  8 waiting, then 503 with a retry hint. A job is killed after 20 s.
-- **Images** are read from our own storage only. An external URL is left out and
-  reported, so the server never fetches an address from a document.
+  8 waiting, then 503 with a retry hint. A job is killed after 20 s. The thread
+  has a 512 MB heap, starts with the first job and stops after a minute idle.
+- **Images** are read from our own storage only, before the job, since the thread
+  has no network. An external URL is left out and reported, so the server never
+  fetches an address from a document. So is an image that is not PNG or JPEG,
+  which only a browser can convert, and those past 50 images, 32 MB or 100
+  megapixels together.
 
 ### Person-only fields
 

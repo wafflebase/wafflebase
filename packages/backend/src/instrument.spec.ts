@@ -203,6 +203,7 @@ describe('scrubEvent', () => {
     [`/s/${TOKEN}/image?v=3`, '/s/<redacted>/image?v=3'],
     [`/share-links/${TOKEN}/resolve`, '/share-links/<redacted>/resolve'],
     [`/invites/${TOKEN}/accept`, '/invites/<redacted>/accept'],
+    [`/exports/pdf/${TOKEN}`, '/exports/pdf/<redacted>'],
     [
       `/documents/d1/file?token=${TOKEN}&x=1`,
       '/documents/d1/file?token=<redacted>&x=1',

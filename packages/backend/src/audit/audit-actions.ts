@@ -11,6 +11,9 @@ export const AUDIT_ACTIONS = [
   // the first one that does has nothing to invent.
   'share_link.changed',
   'share_link.revoked',
+  // A link that downloads one document as a PDF without signing in. It expires
+  // in minutes and nothing revokes it.
+  'pdf_link.created',
   'api_key.created',
   'api_key.revoked',
   'invite.created',

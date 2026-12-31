@@ -29,6 +29,8 @@ import { ApiV1ChatController } from './chat.controller';
 import { ApiV1RevisionsController } from './revisions.controller';
 import { ApiV1TemplatesController } from './templates.controller';
 import { ApiV1PreviewController } from './preview.controller';
+import { ApiV1DocsExportController } from './docs-export.controller';
+import { DocsRenderModule } from '../../docs-render/docs-render.module';
 // `templates` routes run the web gallery's `TemplateService`.
 import { TemplateModule } from '../../template/template.module';
 // `GET documents?q=` runs the web title search (documents.controller.ts).
@@ -77,6 +79,7 @@ import { OptionalCombinedAuthGuard } from '../../api-key/optional-combined-auth.
     AgentModule,
     ChatModule,
     TemplateModule,
+    DocsRenderModule,
   ],
   controllers: [
     ApiV1DocumentsController,
@@ -108,6 +111,7 @@ import { OptionalCombinedAuthGuard } from '../../api-key/optional-combined-auth.
     ApiV1RevisionsController,
     ApiV1TemplatesController,
     ApiV1PreviewController,
+    ApiV1DocsExportController,
   ],
   providers: [
     DocumentService,

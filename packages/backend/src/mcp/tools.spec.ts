@@ -114,6 +114,7 @@ describe('tool catalog', () => {
     'slides_build',
     'slides_set_background',
     'slides_set_theme',
+    'docs_export_pdf',
   ];
   const SENSITIVE = [
     'docs_delete_block',
