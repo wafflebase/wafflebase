@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import * as path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import {
+  advanceWidth,
   applyFillEdits,
   checkFieldList,
   measureDocument,
@@ -103,7 +104,7 @@ const measurer: TextMeasurer = {
   measureWidth: (text, font) => {
     let ems = 0;
     for (const ch of text) ems += ch.codePointAt(0)! >= 0x1100 ? 1 : 0.5;
-    return ems * font.size + (font.letterSpacing ?? 0) * text.length;
+    return advanceWidth(ems * font.size, text, font);
   },
 };
 
@@ -114,8 +115,23 @@ const measure = (doc: DocsDocument): FillMeasure =>
 const DISCLAIMER = '해당 기관이 제공하는 것이 아닙니다';
 const CARD_KEYS = ['title', 'description', 'category', 'tags'];
 
-/** What only the person may write. Matched against a field's label. */
+/**
+ * What only the person may write. Matched against a field's label. A box to
+ * tick is exempt: asking for the numbers to be shown does not write one. So are
+ * 주민등록지 (an address) and 여권상 영문성명 (a name) with nothing else asked.
+ */
 const PERSON_ONLY = /주민|외국인등록|여권|계좌번호|카드번호|서명 또는/;
+const NOT_A_NUMBER = /^(주민등록지|여권상\s*(영문\s*)?성명)$/;
+
+/**
+ * A revision date however it is set: `<개정 2014. 5. 28.>`, `[2014. 5. 28. 개정]`,
+ * `〈개정 2014년 5월 28일〉`. Matched with the spaces taken out.
+ */
+const DATE = String.raw`\d{4}[.년]\d{1,2}[.월]\d{1,2}[.일]?`;
+const REVISION = String.raw`(일부|전부)?(개정|신설|제정)`;
+const PRINTED_REVISION = new RegExp(
+  `${REVISION},?${DATE}|${DATE},?${REVISION}|<[^<>]*${DATE}>`,
+);
 
 /**
  * Everything wrong with a package; empty when it may be published. Nobody
@@ -200,9 +216,14 @@ function sourceProblems(form: FormPackage): string[] {
     ids.add(block.id);
     page += block.inlines.map((inline) => inline.text).join('');
   });
-  // Printed as `<개정 2014. 5. 28.>`, with or without the last dot.
-  const printed = new RegExp(`${y}\\.${m}\\.${d}\\.?>`);
-  if (!printed.test(page.replace(/\s/g, ''))) {
+  const text = page.replace(/\s/g, '');
+  if (provenance.form.undated) {
+    // Any date it does print is the one to record.
+    if (PRINTED_REVISION.test(text)) {
+      problems.push('the form prints a revision date, so it is not undated');
+    }
+  } else if (!new RegExp(`${y}\\.${m}\\.${d}\\.?>`).test(text)) {
+    // Printed as `<개정 2014. 5. 28.>`, with or without the last dot.
     problems.push(
       `the form does not print its revision date ${y}. ${m}. ${d}.`,
     );
@@ -238,7 +259,12 @@ function slotProblems(list: FieldList): string[] {
     }
   }
   for (const field of list.fields) {
-    if (!field.personOnly && PERSON_ONLY.test(field.label)) {
+    if (
+      !field.personOnly &&
+      field.type !== 'choice' &&
+      PERSON_ONLY.test(field.label) &&
+      !NOT_A_NUMBER.test(field.label.trim())
+    ) {
       problems.push(`field ${field.id} (${field.label}) must be personOnly`);
     }
   }

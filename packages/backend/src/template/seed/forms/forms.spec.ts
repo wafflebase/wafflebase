@@ -220,6 +220,80 @@ describe('packageProblems', () => {
   });
 });
 
+it('lets an agent tick a box that only names an identity number', () => {
+  const form = testForm();
+  const number = form.fieldList.fields.findIndex((f) => f.id === 'number');
+  form.fieldList.fields[number] = {
+    id: 'number',
+    label: '주민등록번호 표시',
+    type: 'choice',
+    mark: 'check',
+    options: [{ value: '표시', slots: [{ line: 'number', gap: 0 }] }],
+  };
+  form.samples.number = '표시';
+  expect(packageProblems(form)).toEqual([]);
+});
+
+it('counts pages with the text as narrow as the form sets it', () => {
+  const pages = (charScale: number) => {
+    const form = testForm();
+    const line = para('b0009', '가'.repeat(5000));
+    line.inlines[0].style.charScale = charScale;
+    form.content.blocks.push(line);
+    const problem = packageProblems(form).join();
+    return Number(/has (\d+) page/.exec(problem)?.[1] ?? 1);
+  };
+  expect(pages(0.5)).toBeLessThan(pages(1));
+});
+
+it('leaves an address or a name beside an identity word open', () => {
+  const problems = (label: string) => {
+    const form = testForm();
+    form.fieldList.fields[0].label = label;
+    return packageProblems(form);
+  };
+  expect(problems('주민등록지')).toEqual([]);
+  expect(problems('여권상 영문성명')).toEqual([]);
+  expect(problems('주민(법인)등록번호').join()).toMatch(/personOnly/);
+  for (const number of [
+    '여권번호',
+    '여권상 번호',
+    '여권상 성명 및 번호',
+    '주민등록표 등록번호',
+    '주민등록지 및 주민등록번호',
+  ]) {
+    expect(problems(number).join()).toMatch(/personOnly/);
+  }
+});
+
+describe('a form that prints no date', () => {
+  const undated = (line: string) => {
+    const form = testForm();
+    form.provenance.form.undated = true;
+    form.content.blocks[0].inlines[0].text = line;
+    return packageProblems(form);
+  };
+
+  it('passes when its record says so', () => {
+    expect(undated('시험 규칙')).toEqual([]);
+  });
+
+  it.each([
+    '<개정 2020. 1. 1.>',
+    '〈개정 2020. 1. 1.〉',
+    '[2020. 1. 1. 일부개정]',
+    '<신설 2020년 1월 1일>',
+  ])('is refused when it prints one after all: %s', (date) => {
+    expect(undated(`시험 규칙 ${date}`).join()).toMatch(/not undated/);
+  });
+
+  it('has a record that says so with true and nothing else', () => {
+    const form = testForm();
+    form.provenance.form.undated = 'false' as never;
+    expect(packageProblems(form).join()).toMatch(/undated must be true/);
+  });
+});
+
 describe('readFormDirectory', () => {
   let root: string;
   beforeEach(async () => {

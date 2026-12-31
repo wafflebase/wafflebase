@@ -129,14 +129,41 @@ const loadThenRepaint = (families: readonly string[]) =>
   Promise.all(families.map((family) => ensureFontLink(family))).then(() => {
     globalThis.document?.fonts?.dispatchEvent(new Event('loadingdone'));
   });
-let symbolFonts: Promise<void> | undefined;
+/** The loads the text engine started while it painted, until each settles. */
+const engineLoads = new Set<Promise<void>>();
+const loadForEngine = (families: readonly string[]) => {
+  const load = loadThenRepaint(families).finally(() => engineLoads.delete(load));
+  engineLoads.add(load);
+};
+let symbolsAsked = false;
 setSymbolFontLoader(() => {
-  symbolFonts ??= loadThenRepaint(SYMBOL_FONTS);
+  if (symbolsAsked) return;
+  symbolsAsked = true;
+  loadForEngine(SYMBOL_FONTS);
 });
 setUsedFontLoader((family) => {
   // The bootstrap link brings the eager ones.
-  if (isCatalogWebFont(family) && !CATALOG_INDEX.get(family)?.eager) void loadThenRepaint([family]);
+  if (isCatalogWebFont(family) && !CATALOG_INDEX.get(family)?.eager) loadForEngine([family]);
 });
+
+/**
+ * Paint until a pass asks for no more web fonts, for a picture taken once
+ * where an editor would paint again as each face lands. A font that fails
+ * leaves its fallback.
+ */
+export async function paintWithWebFonts(paint: () => void): Promise<void> {
+  // Any eager family stands for the bootstrap stylesheet they share.
+  await ensureFontLink('Noto Sans KR');
+  // A new face moves lines, which can bring in characters of other subsets.
+  for (let pass = 0; pass < 10; pass++) {
+    paint();
+    if (engineLoads.size === 0 && document.fonts.status === 'loaded') return;
+    await Promise.all(engineLoads);
+    // Stylesheets that arrived after the paint have asked for no face yet.
+    paint();
+    await document.fonts.ready;
+  }
+}
 
 const derivedLoads = new Map<string, Promise<void>>();
 

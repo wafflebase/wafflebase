@@ -8,6 +8,7 @@ import {
   type EditorAPI,
   type ThemeMode,
 } from "@wafflebase/docs";
+import { paintWithWebFonts } from "@/components/text-formatting/font-catalog";
 import {
   THUMBNAIL_ASPECT,
   THUMBNAIL_MAX_EDGE,
@@ -84,9 +85,9 @@ const DOC_THUMBNAIL_VIEWPORT = {
  * The host is a ruler taller than the viewport: the rulers are chrome the
  * capture leaves out, so the page canvas under them comes out 16:10.
  *
- * Web fonts the document names load asynchronously and the editor relays out
- * when they land, so the capture waits for `document.fonts.ready` and paints
- * once more. Inline images are not awaited (no seed has one today).
+ * No `DocsView` is mounted to bring the bootstrap web fonts, and the others
+ * load as the editor paints, so the capture waits for all of them. Without
+ * them a Korean form had its brackets away from the words they open. Inline images are not awaited (no seed has one today).
  */
 export async function renderDocThumbnail(
   document: Document,
@@ -100,10 +101,10 @@ export async function renderDocThumbnail(
     // No theme argument: `initialize` would otherwise switch the docs
     // package's global theme for every mounted editor; the capture switches
     // to light for its own frame and back.
-    editor = initialize(host, new MemDocStore(document), undefined, true);
-    await window.document.fonts.ready;
-    editor.render();
-    return captureDocThumbnail(editor, host, getThemeMode());
+    const mounted = initialize(host, new MemDocStore(document), undefined, true);
+    editor = mounted;
+    await paintWithWebFonts(() => mounted.render());
+    return captureDocThumbnail(mounted, host, getThemeMode());
   } finally {
     editor?.dispose();
     dispose();
