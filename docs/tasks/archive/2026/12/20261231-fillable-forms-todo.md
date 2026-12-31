@@ -1,6 +1,6 @@
 # TODO — Fillable public forms through MCP
 
-Design doc: [docs-fillable-forms.md](../../design/docs/docs-fillable-forms.md)
+Design doc: [docs-fillable-forms.md](../../../../design/docs/docs-fillable-forms.md)
 
 One PR. Not deployed and not merged by this task.
 

@@ -46,8 +46,8 @@ Code and tools therefore say *fields*, never *form*.
   list before it ships.
 - A field-authoring UI, and highlighting fields in the editor. Both can come
   later on the same data.
-- Which forms to offer, and showing them only in Korean. The gallery's own
-  design covers language ([template-catalog-scaling.md](../template-catalog-scaling.md) §1).
+- Which forms to offer, and which readers see them. The gallery's own design
+  covers language ([template-catalog-scaling.md](../template-catalog-scaling.md) §1).
 - PDF export of slides, sheets or notes through MCP.
 
 ## What the trial showed

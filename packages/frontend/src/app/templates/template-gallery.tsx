@@ -28,6 +28,7 @@ import {
 import { WbButton } from "@/app/home/primitives/wb-button";
 import { cn } from "@/lib/utils";
 import { useBrandFonts } from "@/lib/brand-fonts";
+import { defaultTemplateLocale } from "./default-template-locale";
 import { templateCategoryLabel, templatesMessages } from "./messages";
 
 /** `Select` has no empty-string value, so "no facet" needs a sentinel. */
@@ -139,7 +140,11 @@ export function TemplateGallery({
       : ANY,
   );
   const [category, setCategory] = useState(ANY);
-  const [locale, setLocale] = useState<TemplateLocale | typeof ANY>(ANY);
+  // A workspace's own templates are never filtered by default: they are its
+  // members' work, whatever language they are in.
+  const [locale, setLocale] = useState<TemplateLocale | typeof ANY>(() =>
+    scope === "public" ? (defaultTemplateLocale() ?? ANY) : ANY,
+  );
   const [sort, setSort] = useState<"popular" | "recent">("popular");
   const [q, setQ] = useState("");
   const [submittedQ, setSubmittedQ] = useState("");

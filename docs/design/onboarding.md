@@ -208,8 +208,10 @@ them, and invalidates the list.
   `CREATE_ITEMS`, moved from `document-list.tsx` into
   `app/documents/create-items.ts`), each one click.
 - **Row 2 — featured templates:** 4–6 cards from
-  `browseTemplates({ scope: "public", category, sort: "popular", limit: 6 })`,
-  where `category` comes from the user's use case (§4):
+  `browseTemplates({ scope: "public", category, locale, sort: "popular", limit: 6 })`,
+  where `locale` is the gallery's default for this reader
+  ([template-catalog-scaling.md](template-catalog-scaling.md) §1.2) and
+  `category` comes from the user's use case (§4):
   `team → "work"`, `class → "education"`, `personal → "personal"`,
   `other | null → undefined` (popular overall). Fewer than 4 results with a
   category → refetch without it. One click → `createFromTemplate` in the

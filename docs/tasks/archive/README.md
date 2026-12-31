@@ -6,12 +6,16 @@ Completed task records, grouped by year/month.
 - Move completed tasks from root/active into archive: `pnpm tasks:archive`
 - Back to tasks index: [../README.md](../README.md)
 
-Total archived tasks: 840
+Total archived tasks: 844
 
-## 2026/12 (128 tasks)
+## 2026/12 (132 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
+| docs site korean (2026-12-31) | [20261231-docs-site-korean-todo.md](./2026/12/20261231-docs-site-korean-todo.md) | [20261231-docs-site-korean-lessons.md](./2026/12/20261231-docs-site-korean-lessons.md) |
+| fillable forms (2026-12-31) | [20261231-fillable-forms-todo.md](./2026/12/20261231-fillable-forms-todo.md) | [20261231-fillable-forms-lessons.md](./2026/12/20261231-fillable-forms-lessons.md) |
+| gallery language default (2026-12-31) | [20261231-gallery-language-default-todo.md](./2026/12/20261231-gallery-language-default-todo.md) | [20261231-gallery-language-default-lessons.md](./2026/12/20261231-gallery-language-default-lessons.md) |
+| release v0.7.5 (2026-12-31) | [20261231-release-v0.7.5-todo.md](./2026/12/20261231-release-v0.7.5-todo.md) | [20261231-release-v0.7.5-lessons.md](./2026/12/20261231-release-v0.7.5-lessons.md) |
 | footnotes sections (2026-12-30) | [20261230-footnotes-sections-todo.md](./2026/12/20261230-footnotes-sections-todo.md) | [20261230-footnotes-sections-lessons.md](./2026/12/20261230-footnotes-sections-lessons.md) |
 | hwp form fidelity 2 (2026-12-30) | [20261230-hwp-form-fidelity-2-todo.md](./2026/12/20261230-hwp-form-fidelity-2-todo.md) | [20261230-hwp-form-fidelity-2-lessons.md](./2026/12/20261230-hwp-form-fidelity-2-lessons.md) |
 | hwp form fidelity 3 (2026-12-30) | [20261230-hwp-form-fidelity-3-todo.md](./2026/12/20261230-hwp-form-fidelity-3-todo.md) | [20261230-hwp-form-fidelity-3-lessons.md](./2026/12/20261230-hwp-form-fidelity-3-lessons.md) |
