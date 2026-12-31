@@ -80,6 +80,17 @@ export function splitMixedScript(text: string, hangul = false): ScriptSegment[] 
   return segments;
 }
 
+const LETTER = '[\\p{Script=Hangul}\\p{Script=Han}]';
+/**
+ * A one-dot leader that is a middle dot, as Hangul's faces draw it ("굴취․채취",
+ * "임반(林班)․"): beside a syllable or a hanja and no other dot. A row of dots
+ * leads to a page number and stays at the foot of the line. A dot between
+ * spaces does too: its row comes here one dot at a time.
+ */
+const MIDDLE_LEADER = new RegExp(
+  `(?<=${LETTER}[)\\]〉》」』】〕]?)\\u2024(?![ \\u00A0\\u2024])|(?<!\\u2024)\\u2024(?=${LETTER})`, 'gu',
+);
+
 /** `text` of a Hangul document in characters the embedded fonts can draw. */
 function drawableHangul(text: string): string {
   return text
@@ -87,8 +98,9 @@ function drawableHangul(text: string): string {
     .replace(/[\u00AD\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFE00-\uFE0F\uFEFF]/g, '')
     // Spaces the Korean fonts have no glyph for.
     .replace(/[\u2000\u2001\u2004-\u200A\u202F\u205F]/g, ' ')
-    // The full stop looks the same as a one-dot leader, the small triangle as
+    // The full stop looks the same as the other one-dot leaders, the small triangle as
     // a triangular bullet and the middle dot as a bullet operator.
+    .replace(MIDDLE_LEADER, '\u00B7')
     .replace(/\u2024/g, '.')
     .replace(/\u2023/g, '\u25B8')
     .replace(/[\u2219\u22C5\u0387\u2E31]/g, '\u00B7');

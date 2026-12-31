@@ -295,6 +295,10 @@ documents do not go through any of this.
 - The arrowheads `▶` and `‣` of process charts are drawn with the triangle of
   the Noto KR face at the size they have in Hangul's (`sizeArrowheads`): as it
   is, that is a third too wide, and the symbol font's bullet is too small.
+- A one-dot leader (U+2024) beside a syllable or a hanja is a middle dot, as
+  Hangul's faces draw it ("굴취․채취"). In a row it leads to a page number and
+  is a full stop. One between two spaces stays a full stop as well: the export
+  sees one word at a time and can not tell it from a spaced row.
 - `ㆍ`, drawn with the glyph of `・`, is copied as `ㆍ`.
 - The kinds of underline and the double strike are those of the canvas, and
   the body is cut at the canvas's right edge (`visibleRight`).

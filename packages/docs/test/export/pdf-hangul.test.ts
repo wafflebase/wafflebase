@@ -161,7 +161,14 @@ describe('PDF of a document imported from Hangul', () => {
 
   it('draws characters without a glyph as what looks the same, or not at all', () => {
     const text = (value: string, hangul: boolean) => splitMixedScript(value, hangul).map((s) => s.text).join('');
-    expect(text('a\u00AD\u200B\u2007b\u2219\u2024\u2023', true)).toBe('a b\u00B7.\u25B8');
+    expect(text('a\u00AD\u200B\u2007b\u2219\u2023', true)).toBe('a b\u00B7\u25B8');
+    // Hangul's faces draw a one-dot leader beside a letter at mid height, and a row of them is a leader all the same.
+    expect(text('굴취\u2024채취, 임반(林班)\u2024', true)).toBe('굴취\u00B7채취, 임반(林班)\u00B7');
+    expect(text('\u2024깊이', true)).toBe('\u00B7깊이');
+    for (const row of ['제1장\u2024\u2024\u20243', '\u2024\u2024\u2024가', '제1장\u2024 \u2024 \u2024 3', '\u2024 ', '1\u20242 a\u2024b', '(3)\u2024']) {
+      expect(text(row, true)).toBe(row.replace(/\u2024/g, '.'));
+    }
+    expect(text('굴취\u2024채취', false)).toBe('굴취\u2024채취');
     expect(text('a\u00ADb\u2219', false)).toBe('a\u00ADb\u2219');
   });
 
