@@ -108,6 +108,19 @@ export class DocumentService {
     return this.prisma.document.findUnique({ where });
   }
 
+  /**
+   * The document's field list as stored
+   * (docs/design/docs/docs-fillable-forms.md), or `null`. Every other query
+   * omits the column.
+   */
+  async fieldList(id: string): Promise<Prisma.JsonValue> {
+    const doc = await this.prisma.document.findUnique({
+      where: { id },
+      select: { fieldList: true },
+    });
+    return doc?.fieldList ?? null;
+  }
+
   /** Whether a blob is a document of its own, trashed ones included. */
   async ownsFile(fileId: string): Promise<boolean> {
     return (await this.prisma.document.count({ where: { fileId } })) > 0;

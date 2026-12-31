@@ -1,11 +1,20 @@
 import yorkie, { Document as YorkieDocument } from '@yorkie-js/sdk';
-import { DEFAULT_BLOCK_STYLE, parseMarkdownToBlocks } from '@wafflebase/docs';
+import {
+  DEFAULT_BLOCK_STYLE,
+  applyFillEdits,
+  normalizeInlines,
+  parseMarkdownToBlocks,
+  type FillEdit,
+  type FillSpan,
+} from '@wafflebase/docs';
 import { DocsYorkieRoot, readDocsRoot, writeDocsRoot } from './docs-tree';
 import {
   DocsBlockNotFoundError,
   DocsLastBlockError,
+  DocsTextChangedError,
   TooManyReplacementsError,
   deleteDocsBlock,
+  fillDocsFields,
   insertDocsBlocks,
   listDocsBlocks,
   replaceDocsText,
@@ -309,6 +318,272 @@ describe('docs-tree-edit', () => {
     expect(read().footnotes?.notes).toHaveLength(1);
   });
 
+  describe('fillDocsFields', () => {
+    /**
+     * The layout is measured on what `applyFillEdits` makes, so the document
+     * has to end up the same. Runs of one style may be split differently.
+     */
+    const joined = (d: DocsDocument) => {
+      const walk = (blocks: DocsBlock[]): unknown[] =>
+        blocks.map((b) => ({
+          id: b.id,
+          inlines: normalizeInlines(b.inlines),
+          cells: b.tableData?.rows.map((row) =>
+            row.cells.map((c) => walk(c.blocks)),
+          ),
+        }));
+      return walk(d.blocks);
+    };
+    const IMAGE = { src: 'https://x.test/a.png', width: 1, height: 1 };
+
+    it.each<[string, DocsInline[], FillSpan[]]>([
+      [
+        'a blank run',
+        [t('', { fontSize: 11 })],
+        [{ start: 0, end: 0, text: 'Kim' }],
+      ],
+      [
+        'a shaded run in a shaded cell',
+        [t('(', { bold: true }), t('  ', { backgroundColor: '#ff0' }), t(')')],
+        [{ start: 1, end: 3, text: 'Kim', fontSize: 8 }],
+      ],
+      [
+        'an insertion after a shaded run',
+        [t('no.', { backgroundColor: '#ff0', italic: true }), t('end')],
+        [{ start: 3, end: 3, text: '7' }],
+      ],
+      [
+        'an insertion beside an image and at the start',
+        [t('\uFFFC', { image: IMAGE, bold: true }), t('x')],
+        [{ start: 1, end: 1, text: 'Kim' }],
+      ],
+      [
+        'an insertion beside an empty run',
+        [t('ab', { bold: true }), t('', { italic: true }), t('c')],
+        [{ start: 2, end: 2, text: 'K' }],
+      ],
+      [
+        'a strike over runs of several styles',
+        [
+          t('yes', { bold: true }),
+          t(' or ', { color: '#00f' }),
+          t('no'),
+          t('.'),
+        ],
+        [{ start: 1, end: 9, text: 'es or no', strikethrough: true }],
+      ],
+      [
+        'a strike taken off, a size set, and a fill to the right',
+        [t('yes', { strikethrough: true, bold: true }), t('no [  ]')],
+        [
+          { start: 0, end: 3, text: 'yes', strikethrough: false, fontSize: 9 },
+          { start: 7, end: 9, text: 'V' },
+        ],
+      ],
+    ])('writes what applyFillEdits does: %s', (_name, inlines, spans) => {
+      for (const backgroundColor of [undefined, '#eee']) {
+        seed({
+          blocks: [
+            {
+              id: 'table',
+              type: 'table',
+              inlines: [],
+              style: { ...DEFAULT_BLOCK_STYLE },
+              tableData: {
+                columnWidths: [1],
+                rows: [
+                  {
+                    cells: [
+                      {
+                        blocks: [para('a', inlines), para('b', [t('rest')])],
+                        style: backgroundColor ? { backgroundColor } : {},
+                      },
+                    ],
+                  },
+                ],
+              },
+            },
+          ],
+        });
+        const expected = inlines.map((i) => i.text).join('');
+        const edits = [{ block: 'a', expected, spans }];
+        const wanted = applyFillEdits(read(), edits);
+        doc.update((root) => fillDocsFields(root, edits));
+        expect(joined(read())).toEqual(joined(wanted));
+      }
+    });
+
+    const fill = (...edits: FillEdit[]) =>
+      doc.update((root) => fillDocsFields(root, edits));
+    const span = (
+      start: number,
+      end: number,
+      text: string,
+      style: Partial<FillSpan> = {},
+    ): FillSpan => ({ start, end, text, ...style });
+    /** One paragraph 'a' filled with spans; answers its runs. */
+    const filled = (inlines: DocsInline[], ...spans: FillSpan[]) => {
+      seed({ blocks: [para('a', inlines)] });
+      const expected = inlines.map((i) => i.text).join('');
+      fill({ block: 'a', expected, spans });
+      return read().blocks[0].inlines;
+    };
+
+    it('writes into an empty paragraph, taking its run style', () => {
+      expect(
+        filled(
+          [t('', { bold: true, fontSize: 11 })],
+          span(0, 0, 'Kim', { fontSize: 9 }),
+        ),
+      ).toEqual([t('Kim', { bold: true, fontSize: 9 })]);
+    });
+
+    it('writes into a paragraph with no run at all', () => {
+      expect(filled([], span(0, 0, 'Kim', { fontSize: 9 }))).toEqual([
+        t('Kim', { fontSize: 9 }),
+      ]);
+    });
+
+    it('splits a run so only the inserted text is resized', () => {
+      expect(
+        filled(
+          [t('name(    )dong', { bold: true })],
+          span(5, 9, 'Hill', { fontSize: 7 }),
+        ),
+      ).toEqual([
+        t('name(', { bold: true }),
+        t('Hill', { bold: true, fontSize: 7 }),
+        t(')dong', { bold: true }),
+      ]);
+    });
+
+    it('does not split a run that already has the size', () => {
+      expect(
+        filled(
+          [t('(  )', { fontSize: 10 })],
+          span(1, 3, 'x', { fontSize: 10 }),
+        ),
+      ).toEqual([t('(x)', { fontSize: 10 })]);
+    });
+
+    it('writes several gaps of one run', () => {
+      expect(
+        filled(
+          [t('  y  m  d')],
+          span(0, 2, '2026', { fontSize: 8 }),
+          span(3, 5, '12'),
+          span(6, 8, '31', { fontSize: 8 }),
+        ),
+      ).toEqual([
+        t('2026', { fontSize: 8 }),
+        t('y12m'),
+        t('31', { fontSize: 8 }),
+        t('d'),
+      ]);
+    });
+
+    it.each<[string, Partial<FillSpan>, Partial<FillSpan>]>([
+      ['plain, plain', {}, {}],
+      ['plain, resized', {}, { fontSize: 8 }],
+      ['resized, plain', { fontSize: 8 }, {}],
+      ['resized, resized', { fontSize: 8 }, { fontSize: 7 }],
+    ])('keeps adjacent gaps apart (%s)', (_name, left, right) => {
+      const runs = filled(
+        [t('ab  cd')],
+        span(0, 2, 'LL', left),
+        span(2, 4, 'RR', right),
+        span(4, 4, '!'),
+      );
+      expect(runs.map((r) => r.text).join('')).toBe('LLRR!cd');
+      const sizeAt = (text: string) =>
+        runs.find((r) => r.text.includes(text))?.style.fontSize;
+      expect(sizeAt('LL')).toBe(left.fontSize);
+      expect(sizeAt('RR')).toBe(right.fontSize);
+      expect(sizeAt('cd')).toBeUndefined();
+    });
+
+    it('spans several runs, removing the ones it empties', () => {
+      expect(
+        filled(
+          [
+            t('a: '),
+            t('__', { bold: true }),
+            t('__', { italic: true }),
+            t('_ end', { underline: true }),
+          ],
+          span(3, 8, 'Kim'),
+        ),
+      ).toEqual([
+        t('a: '),
+        t('Kim', { bold: true }),
+        t(' end', { underline: true }),
+      ]);
+    });
+
+    it('strikes through only the inserted text, and clears it again', () => {
+      const struck = filled(
+        [t('receipt / invoice')],
+        span(10, 17, 'invoice', { strikethrough: true }),
+      );
+      expect(struck).toEqual([
+        t('receipt / '),
+        t('invoice', { strikethrough: true }),
+      ]);
+      fill({
+        block: 'a',
+        expected: 'receipt / invoice',
+        spans: [span(10, 17, 'invoice', { strikethrough: false })],
+      });
+      expect(read().blocks[0].inlines).toEqual([t('receipt / '), t('invoice')]);
+    });
+
+    it('empties a gap, keeping one run', () => {
+      expect(filled([t('Kim', { bold: true })], span(0, 3, ''))).toEqual([
+        t('', { bold: true }),
+      ]);
+      expect(
+        filled([t('n:'), t('Kim', { bold: true })], span(2, 5, '')),
+      ).toEqual([t('n:')]);
+    });
+
+    it('reaches a table cell and leaves the other cells alone', () => {
+      const [table] = parseMarkdownToBlocks('| x | y |\n|---|---|\n|  | 2 |');
+      seed({ blocks: [para('p', [t('head')]), table] });
+      const cell = () => read().blocks[1].tableData!.rows[1].cells;
+      const id = cell()[0].blocks[0].id;
+      fill({ block: id, expected: '', spans: [span(0, 0, 'Kim')] });
+      expect(cell().map((c) => c.blocks[0].inlines[0].text)).toEqual([
+        'Kim',
+        '2',
+      ]);
+      expect(cell()[0].blocks[0].id).toBe(id);
+    });
+
+    it.each<[string, FillEdit]>([
+      ['changed text', { block: 'b', expected: 'old', spans: [] }],
+      ['a missing block', { block: 'zz', expected: '', spans: [] }],
+      ['a shared id', { block: 'dup', expected: 'x', spans: [] }],
+      ['an image', { block: 'img', expected: '￼', spans: [span(0, 1, 'x')] }],
+    ])('writes nothing at all on %s', (_name, bad) => {
+      seed({
+        blocks: [
+          para('a', [t('__')]),
+          para('b', [t('new')]),
+          para('dup', [t('x')]),
+          para('dup', [t('x')]),
+          para('img', [
+            t('￼', { image: { src: '/i.png', width: 10, height: 10 } }),
+          ]),
+        ],
+      });
+      const before = read();
+      expect(() =>
+        fill({ block: 'a', expected: '__', spans: [span(0, 2, 'Kim')] }, bad),
+      ).toThrow(DocsTextChangedError);
+      expect(read()).toEqual(before);
+    });
+  });
+
   describe('a block that starts a landscape section', () => {
     const turned = (id: string, pageOrientation?: 'landscape' | 'portrait') => {
       const block = para(id, [t(id)]);
@@ -322,10 +597,12 @@ describe('docs-tree-edit', () => {
 
       doc.update((root) => deleteDocsBlock(root, 'b'));
 
-      expect(read().blocks.map((b) => [b.id, b.style.pageOrientation])).toEqual([
-        ['a', undefined],
-        ['c', 'landscape'],
-      ]);
+      expect(read().blocks.map((b) => [b.id, b.style.pageOrientation])).toEqual(
+        [
+          ['a', undefined],
+          ['c', 'landscape'],
+        ],
+      );
     });
   });
 });

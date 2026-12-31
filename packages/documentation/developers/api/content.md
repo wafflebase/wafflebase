@@ -196,6 +196,43 @@ curl -s -X POST \
 
 The text is added as you send it, so start it with a line break when the note does not end with one.
 
+## Form fields
+
+A document made from a `fillable` template is a form with named fields. These endpoints list the fields and write answers into them; the form's own text and layout stay as they are. Any other doc is `404` with the code `NO_FIELD_LIST`.
+
+### List fields
+
+`GET /fields`
+
+Returns `{ "source": { "name", "revised", "url" }, "fields": [ ... ], "problems": [ ... ] }`. Each field has `id`, `label`, `type`, and its current `value`, and where they apply `group`, `help`, `required`, and `options`. A field with `personOnly` is for the person to write by hand or in the editor. `problems` lists fields whose place in the form was changed.
+
+### Fill fields
+
+`POST /fields/fill`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `values` | object | Yes | Answers by field ID: a string for text, digits, and a date (`YYYY-MM-DD`); an option, or a list of options, for a choice; a list of objects keyed by column for rows |
+| `clear` | string[] | No | Field IDs to set back to blank |
+| `overwrite` | boolean | No | Replace answers already in the form. Default: `false` |
+| `allowOverflow` | boolean | No | Write an answer that does not fit its box; the form may grow. Default: `false` |
+
+```bash
+curl -s -X POST \
+  -H "Authorization: Bearer $WFB_KEY" -H "Content-Type: application/json" \
+  -d '{"values": {"applicant_name": "Kim Minji", "request_date": "2026-12-31"}}' \
+  "$WFB_API/workspaces/$WS/documents/$DOC/fields/fill"
+```
+
+Returns `{ "filled", "shrunk", "missingRequired", "personOnly", "pages" }`: the fields written, those set in smaller type to fit, the required fields still blank, the fields left to the person, and the page count. An answer that repeats the form's own text can make its line unreadable; `problems` then lists the fields that can no longer be read back.
+
+A fill writes every answer or none. A refusal lists each field in `errors`, as `{ "field", "code", "message" }`:
+
+- `409` when the form already holds an answer (`ALREADY_FILLED`), its text was changed (`FIELD_BROKEN`), or somebody edited the line during the fill (`CHANGED_MEANWHILE`).
+- `422` when an answer is not valid for its field, such as `BAD_VALUE`, `UNKNOWN_OPTION`, `OVERFLOW`, or `PERSON_ONLY`.
+
+Each user can send up to 20 fills a minute.
+
 ## Slides
 
 These edit one slide at a time on a `slides` document. Other people's edits to other slides are kept. On another document type they return `400 Slide operations are only available on slides documents; ...`.

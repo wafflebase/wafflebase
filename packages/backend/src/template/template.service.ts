@@ -1559,6 +1559,23 @@ export class TemplateService {
   }
 
   /**
+   * Which of these listings start a fillable form
+   * (docs/design/docs/docs-fillable-forms.md). For listings the caller has
+   * already been shown: it checks no visibility of its own.
+   */
+  async fillableIds(ids: string[]): Promise<Set<string>> {
+    if (ids.length === 0) return new Set();
+    const rows = await this.prisma.templateListing.findMany({
+      where: {
+        id: { in: ids },
+        document: { fieldList: { not: Prisma.DbNull } },
+      },
+      select: { id: true },
+    });
+    return new Set(rows.map((row) => row.id));
+  }
+
+  /**
    * The listing attached to a document, for the Share dialog's Template
    * section.
    *

@@ -46,7 +46,7 @@ export function dumpCatalog(
     seeds: picked.map((seed) => ({
       slug: seed.slug,
       type: seed.content.kind,
-      contentHash: seedContentHash(seed.content),
+      contentHash: seedContentHash(seed.content, seed.fieldList),
       content: seed.content,
     })),
   };

@@ -86,6 +86,12 @@ export interface TemplateSeed {
   tags: string[];
   content: SeedContent;
   /**
+   * Where the answers go, for a `doc` seed people fill in
+   * (docs/design/docs/docs-fillable-forms.md). It points at `content` by
+   * block id, so the ids are fixed in the source, not generated.
+   */
+  fieldList?: FieldList;
+  /**
    * The language the seed is written in. Optional because the slug already
    * says it — a `.ko` suffix is Korean, anything else English — and
    * `seedLocale()` in `locale.ts` derives it from there; when set it must

@@ -148,8 +148,8 @@ Authoring routes added for the deck, template and folder tools:
 | Route | Types | Purpose |
 |---|---|---|
 | `POST documents` | all | Create now accepts an optional `folderId` (UUID; checked against the workspace, explicit `null` is 400). |
-| `GET templates?scope=&type=&category=&q=&sort=&cursor=&limit=` | — | The template gallery through `TemplateService.browse`, same visibility rules as the web gallery. `scope` defaults to `workspace`; `public` is the public gallery. Answers `{ items, nextCursor }`. (`templates.controller.ts`) |
-| `POST templates/:templateId/use` | — | `{ folderId? }` → the new document row. Copies the template into the route's workspace; throttled 20/min per user like the web route. A template the caller cannot see is 404. |
+| `GET templates?scope=&type=&locale=&category=&q=&sort=&cursor=&limit=` | — | The template gallery through `TemplateService.browse`, same visibility rules as the web gallery. `scope` defaults to `workspace`; `public` is the public gallery. Answers `{ items, nextCursor }`; each item says whether it starts a `fillable` form. (`templates.controller.ts`) |
+| `POST templates/:templateId/use` | — | `{ folderId? }` → the new document row plus `fillable`. Copies the template into the route's workspace; throttled 20/min per user like the web route. A template the caller cannot see is 404. |
 | `GET documents/:id/layouts` | slides | Now also returns `slideWidth` (fixed 1920) and `slideHeight` (per deck, `deckSlideHeight(meta)`): the coordinate system element frames use. |
 | `POST documents/:id/slides/:slideId/elements` | slides | `{ type: "text"\|"shape"\|"image", x, y, width, height, … }` → the element summary. One `push` onto the slide's `elements`. Text takes `text`, `fontSize`, `bold`, `color`, `align`; a shape also `shape` (`ADDABLE_SHAPE_KINDS`) and `fill`; an image exactly one of `imageId` (workspace image) or `src` (https only), plus `alt`. |
 | `PUT documents/:id/slides/:slideId/notes` | slides | `{ text }` replaces that slide's speaker notes (one paragraph per line; empty clears). Writes only that slide's `notes`. |
@@ -180,19 +180,19 @@ and `openWorldHint` as explicit booleans (the ChatGPT plugin scan rejects
 omitted hints), and maps to Muse's Read / Write / Sensitive-write classes.
 Writes that replace existing content (`overwrites: true`:
 `sheets_write_range`, `sheets_format_range`, `sheets_update_chart`,
-`docs_replace_text`,
+`docs_replace_text`, `docs_fill_fields`,
 `notes_replace_text`, `slides_set_text`, `slides_set_notes`,
 `slides_build`, `slides_set_background`, `slides_set_theme`,
 `board_update_elements`) also set
 `destructiveHint: true`, since only a snapshot undoes them. The catalog is
-65 tools: `tools.ts` plus the `tools-comments.ts`, `tools-sheets.ts`,
+68 tools: `tools.ts` plus the `tools-comments.ts`, `tools-sheets.ts`,
 `tools-create.ts`, `tools-slides.ts`, `tools-guide.ts`, `tools-images.ts`,
-`tools-boards.ts` and `tools-preview.ts` modules it spreads in.
+`tools-boards.ts`, `tools-preview.ts` and `tools-fields.ts` modules it spreads in.
 
 | Tool | Class |
 |---|---|
-| `list_documents`, `search_documents`, `read_document`, `sheets_read_range`, `sheets_list_charts`, `docs_list_blocks`, `slides_list_elements`, `list_chat_channels`, `list_revisions`, `forms_status`, `forms_responses`, `comments_list`, `list_templates`, `slides_list_layouts`, `slides_lint`, `guide`, `board_list_elements`, `render_preview`, `docs_lint` | Read |
-| `create_document`, `copy_document`, `create_from_template`, `sheets_write_range`†, `sheets_format_range`†, `sheets_set_dimensions`, `sheets_add_tab`, `sheets_rename_tab`, `sheets_add_chart`, `sheets_update_chart`†, `sheets_add_conditional_format`, `sheets_insert_image`, `docs_insert_markdown`, `docs_replace_text`†, `notes_append`, `notes_replace_text`†, `slides_add_slide`, `slides_set_text`†, `slides_add_element`, `slides_set_notes`†, `slides_duplicate_slide`, `slides_move_slide`, `slides_build`†, `slides_add_table`, `slides_set_background`†, `slides_set_theme`†, `board_add_stickies`, `board_add_sections`, `board_add_text`, `board_add_shapes`, `board_add_connectors`, `board_update_elements`†, `upload_image`, `comment_add`, `comment_reply`, `comment_resolve`, `snapshot_document`, `forms_publish` | Write († overwrites) |
+| `list_documents`, `search_documents`, `read_document`, `sheets_read_range`, `sheets_list_charts`, `docs_list_blocks`, `slides_list_elements`, `list_chat_channels`, `list_revisions`, `forms_status`, `forms_responses`, `comments_list`, `list_templates`, `slides_list_layouts`, `slides_lint`, `guide`, `board_list_elements`, `render_preview`, `docs_lint`, `docs_list_fields`, `docs_export_pdf` | Read |
+| `create_document`, `copy_document`, `create_from_template`, `sheets_write_range`†, `sheets_format_range`†, `sheets_set_dimensions`, `sheets_add_tab`, `sheets_rename_tab`, `sheets_add_chart`, `sheets_update_chart`†, `sheets_add_conditional_format`, `sheets_insert_image`, `docs_insert_markdown`, `docs_replace_text`†, `docs_fill_fields`†, `notes_append`, `notes_replace_text`†, `slides_add_slide`, `slides_set_text`†, `slides_add_element`, `slides_set_notes`†, `slides_duplicate_slide`, `slides_move_slide`, `slides_build`†, `slides_add_table`, `slides_set_background`†, `slides_set_theme`†, `board_add_stickies`, `board_add_sections`, `board_add_text`, `board_add_shapes`, `board_add_connectors`, `board_update_elements`†, `upload_image`, `comment_add`, `comment_reply`, `comment_resolve`, `snapshot_document`, `forms_publish` | Write († overwrites) |
 | `docs_delete_block`, `slides_delete_slide`, `sheets_delete_tab`, `sheets_delete_chart`, `restore_revision`, `chat_send_message`, `forms_set_definition`, `board_delete_elements` | Sensitive write (`destructiveHint: true` / externally visible) |
 
 Authoring tools as built:
@@ -238,6 +238,14 @@ Authoring tools as built:
   by their category; the tools encode it (`chartPointKey`). What the chart's
   type would ignore is refused, so a reply never claims a setting that does
   not show.
+- **Forms to fill in.** `docs_list_fields` and `docs_fill_fields` wrap
+  `GET documents/:id/fields` and `POST documents/:id/fields/fill`
+  (`fields.controller.ts`), and `docs_export_pdf` ends the job with a PDF
+  link. `list_templates` takes `locale` and both template tools say
+  `fillable`. A fill is all or nothing, and never logs a value: request
+  bodies are not in the pino log, and `scrubEvent` drops them from Sentry
+  events. Design:
+  [docs-fillable-forms.md](docs/docs-fillable-forms.md).
 - **Slides.** `slides_list_layouts` → `slides_add_slide` →
   `slides_add_element` / `slides_set_text` → `slides_set_notes` →
   `slides_lint`, with `slides_duplicate_slide` and `slides_move_slide` over
@@ -267,7 +275,8 @@ lets Claude check its work.
   check → rewrite loop), `docs`, `slides`, `boards`, `sheets`, `diagrams`,
   `editorial` (lead with the conclusion, specifics over adjectives, pick
   the form by the content's shape, one fact in one place, revise by
-  rewriting) and `markdown` (the extended syntax below). Each topic stays
+  rewriting), `markdown` (the extended syntax below) and `fields` (filling
+  in an official form for somebody). Each topic stays
   under ~650 words. Its contract-spec fixture sets `noCalls`, which asserts
   the tool makes no `/api/v1` call.
 - **Server instructions** stay short (sent on every connection) and point

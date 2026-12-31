@@ -219,6 +219,20 @@ describe('scrubEvent', () => {
     expect(JSON.stringify(event)).not.toContain(TOKEN);
   });
 
+  it('drops the request body, which the SDK attaches by default', () => {
+    const event = scrubEvent({
+      request: {
+        url: 'https://api.example.com/mcp',
+        method: 'POST',
+        data: '{"values":{"applicant_name":"Hong Gildong"}}',
+      },
+    });
+    expect(event.request).toEqual({
+      url: 'https://api.example.com/mcp',
+      method: 'POST',
+    });
+  });
+
   it('redacts transaction names, span data and breadcrumbs', () => {
     const event = scrubEvent({
       type: 'transaction',

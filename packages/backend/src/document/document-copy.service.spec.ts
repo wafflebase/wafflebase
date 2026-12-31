@@ -61,6 +61,7 @@ function makeService(
     sourceRoot?: Root;
     siblings?: Array<{ title: string }>;
     createDocument?: jest.Mock;
+    fieldList?: unknown;
     copy?: jest.Mock;
     withDocument?: jest.Mock;
     /** Server-side image copy; reject it to exercise the skip path. */
@@ -76,6 +77,7 @@ function makeService(
   const targetRoot = made.targetRoot;
   const documentService = {
     documents: jest.fn(async () => opts.siblings ?? [{ title: 'Report' }]),
+    fieldList: jest.fn(async () => opts.fieldList ?? null),
     createDocument:
       opts.createDocument ?? jest.fn(async () => ({ id: 'copy-1' })),
     deleteDocument: jest.fn(async () => ({ id: 'copy-1' })),
@@ -327,6 +329,26 @@ describe('DocumentCopyService', () => {
         expect.objectContaining({ docKeyPrefix: 'doc-' }),
       );
     }
+  });
+
+  it('gives the copy of a fillable form its field list', async () => {
+    const fieldList = { version: 1, lines: {}, fields: [] };
+    const { service, documentService } = makeService({ fieldList });
+    await service.copy({ ...SOURCE, type: 'doc' } as never, 42);
+    expect(documentService.fieldList).toHaveBeenCalledWith('src-1');
+    expect(documentService.createDocument).toHaveBeenCalledWith(
+      expect.objectContaining({ fieldList }),
+      null,
+    );
+  });
+
+  it('gives the copy of any other document none', async () => {
+    const { service, documentService } = makeService();
+    await service.copy({ ...SOURCE, type: 'doc' } as never, 42);
+    expect(documentService.createDocument).toHaveBeenCalledWith(
+      expect.not.objectContaining({ fieldList: expect.anything() }),
+      null,
+    );
   });
 
   it('carries a note’s markdown through the Text serializer', async () => {

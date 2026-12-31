@@ -49,6 +49,7 @@ describe('guide tool', () => {
       'diagrams',
       'editorial',
       'markdown',
+      'fields',
     ]);
   });
 
