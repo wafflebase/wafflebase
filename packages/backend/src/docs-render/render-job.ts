@@ -30,9 +30,6 @@ export type RenderResult<J extends RenderJob = RenderJob> = J extends {
 /** Missing characters named in one problem line. */
 const MAX_LISTED_GLYPHS = 20;
 
-const noNetwork: typeof globalThis.fetch = () =>
-  Promise.reject(new Error('The renderer has no network'));
-
 /**
  * The renderer's work, apart from the thread it runs on. One instance keeps
  * the font files it has read for the jobs after.
@@ -41,10 +38,10 @@ export class RenderJobRunner {
   private readonly fonts: PdfFonts;
 
   constructor(
-    private readonly sources: NonNullable<PdfFontsOptions['sources']>,
+    sources: NonNullable<PdfFontsOptions['sources']>,
     private readonly engine: RenderEngine = docsEngine,
   ) {
-    this.fonts = new PdfFonts({ sources, fetchImpl: noNetwork });
+    this.fonts = new PdfFonts({ sources, sourcesOnly: true });
   }
 
   async run<J extends RenderJob>(job: J): Promise<RenderResult<J>> {
@@ -60,13 +57,17 @@ export class RenderJobRunner {
       withKoreanInFields(job.doc, job.list),
       this.fonts,
     );
-    return this.engine.planFill(
-      job.doc,
-      job.list,
-      job.values,
-      job.options,
-      (doc) => this.engine.measureDocument(doc, measurer),
-    );
+    try {
+      return this.engine.planFill(
+        job.doc,
+        job.list,
+        job.values,
+        job.options,
+        (doc) => this.engine.measureDocument(doc, measurer),
+      );
+    } finally {
+      this.engine.disposeMeasureCache(measurer);
+    }
   }
 
   private async pdf(
@@ -75,11 +76,16 @@ export class RenderJobRunner {
     const { doc, images } = job;
     const problems: string[] = [];
     const measurer = await this.engine.prepareMeasurer(doc, this.fonts);
-    const { pages } = this.engine.measureDocument(doc, measurer);
+    let pages: number;
+    try {
+      ({ pages } = this.engine.measureDocument(doc, measurer));
+    } finally {
+      // The layout would keep the widths as long as the thread lives.
+      this.engine.disposeMeasureCache(measurer);
+    }
     let unreadable = 0;
     const bytes = await this.engine.exportPdf(doc, {
-      sources: this.sources,
-      fetchImpl: noNetwork,
+      fonts: this.fonts,
       metadata: { title: job.title },
       imageFetcher: (src) => {
         const image = images.get(src);

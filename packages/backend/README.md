@@ -551,7 +551,7 @@ pnpm --filter @wafflebase/backend fonts:pdf   # into packages/backend/.pdf-fonts
 ```
 
 Without the files both answer `503` with code `PDF_FONTS_MISSING`.
-`test/smoke-docs-render.cjs` renders a page through the built worker.
+`test/smoke-docs-render.cjs` fills and exports a form through the built worker.
 
 ### Yorkie auth webhook (per-document access control)
 

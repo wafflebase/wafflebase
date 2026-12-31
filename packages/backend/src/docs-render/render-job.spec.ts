@@ -1,9 +1,9 @@
 import {
   createBlock,
+  PdfFonts,
   planFill,
   type Document,
   type FieldList,
-  type PdfFonts,
 } from '@wafflebase/docs';
 import type { RenderEngine } from './render-engine';
 import { RenderJobRunner } from './render-job';
@@ -22,6 +22,7 @@ function engine(over: Partial<RenderEngine> = {}) {
     prepareMeasurer: jest.fn().mockResolvedValue(measurer),
     measureDocument: jest.fn().mockReturnValue({ pages: 2, rowHeights: [10] }),
     exportPdf: jest.fn().mockResolvedValue(new Uint8Array([1])),
+    disposeMeasureCache: jest.fn(),
     missingGlyphs: jest.fn().mockReturnValue([]),
     ...over,
   };
@@ -59,6 +60,7 @@ describe('RenderJobRunner', () => {
       expect.any(Function),
     );
     expect(fake.measureDocument).toHaveBeenCalledWith(doc, measurer);
+    expect(fake.disposeMeasureCache).toHaveBeenCalledWith(measurer);
     // Fonts are chosen as if the empty line already held Korean text.
     const prepared = (
       fake.prepareMeasurer as jest.MockedFunction<
@@ -98,7 +100,7 @@ describe('RenderJobRunner', () => {
       ['bad', new Uint8Array([3])],
     ]);
     const fake = engine({
-      exportPdf: jest.fn(async (_doc, options) => {
+      exportPdf: jest.fn(async (_doc, options = {}) => {
         const blob = await options.imageFetcher!('good');
         expect(new Uint8Array(await blob.arrayBuffer())).toEqual(
           images.get('good'),
@@ -133,14 +135,8 @@ describe('RenderJobRunner', () => {
     const fetchSpy = jest.spyOn(globalThis, 'fetch');
     const fake = engine({
       prepareMeasurer: jest.fn(async (_doc, fonts: PdfFonts) => {
-        await expect(fonts.load('sc-sans')).rejects.toThrow('no network');
+        await expect(fonts.load('sc-sans')).rejects.toThrow();
         return measurer;
-      }),
-      exportPdf: jest.fn(async (_doc, options) => {
-        await expect(options.fetchImpl!('https://x.test')).rejects.toThrow(
-          'no network',
-        );
-        return new Uint8Array();
       }),
     });
     await new RenderJobRunner({}, fake).run({
@@ -150,6 +146,11 @@ describe('RenderJobRunner', () => {
       images: new Map(),
     });
     expect(fetchSpy).not.toHaveBeenCalled();
+    expect(fake.exportPdf).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ fonts: expect.any(PdfFonts) as PdfFonts }),
+    );
+    expect(fake.disposeMeasureCache).toHaveBeenCalledWith(measurer);
     fetchSpy.mockRestore();
   });
 });
