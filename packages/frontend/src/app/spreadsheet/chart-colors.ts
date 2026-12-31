@@ -1,4 +1,4 @@
-import { CHART_FIXED_PALETTES } from "@wafflebase/sheets";
+import { CHART_FIXED_PALETTES, chartPaletteStep } from "@wafflebase/sheets";
 
 export const COLOR_PALETTES: Record<string, readonly string[]> = {
   // The design system's categorical series (DESIGN.md `chart-1`…`chart-5`):
@@ -16,20 +16,13 @@ export const COLOR_PALETTES: Record<string, readonly string[]> = {
   ...CHART_FIXED_PALETTES,
 };
 
-/** How often a palette is gone through before colors repeat. */
-const ROUNDS = 11;
-
 /**
- * The color at `index` of a palette. Past its end the same hues come again,
- * lighter and darker by turns, so that a sixth series can be told from the
- * first. Mixed by the browser, since a theme color has another value in dark
- * mode.
+ * The color at `index` of a palette. Mixed by the browser, since a theme color
+ * has another value in dark mode.
  */
 export function getSeriesColor(index: number, palette?: string): string {
   const colors = COLOR_PALETTES[palette ?? "default"] ?? COLOR_PALETTES.default;
-  const color = colors[index % colors.length];
-  const round = Math.floor(index / colors.length) % ROUNDS;
-  if (round === 0) return color;
-  const share = 82 - 12 * Math.ceil(round / 2);
-  return `color-mix(in oklab, ${color} ${share}%, ${round % 2 === 1 ? "white" : "black"})`;
+  const { slot, share, mix } = chartPaletteStep(index, colors.length);
+  if (!mix) return colors[slot];
+  return `color-mix(in oklab, ${colors[slot]} ${Math.round(share * 100)}%, ${mix})`;
 }

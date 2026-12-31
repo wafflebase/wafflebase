@@ -1,6 +1,7 @@
 import {
   exportWorksheetCsv,
   exportXlsxWorkbook,
+  sniffImageMime,
   toPlainValue,
   XLSX_MIME_TYPE,
   type SpreadsheetDocument,
@@ -32,9 +33,12 @@ const EXCEL_IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif"];
 /** The bytes of an image, as PNG when Excel does not show its type (WebP…). */
 async function fetchExcelImage(src: string): Promise<Uint8Array | undefined> {
   try {
-    let blob: Blob | null = await docsImageFetcher(resolveImageSrc(src));
-    if (!EXCEL_IMAGE_TYPES.includes(blob.type)) blob = await toPng(blob);
-    return blob ? new Uint8Array(await blob.arrayBuffer()) : undefined;
+    const blob = await docsImageFetcher(resolveImageSrc(src));
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    // By its bytes: a server can send any type, or none.
+    if (EXCEL_IMAGE_TYPES.includes(sniffImageMime(bytes) ?? "")) return bytes;
+    const png = await toPng(blob);
+    return png ? new Uint8Array(await png.arrayBuffer()) : undefined;
   } catch (error) {
     console.warn("XLSX export: skipped an image", error);
     return undefined;

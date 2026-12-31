@@ -71,6 +71,14 @@ describe("exportXlsxAndDownload", () => {
     expect(decode).not.toHaveBeenCalled();
   });
 
+  it("goes by the bytes of an image, not by the type it is sent with", async () => {
+    const decode = vi.spyOn(browserCodec, "decode");
+    serve("application/octet-stream", PNG);
+    const { report } = await exportSheet(withImage("https://a.test/i"));
+    expect(report.images).toBe(0);
+    expect(decode).not.toHaveBeenCalled();
+  });
+
   it("converts a WebP image to PNG", async () => {
     serve("image/webp", new Uint8Array([1, 2]));
     const close = vi.fn();

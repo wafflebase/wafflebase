@@ -1,4 +1,10 @@
 import { semantic } from '@wafflebase/core/tokens';
+import {
+  channelsToHex,
+  channelToLinear,
+  chartPaletteStep,
+  hexChannels,
+} from '../model/workbook/chart-colors';
 import { CHART_FIXED_PALETTES } from '../model/workbook/chart-options';
 
 /**
@@ -10,25 +16,11 @@ import { CHART_FIXED_PALETTES } from '../model/workbook/chart-options';
 
 const { chart1, chart2, chart3, chart4, chart5 } = semantic.light;
 const DefaultPalette = [chart1, chart2, chart3, chart4, chart5];
-/** How often a palette is gone through before colors repeat. */
-const Rounds = 11;
 
 type Lab = [l: number, a: number, b: number];
 
-const toLinear = (c: number) =>
-  c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
 const fromLinear = (c: number) =>
   c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055;
-
-export const channels = (hex: string): number[] =>
-  [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16));
-
-const toHex = (parts: readonly number[]): string =>
-  `#${parts
-    .map((c) =>
-      Math.min(255, Math.max(0, Math.round(c))).toString(16).padStart(2, '0'),
-    )
-    .join('')}`;
 
 function toLab(color: string): Lab | undefined {
   const oklch = /^oklch\(([\d.]+) ([\d.]+) ([\d.]+)\)$/.exec(color);
@@ -38,7 +30,7 @@ function toLab(color: string): Lab | undefined {
     return [l, chroma * Math.cos(angle), chroma * Math.sin(angle)];
   }
   if (!/^#[0-9a-f]{6}$/i.test(color)) return undefined;
-  const [r, g, b] = channels(color).map((c) => toLinear(c / 255));
+  const [r, g, b] = hexChannels(color).map((c) => channelToLinear(c / 255));
   const long = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
   const medium = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
   const short = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
@@ -53,7 +45,7 @@ function fromLab([l, a, b]: Lab): string {
   const long = (l + 0.3963377774 * a + 0.2158037573 * b) ** 3;
   const medium = (l - 0.1055613458 * a - 0.0638541728 * b) ** 3;
   const short = (l - 0.0894841775 * a - 1.291485548 * b) ** 3;
-  return toHex(
+  return channelsToHex(
     [
       4.0767416621 * long - 3.3077115913 * medium + 0.2309699292 * short,
       -1.2684380046 * long + 2.6097574011 * medium - 0.3413193965 * short,
@@ -63,31 +55,17 @@ function fromLab([l, a, b]: Lab): string {
 }
 
 /**
- * The color at `index` of a palette, by the rule of the editor's
- * `getSeriesColor`, which draws a name it does not know as the default one.
+ * The color at `index` of a palette. The editor draws a name it does not know as
+ * the default one.
  */
 export function paletteColor(index: number, name?: string): string | undefined {
   const colors =
     name === 'warm' || name === 'cool'
       ? CHART_FIXED_PALETTES[name]
       : DefaultPalette;
-  const lab = toLab(colors[index % colors.length]);
+  const { slot, share, mix } = chartPaletteStep(index, colors.length);
+  const lab = toLab(colors[slot]);
   if (!lab) return undefined;
-  const round = Math.floor(index / colors.length) % Rounds;
-  if (round === 0) return fromLab(lab);
-  const share = (82 - 12 * Math.ceil(round / 2)) / 100;
-  const white = round % 2 === 1 ? 1 - share : 0;
+  const white = mix === 'white' ? 1 - share : 0;
   return fromLab([lab[0] * share + white, lab[1] * share, lab[2] * share]);
-}
-
-/** Black or white, whichever is easier to read on `hex`. */
-export function readableOn(hex: string): string {
-  const [r, g, b] = channels(hex).map((c) => toLinear(c / 255));
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? '#000000' : '#ffffff';
-}
-
-/** `share` of `over`, the rest `under`. */
-export function mixColors(under: string, over: string, share: number): string {
-  const [a, b] = [channels(under), channels(over)];
-  return toHex(a.map((c, i) => c + (b[i] - c) * share));
 }

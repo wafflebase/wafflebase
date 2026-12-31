@@ -1,4 +1,5 @@
 import type { CellStyle } from '../model/core/types';
+import { mixColors, readableOn } from '../model/workbook/chart-colors';
 import {
   CHART_OPTION_RULES,
   chartPointKey,
@@ -11,11 +12,7 @@ import {
 } from '../model/workbook/chart-options';
 import { chartVariants } from '../model/workbook/chart-variants';
 import type { SheetChart, Worksheet } from '../model/workbook/worksheet-document';
-import {
-  mixColors,
-  paletteColor,
-  readableOn,
-} from './xlsx-chart-colors';
+import { paletteColor } from './xlsx-chart-colors';
 import {
   columnName,
   listOf,

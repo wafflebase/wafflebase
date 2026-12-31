@@ -19,14 +19,28 @@ comments, validation rules and filters. This closes all of it in one PR.
 ## Tasks
 
 - [x] Shared seams: package writer, module stubs, importer wiring, messages
-- [ ] Import: shared formulas and frozen panes
-- [ ] Export: charts
-- [ ] Export: drawing part, images, shapes, frontend wiring
-- [ ] Comments, both ways
-- [ ] Validation rules and filters, both ways
-- [ ] Round trip of a workbook with everything, checked by another reader
-- [ ] Run in the app: import and export
-- [ ] User docs (en, ko), compare page, design docs
+- [x] Import: shared formulas and frozen panes
+- [x] Export: charts
+- [x] Export: drawing part, images, shapes, frontend wiring
+- [x] Comments, both ways
+- [x] Validation rules and filters, both ways
+- [x] Round trip of a workbook with everything, checked by another reader
+- [x] Run in the app: import and export
+- [x] User docs (en, ko), compare page, design docs
 - [ ] `/self-review`, `verify:self`, PR
 
 ## Review
+
+- Ran the app on a scratch database: imported a workbook with a chart, image,
+  shape, threaded comments, validation, filter, conditional format, link and
+  shared formulas. Everything showed, and editing `B4` recalculated the cells
+  that had been filled down. Exported it from the menu; every value, formula
+  and object was in the file.
+- The exported parts match the ISO 29500 schemas, apart from the extension
+  attributes Excel writes too. No schema was at hand for threaded comments and
+  persons.
+- macOS Quick Look draws the chart, image and shape in place. It leaves out
+  text inside shapes, also for the source file.
+- Not opened in Excel: none was available. Do that before relying on the
+  threaded comments.
+- 389 JS chunks against 383 on main; the cap went from 388 to 394.

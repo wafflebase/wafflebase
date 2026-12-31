@@ -274,16 +274,23 @@ describe('XLSX comment export', () => {
     addThread(ws, 'orphan', 'B2', [['Ann', 'gone']]);
     ws.comments!.orphan.anchor.rowId = 'deleted';
     addThread(ws, 'far', 'XFE1', [['Ann', 'off the grid']]);
-    addThread(ws, 'long', 'A1', [['Ann', 'x'.repeat(40_000)]]);
+    addThread(ws, 'long', 'A1', [
+      ['Ann', 'x'.repeat(40_000)],
+      ['Ann', ' '],
+      ['Ann', 'kept'],
+    ]);
     const { bytes, report } = await exported(ws);
-    expect(report.comments).toBe(3);
+    expect(report.comments).toBe(4);
     const [back] = await importXlsxWorkbook(bytes);
     expect(threadsOf(back.worksheet).map(({ at }) => at)).toEqual(['A1']);
   });
 
   it('writes names only for authors and mentions', async () => {
     const ws = createWorksheet();
-    addThread(ws, 'a', 'A1', [['ann@corp.test', 'hi @[Bob](99887)!']]);
+    addThread(ws, 'a', 'A1', [
+      ['ann@corp.test', 'hi @[Bob](99887)!'],
+      ['Bo Li (bo@corp.test)', 'yes'],
+    ]);
     // The document holds times as bigint.
     ws.comments!.a.comments[0].createdAt = BigInt(T0) as unknown as number;
     const { bytes, zip } = await exported(ws);
@@ -295,6 +302,7 @@ describe('XLSX comment export', () => {
     const [back] = await importXlsxWorkbook(bytes);
     expect(threadsOf(back.worksheet)[0].said).toEqual([
       ['ann', 'hi @Bob!', T0],
+      ['Bo Li (bo)', 'yes', expect.any(Number)],
     ]);
   });
 

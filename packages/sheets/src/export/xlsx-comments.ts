@@ -62,12 +62,12 @@ function guidFor(key: string): string {
   return `{${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20)}}`;
 }
 
-/** The name alone. A user name can be an address, which stays out. */
+/** The name alone. A user name can be or hold an address, which stays out. */
 function authorName(comment: Comment): string {
   const name = String(comment.author?.username ?? '')
     .replace(/\s+/g, ' ')
     .trim();
-  return name.replace(/^([^\s@]+)@[^\s@]+$/, '$1') || '?';
+  return name.replace(/([^\s@<>()]+)@[^\s@<>()]+/g, '$1') || '?';
 }
 
 /** `text` in at most `length` characters, without half a surrogate pair. */
@@ -182,17 +182,17 @@ export class XlsxComments {
       const sref = at && (coverToAnchor.get(toSref(at)) ?? toSref(at));
       const ref = sref && parseRef(sref);
       if (!ref || ref.r > XlsxMaxRow || ref.c > XlsxMaxColumn) {
-        report.comments += 1;
+        report.comments += thread.comments?.length || 1;
         continue;
       }
-      let shortened = false;
-      const comments = thread.comments.flatMap((comment, i) => {
+      const comments = (thread.comments ?? []).flatMap((comment, i) => {
         const body = mentionBodyToPlainText(comment.body).replace(
           /\r\n?/g,
           '\n',
         );
-        if (!escapeXml(body).trim()) return [];
-        shortened ||= body.length > MaxCommentText;
+        const empty = !escapeXml(body).trim();
+        if (empty || body.length > MaxCommentText) report.comments += 1;
+        if (empty) return [];
         return {
           id: guidFor(`${tabId}/${threadId}/${i}/${comment.id}`),
           author: authorName(comment),
@@ -201,7 +201,6 @@ export class XlsxComments {
           createdAt: Number(comment.createdAt),
         };
       });
-      if (comments.length === 0 || shortened) report.comments += 1;
       if (comments.length === 0) continue;
       const others = byCell.get(sref!);
       const written = { comments, resolved: !!thread.resolved };

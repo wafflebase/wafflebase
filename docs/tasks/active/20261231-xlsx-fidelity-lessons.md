@@ -3,3 +3,17 @@
 - Probe an importer with the file shapes Excel itself writes, not only what our
   exporter or openpyxl writes. Neither writes shared formulas, so no round trip
   ever showed that they were lost.
+- A second table of the same colors drifts. The exporter first took palettes as
+  an option while the frontend kept its own; both now read
+  `CHART_FIXED_PALETTES`.
+- Run the backend from a fresh worktree only after building `notes` and `board`
+  too; `nest start` type-checks against their `dist`.
+- Impeccable `clarify` on the report messages: terms agree between import and
+  export. "N comment(s) skipped" names no reason, on purpose: it covers empty,
+  oversized and unreadable comments alike.
+- Self-review round 1: blocked on two docs findings (the todo still showed the
+  work as open; ticked), the series color rule written twice (now
+  `chartPaletteStep` in `model/workbook/chart-colors.ts`), and no test for links
+  on spilled cells (added; it fails without the guard). Also fixed: addresses
+  inside a longer user name, uncounted single comments, and image types taken
+  from the response header instead of the bytes.
