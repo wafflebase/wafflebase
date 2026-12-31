@@ -210,7 +210,7 @@ type HwpControl = HwpTable | HwpPicture | HwpEquation | HwpHeaderFooter | HwpUns
 | Header/footer (both/odd page) | `Document.header`/`footer`; the last control of a kind wins (see below). Without one for both, `evenHeader` / `evenFooter` hold that of the even pages, empty where they have none |
 | 감추기 on the first page | `firstHeader` / `firstFooter` with what is left (see below) |
 | Master page (바탕쪽) text boxes | header, when the section has no header with content, placed where the box sits (see below); otherwise reported |
-| Column/page break | `page-break` block |
+| Page break | `page-break` block. The first paragraph of a section asks for no second one, and one that starts a page with nothing on it, at the end of a document without header or footer, is left out with that page: the official PDFs of such forms do not have it |
 | Later section with other top or bottom margins on the same paper | `pageTop` / `pageBottom` of its first block, header and footer areas included, as in the DOCX import (`import/section-margins.ts`) |
 | Later section with other side margins on the same paper | its blocks are set in from the text of the widest section (see below) |
 | Later section with the paper turned | `pageOrientation` and its four margins on the first block, see [docs-footnotes-sections.md](docs-footnotes-sections.md) |

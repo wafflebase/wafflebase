@@ -121,6 +121,33 @@ describe('block kinds', () => {
     const { doc } = await run(ir);
     expect(doc.blocks.map((b) => b.type)).toEqual(['paragraph', 'page-break', 'paragraph']);
   });
+
+  it('breaks the page once before a section whose first paragraph asks for it too, and not before the first', async () => {
+    const own = section([para([text('a')], { breakBefore: 'page' })]);
+    const { doc } = await run(makeDoc({ sections: [own, own] }));
+    expect(doc.blocks.map((b) => b.type)).toEqual(['paragraph', 'page-break', 'paragraph']);
+  });
+
+  describe('a page break with nothing after it', () => {
+    const page = (t: string) => para(t ? [text(t)] : [], { breakBefore: 'page' });
+    const typesOf = async (paragraphs: HwpParagraph[], extra: Partial<HwpSection> = {}) =>
+      (await run(makeDoc({ sections: [section(paragraphs, extra)] }))).doc.blocks.map((b) => b.type);
+
+    it('leaves out the empty page', async () => {
+      expect(await typesOf([para([text('a')]), page(''), para([text(' ')])])).toEqual(['paragraph']);
+      expect(await typesOf([para([text('a')]), page(''), page('')])).toEqual(['paragraph']);
+    });
+
+    it('keeps an empty page between others, and one with a header', async () => {
+      expect(await typesOf([para([text('a')]), page(''), page('b')])).toEqual(['paragraph', 'page-break', 'paragraph', 'page-break', 'paragraph']);
+      const headers: HwpSection['headers'] = [{ kind: 'header', apply: 'both', paragraphs: [para([text('h')])] }];
+      expect(await typesOf([para([text('a')]), page('')], { headers })).toEqual(['paragraph', 'page-break', 'paragraph']);
+    });
+
+    it('keeps the empty lines before it', async () => {
+      expect(await typesOf([para([text('a')]), para([]), page('')])).toEqual(['paragraph', 'paragraph']);
+    });
+  });
 });
 
 describe('a document that ends in a table', () => {

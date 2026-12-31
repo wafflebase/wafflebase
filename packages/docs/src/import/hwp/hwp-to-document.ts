@@ -468,6 +468,8 @@ class HwpMapper {
       const footnotes = this.footnotes.length;
       if ((section.columnCount ?? 1) > 1) this.report.multiColumnFlattened++;
       const mapped = this.mapParagraphs(section.paragraphs, { tableDepth: 0, width: this.contentWidth, body: true });
+      // It starts a page as it is, which its first paragraph may ask for as well.
+      if (mapped[0]?.type === 'page-break') mapped.shift();
       if (section.hideEmptyAtPageTop) {
         for (const block of mapped) {
           if (block.type === 'paragraph' && block.inlines.every((i) => i.text === '' && !i.style.image)) block.style.hideAtPageTop = true;
@@ -520,6 +522,7 @@ class HwpMapper {
     if (this.notes.length > 0) {
       blocks.push(ruleBlock('horizontal-rule'), ...this.notes);
     }
+    if (this.notes.length === 0 && regionsOf(doc).length === 0) dropEmptyLastPages(blocks);
     // Leave the caret somewhere to land after a trailing table or break.
     const last = blocks[blocks.length - 1];
     if (!last || last.type === 'table' || last.type === 'page-break' || last.type === 'horizontal-rule') {
@@ -1794,6 +1797,15 @@ function oneRowTable(object: HwpObjectBox & Pick<HwpShape, 'width' | 'height'>, 
     kind: 'table', rowCount: 1, colCount: cells.length, width, height, placement, position, outerMargin, pageBreak: 'none',
     cells: cells.map((cell, col) => ({ ...cell, row: 0, col, rowSpan: 1, colSpan: 1, height })),
   };
+}
+
+/** Take the pages off the end that show nothing at all, which the official PDFs of such files do not have. */
+function dropEmptyLastPages(blocks: Block[]): void {
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    const { type, inlines } = blocks[i];
+    if (type === 'page-break') blocks.length = i;
+    else if (type !== 'paragraph' || inlines.some(({ text }) => text.trim() !== '')) return;
+  }
 }
 
 /** Columns of text in a cell `width` px wide, as a table: a cell for each, which has the gap after it. */
