@@ -338,6 +338,8 @@ export interface HwpParagraph {
   markCharShapeId?: number;
   /** Page/column break recorded on the paragraph itself. */
   breakBefore?: 'page' | 'column';
+  /** In a cell, a note…: the columns the text is set in from this paragraph on. */
+  columns?: HwpColumns;
   /**
    * Where the text of its last line ended in its list when Hangul last laid the
    * file out (HWPUNIT). Only for telling Hangul's row heights apart; the
@@ -353,6 +355,15 @@ export interface HwpParagraph {
   lines?: readonly { start: number; width: number }[];
   /** What the page it is on leaves out (감추기), here or in an object of it. */
   hides?: HwpHidden;
+}
+
+/** 단 정의: columns side by side. */
+export interface HwpColumns {
+  count: number;
+  /** Between two columns (HWPUNIT). */
+  gap: number;
+  /** Of columns that are not all as wide: the share of each, and of the gap after it. */
+  sizes?: [width: number, gap: number][];
 }
 
 /** What one page does not show. */
@@ -433,6 +444,8 @@ export interface HwpTableCell {
   oneLine?: boolean;
   /** Inner padding left/right/top/bottom (HWPUNIT). */
   padding?: [number, number, number, number];
+  /** Kept free (HWPUNIT) at the right of its text, before the next column of text. */
+  gapAfter?: number;
   paragraphs: HwpParagraph[];
 }
 

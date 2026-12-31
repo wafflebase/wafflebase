@@ -11,6 +11,7 @@
  * `parse_column_def_ctrl`).
  */
 import type {
+  HwpColumns,
   HwpFootnoteShape,
   HwpHidden,
   HwpInline,
@@ -49,6 +50,18 @@ export function readCtrlId(node: HwpRecordNode): string {
   return node.data.byteLength >= 4 ? ctrlIdToString(new ByteReader(node.data).u32()) : '';
 }
 
+/** 표 138: columns of one width have the gap between them, others a width and a gap each instead. */
+export function readColumns(node: HwpRecordNode): HwpColumns {
+  const r = new ByteReader(node.data);
+  r.skip(4);
+  const attr = r.remaining >= 2 ? r.u16() : 0;
+  const count = Math.max(1, (attr >>> 2) & 0xff);
+  if (count === 1 || attr & (1 << 12)) return { count, gap: r.remaining >= 2 ? r.u16() : 0 };
+  const sizes: [number, number][] = [];
+  while (sizes.length < count && r.remaining >= 4) sizes.push([r.u16(), r.u16()]);
+  return { count, gap: 0, sizes };
+}
+
 export function decodeControl(
   node: HwpRecordNode,
   env: BodyEnv,
@@ -79,11 +92,9 @@ export function decodeControl(
     case 'pghd':
       env.hides = { ...env.hides, ...hiddenPartsOf(r.remaining >= 4 ? r.u32() : 0) };
       return [];
-    case 'cold': {
-      const count = (r.u16() >>> 2) & 0xff;
-      if (section.columnCount === undefined) section.columnCount = Math.max(1, count);
+    case 'cold':
+      section.columnCount ??= readColumns(node).count;
       return [];
-    }
     case 'pgnp': {
       const attr = r.remaining >= 4 ? r.u32() : 0;
       if (applyPageNumberPos(section, (attr >>> 8) & 0x0f)) {

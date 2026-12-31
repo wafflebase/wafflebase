@@ -199,6 +199,7 @@ type HwpControl = HwpTable | HwpPicture | HwpEquation | HwpHeaderFooter | HwpUns
 | Table outer margin above / below | `marginTop` / `marginBottom` of the table block, with the line's own spacing (see "Room around a table" below) |
 | Column grid | boundaries solved from cell widths left to right (`deriveColumnWidths`); where rows disagree most of them win, but the right edge is the widest row's, to which Hangul stretches the others |
 | Nested table | same depth cap as DOCX (`MAX_TABLE_NESTING_DEPTH`), deeper → flattened |
+| Text of a cell in columns (다단 inside a cell) | a nested table of one row without lines, a cell for each column (see [Columns in a cell](#columns-in-a-cell)) |
 | Picture | `'\uFFFC'` inline with `style.image`, size from object extent; the description (`hp:shapeComment`) is `alt`, the angle (`hp:rotationInfo`, SHAPE_COMPONENT) `rotation` (see [Pictures](#pictures-turned-and-wide)); with `image.float` when it takes no room (see [Floating objects and text boxes](#floating-objects-and-text-boxes)) |
 | Text box, or a group with one | table of one row with its frame, size, fill and margins |
 | Line / rect / ellipse / arc / polygon / curve, or a group of only these | picture rasterized from the shape (see [Drawing objects](#drawing-objects)) |
@@ -723,6 +724,29 @@ with policy 2 (`attr=0x04000006`); Hangul keeps it whole on page 1.
 Pagination behaviour, and how `keepTogether` survives a DOCX export
 (`w:cantSplit` rows chained by `w:keepNext`), is in
 [`docs/design/docs/docs-tables.md`](docs-tables.md#pagination).
+
+### Columns in a cell
+
+A column definition (HWP5 `cold`, HWPX `hp:colPr`) among the paragraphs of a
+cell sets the text after it in columns, as far as the next definition
+(`cell-columns.ts`). The model has no columns, so they are a table of one row
+without lines or padding, which edits and exports as any nested table:
+
+- **Which paragraph goes where.** A new column starts at a column break, and
+  where the file has a paragraph laid out higher than the one before it: text
+  that is only full in the first column has no break. When that gives more
+  columns than there are (the cell went on to another page, where they start
+  over), only breaks count. Without either, each column gets an even share of
+  the lines.
+- **Sizes.** Columns of one width share the cell; others come with a share of
+  the whole for each and for the gap after it. The gap is the `marginRight` of
+  the paragraphs, as cell padding is the same on both sides, so lines break
+  where they do in Hangul.
+- **Row height.** `laidOutHeight` measures each column from the same top.
+- Not kept: the line drawn between columns, a break in the middle of a
+  paragraph (it stays in the column it starts in), and columns past the
+  nesting cap, whose text follows in order. Columns of the body are still
+  flattened and reported.
 
 ### Font substitution
 

@@ -803,3 +803,27 @@ describe('parseSection robustness', () => {
     expect(section.paragraphs[0].inlines[1]).toMatchObject({ kind: 'control', control: { kind: 'equation', script: 'a' } });
   });
 });
+
+describe('parseSection columns in a list', () => {
+  const columnsOf = (def: W) => {
+    const header = ctrl('head', new W().u32(0).u32(0).done(), [
+      rec(TAG.LIST_HEADER, new W().u16(1).u32(0).u16(0).done()),
+      para([EXT(2, 'cold'), 'one'], { controls: [ctrl('cold', def.done())] }),
+      para(['two']),
+    ]);
+    const { section } = decode([para([EXT(2, 'secd'), EXT(2, 'cold'), EXT(16, 'head'), 'Body'], {
+      controls: [ctrl('secd', new W().zeros(24).done()), ctrl('cold', new W().u16(1 << 2).done()), header],
+    })]);
+    expect(section.columnCount).toBe(1);
+    expect(section.paragraphs[0].columns).toBeUndefined();
+    return section.headers[0].paragraphs.map((p) => p.columns);
+  };
+
+  it('reads columns of one width with the gap between them', () => {
+    expect(columnsOf(new W().u16((2 << 2) | (1 << 12)).u16(2268).zeros(8))).toEqual([{ count: 2, gap: 2268 }, undefined]);
+  });
+
+  it('reads a width and a gap for each where they differ', () => {
+    expect(columnsOf(new W().u16(2 << 2).u16(10000).u16(768).u16(22000).u16(0).zeros(8))[0]).toEqual({ count: 2, gap: 0, sizes: [[10000, 768], [22000, 0]] });
+  });
+});

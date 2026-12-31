@@ -10,6 +10,7 @@
  */
 import {
   type HwpCellZone,
+  type HwpColumns,
   type HwpControl,
   type HwpHeaderFooter,
   type HwpHidden,
@@ -100,6 +101,16 @@ interface FieldFrame {
   href?: string;
 }
 
+/** `hp:colPr`: columns of one width, or a `hp:colSz` for each. */
+function readColumns(el: Element): HwpColumns {
+  const sizes = children(el, 'colSz').map((size): [number, number] => [intAttr(size, 'width', 0), intAttr(size, 'gap', 0)]);
+  return {
+    count: Math.max(1, intAttr(el, 'colCount', 1)),
+    gap: intAttr(el, 'sameGap', 0),
+    ...(sizes.length > 0 && !boolAttr(el, 'sameSz') && { sizes }),
+  };
+}
+
 /** Accumulates one paragraph's inline sequence, merging adjacent text. */
 class InlineBuilder {
   readonly inlines: HwpInline[] = [];
@@ -108,6 +119,9 @@ class InlineBuilder {
 
   /** The char shape of the first run that has anything to show. */
   lead?: number;
+
+  /** What the last column definition in it says. */
+  columns?: HwpColumns;
 
   constructor(readonly fields: FieldFrame[]) {}
 
@@ -229,6 +243,7 @@ export class SectionReader {
     };
     visit(p);
     para.inlines = b.inlines;
+    if (b.columns) para.columns = b.columns;
     const firstRun = child(p, 'run');
     // Also for tabs and line breaks before any text, which have no shape of their own.
     const lead = para.inlines.find((i) => i.kind !== 'control');
@@ -292,9 +307,11 @@ export class SectionReader {
         this.hides = { ...this.hides, ...hiddenParts(boolAttr(el, 'hideHeader'), boolAttr(el, 'hideFooter'), boolAttr(el, 'hidePageNum')) };
         return;
       case 'colPr':
+        // Those of the body are its section's.
+        if (depth > 0) b.columns = readColumns(el);
         if (!this.sawColPr) {
           this.sawColPr = true;
-          this.section.columnCount = Math.max(1, intAttr(el, 'colCount', 1));
+          this.section.columnCount = readColumns(el).count;
         }
         return;
       case 'header':
@@ -450,7 +467,7 @@ export class SectionReader {
     const colPr = child(el, 'colPr');
     if (colPr && !this.sawColPr) {
       this.sawColPr = true;
-      this.section.columnCount = Math.max(1, intAttr(colPr, 'colCount', 1));
+      this.section.columnCount = readColumns(colPr).count;
     }
   }
 

@@ -60,6 +60,7 @@ import type {
   HwpBorder,
   HwpBorderFill,
   HwpCharShape,
+  HwpColumns,
   HwpControl,
   HwpDocument,
   HwpDrawItem,
@@ -84,6 +85,7 @@ import type { HwpLimits } from './limits.js';
 import type { HwpImportReport } from './report.js';
 import { cropKey, resolveImages, type CropInsets, type PictureCrop } from './images.js';
 import { charShapeFontSizePt, fontHeightEm, hangulSpacePt, mapCharShape, mapParaShape, type ParagraphFont } from './map-style.js';
+import { columnRuns, columnSizes } from './cell-columns.js';
 import { mapTable } from './map-table.js';
 import { mapSymbolChars, symbolRuns, symbolTableFor } from './symbol-chars.js';
 import { equationToRuns } from './equation.js';
@@ -671,6 +673,12 @@ class HwpMapper {
   // ── Paragraphs ──────────────────────────────────────────────────────
 
   mapParagraphs(source: HwpParagraph[], ctx: ParaContext): Block[] {
+    if (ctx.tableDepth === 0 || ctx.tableDepth >= MAX_TABLE_NESTING_DEPTH) return this.mapOneColumn(source, ctx);
+    return columnRuns(source).flatMap(({ columns, parts }) =>
+      (columns ? this.mapTableOrFlatten(columnTable(columns, parts, ctx.width), ctx, () => 0) : this.mapOneColumn(parts[0], ctx)));
+  }
+
+  private mapOneColumn(source: HwpParagraph[], ctx: ParaContext): Block[] {
     const paras = this.tablesBesidePictures(source, ctx);
     const out: Block[] = [];
     /** Room (px) an object with text beside it takes from the lines next to it. */
@@ -1780,12 +1788,20 @@ function strokeBorder(stroke: HwpShapeStroke | undefined): HwpBorderFill['left']
   return { type: stroke.lineType, widthMm: Math.max(0.1, (stroke.width / 7200) * 25.4), color: stroke.color };
 }
 
-function oneRowTable(object: HwpObjectBox & Pick<HwpShape, 'width' | 'height'>, cells: Pick<HwpTable['cells'][number], 'width' | 'paragraphs' | 'padding' | 'borderFill' | 'verticalAlign'>[]): HwpTable {
+function oneRowTable(object: HwpObjectBox & Pick<HwpShape, 'width' | 'height'>, cells: Pick<HwpTable['cells'][number], 'width' | 'paragraphs' | 'padding' | 'gapAfter' | 'borderFill' | 'verticalAlign'>[]): HwpTable {
   const { width, height, placement, position, outerMargin } = object;
   return {
     kind: 'table', rowCount: 1, colCount: cells.length, width, height, placement, position, outerMargin, pageBreak: 'none',
     cells: cells.map((cell, col) => ({ ...cell, row: 0, col, rowSpan: 1, colSpan: 1, height })),
   };
+}
+
+/** Columns of text in a cell `width` px wide, as a table: a cell for each, which has the gap after it. */
+function columnTable(columns: HwpColumns, parts: HwpParagraph[][], width: number): HwpTable {
+  const size = width / hwpUnitToPx(1);
+  return oneRowTable({ width: size, height: 0, placement: 'inline' }, columnSizes(columns, size).map(({ width: own, gap }, i) => ({
+    width: own + gap, gapAfter: gap, padding: [0, 0, 0, 0], verticalAlign: 'top', paragraphs: parts[i] ?? [],
+  })));
 }
 
 /** A text box as a table of one cell, which has its frame, size and inner margins and grows with its text. */
