@@ -824,6 +824,6 @@ describe('parseSection columns in a list', () => {
   });
 
   it('reads a width and a gap for each where they differ', () => {
-    expect(columnsOf(new W().u16(2 << 2).u16(10000).u16(768).u16(22000).u16(0).zeros(8))[0]).toEqual({ count: 2, gap: 0, sizes: [[10000, 768], [22000, 0]] });
+    expect(columnsOf(new W().u16(2 << 2).u16(0).u16(10000).u16(768).u16(22000).u16(0).zeros(8))[0]).toEqual({ count: 2, gap: 0, sizes: [[10000, 768], [22000, 0]] });
   });
 });

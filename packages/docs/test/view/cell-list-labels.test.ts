@@ -22,6 +22,8 @@ describe('cellListLabels', () => {
     const on = { numbering: 'arabicPeriod', startAt: 3 };
     expect(labels([item(), block(), item(0, on), item(0, on), item()])).toEqual(['1.', '', '3.', '4.', '1.']);
     expect(labels([item(), item(0, { numbering: 'alphaUcPeriod' })])).toEqual(['1.', '2.']);
+    // As the DOCX export numbers them.
+    expect(labels([item(0, { numbering: 'arabicPeriod' }), item(0, { numbering: 'arabicPeriod', startAt: 1 })])).toEqual(['1.', '1.']);
     expect(labels([item(NaN), item(1e9)])).toEqual(['1.', '1.']);
   });
 });

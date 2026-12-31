@@ -49,7 +49,7 @@ function pitchOf(block: Block): number {
   if (exact !== undefined) return exact;
   const text = tallest(block);
   const { above, below } = docsSingleLineMetrics(text.style.fontFamily, block.style.namedFontLines);
-  return Math.max(1, (above + below) * block.style.lineHeight) * sizeOf(text);
+  return Math.max(normalizeLineHeightPt(block.style.minLineHeightPt) ?? 0, Math.max(1, (above + below) * block.style.lineHeight) * sizeOf(text));
 }
 
 /** Roughly how many lines `block` takes in a column of `width` px. */
@@ -71,6 +71,9 @@ function countLines(block: Block, width: number): number {
       } else if (at + wide > room + 1 && at > 0) {
         if (piece.trim() === '') continue;
         lines += Math.ceil(wide / room) || 1;
+        at = wide % room;
+      } else if (wide > room + 1) {
+        lines += Math.ceil(wide / room) - 1;
         at = wide % room;
       } else at += wide;
     }
@@ -155,7 +158,7 @@ export function hangulBlocksForWord(
       Object.assign(below.style, { lineHeightPt: 1, minLineHeightPt: undefined, marginTop: 0, authoredMarginTop: true, marginBottom: 0, authoredMarginBottom: true });
       below.inlines = [{ text: '', style: { ...below.inlines[0]?.style, fontSize: 1 } }];
       // The export ends a body on such a line by itself, which the import knows as its own.
-      if (!out[i + 2] && below.style.pageTop === undefined) end = i + 1;
+      if (!out[i + 2] && below.style.pageTop === undefined && !below.style.pageOrientation) end = i + 1;
     } else if (block.style.authoredMarginBottom && isParagraph(below)) {
       setSpacing(below.style, 'Top', (below.style.marginTop || 0) + block.style.marginBottom);
       setSpacing(block.style, 'Bottom', 0);

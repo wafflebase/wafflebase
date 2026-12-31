@@ -53,7 +53,7 @@ import { formatHangulFaces } from '../../view/hangul-faces.js';
 import { readTabStops } from '../../model/tab-stops.js';
 import { MAX_LIST_LEVEL } from '../../model/list-level.js';
 import { normalizeRotation } from '../../model/image-crop.js';
-import { MAX_IMAGE_SIZE } from '../../model/numeric-attrs.js';
+import { MAX_IMAGE_SIZE, MAX_TABLE_COLUMNS } from '../../model/numeric-attrs.js';
 import type { ImageUploader } from '../docx-importer.js';
 import { hwpUnitToPx } from '../units.js';
 import type {
@@ -987,7 +987,7 @@ class HwpMapper {
       texts = [];
     }
     if (!blank()) pieces.push({ texts });
-    if (pieces.length < 2) return undefined;
+    if (pieces.length < 2 || pieces.length > MAX_TABLE_COLUMNS) return undefined;
     const size = this.paragraphFont(p).sizePt * (96 / 72);
     const inText = (table: HwpTable) => this.labelInText(table, size, ctx.width) !== undefined || onlyPicture(table, size) !== undefined;
     if (pieces.some(({ table }) => !table) && pieces.every(({ table }) => !table || inText(table))) return undefined;

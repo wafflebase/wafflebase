@@ -2447,7 +2447,10 @@ export function computeListCounters(blocks: Block[]): Map<string, string> {
  * as in `computeListCounters`.
  */
 export function cellListLabels(blocks: Block[]): Map<string, string> {
-  const own = blocks.some((block) => countsInCell(block.marker)) ? computeListCounters(blocks) : undefined;
+  // An item with a scheme and no start of its own is none of theirs.
+  const own = blocks.some((block) => countsInCell(block.marker))
+    ? computeListCounters(blocks.map((block) => (block.marker && !countsInCell(block.marker) ? { ...block, marker: undefined } : block)))
+    : undefined;
   const labels = new Map<string, string>();
   const counts: number[] = [];
   for (const block of blocks) {

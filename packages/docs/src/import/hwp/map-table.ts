@@ -394,7 +394,13 @@ export function mapTable(table: HwpTable, ctx: TableMapContext, depth: number): 
     const gap = Math.min(hwpUnitToPx(cell.gapAfter ?? 0), innerWidth - 1);
     const blocks = ctx.mapCellParagraphs(cell.paragraphs, depth + 1, innerWidth - gap, style.padding ?? 0);
     cutAtCellEdge(blocks, innerWidth - gap, style.padding ?? 0);
-    if (gap > 0) for (const { type, style: own } of blocks) if (type !== 'table') own.marginRight = round2((own.marginRight ?? 0) + gap);
+    if (gap > 0) {
+      for (const { style: own, tableData } of blocks) {
+        // The columns of a table are shares of the whole cell, which has no margin for it.
+        if (tableData) tableData.columnWidths = tableData.columnWidths.map((share) => share * (1 - gap / innerWidth));
+        else own.marginRight = round2((own.marginRight ?? 0) + gap);
+      }
+    }
     if (cell.oneLine) for (const block of blocks) if (block.type !== 'table') block.style.oneLine = true;
     grid[r][c] = {
       blocks: blocks.length ? blocks : [emptyParagraph()],

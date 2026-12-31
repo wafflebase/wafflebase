@@ -57,6 +57,8 @@ export function readColumns(node: HwpRecordNode): HwpColumns {
   const attr = r.remaining >= 2 ? r.u16() : 0;
   const count = Math.max(1, (attr >>> 2) & 0xff);
   if (count === 1 || attr & (1 << 12)) return { count, gap: r.remaining >= 2 ? r.u16() : 0 };
+  // The second word of attributes, which stands behind the gap of columns of one width.
+  if (r.remaining >= 2) r.skip(2);
   const sizes: [number, number][] = [];
   while (sizes.length < count && r.remaining >= 4) sizes.push([r.u16(), r.u16()]);
   return { count, gap: 0, sizes };

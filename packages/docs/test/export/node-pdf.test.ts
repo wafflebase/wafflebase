@@ -194,5 +194,9 @@ describe('missingGlyphs', () => {
     // Without a Latin face it is drawn in the Korean one, and this one has no "K".
     expect(await missingGlyphs({ blocks: [block('한 K')] }, fonts())).toEqual(['K']);
     expect(await missingGlyphs({ blocks: [block('Kim é — “q”', {}, false)] }, fonts())).toEqual([]);
+    // Nothing in it asks for a Korean face, so the built-in one draws it.
+    const latin = block('Kim', {}, false);
+    latin.style = { ...latin.style, hangulWidths: true };
+    expect(await missingGlyphs({ blocks: [latin] }, new PdfFonts({ sourcesOnly: true }))).toEqual([]);
   });
 });

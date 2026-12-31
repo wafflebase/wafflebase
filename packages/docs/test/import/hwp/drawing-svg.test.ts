@@ -51,6 +51,22 @@ describe('drawingSvg', () => {
     expect(drawingSvg(small, 'image/emf')).toBeUndefined();
   });
 
+  it('leaves out what is drawn in another mode than the pen has', () => {
+    const { bytes } = drawingToEmf([RECT], { width: 1500, height: 750 })!;
+    const withMode = (mode: number) => {
+      // EMR_SETROP2 behind the header.
+      const at = new DataView(bytes.buffer, bytes.byteOffset).getUint32(4, true);
+      const out = new Uint8Array(bytes.length + 12);
+      out.set(bytes.subarray(0, at));
+      out.set(bytes.subarray(at), at + 12);
+      const view = new DataView(out.buffer);
+      [20, 12, mode].forEach((v, i) => view.setUint32(at + 4 * i, v, true));
+      return drawingSvg(out, 'image/emf');
+    };
+    expect(withMode(13)).toBeDefined();
+    expect(withMode(4)).toBeUndefined();
+  });
+
   it('leaves out what it can not draw in full', () => {
     const text: HwpDrawItem = { path: RECT.path, text: { text: 'a', x: 0, y: 500, size: 500, color: '#000000', align: 'left' } as HwpDrawItem['text'] };
     expect(svgOf([RECT, text])).toBeUndefined();

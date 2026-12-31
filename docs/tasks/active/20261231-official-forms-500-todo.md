@@ -59,6 +59,10 @@ pull request (branch `official-forms-fidelity`).
 
 - One review round with three independent readers; nine findings fixed, each
   with a test that failed first. What stays open is in the pull request.
+- Code review on the pull request: 14 minor findings, 12 fixed with a test each.
+  Left: two lists that start at the same number count as one, and a dot leader
+  that changes its formatting midway. All 583 packages import and fill the same
+  after the fixes; of the 43 whose DOCX changed none has more pages.
 - 552 packages compared with `main`: page counts of blank and filled PDFs the
   same, no fill refused. Of 62 filled forms, DOCX adds a page in 3 (59 before).
 - 2027-01-01: law.go.kr shows no newer file for the 482 forms of rounds 1-8.

@@ -94,6 +94,23 @@ describe('hangulForWord', () => {
     expect(blocks[1].style).toMatchObject({ lineHeightPt: 1, marginTop: 0, marginBottom: 0 });
   });
 
+  it('keeps an empty paragraph under a table that turns the paper', () => {
+    const { blocks } = hangulForWord({ blocks: [table([para('')], 900), para('', { pageOrientation: 'landscape' })] });
+    expect(blocks[1]?.style.pageOrientation).toBe('landscape');
+  });
+
+  it('keeps the least height the lines of a paragraph ask for', () => {
+    const [block] = hangulForWord({ blocks: [para('가나다', { minLineHeightPt: 20 })] }).blocks;
+    expect(block.style.lineHeightPt).toBe(20);
+  });
+
+  it('counts the lines of a word wider than its cell', () => {
+    const pageSetup = { paperSize: { name: 'A4', width: 256, height: 1123 }, orientation: 'portrait' as const, margins: { top: 76, bottom: 38, left: 76, right: 76 } };
+    // Two lines of 10 pt in 100 px, in a row with room for one.
+    const [block] = hangulForWord({ blocks: [table([para('가나다라마바사아자차')], 30)], pageSetup }).blocks;
+    expect(cellOf(block).blocks[0].style.lineHeightPt).toBeLessThan(14);
+  });
+
   it('makes room for a table that Hangul lets run into the bottom margin', () => {
     const pageSetup = {
       paperSize: { name: 'A4', width: 794, height: 1123 }, orientation: 'portrait' as const,

@@ -871,6 +871,18 @@ describe('text of a cell in columns', () => {
   });
 });
 
+describe('a table in a cell with a gap after its text', () => {
+  it('keeps its width', async () => {
+    const width = async (gapAfter?: number) => {
+      const inner = control(table([cell(0, 0, 'x', { width: 7500 })], { width: 7500 }));
+      const { block } = await mapOne(table([cell(0, 0, '', { width: 15000, padding: [0, 0, 0, 0], gapAfter, paragraphs: [para([inner])] })]));
+      const { columnWidths, rows } = block.tableData!;
+      return columnWidths[0] * rows[0].cells[0].blocks.find((b) => b.type === 'table')!.tableData!.columnWidths[0];
+    };
+    expect(await width(1500)).toBeCloseTo(await width(), 5);
+  });
+});
+
 describe('tables that are characters of one line', () => {
   /** Too high to pass for a label in the text. */
   const box = (t = '', extra: Partial<HwpTable> = {}) => control(table(
@@ -933,6 +945,12 @@ describe('tables that are characters of one line', () => {
     expect(await types([text('가'), box('1')], { laidOut: undefined })).toEqual(['paragraph', 'table']);
     expect((await mapLine([box('1')]))[0].tableData!.rows[0].cells[0].blocks[0].type).toBe('paragraph');
     expect(await types([text('가'), box('1', { width: 37500 })])).toEqual(['paragraph', 'table']);
+  });
+
+  it('loses no table of a line with more than a table has columns', async () => {
+    const tiny = (i: number) => control(table([cell(0, 0, `t${i}`, { width: 100, height: 3000, padding: [0, 0, 0, 0] })], { width: 100, height: 3000 }));
+    const blocks = await mapLine(Array.from({ length: 257 }, (_, i) => tiny(i)));
+    expect(JSON.stringify(blocks)).toContain('t256');
   });
 
   it('leaves boxes that pass for a label in the text, unless one beside them is empty', async () => {

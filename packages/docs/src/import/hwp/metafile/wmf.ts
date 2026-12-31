@@ -118,6 +118,8 @@ export function parseWmf(bytes: Uint8Array, limits: MetafileLimits = DEFAULT_MET
     const r = new RecordView(dv, bytes, off + 6, off + words * 2);
     off += words * 2;
     try {
+      // All but R2_COPYPEN make what follows look other than it is played.
+      if (fn === 0x0104 && r.u16(0) !== 13) stats.unknown['0x0104'] = (stats.unknown['0x0104'] ?? 0) + 1;
       if (!playRecord(player, objects, r, fn, words, player.dc.font.charset, limits)) {
         if (!IGNORED.has(fn)) {
           const key = '0x' + fn.toString(16).padStart(4, '0');

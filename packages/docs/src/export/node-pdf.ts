@@ -73,7 +73,7 @@ export async function missingGlyphs(doc: Document, fonts: PdfFonts): Promise<str
   visitBlocks(doc, (block) => {
     for (const { text, style } of resolveBlockInlines(block, doc.styles)) {
       if (style.image) continue;
-      const inKorean = hangul && (!style.fontFamily || hasHangul(style.fontFamily));
+      const inKorean = hangul && korean.length > 0 && (!style.fontFamily || hasHangul(style.fontFamily));
       const dot = style.eaFontFamily === HANGUL_DOT_FACE ? HANGUL_DOT_FACE : undefined;
       const pieces = drawnPieces(text, { caps: style.caps, eaFontFamily: dot }) ?? [{ text, boxed: undefined }];
       for (const piece of pieces) {

@@ -132,7 +132,9 @@ export function ownScale(slot: SlotPlace): number | undefined {
   for (const { text, style } of place.block.inlines) {
     const outside = pos + text.length <= gap.start || pos >= gap.end;
     pos += text.length;
-    if (outside && text !== '') return style.charScale ?? 1;
+    // Text as small and narrow as this may be another narrowed value.
+    const narrowed = style.charScale !== undefined && style.charScale < 1 && (style.fontSize ?? line.fontSize) <= fontSize;
+    if (outside && text !== '' && !narrowed) return style.charScale ?? 1;
   }
   return 1;
 }
@@ -178,6 +180,13 @@ export function textOf({ slot, variants, at }: FitUnit): string {
 function leadOf(unit: FitUnit): number {
   const text = textOf(unit);
   return text.length - text.trimStart().length;
+}
+
+/** Where the lines of its paragraph cut a word of the value of a unit, and how. */
+function cutsOf(unit: FitUnit, { lines }: FillMeasure, startOf: (unit: FitUnit) => number): (Cut | undefined)[] {
+  if (unit.at === BLANK) return [];
+  const from = startOf(unit) + leadOf(unit);
+  return (lines.get(unit.slot.line.block) ?? []).slice(1).map(({ start }) => cutAt(unit.value, unit.words, start - from));
 }
 
 /** Lays out the document with every unit at its `at`. */
@@ -282,6 +291,8 @@ function keepPlaces(
 ): void {
   const before = measure();
   const starts = new Map(units.map((unit) => [unit, startOf(unit)]));
+  const cutCount = (unit: FitUnit, now: FillMeasure): number => cutsOf(unit, now, startOf).filter((cut) => cut !== undefined).length;
+  const cutsBefore = new Map(units.map((unit) => [unit, cutCount(unit, before)]));
   /** How far the words of the form right before and behind the gaps of `members` are from their places. */
   const shifts = (members: FitUnit[], now: FillMeasure): number[] =>
     members.flatMap((unit) => {
@@ -345,7 +356,8 @@ function keepPlaces(
     const { line: { block }, place: { rows } } = members[0].slot;
     const grew = rows && after.rowHeights.slice(rows[0], rows[1] + 1).some((height, i) => height - before.rowHeights[rows[0] + i] > TOLERANCE);
     const better = sum(shifts(members, after)) < shiftBefore.get(block)!;
-    if (better && !grew && after.pages <= before.pages && after.lines.get(block)?.length === before.lines.get(block)?.length) continue;
+    const cuts = members.some((unit) => cutCount(unit, after) > cutsBefore.get(unit)!);
+    if (better && !grew && !cuts && after.pages <= before.pages && after.lines.get(block)?.length === before.lines.get(block)?.length) continue;
     for (const unit of members) unit.variants = changed.get(unit) ?? unit.variants;
   }
 }
@@ -385,12 +397,11 @@ function remember(units: FitUnit[], layout: Measure): Measure {
  * as they were.
  */
 function keepWhole(units: FitUnit[], blank: FillMeasure, measure: Measure, startOf: (unit: FitUnit) => number): FitUnit[] {
-  const cutOf = (unit: FitUnit, { lines }: FillMeasure): Cut | undefined => {
+  const cutOf = (unit: FitUnit, now: FillMeasure): Cut | undefined => {
     if (unit.at === BLANK) return undefined;
     const { block } = unit.slot.line;
-    const own = lines.get(block) ?? [];
-    const from = startOf(unit) + leadOf(unit);
-    const cuts = own.slice(1).map(({ start }) => cutAt(unit.value, unit.words, start - from));
+    const own = now.lines.get(block) ?? [];
+    const cuts = cutsOf(unit, now, startOf);
     const cut = cuts.find((found) => found === 'inside') ?? cuts.find((found) => found !== undefined);
     if (cut || own.length < 2 || blank.lines.get(block)?.length !== 1) return cut;
     return wordsBehind(unit) !== '' && !unit.value.includes('\n') ? 'at a space' : undefined;

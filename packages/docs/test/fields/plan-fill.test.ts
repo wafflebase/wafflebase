@@ -575,6 +575,19 @@ describe('planFill: numbers and Latin words stay whole', () => {
     expect(Math.min(...scales(fill(after, fields, {}, { clear: ['f'] }).after))).toBe(1);
   });
 
+  it('gives it back beside another narrowed answer too', () => {
+    const mail = 'hong.gildong.north@example.com';
+    const blank = ' '.repeat(6);
+    const own = para('p', `${blank}\n${blank}`);
+    Object.assign(own.style, { breakCjk: true, breakLatin: true, hangulWidths: true });
+    const document = doc(table('t', [[cell(own), cell(para('q', '가\n나\n다\n라'))]], [1 / 6, 5 / 6]));
+    const fields = list({ l: line('p', gap(blank), '\n', gap(blank)) }, [text('a', { slots: [slot('l', 0)] }), text('b', { slots: [slot('l', 1)] })]);
+    const { after } = fill(document, fields, { a: mail, b: mail });
+    const scaleOf = (d: Document) => find(d, 'p').inlines.find(({ text: t }) => t.includes('김'))!.style.charScale ?? 1;
+    expect(Math.min(...find(after, 'p').inlines.map(({ style }) => style.charScale ?? 1))).toBeLessThan(1);
+    expect(scaleOf(fill(after, fields, { b: '김' }, { overwrite: true }).after)).toBe(1);
+  });
+
   it('parts a long number behind a hyphen before it gets hard to read', () => {
     const number = '0000-1111-2222-333333';
     const fitted = (room: number, value = number, size = 10) => {
@@ -671,6 +684,19 @@ describe('planFill: the form’s own words keep their place', () => {
     const fields = list({ l }, [{ id: 'd', label: 'd', type: 'date', slots: [{ y: slot('l', 0), m: slot('l', 1), d: slot('l', 2) }] }]);
     const { after } = fill(document, fields, { d: '2026-12-31' });
     for (const words of ['월', '일']) expect(Math.abs(spot(after, words).x - spot(document, words).x)).toBeLessThan(near * 2);
+  });
+
+  it('does not cut a word to bring them back', () => {
+    const wide = ' '.repeat(16);
+    const p = para('p', `이름${wide}연락${wide}(서명)`);
+    p.style = { ...p.style, breakCjk: true, breakLatin: true, hangulWidths: true };
+    const document = doc(table('t', [[cell(p), cell(para('q', '줄\n줄\n줄\n줄'))]], [104 / 600, 496 / 600]));
+    document.pageSetup = { paperSize: { name: 'x', width: 660, height: 1123 }, orientation: 'portrait', margins: { top: 40, bottom: 40, left: 30, right: 30 } };
+    const fields = list({ l: line('p', '이름', gap(wide), '연락', gap(wide), '(서명)') }, [text('a', { slots: [slot('l', 0)] }), text('b', { slots: [slot('l', 1)] })]);
+    const { after } = fill(document, fields, { a: 'NNNNNN', b: 'n'.repeat(14) });
+    const from = textOf(after, 'p').indexOf('nnn');
+    const starts = counter().measure(after, new Set(['p'])).lines.get('p')!.map(({ start }) => start);
+    expect(starts.filter((start) => start > from && start < from + 14)).toEqual([]);
   });
 
   it('sets a long name smaller before the seal goes to another line', () => {

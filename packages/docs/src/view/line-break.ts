@@ -131,8 +131,10 @@ export function canBreakBefore(
   if (hangul) {
     if (prev === '\u2007') return true;
     if (next === '·') return false;
-    const splits = breakCjk === 'hangul' || (prev === '-' && insideLongNumber(text, index)) ? /[0-9]-[0-9]|∼[0-9]$/ : /[~∼][0-9]$/;
-    if (splits.test(text.slice(Math.max(0, index - 2), index + 1))) return true;
+    const around = text.slice(Math.max(0, index - 2), index + 1);
+    if ((breakCjk === 'hangul' ? /∼[0-9]$/ : /[~∼][0-9]$/).test(around)) return true;
+    // Between digits first: a rule of hyphens would be read whole at each of them.
+    if (/[0-9]-[0-9]/.test(around) && (breakCjk === 'hangul' || insideLongNumber(text, index))) return true;
   }
   if (prev === '-') {
     const joined = hyphenDigits ? LETTER_OR_DIGIT : LETTER;

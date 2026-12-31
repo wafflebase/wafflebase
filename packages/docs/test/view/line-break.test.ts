@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_BLOCK_STYLE, type Block, type BlockStyle } from '../../src/model/types.js';
 import { computeLayout, DOCS_LAYOUT_OPTIONS, SLIDES_LAYOUT_OPTIONS, type LayoutOptions } from '../../src/view/layout.js';
-import { insideLongNumber } from '../../src/view/line-break.js';
+import { canBreakBefore, insideLongNumber } from '../../src/view/line-break.js';
 import type { TextMeasurer } from '../../src/view/measurer.js';
 
 const measurer: TextMeasurer = { measureWidth: (text) => text.length * 10 };
@@ -72,5 +72,14 @@ describe('insideLongNumber', () => {
     expect(insideLongNumber('0505-1234-5678', 5)).toBe(false);
     expect(insideLongNumber('가 0000-0000-000000', 7)).toBe(true);
     expect(insideLongNumber('00000000 000000-', 16)).toBe(false);
+  });
+
+  it('is not looked for beside the hyphens of a rule', () => {
+    const rule = '-'.repeat(20000);
+    const start = performance.now();
+    for (let i = 1; i < rule.length; i++) canBreakBefore(rule, i, 'hangul-numbers');
+    expect(performance.now() - start).toBeLessThan(1000);
+    expect(canBreakBefore('0000-0000-000000', 5, 'hangul-numbers')).toBe(true);
+    expect(canBreakBefore('0505-1234-5678', 5, 'hangul-numbers')).toBe(false);
   });
 });
