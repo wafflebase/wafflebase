@@ -89,6 +89,17 @@ describe('parseSection paragraphs', () => {
     expect(section.paragraphs[0].markCharShapeId).toBe(6);
   });
 
+  it('takes the shape of a tab before any text from its place', () => {
+    const { section } = decode([para([{ ctrl: 9 }, 'ab'], { charShapes: [[0, 5], [8, 6]] }), para(['ab'], { charShapes: [[0, 5]] })]);
+    expect(section.paragraphs.map((p) => p.charShapeId)).toEqual([5, undefined]);
+  });
+
+  it('takes it from there behind a control with another shape, too', () => {
+    const table = ctrl('tbl ', commonAttr({ width: 2000, height: 1000 }).done(), [tableRecord(1, 1, 0), cellHeader({ col: 0, row: 0 }), para(['x'])]);
+    const { section } = decode([para([EXT(11, 'tbl '), { ctrl: 9 }, 'ab'], { charShapes: [[0, 5], [8, 6], [16, 7]], controls: [table] })]);
+    expect(section.paragraphs[0].charShapeId).toBe(6);
+  });
+
   it('reads that a page does not start with empty lines', () => {
     const of = (flags: number) => decode([para([EXT(2, 'secd')], { controls: [ctrl('secd', new W().u32(flags).zeros(20).done())] })]).section;
     expect(of(1 << 19).hideEmptyAtPageTop).toBe(true);

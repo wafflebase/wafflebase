@@ -30,7 +30,7 @@ export async function exportPdfAndDownload(
   metadata?: { title?: string; author?: string },
 ): Promise<void> {
   // Dynamic import keeps pdf-lib + fontkit out of the initial bundle.
-  const { PdfExporter, CanvasTextMeasurer, metricTwin, regionsOf } = await import("@wafflebase/docs");
+  const { PdfExporter, CanvasTextMeasurer, metricTwin, blockListsOf } = await import("@wafflebase/docs");
   // Curated-font TTF URL map (small) — loaded alongside the exporter so the
   // resolver lets the PDF embed the real face for any curated Google Font.
   const { FONT_FILES } = await import(
@@ -39,7 +39,7 @@ export async function exportPdfAndDownload(
   // The export measures once, so a face it embeds in place of another has to be
   // there before: the canvas would measure whatever comes next in the chain.
   const { ensureFontLink } = await import("../../components/text-formatting/font-catalog");
-  const twins = new Set([...familiesOf(doc, regionsOf(doc).flatMap(([, region]) => region.blocks))].map(metricTwin).filter((name) => name !== undefined));
+  const twins = new Set([...familiesOf(doc, blockListsOf(doc).slice(1).flat())].map(metricTwin).filter((name) => name !== undefined));
   await Promise.all([...twins].map(async (twin) => {
     await ensureFontLink(twin);
     // Bold is a file of its own, with its own widths.

@@ -96,7 +96,7 @@ Import is best effort. When something can't be converted, the upload finishes wi
 - Drawing shapes (lines, rectangles, polygons), embedded OLE objects, and charts are dropped.
 - Text boxes keep their text, which moves into the body.
 - Floating tables and pictures are placed inline where they are anchored.
-- Footnotes and endnotes are added as text.
+- Endnotes are added as text at the end. Footnotes stay footnotes, on their page.
 - Multi-column sections become one column.
 - Headers and footers for even or odd pages only are dropped; the one for both pages stays.
 - Images in formats a browser can't show, such as WMF or EMF, are left out.

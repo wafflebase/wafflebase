@@ -30,11 +30,15 @@ function makeEditor(): EditorAPI {
   }) as unknown as EditorAPI;
 }
 
-function renderToolbar() {
+function renderToolbar(
+  editor = makeEditor(),
+  editContext: "body" | "footnote" = "body",
+) {
   return render(
     <TooltipProvider>
       <DocsFormattingToolbar
-        editor={makeEditor()}
+        editor={editor}
+        editContext={editContext}
         zoom={createDocsZoomController(false)}
       />
     </TooltipProvider>,
@@ -73,6 +77,39 @@ describe("DocsFormattingToolbar overflow", () => {
       const button = screen.getByRole("button", { name });
       expect(strip.contains(button)).toBe(false);
     }
+  });
+
+  it("inserts a footnote from the body, and only from there", async () => {
+    const insertFootnote = vi.fn();
+    const editor = new Proxy(makeEditor(), {
+      get: (target, prop) =>
+        prop === "insertFootnote" ? insertFootnote : Reflect.get(target, prop),
+    });
+    const { unmount } = renderToolbar(editor);
+    await userEvent.click(screen.getByRole("button", { name: "Insert footnote" }));
+    expect(insertFootnote).toHaveBeenCalledTimes(1);
+    unmount();
+
+    renderToolbar(editor, "footnote");
+    const button = screen.getByRole("button", { name: "Insert footnote" });
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("has the footnote in the phone's menu too, and types in it next", async () => {
+    viewport.mobile = true;
+    const focus = vi.fn();
+    renderToolbar(
+      new Proxy(makeEditor(), {
+        get: (target, prop) => (prop === "focus" ? focus : Reflect.get(target, prop)),
+      }),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "More formatting options" }),
+    );
+    await userEvent.click(await screen.findByRole("menuitem", { name: /^Footnote/ }));
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    // Once by the item and once more after the menu took the focus.
+    expect(focus).toHaveBeenCalledTimes(2);
   });
 
   it("keeps the More button idle while everything fits", () => {

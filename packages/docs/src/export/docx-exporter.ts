@@ -1,7 +1,7 @@
 import { normalizeCrop, normalizeRotation, turnedSize, visiblePart, type ImageCrop } from '../model/image-crop.js';
 import { imagePixelSize, sniffImage } from '../import/hwp/images.js';
 import JSZip from 'jszip';
-import type { Document, Block, BlockStyle, ImageData, Inline, TableData, PageSetup, HeaderFooter } from '../model/types.js';
+import type { Document, Block, BlockStyle, ImageData, Inline, TableData, PageSetup, HeaderFooter, Footnote } from '../model/types.js';
 import { DEFAULT_CELL_STYLE, DEFAULT_HEADER_MARGIN_FROM_EDGE, getEffectiveDimensions, resolvePageSetup } from '../model/types.js';
 import { normalizeCellPadding, normalizeFontSize } from '../model/numeric-attrs.js';
 import { readDefaultTab } from '../model/tab-stops.js';
@@ -13,6 +13,7 @@ import {
   buildCellBordersXml,
   escapeXmlAttr,
 } from './docx-style-map.js';
+import { blockListsOf, shownFootnotes, withReferencesApart } from '../model/footnotes.js';
 import { normalizeFloat } from '../model/image-float.js';
 import { pxToTwips, pxToEmus } from '../import/units.js';
 import { cellPaddingY } from '../view/table-geometry.js';
@@ -23,7 +24,7 @@ import { DocxLists } from './docx-lists.js';
 import { stripIllegalXml } from './hwpx/xml.js';
 import { hasEvenPageRegions, regionReferencesXml } from './docx-regions.js';
 import { regionSide, regionsOf, type RegionKey } from '../model/page-regions.js';
-import { ownMargins } from '../view/header-footer-layout.js';
+import { nextSetup, sectionSetup, textWidth } from '../view/section-setup.js';
 // The reporter's contract — "supplying it is what opts into dropping a failed
 // image" — is one rule for both exporters, so it has one definition.
 import type { ImageErrorReporter } from './pdf-image-painter.js';
@@ -88,6 +89,8 @@ interface Part {
   nextRId: () => string;
   /** Shared by all parts of the file. */
   lists: DocxLists;
+  /** Of the body only, the notes not referred to yet: `Footnote.id` → `w:id`. */
+  notes?: Map<string, number>;
 }
 
 const RELATIONSHIPS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -138,6 +141,7 @@ export class DocxExporter {
     onProgress?: (done: number, total: number, phase: string) => void,
     onImageError?: ImageErrorReporter,
   ): Promise<Blob> {
+    doc = { ...doc, blocks: withReferencesApart(doc.blocks) };
     const zip = new JSZip();
     // rIds are scoped per .rels file in OOXML, so give each part its own
     // counter and entry list. Header and footer images live in separate
@@ -151,7 +155,8 @@ export class DocxExporter {
     };
     const nextDocRId = makeCounter();
     const lists = new DocxLists();
-    const docPart: Part = { images: [], links: new Map(), nextRId: nextDocRId, lists };
+    const footnotes = shownFootnotes(doc);
+    const docPart: Part = { images: [], links: new Map(), nextRId: nextDocRId, lists, notes: new Map(footnotes.map(({ id }, i) => [id, i + 1])) };
     let mediaSeq = 0;
     const nextMediaName = (ext: string) => `media/image_${++mediaSeq}.${ext}`;
 
@@ -164,7 +169,7 @@ export class DocxExporter {
     const reportProgress = Boolean(imageFetcher && onProgress);
     let imagesDone = 0;
     const imagesTotal = reportProgress
-      ? [doc.blocks, ...regionsOf(doc).map(([, region]) => region.blocks)]
+      ? [doc.blocks, ...regionsOf(doc).map(([, region]) => region.blocks), footnotes.flatMap(({ blocks }) => blocks)]
           .reduce((sum, blocks) => sum + DocxExporter.countImageSrcs(blocks), 0)
       : 0;
     if (reportProgress) onProgress!(0, imagesTotal, 'images');
@@ -193,7 +198,7 @@ export class DocxExporter {
     // missing field). Read raw, that NaN is written straight into
     // `<w:pgSz w:w="NaN"/>` — not a smaller page, but a file Word refuses.
     const setup = resolvePageSetup(doc.pageSetup);
-    const textTwips = pxToTwips(getEffectiveDimensions(setup).width - setup.margins.left - setup.margins.right);
+    const textTwips = pxToTwips(textWidth(setup));
 
     // Build header/footer. Each part's rels file uses rIds for the
     // header/footer parts as well as any image relationships referenced
@@ -220,11 +225,24 @@ export class DocxExporter {
       regionRels.push(`  <Relationship Id="${rId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/${side}" Target="${part}"/>`);
     }
 
+    if (footnotes.length > 0) {
+      const content: Part = { images: [], links: new Map(), nextRId: makeCounter(), lists };
+      if (fetcher) {
+        for (const block of footnotes.flatMap(({ blocks }) => blocks)) {
+          await DocxExporter.collectImages(block, fetcher, zip, content.images, content.nextRId, nextMediaName, onImageError);
+        }
+      }
+      zip.file('word/footnotes.xml', DocxExporter.buildFootnotesXml(footnotes, content, textTwips));
+      zip.file('word/_rels/footnotes.xml.rels', DocxExporter.buildPartRelsXml(content));
+      hfContentTypes.push('  <Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/>');
+      regionRels.push(`  <Relationship Id="${nextDocRId()}" Type="${RELATIONSHIPS}/footnotes" Target="footnotes.xml"/>`);
+    }
+
     // Relationships of document.xml. Its pictures and links join once the
     // body is written; those of a header or footer live in its own .rels.
     const docRels: string[] = [];
     docRels.push(...regionRels);
-    const allBlocks = [...doc.blocks, ...regionsOf(doc).flatMap(([, region]) => region.blocks)];
+    const allBlocks = blockListsOf(doc).flat();
     const defaultTab = firstStyle(allBlocks, (style) => readDefaultTab(style.defaultTab));
     const spacing = {
       halfEmSpaces: firstStyle(allBlocks, (style) => style.halfEmSpaces || undefined),
@@ -239,12 +257,12 @@ export class DocxExporter {
 
     // Build document.xml
     const references = regionReferencesXml(doc, regionRIds);
-    let margins = setup.margins;
+    let section = setup;
     // Only the first section refers to the headers: later ones take them over.
     let refersToRegions = true;
     const endSection = () => {
       const xml = DocxExporter.buildSectPrXml(
-        { ...setup, margins }, refersToRegions ? references : { references: '', titlePage: '' },
+        section, refersToRegions ? references : { references: '', titlePage: '' },
         (doc.header ?? doc.firstHeader ?? doc.evenHeader)?.marginFromEdge,
         (doc.footer ?? doc.firstFooter ?? doc.evenFooter)?.marginFromEdge,
       );
@@ -254,14 +272,18 @@ export class DocxExporter {
     lists.add(doc.blocks);
     const body: string[] = [];
     for (const [i, block] of doc.blocks.entries()) {
-      const own = ownMargins(block, getEffectiveDimensions(setup).height);
+      const next = block.style ? nextSetup(block, setup, section) : section;
+      const turns = !!block.style && !!sectionSetup(block, setup);
+      const { top, bottom } = section.margins;
       const afterBreak = doc.blocks[i - 1]?.type === 'page-break';
       // A section begins on a new page, so it stands for the break before it.
-      if (own && (i === 0 || afterBreak) && (own.top !== margins.top || own.bottom !== margins.bottom)) {
-        if (afterBreak) body[i - 1] = `    <w:p><w:pPr>${endSection()}</w:pPr></w:p>`;
-        margins = { ...margins, ...own };
+      if (turns || ((i === 0 || afterBreak) && (next.margins.top !== top || next.margins.bottom !== bottom))) {
+        if (afterBreak) body[body.length - 1] = `    <w:p><w:pPr>${endSection()}</w:pPr></w:p>`;
+        // Without a break it needs a paragraph to hang on, which is to take no room.
+        else if (i > 0) body.push(`    <w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/>${endSection()}</w:pPr></w:p>`);
+        section = next;
       }
-      body.push(DocxExporter.blockToXml(block, docPart, textTwips));
+      body.push(DocxExporter.blockToXml(block, docPart, pxToTwips(textWidth(section))));
     }
     const bodyXml = body.join('\n');
     const sectPr = endSection();
@@ -306,6 +328,8 @@ ${bodyXml}
     /** Width of the text column the block sits in. */
     textTwips: number,
     keepNext = false,
+    /** Runs that go before those of the block, which is a paragraph. */
+    lead = '',
   ): string {
     if (block.type === 'table' && block.tableData) {
       return DocxExporter.tableToXml(block.tableData, part, textTwips, block.style.marginLeft);
@@ -334,7 +358,7 @@ ${bodyXml}
       { listItem: block.type === 'list-item', list, keepNext, markXml: DocxExporter.markXml(block) },
     );
     const runs = DocxExporter.inlinesToXml(block.inlines, part);
-    return `    <w:p>${pPr}${runs}</w:p>`;
+    return `    <w:p>${pPr}${lead}${runs}</w:p>`;
   }
 
   /** The runs of a paragraph; neighbours with one target share a `w:hyperlink`. */
@@ -382,6 +406,14 @@ ${bodyXml}
     part: Part,
   ): string {
     const rPr = buildRunPropertiesXml(inline.style);
+    const { footnote } = inline.style;
+    if (footnote) {
+      const id = part.notes?.get(footnote);
+      // Word has a reference to each note, and only in the body.
+      if (id === undefined) return '';
+      part.notes!.delete(footnote);
+      return `<w:r>${rPr}<w:footnoteReference w:id="${id}"/></w:r>`;
+    }
     // Image inline
     if (inline.style.image) {
       const entry = part.images.find((e) => e.src === inline.style.image!.src);
@@ -628,15 +660,38 @@ ${bodyXml}
     if (hf.blocks[hf.blocks.length - 1]?.type === 'table') {
       blocks += '\n    <w:p/>';
     }
-    // Include the drawing-related namespaces so that any embedded
-    // <w:drawing> emitted by inlineToXml resolves correctly.
+    return DocxExporter.partXml(tag, blocks);
+  }
+
+  /** `word/footnotes.xml`: the two lines Word wants to find there, then the notes. */
+  private static buildFootnotesXml(footnotes: readonly Footnote[], part: Part, textTwips: number): string {
+    const line = (type: string, id: number, mark: string) =>
+      `  <w:footnote w:type="${type}" w:id="${id}"><w:p><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:r><w:${mark}/></w:r></w:p></w:footnote>`;
+    const number = '<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteRef/></w:r><w:r><w:t xml:space="preserve"> </w:t></w:r>';
+    const notes = footnotes.map(({ blocks }, i) => {
+      // There are no pages to break inside a note.
+      const own = blocks.filter(({ type }) => type !== 'page-break');
+      part.lists.add(own);
+      const holds = own.length > 0 && own[0].type !== 'table' && own[0].type !== 'horizontal-rule';
+      const xml = own.map((block, b) => DocxExporter.blockToXml(block, part, textTwips, false, b === 0 && holds ? number : ''));
+      if (!holds) xml.unshift(`    <w:p>${number}</w:p>`);
+      if (own[own.length - 1]?.type === 'table') xml.push('    <w:p/>');
+      return `  <w:footnote w:id="${i + 1}">\n${xml.join('\n')}\n  </w:footnote>`;
+    });
+    return DocxExporter.partXml('footnotes', [
+      line('separator', -1, 'separator'), line('continuationSeparator', 0, 'continuationSeparator'), ...notes,
+    ].join('\n'));
+  }
+
+  /** With the namespaces of drawings, for a picture among the blocks. */
+  private static partXml(tag: string, content: string): string {
     return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:${tag} xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
           xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"
           xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
           xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"
           xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
-${blocks}
+${content}
 </w:${tag}>`;
   }
 

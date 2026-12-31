@@ -1,3 +1,4 @@
+import { SEPARATOR_WIDTH } from './footnote-area.js';
 import { hangingBottom, visibleRight } from './visible-right.js';
 import { drawCropped } from '../model/image-crop.js';
 import { CanvasTextMeasurer } from './canvas-measurer.js';
@@ -282,8 +283,6 @@ export class DocCanvas {
     this.ctx.fillStyle = Theme.canvasBackground;
     this.ctx.fillRect(0, 0, logicalWidth, logicalHeight);
 
-    const pageX = getPageXOffset(paginatedLayout, canvasWidth);
-
     // Canvas is viewport-sized. Translate by -scrollY so that absolute
     // document coordinates map into the visible canvas area.
     const visibleTop = scrollY;
@@ -297,6 +296,7 @@ export class DocCanvas {
 
     for (const page of paginatedLayout.pages) {
       const pageY = getPageYOffset(paginatedLayout, page.pageIndex);
+      const pageX = getPageXOffset(paginatedLayout, canvasWidth, page.pageIndex);
 
       // Viewport culling
       if (pageY + page.height < visibleTop || pageY > visibleBottom) continue;
@@ -727,6 +727,12 @@ export class DocCanvas {
       }
 
       this.ctx.restore();
+      if (page.notes) {
+        this.renderNotes(
+          page, contentX, pageX, pageY, bodyDimmed,
+          editContext === 'footnote' ? hfSelectionRects : undefined, editContext === 'footnote' ? footerCursor : undefined,
+        );
+      }
       paintLayer(floats, false, bodyDimmed);
 
       // Draw peer cursors on this page (after clip restore so labels aren't clipped)
@@ -877,6 +883,59 @@ export class DocCanvas {
         }
       }
     }
+  }
+
+  /** Paint the footnotes of a page and the line above them. */
+  private renderNotes(
+    page: LayoutPage,
+    contentX: number,
+    pageX: number,
+    pageY: number,
+    dimmed: boolean,
+    selection?: Array<{ x: number; y: number; width: number; height: number }>,
+    cursor?: { x: number; y: number; height: number; visible: boolean; color?: string },
+  ): void {
+    const { lineY, notes } = page.notes!;
+    this.ctx.save();
+    if (dimmed) this.ctx.globalAlpha = Theme.headerFooterDimAlpha;
+    this.ctx.fillStyle = Theme.defaultColor;
+    this.ctx.fillRect(contentX, Math.round(pageY + lineY), SEPARATOR_WIDTH, 1);
+    if (selection) {
+      this.ctx.fillStyle = Theme.selectionColor;
+      for (const rect of selection) {
+        if (rect.y + rect.height > pageY && rect.y < pageY + page.height) this.ctx.fillRect(rect.x, rect.y, rect.width, rect.height);
+      }
+    }
+    for (const { layout, label, y, from, to } of notes) {
+      this.ctx.save();
+      // One that is parted between pages shows what this page has of it.
+      this.ctx.beginPath();
+      this.ctx.rect(pageX, pageY + y + from, page.width, to - from);
+      this.ctx.clip();
+      this.renderHeaderFooterBlocks(layout, contentX, pageY + y, page.pageIndex + 1);
+      const counters = layout.blocks.some(({ block }) => block.type === 'list-item')
+        ? computeListCounters(layout.blocks.map(({ block }) => block)) : undefined;
+      for (const { block, lines: [line], y: top } of layout.blocks) {
+        if (!counters || !line || block.type !== 'list-item' || isMarkerCollapsed(block)) continue;
+        paintRenderListMarker(
+          this.ctx, block, pageY + y + top + line.y, line.height, line.maxFontSizePx, contentX + listMarkerX(block, line.runs[0]?.x),
+          listMarkerText(block, counters.get(block.id)), Theme, undefined, line.baseline,
+        );
+      }
+      const first = layout.blocks[0]?.lines[0];
+      if (from === 0 && first) {
+        this.renderRunWithPageNumber(
+          label, contentX, pageY + y + layout.blocks[0].y + first.y, first.height, first.maxFontSizePx, page.pageIndex + 1,
+          first.baseline, first.textHeight,
+        );
+      }
+      this.ctx.restore();
+    }
+    if (cursor?.visible && cursor.y >= pageY && cursor.y < pageY + page.height) {
+      this.ctx.fillStyle = cursor.color ?? Theme.cursorColor;
+      this.ctx.fillRect(cursor.x, cursor.y, Theme.cursorWidth, cursor.height);
+    }
+    this.ctx.restore();
   }
 
   /**

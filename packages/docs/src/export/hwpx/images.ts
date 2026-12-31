@@ -1,5 +1,6 @@
 /** The pictures of a document as parts of the package. */
 import type { Block, Document, ImageData } from '../../model/types.js';
+import { shownFootnotes } from '../../model/footnotes.js';
 import { regionsOf } from '../../model/page-regions.js';
 import type { ImageErrorReporter } from '../pdf-image-painter.js';
 import type { HwpxExportReport } from './report.js';
@@ -48,7 +49,7 @@ export async function collectImages(
 ): Promise<HwpxImages> {
   // First-page regions are not written, so their pictures are not needed.
   const regions = regionsOf(doc).filter(([key]) => !key.startsWith('first'));
-  const blocks = [doc.blocks, ...regions.map(([, region]) => region.blocks)].flat();
+  const blocks = [doc.blocks, ...regions.map(([, region]) => region.blocks), ...shownFootnotes(doc).map((note) => note.blocks)].flat();
   const sources = new Set([...imagesIn(blocks)].map((image) => image.src));
   const images: HwpxImages = new Map();
   if (sources.size > 0 && !fetcher) {

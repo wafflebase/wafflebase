@@ -216,12 +216,16 @@ export function parseDocsSnapshot(snapshot: string): DocsDocument {
     content?: { type: 'Tree'; root: YsonTreeNode };
     pageSetup?: DocsDocument['pageSetup'];
     stylesJson?: string;
+    notes?: { type: 'Tree'; root: YsonTreeNode };
+    notesFormat?: string;
   }>(YSON.parse(snapshot));
 
   if (!root.content?.root) return { blocks: [] };
 
   const doc = docsTreeToDocument(normalizeYsonTreeNode(root.content.root), {
     stylesJson: root.stylesJson,
+    notes: root.notes?.root && normalizeYsonTreeNode(root.notes.root),
+    notesFormat: root.notesFormat,
   });
   if (root.pageSetup) doc.pageSetup = root.pageSetup;
   return doc;

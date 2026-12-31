@@ -8,6 +8,7 @@
  * the paragraphs around it are; where either says too little, the object stays
  * at its anchor.
  */
+import { isTurned } from './section-margins.js';
 import { layoutRow, nesting, nestTables } from './docx-nested-tables.js';
 import {
   DEFAULT_BLOCK_STYLE, createBlock, getEffectiveDimensions, resolvePageSetup,
@@ -41,6 +42,8 @@ interface Area {
   height: number;
   pageWidth: number;
   marginWidth: number;
+  /** The section keeps its own left margin. */
+  turned?: boolean;
 }
 
 export interface Place {
@@ -250,15 +253,16 @@ export class DocxFloats {
   constructor(
     body: Iterable<Element>,
     setupOf: (sectPr: Element) => PageSetup,
-    /** Left margin of the document, if not that of each section. */
-    private readonly textLeft?: number,
+    /** The document's, which every section has that is not turned round. */
+    private readonly document?: PageSetup,
   ) {
     let section: Element[] = [];
     for (const el of body) {
       const sectPr = el.localName === 'sectPr' ? el : sectionEndedBy(el);
       section.push(el);
       if (!sectPr) continue;
-      const area = columnsOf(sectPr, resolvePageSetup(setupOf(sectPr)));
+      const setup = resolvePageSetup(setupOf(sectPr));
+      const area = { ...columnsOf(sectPr, setup), turned: isTurned(setup, document) };
       for (const member of section) {
         if (area.width < area.marginWidth && hasColumnBreak(member)) break;
         this.areas.set(member, area);
@@ -312,7 +316,7 @@ export class DocxFloats {
       if (!image || !anchor) continue;
       const float = 'wrap' in anchor
         ? anchor.floats ? normalizeFloat({ x: anchor.x, y: anchor.y, fromPage: anchor.onPage }) : undefined
-        : floatOf(anchor, area, this.textLeft);
+        : floatOf(anchor, area, area?.turned ? undefined : this.document?.margins.left);
       const place = 'wrap' in anchor ? anchor : area && placeOf(anchor, area);
       if (!float || (place && besides.some((box) => areBeside(place, box)))) continue;
       image.float = float;

@@ -11,6 +11,7 @@
  * `parse_column_def_ctrl`).
  */
 import type {
+  HwpFootnoteShape,
   HwpHidden,
   HwpInline,
   HwpMasterPage,
@@ -31,6 +32,17 @@ const SILENT = new Set(['bokm', 'idxm', 'pgct', 'nwno', 'tcmt']);
 /** 표 147: bit 0 header, 1 footer, 5 page number; the others are not read at all. */
 function hiddenPartsOf(bits: number): HwpHidden | undefined {
   return hiddenParts((bits & 0x01) !== 0, (bits & 0x02) !== 0, (bits & 0x20) !== 0);
+}
+
+/** 표 133; the length of the line takes four bytes, not the two it says. */
+function readFootnoteShape(data: Uint8Array): HwpFootnoteShape | undefined {
+  if (data.byteLength < 22) return undefined;
+  const r = new ByteReader(data);
+  r.skip(4 + 2 + 2); // attributes, user symbol, prefix
+  const suffix = String.fromCharCode(r.u16());
+  r.skip(2 + 4); // first number, length of the line
+  const [above, below, between] = [r.u16(), r.u16(), r.u16()];
+  return { above, below, between, ...((suffix === ')' || suffix === '.') && { suffix }) };
 }
 
 export function readCtrlId(node: HwpRecordNode): string {
@@ -58,6 +70,8 @@ export function decodeControl(
         if (hidden) section.hidesFirst = hidden;
         const pageDef = node.children.find((c) => c.tag === TAG.PAGE_DEF);
         if (pageDef) section.pageDef = readPageDef(pageDef.data);
+        const footnotes = node.children.find((c) => c.tag === TAG.FOOTNOTE_SHAPE);
+        if (footnotes) section.footnotes = readFootnoteShape(footnotes.data);
         const masterPages = readMasterPages(node, flags, env, depth);
         if (masterPages.length > 0) section.masterPages = masterPages;
       }

@@ -38,6 +38,7 @@ import type {
   Inline,
   TableCell,
   TableRow,
+  Footnotes,
 } from './types.js';
 import { BORDER_LINE_STYLES } from './types.js';
 import { parseAnchorHeight, parseBlockStyleAttrs, parseCellLayout, parseMarginFromEdgeAttr, parseMarkerAttrs, parseRowFlags } from './crdt-attrs.js';
@@ -53,6 +54,7 @@ import {
 } from './numeric-attrs.js';
 import { sanitizeDocStyles } from './named-styles.js';
 import { isRegionKey } from './page-regions.js';
+import { parseFootnoteFormat } from './footnotes.js';
 import { MAX_TABLE_NESTING_DEPTH } from './table-nesting.js';
 
 /**
@@ -99,6 +101,7 @@ function parseInlineStyle(
   if ('backgroundColor' in attrs) style.backgroundColor = attrs.backgroundColor;
   if ('href' in attrs) style.href = attrs.href;
   if ('pageNumber' in attrs) style.pageNumber = attrs.pageNumber === 'true';
+  if (attrs.footnote && typeof attrs.footnote === 'string') style.footnote = attrs.footnote;
   if ('image.src' in attrs) {
     // `isPaintableImageSize` adds a ceiling to the finite/positive check this
     // already had: an image height is a line height, so a `1e9` one reaches
@@ -329,6 +332,20 @@ export function treeNodeToBlock(node: DocsTreeNode, depth = 0): Block {
 }
 
 /**
+ * The tree of footnotes beside the document's (`root.notes`), `undefined` when
+ * it has none: `notes > footnote{id} > block*`.
+ */
+export function notesTreeToFootnotes(root: DocsTreeNode | undefined, format: unknown): Footnotes | undefined {
+  const notes = (root?.children ?? [])
+    .filter((child) => child.type === 'footnote' && attrsOf(child).id)
+    .map((child) => ({
+      id: attrsOf(child).id,
+      blocks: (child.children ?? []).filter((c) => c.type === 'block').map((c) => treeNodeToBlock(c)),
+    }));
+  return notes.length > 0 ? { ...parseFootnoteFormat(format), notes } : undefined;
+}
+
+/**
  * The `doc` root node as a `Document` — body blocks plus the optional headers
  * and footers.
  *
@@ -340,7 +357,7 @@ export function treeNodeToBlock(node: DocsTreeNode, depth = 0): Block {
  */
 export function docsTreeToDocument(
   root: DocsTreeNode,
-  opts?: { stylesJson?: string },
+  opts?: { stylesJson?: string; notes?: DocsTreeNode; notesFormat?: unknown },
 ): Document {
   const doc: Document = { blocks: [] };
   for (const child of root.children ?? []) {
@@ -356,6 +373,8 @@ export function docsTreeToDocument(
       doc.blocks.push(treeNodeToBlock(child));
     }
   }
+  const footnotes = notesTreeToFootnotes(opts?.notes, opts?.notesFormat);
+  if (footnotes) doc.footnotes = footnotes;
   // The `typeof` check is not redundant with the truthiness one: `stylesJson`
   // comes out of a CRDT, so it is only a string by convention. A number would
   // pass `JSON.parse` (via coercion) and land a non-object in `doc.styles`.

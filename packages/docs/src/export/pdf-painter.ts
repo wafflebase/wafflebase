@@ -1,3 +1,4 @@
+import { SEPARATOR_WIDTH } from '../view/footnote-area.js';
 import { defaultColorResolver } from '../model/color.js';
 import { normalizeRotation, turnedSize, visiblePart } from '../model/image-crop.js';
 import {
@@ -13,7 +14,7 @@ import { isMarkerCollapsed, listMarkerText, listMarkerX, markerShare } from '../
 import { normalizeListLevel } from '../model/list-level.js';
 import type { LayoutPage, PageLine } from '../view/pagination.js';
 import { floatsInRegion, floatsOnPage, type PlacedFloat } from '../view/floats.js';
-import type { DocumentLayout, LayoutBlock, LayoutLine, LayoutRun } from '../view/layout.js';
+import { computeListCounters, type DocumentLayout, type LayoutBlock, type LayoutLine, type LayoutRun } from '../view/layout.js';
 import { footerFromEdge, runsOver, type regionOnPage } from '../view/header-footer-layout.js';
 import type { LayoutTable, LayoutTableCell } from '../view/table-layout.js';
 import {
@@ -467,12 +468,52 @@ export class PdfPainter {
     }
 
     if (ctx.hangul) page.pushOperators(popGraphicsState());
+    PdfPainter.paintNotes(page, layoutPage, (layoutPage.margins ?? pageSetup.margins).left, pageHeightPt, fonts, ctx);
 
     paintFloats(bodyFloats, false);
   }
 
-  private static headerFooterFloats(layoutPage: LayoutPage, { margins }: PageSetup, ctx: PaintContext): PlacedFloat[] {
+  /** The footnotes at the bottom of the page, below a line. */
+  private static paintNotes(
+    page: PDFPage, layoutPage: LayoutPage, xPx: number, pageHeightPt: number, fonts: EmbeddedFonts, ctx: PaintContext,
+  ): void {
+    if (!layoutPage.notes) return;
+    const { lineY, notes } = layoutPage.notes;
+    const y = pageHeightPt - px2pt(lineY);
+    page.drawLine({
+      start: { x: px2pt(xPx), y }, end: { x: px2pt(xPx + SEPARATOR_WIDTH), y }, thickness: 0.5, color: rgb(0, 0, 0),
+    });
+    for (const { layout, label, y: top, from, to } of notes) {
+      // Of one that is parted between pages, what this page has of it.
+      const [topPx, bottomPx] = [top + from, top + to];
+      const cut = from > 0 || to < layout.totalHeight - 0.01;
+      if (cut) PdfPainter.clipBand(page, topPx, bottomPx, pageHeightPt);
+      const lines = cut ? { ...ctx, clipTopPx: topPx, clipBottomPx: bottomPx } : ctx;
+      PdfPainter.paintHFRegion(page, layout, xPx, top, pageHeightPt, fonts, lines, layoutPage.pageIndex + 1);
+      const blocks = layout.blocks.map(({ block }) => block);
+      if (blocks.some((block) => block.type === 'list-item')) {
+        const marked = { ...lines, doc: { ...ctx.doc, blocks }, listCounters: computeListCounters(blocks) };
+        layout.blocks.forEach(({ lines: [line], y: blockY }, blockIndex) => {
+          if (!line) return;
+          PdfPainter.paintListMarker(page, {
+            blockIndex, lineIndex: 0, line, x: xPx, y: top + blockY + line.y, pageIndex: layoutPage.pageIndex + 1,
+          }, pageHeightPt, fonts, marked);
+        });
+      }
+      const first = layout.blocks[0]?.lines[0];
+      if (from === 0 && first) {
+        PdfPainter.paintLine(page, {
+          blockIndex: 0, lineIndex: 0, line: { ...first, runs: [label] }, x: xPx, y: top + layout.blocks[0].y + first.y,
+          pageIndex: layoutPage.pageIndex + 1,
+        }, pageHeightPt, fonts, lines);
+      }
+      if (cut) page.pushOperators(popGraphicsState());
+    }
+  }
+
+  private static headerFooterFloats(layoutPage: LayoutPage, pageSetup: PageSetup, ctx: PaintContext): PlacedFloat[] {
     const { header, footer } = ctx;
+    const margins = layoutPage.margins ?? pageSetup.margins;
     return [
       ...(header ? floatsInRegion(header.layout.blocks, margins.left, header.marginFromEdge, 0) : []),
       ...(footer
@@ -494,7 +535,7 @@ export class PdfPainter {
       const lb = ctx.layoutBlocks?.[blockIndex];
       if (!lb?.layoutTable || !lb.block.tableData) continue;
       paintTableRows(
-        page, lb.block.tableData, lb.layoutTable, pageSetup.margins.left, y, pageHeightPt,
+        page, lb.block.tableData, lb.layoutTable, (layoutPage.margins ?? pageSetup.margins).left, y, pageHeightPt,
         { renderStartRow: 0, pageStartRow: 0, endRowIndex: count, extent: { top: 0, bottom: height } },
         (cell, layoutCell, table, row, _col, rect, _start, _end, clipBottomPx) => PdfPainter.paintCellContent(
           page, cell, layoutCell, table, row, rect, 0, count, pageHeightPt, fonts, cutAt(ctx, clipBottomPx),
@@ -1020,7 +1061,7 @@ export class PdfPainter {
     // `layoutForPage` has already given the run that number's width.
     const runText = style.pageNumber && ctx.pageNumber !== undefined
       ? String(ctx.pageNumber)
-      : run.text;
+      : run.label ?? run.text;
     // Capitals change the drawn text, and small ones its size (`drawnPieces`).
     // The faces of the PDF are its own; this one only names the dot to draw.
     const dotFace = style.eaFontFamily === HANGUL_DOT_FACE ? HANGUL_DOT_FACE : undefined;
@@ -1084,10 +1125,6 @@ export class PdfPainter {
     );
 
     const strokes = ctx.hangul && style.underline ? underlineStrokesOf(style, drawSizePx) : undefined;
-    if (strokes) {
-      const u = defaultColorResolver(style.underlineColor) ? styleColor(style.underlineColor) : c;
-      paintUnderlineStrokes(page, run, strokes, lineXpx + run.x, drawBaselineYpx, pageHeightPt, rgb(u.r, u.g, u.b));
-    }
 
     for (const [i, seg] of segments.entries()) {
       const { font } = seg;
@@ -1242,6 +1279,12 @@ export class PdfPainter {
       // Advance by the glyph width in the embedded font, converted
       // back to px so we stay in layout-space for the next segment.
       xpx += segWidthPt * PX_PER_PT;
+    }
+
+    // After every background of the run, which would cover them.
+    if (strokes) {
+      const u = defaultColorResolver(style.underlineColor) ? styleColor(style.underlineColor) : c;
+      paintUnderlineStrokes(page, run, strokes, lineXpx + run.x, drawBaselineYpx, pageHeightPt, rgb(u.r, u.g, u.b));
     }
   }
 }

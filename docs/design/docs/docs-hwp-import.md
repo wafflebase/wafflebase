@@ -61,7 +61,7 @@ for record layouts alongside Hancom's published specifications.
   [Drawing objects](#drawing-objects)) and text boxes tables of one cell (see
   [Floating objects and text boxes](#floating-objects-and-text-boxes));
   anything else is reported as dropped.
-- Footnotes/endnotes, comments, track changes, fields other than page number
+- Endnotes as such (they go to the end), comments, track changes, fields other than page number
   (same non-goals as DOCX import).
 - Pixel-exact layout parity with Hancom Office.
 
@@ -183,7 +183,7 @@ type HwpControl = HwpTable | HwpPicture | HwpEquation | HwpHeaderFooter | HwpUns
 | Style 개요 N / paraShape outline level N (N ≤ 6) | `heading`, `headingLevel` N |
 | Bullet / numbering paraShape | `list-item` (`listKind`, `listLevel`) with its own margins (see "List indents" below) |
 | charShape height (1/100 pt) | `fontSize` pt |
-| fontRef (Hangul slot first, then Latin) | `fontFamily` (Hancom 명조/바탕 faces → Noto Serif KR, 고딕/굴림 faces → Gothic A1, 돋움 and the fixed-pitch faces kept by name; see [Font substitution](#font-substitution)) |
+| fontRef (Hangul slot first, then Latin; the Latin one in a paragraph with letters and no Korean, Chinese or Japanese, if it names a Western face the editor has: `isWestern`) | `fontFamily` (Hancom 명조/바탕 faces → Noto Serif KR, 고딕/굴림 faces → Gothic A1, 돋움 and the fixed-pitch faces kept by name; see [Font substitution](#font-substitution)) |
 | bold / italic / underline / strike / color / shade / super / sub | matching `InlineStyle` fields (heavy display faces also set `bold`; see [Font substitution](#font-substitution)) |
 | Symbol-font private-use text (`U+F020–U+F0FF`, Hancom plane-15 symbols) | Unicode equivalents (`symbol-chars.ts`; see below) |
 | Page-number position (쪽 번호 매기기) with side/prefix/suffix chars | synthesized header/footer paragraph `"- " + [page] + " -"` (see below) |
@@ -212,7 +212,9 @@ type HwpControl = HwpTable | HwpPicture | HwpEquation | HwpHeaderFooter | HwpUns
 | Column/page break | `page-break` block |
 | Later section with other top or bottom margins on the same paper | `pageTop` / `pageBottom` of its first block, header and footer areas included, as in the DOCX import (`import/section-margins.ts`) |
 | Later section with other side margins on the same paper | its blocks are set in from the text of the widest section (see below) |
-| Later section with other paper or orientation, or a header or footer at another height or width | the first section's; report (`sectionsMerged`) |
+| Later section with the paper turned | `pageOrientation` and its four margins on the first block, see [docs-footnotes-sections.md](docs-footnotes-sections.md) |
+| Footnote | `Document.footnotes` and a reference in the text; spacing and `)` from the section's footnote shape |
+| Later section with other paper, or a header or footer at another height or width | the first section's; report (`sectionsMerged`) |
 
 Shared unit helpers go in `units.ts` (`hwpUnitToPx`, `hwpHeightToPt`).
 
@@ -255,6 +257,19 @@ Checked by rendering samples side by side with rhwp's SVG export:
   a merged cell's lines run on past its row borders. All follow
   `cellLayout: 'hwp'`. In the body a line of `hangulWidths` text that ends in a
   manual break is not stretched either (109 of 116 lines in 44 PDFs end short).
+- **Where a line ends.** Read off the line ends that public files record, for
+  `hangulWidths` text (`canBreakBefore` with `'hangul'`, `wrapBlanks`):
+  - Never before `·` (0 of 670), unless a space is before it. `ㆍ` and `‧` may
+    start a line.
+  - After a fixed-width space, after a hyphen between digits and between `∼` and
+    a digit. `~` does not break (one case each way).
+  - Two spaces hang past the end. Each further one stays only if it starts
+    inside the line, and the rest go on the next line, also where no text
+    follows (60 of 62 runs). The text before them is still the last of its
+    paragraph and is not justified (`endsText`).
+  - Text in 맑은 고딕 may be 0.26 px too wide: it stays up to 19 HWPUNIT and wraps
+    from 31. In the other faces 4 units are forgiven; no other value or rounding
+    of widths does better there.
 - **List indents.** Hangul adds no indent per level. The importer keeps the
   paragraph's margins (`marker.marginLevel`). It starts the text of the first
   line half an em after the marker, whatever the indent: 1 em after the left
@@ -350,6 +365,14 @@ Checked by rendering samples side by side with rhwp's SVG export:
   Where the margin is lower than the line, it comes up over the end of the
   table; a click there is still one in the table.
 
+- **Picture as the fill of a cell** (`fillCells`). Ministries set their
+  letterhead so. The model has no such fill: it becomes a picture behind the text
+  of the cell's first paragraph. Its place and size come from laying the finished
+  table out, not from the file, whose text may be of another height. It does not
+  follow a cell that is edited to another size. Only one stretched to the
+  cell (57 of 58 in the corpus); a tiled one is left out.
+- **Logo in the top margin** (`inTopMargin`). One that text goes above and below,
+  but that ends above the first paragraph of its page, takes no room.
 - **Cell without a border fill.** It has no lines and no fill in Hangul, also
   where the table names one, which is not a default for its cells.
 
@@ -375,8 +398,7 @@ Checked by rendering samples side by side with rhwp's SVG export:
   margins are the smallest of the sections on its paper, and the paragraphs,
   tables and page-placed pictures of a section with wider ones move in by the
   difference, so that lines break and tables end where they did (6 of 400
-  files). Landscape sections of a portrait document (3 files) have no such way:
-  their tables are scaled to the text.
+  files). A section with the paper turned has margins of its own.
 - **Master pages.** HWP5 stores 바탕쪽 as LIST_HEADERs under `secd`
   (section-def bits 29/30/31 name both/even/odd and the lists are stored
   in that bit order, so even precedes odd; a bit/list count mismatch falls
@@ -449,7 +471,8 @@ Checked by rendering samples side by side with rhwp's SVG export:
 - **글꼴에 어울리는 줄 높이** (HWP5 para-shape bit 22, HWPX `fontLineHeight`)
   makes a line as high as its font. Of the faces in our forms only 맑은 고딕 is
   not 1 em (1.332, from Hangul's own `LineSeg` records), so the pitch is scaled
-  for it. The last line of a cell and the baseline still count 1 em.
+  for it, and so are the height of the last line of a text box and its baseline
+  (1.089 em down). The last line of a table cell still counts 1 em.
 - **Dingbat arrows** (`➔` and its like, typed or decoded). No Korean face has
   them. Hangul takes them from a symbol font, 1 em wide, and our chains found
   them in a fixed-pitch one, half as large. They get a run of their own in
@@ -545,6 +568,11 @@ were laid out (`HwpParagraph.laidOut`, a hint that may be stale).
   (`intoEmptyCells`) instead of a block that takes its room again.
 - **A box over the free end of a line of pictures** (`boxBesidePictures`) is one
   group with them, when it stands to the right of all and within their height.
+- **A table over the free end of the next paragraph's pictures**
+  (`tablesBesidePictures`). A row of two cells holds the pictures and the table,
+  which would take its height once more above them. It may start up to 6 px over
+  the last picture, and is moved off it. Only in the body, for a table that is
+  alone with its text, and pictures without margins, spacing or a number.
 - **Empty lines above a table.** A table with text above it may start further
   down than that text ends. The empty paragraphs after it that fit in between
   stand there, by the lines of the file where it has them.
@@ -673,6 +701,11 @@ left below it (`hangulPageEnd`): of 672 page ends in the corpus with no object
 around, none with room moved and one that fit exactly did. A4 is 1122.5 px high
 in Hangul, half a px less than ours.
 
+The baseline is 85 % down the text, or down the picture, of a line, whatever the
+font (`HANGUL_BASELINE_RATIO`; 73,382 of the 76,059 lines the HWPX files record),
+and the spacing is below. By the font's own line, press releases had their text
+6 px low. Documents imported before keep that: only `hangulPaging` ones follow.
+
 The gap below a table in the line is that of the largest character on its line.
 The file records each line with its height and gap (`HwpLaidOut.sizes`, kept
 next to tables only), so the table takes them from the line as high as itself,
@@ -762,7 +795,8 @@ in `map-style.ts`):
 - `charScale = 장평` — every glyph, spaces included.
 - `letterSpacing = size × 자간` — exact for a 1 em syllable. Some faces have
   others (`syllableEm` in `view/hangul-faces.ts`): 0.97 em in 함초롬돋움 and
-  함초롬바탕, 0.91 em in 경기천년바탕. Hangul's own outline fonts (HFT: 한양, 신명)
+  함초롬바탕, 0.91 em in 경기천년바탕, 0.875 em in KoPub돋움체 Light. The last is
+  not measured in the font: 0.87 to 0.885 fits the 19 line ends a file records. Hangul's own outline fonts (HFT: 한양, 신명)
   add 0.05 em when bold, TrueType ones nothing. There it is
   `size × (syllable × (장평 + 자간) − 장평)`.
 - `wordSpacing = size × (0.5 × (장평 + 자간) − 장평 × spaceEm) − letterSpacing` —
@@ -888,7 +922,8 @@ below is laid out exactly as before.
   line whose text already fills it takes no new word. `squeezeRuns` then
   narrows the spaces by what is needed, as `wordSpacing` on the runs, so canvas,
   caret, hit test and PDF read the same positions. A line with a tab squeezes
-  only what follows the tab.
+  only what follows the tab. Behind a word that began on the line before, only
+  the spaces after its end count.
 - **자간 of the last character** is left out of the fit. A negative one makes
   the line wider that way, except on the last line of a paragraph. Only the
   author's counts (`authoredSpacing`), not what makes up for a narrow syllable.
@@ -899,6 +934,18 @@ below is laid out exactly as before.
 - **Latin break unit** (`BlockStyle.breakLatin`). With 글자 a line may break
   between and beside Latin letters and digits, also inside a Korean word that
   itself stays whole: `제12조제3|항`.
+- **The width of the text** is that of the file to a hundredth of a px. The paper
+  is in whole px, and what that adds comes off the right margin
+  (`mapPageSetup`); HWPX export takes it back.
+- **The recorded lines** (`recorded-lines.ts`). Hangul fills one line 0.3 px too
+  far and leaves the same out of another. Where the file records other lines
+  than ours and moving the right edge by up to 1 px gives them, the paragraph
+  gets that `marginRight`, which may be a little negative. It only compares lines
+  that do not depend on the font of the reader: two made-up faces have to agree.
+  Beside a picture only the number of lines is recorded, and compared. The
+  search is bounded: most paragraphs that differ do so for another reason, which
+  the two ends of the range tell, and a document gets 300,000 characters of
+  layout (`MAX_LAID_OUT`). Without that a 500-page book took 31 s to import.
 - **A lone word** may pass the line by 2 % (`FACE_SLACK`) before it is broken
   inside: marks of the web face can be a little wider than the author's.
 

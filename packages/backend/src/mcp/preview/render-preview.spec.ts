@@ -887,6 +887,37 @@ describe('render_preview SVG renderer', () => {
       );
     });
 
+    it('draws the footnotes of the page below a line, with their numbers', () => {
+      const style = {};
+      const words = (id: string, text: string) => ({
+        id,
+        type: 'paragraph',
+        inlines: [{ text, style: {} }],
+        style,
+      });
+      const body = {
+        ...words('b', 'Body'),
+        inlines: [
+          { text: 'Body', style: {} },
+          { text: '*', style: { footnote: 'n1', superscript: true } },
+        ],
+      };
+      const footnotes = {
+        suffix: ')',
+        notes: [{ id: 'n1', blocks: [words('p', 'Explained')] }],
+      };
+      const { svg } = renderPreviewSvg(
+        'doc',
+        { blocks: [body], footnotes },
+        { format: 'svg' },
+      );
+
+      expect(svg).toContain('Explained');
+      expect(svg).toContain('>1)<');
+      expect(svg).not.toContain('*<');
+      expect(svg!.indexOf('Explained')).toBeGreaterThan(svg!.indexOf('Body'));
+    });
+
     it('says when a header or footer was too long to lay out whole', () => {
       const notes = (count: number) =>
         renderPreviewSvg(
@@ -901,8 +932,8 @@ describe('render_preview SVG renderer', () => {
           { format: 'svg' },
           svgOnly,
         ).notes.join(' ');
-      expect(notes(200)).not.toContain('header or footer was laid out');
-      expect(notes(201)).toContain('header or footer was laid out');
+      expect(notes(200)).not.toContain('header, footer or footnote was laid out');
+      expect(notes(201)).toContain('header, footer or footnote was laid out');
     });
 
     it('names every limit that shortened the page count', () => {
@@ -926,7 +957,7 @@ describe('render_preview SVG renderer', () => {
         }
         return '';
       };
-      const region = 'without the end of its very long header or footer';
+      const region = 'without the end of its very long header, footer or footnote';
       expect(error(5000, 1)).toContain('within the preview limit');
       expect(error(5000, 1)).not.toContain(region);
       expect(error(1, 201)).toContain(region);

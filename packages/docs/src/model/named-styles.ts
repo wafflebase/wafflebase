@@ -38,7 +38,7 @@
 import { DEFAULT_BLOCK_STYLE } from './types.js';
 import type { Block, BlockStyle, Document, HeadingLevel, InlineStyle } from './types.js';
 import { normalizeCaps, normalizeCharScale, normalizeFontSize, normalizeHangulFaces, normalizeLineHeight } from './numeric-attrs.js';
-import { regionsOf } from './page-regions.js';
+import { blockListsOf } from './footnotes.js';
 import type { SingleLineMetricsFn } from './line-metrics.js';
 
 /**
@@ -545,6 +545,8 @@ export interface BlockSpacing {
  * and only when `contextualListSpacing` is on.
  */
 export interface BlockSpacingContext {
+  /** What the footnote references of the body show (`model/footnotes.ts`), by the note's id. */
+  noteLabels?: ReadonlyMap<string, string>;
   /** The block immediately before this one in the same block list. */
   prev?: Block;
   /** The block immediately after this one in the same block list. */
@@ -905,6 +907,5 @@ export function rematerializeDocSpacing(doc: Document, styleId?: StyleId): void 
       }
     }
   };
-  apply(doc.blocks);
-  for (const [, region] of regionsOf(doc)) apply(region.blocks);
+  for (const blocks of blockListsOf(doc)) apply(blocks);
 }

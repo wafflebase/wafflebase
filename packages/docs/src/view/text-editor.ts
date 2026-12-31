@@ -1,7 +1,8 @@
-import type { Block, BlockCellInfo, BlockType, CellAddress, DocPosition, DocRange, ImageData, Inline, InlineStyle, HeadingLevel, TableCell } from '../model/types.js';
-import { generateBlockId, getBlockText, getBlockTextLength, CLEAR_INLINE_STYLE, DEFAULT_BLOCK_STYLE, createBlock, createTableBlock, normalizeTableMerges, isStructuralInline } from '../model/types.js';
+import type { Block, BlockCellInfo, BlockType, CellAddress, DocPosition, DocRange, Footnote, ImageData, Inline, InlineStyle, HeadingLevel, TableCell } from '../model/types.js';
+import { generateBlockId, getBlockText, getBlockTextLength, CLEAR_INLINE_STYLE, DEFAULT_BLOCK_STYLE, createBlock, createTableBlock, normalizeTableMerges, isStructuralInline, besideStyle } from '../model/types.js';
 import { Doc, type EditContext } from '../model/document.js';
 import { setBlocksType, toggleBlocksList, allBlocksAtHeadingLevel } from '../model/block-commands.js';
+import { sectionMark, withoutSectionMark } from '../model/section-mark.js';
 import { cloneBlockWithFreshIds, mergeDropsHeadingMemory } from '../store/block-helpers.js';
 import { serializeClipboard, deserializeClipboard, dropCellFields, dropPresentationFields, capTableNesting, capTableCellsNesting, cloneTableCells, parseHtmlToBlocks, parseHtmlTableToTableCells, parseMarkdownTableToTableCells, parseMarkdownWithTables, WAFFLEDOCS_MIME } from './clipboard.js';
 import { Cursor } from './cursor.js';
@@ -16,8 +17,10 @@ import type { ComposingContext, DocumentLayout, LayoutBlock } from './layout.js'
 import { getBlockIndexForLine } from './table-geometry.js';
 import type { PaginatedLayout } from './pagination.js';
 import { regionKeyAt } from '../model/page-regions.js';
+import { footnoteIds, footnotePosition, hasBlock, inHiddenFootnote, shownFootnotes, withNewFootnotes, withoutFootnotes } from '../model/footnotes.js';
+import { nearestPart, noteAt, noteParts, type NotePart } from './footnote-edit.js';
 import { layoutForPage } from './header-footer-layout.js';
-import { paginatedPixelToPosition, findPageForPosition, getPageYOffset, getPageXOffset, getHeaderYStart, getFooterYStart, getTableOriginYForPageLine, isOnHangingLine, resolveClickTarget } from './pagination.js';
+import { paginatedPixelToPosition, findPageForPosition, getPageYOffset, getPageXOffset, getTextLeft, blockTextLeft, getHeaderYStart, getFooterYStart, getTableOriginYForPageLine, isOnHangingLine, resolveClickTarget } from './pagination.js';
 import { resolveInlineFont } from './layout.js';
 import { measureDrawnText } from './drawn-text.js';
 import { parseAnchorHeight, parseRowFlags } from '../model/crdt-attrs.js';
@@ -47,8 +50,8 @@ import { matchDocsKeyCommand, type DocsKeyCommand } from './keymap.js';
  * not supply italic (#749).
  */
 type PastePlan =
-  | { kind: 'tableCells'; cells: TableCell[][]; dropStaleStyleOff?: boolean }
-  | { kind: 'blocks'; blocks: Block[]; dropStaleStyleOff?: boolean }
+  | { kind: 'tableCells'; cells: TableCell[][]; footnotes?: Footnote[]; dropStaleStyleOff?: boolean }
+  | { kind: 'blocks'; blocks: Block[]; footnotes?: Footnote[]; dropStaleStyleOff?: boolean }
   | { kind: 'text'; text: string };
 
 /**
@@ -87,6 +90,17 @@ function firstCellBlock(block: Block, colIndex = 0): Block | undefined {
   const cells = block.tableData?.rows[0]?.cells;
   if (!cells) return undefined;
   return (cells[colIndex] ?? cells[0])?.blocks[0];
+}
+
+/** `y`, or the nearest one on a line when it is between two of them. */
+function insideLine({ blocks }: DocumentLayout, y: number): number {
+  const lines = blocks.flatMap((lb) => (lb.layoutTable
+    ? [{ top: lb.y, bottom: lb.y + lb.layoutTable.totalHeight }]
+    : lb.lines.map((line) => ({ top: lb.y + line.y, bottom: lb.y + line.y + line.height }))));
+  const above = lines.filter(({ bottom }) => bottom <= y).pop();
+  const below = lines.find(({ top }) => top > y);
+  if (!above || !below || lines.some(({ top, bottom }) => y >= top && y < bottom)) return y;
+  return y - above.bottom < below.top - y ? above.bottom - 0.5 : below.top;
 }
 
 /**
@@ -438,6 +452,7 @@ export class TextEditor {
    * header/footer geometry), so the hit test asks it rather than redoing
    * the math. Null hosts have no header/footer editing.
    */
+  regionCaretProvider: (() => { x: number; y: number; height: number } | undefined) | null = null;
   hfSelectionRectsProvider: (() => Array<{ x: number; y: number; width: number; height: number }>) | null = null;
 
   /**
@@ -1309,6 +1324,12 @@ export class TextEditor {
       }
     }
 
+    if (key === 'Escape' && this.editContext === 'footnote') {
+      this.leaveFootnote();
+      e.preventDefault();
+      return;
+    }
+
     // Escape exits header/footer editing
     if (key === 'Escape' && this.editContext !== 'body') {
       this.setEditContext('body');
@@ -1525,7 +1546,31 @@ export class TextEditor {
       case 'softBreak':
         this.handleSoftBreak();
         return true;
+      case 'footnote':
+        this.insertFootnote();
+        return true;
     }
+  }
+
+  /** The notes `blocks` refer to, for the clipboard. */
+  private footnotesOf(blocks: Block[]): Footnote[] {
+    const ids = new Set(footnoteIds(blocks));
+    return ids.size === 0 ? [] : shownFootnotes(this.doc.document).filter(({ id }) => ids.has(id));
+  }
+
+  /**
+   * Pasted `blocks` with notes of their own: a copy of each, since two
+   * references to one note would share its text. Only the body can refer to one.
+   */
+  private takeFootnotes(blocks: Block[], footnotes: Footnote[] = []): Block[] {
+    if (this.editContext !== 'body' || this.presentation) return withoutFootnotes(blocks);
+    const { blocks: renamed, ids } = withNewFootnotes(blocks);
+    const notes = footnotes.flatMap((note) => {
+      const id = ids.get(note.id);
+      return id ? [{ id, blocks: note.blocks.map(cloneBlockWithFreshIds) }] : [];
+    });
+    if (notes.length > 0) this.doc.addFootnotes(notes);
+    return renamed;
   }
 
   private handleCopy = (e: ClipboardEvent): void => {
@@ -1551,14 +1596,14 @@ export class TextEditor {
     const tableCells = this.getSelectedTableCells();
     if (tableCells) {
       const cloned = cloneTableCells(tableCells);
-      const json = serializeClipboard({ blocks: [], tableCells: cloned });
+      const json = serializeClipboard({ blocks: [], tableCells: cloned, footnotes: this.footnotesOf(cloned.flat().flatMap((cell) => cell.blocks)) });
       clipboard.setData(WAFFLEDOCS_MIME, json);
       clipboard.setData('text/plain', this.selection.getSelectedText(this.getActiveLayout()));
       return;
     }
 
     const selectedBlocks = this.getSelectedBlocks();
-    const json = serializeClipboard({ blocks: selectedBlocks });
+    const json = serializeClipboard({ blocks: selectedBlocks, footnotes: this.footnotesOf(selectedBlocks) });
     clipboard.setData(WAFFLEDOCS_MIME, json);
     clipboard.setData('text/plain', this.selection.getSelectedText(this.getActiveLayout()));
   };
@@ -1594,7 +1639,7 @@ export class TextEditor {
     const tableCells = this.getSelectedTableCells();
     if (tableCells) {
       const cloned = cloneTableCells(tableCells);
-      const json = serializeClipboard({ blocks: [], tableCells: cloned });
+      const json = serializeClipboard({ blocks: [], tableCells: cloned, footnotes: this.footnotesOf(cloned.flat().flatMap((cell) => cell.blocks)) });
       clipboard.setData(WAFFLEDOCS_MIME, json);
       clipboard.setData('text/plain', this.selection.getSelectedText(this.getActiveLayout()));
       this.saveSnapshot();
@@ -1604,7 +1649,7 @@ export class TextEditor {
     }
 
     const selectedBlocks = this.getSelectedBlocks();
-    const json = serializeClipboard({ blocks: selectedBlocks });
+    const json = serializeClipboard({ blocks: selectedBlocks, footnotes: this.footnotesOf(selectedBlocks) });
     clipboard.setData(WAFFLEDOCS_MIME, json);
     clipboard.setData('text/plain', this.selection.getSelectedText(this.getActiveLayout()));
     this.saveSnapshot();
@@ -1689,8 +1734,12 @@ export class TextEditor {
       if (plan.kind === 'text') {
         this.insertPlainText(plan.text);
       } else {
-        if (plan.kind === 'tableCells') this.pasteTableCells(plan.cells);
-        else this.insertBlocks(plan.blocks);
+        if (plan.kind === 'tableCells') {
+          const [table] = this.takeFootnotes([{ ...createTableBlock(1, 1), tableData: { columnWidths: [], rows: plan.cells.map((cells) => ({ cells })) } }], plan.footnotes);
+          this.pasteTableCells(table.tableData!.rows.map((row) => row.cells));
+        } else {
+          this.insertBlocks(this.takeFootnotes(plan.blocks, plan.footnotes));
+        }
         // The internal clipboard is the one paste payload that preserves an
         // explicit `italic: false` (the HTML/markdown parsers only ever write
         // `true`), so a run copied out of a Heading 6 can land in a block whose
@@ -1873,6 +1922,7 @@ export class TextEditor {
             this.applyPastePlan({
               kind: 'tableCells',
               cells: data.tableCells,
+              footnotes: data.footnotes,
               dropStaleStyleOff: true,
             });
             return;
@@ -1881,6 +1931,7 @@ export class TextEditor {
             this.applyPastePlan({
               kind: 'blocks',
               blocks: data.blocks,
+              footnotes: data.footnotes,
               dropStaleStyleOff: true,
             });
             return;
@@ -1912,9 +1963,6 @@ export class TextEditor {
 
     const layout = this.getLayout();
     const paginatedLayout = this.getPaginatedLayout();
-    const { margins } = paginatedLayout.pageSetup;
-    const pageX = getPageXOffset(paginatedLayout, this.getCanvasWidth());
-    const tableOriginX = pageX + margins.left;
 
     // Multi-page tables need per-page hit testing: a table splits into
     // separate row bands across pages, so we can only map mouseY to a
@@ -1926,6 +1974,7 @@ export class TextEditor {
       const tl = lb.layoutTable;
       const blockIndex = layout.blocks.indexOf(lb);
 
+      const tableOriginX = blockTextLeft(paginatedLayout, this.getCanvasWidth(), blockIndex);
       if (!isOverTable(tl, tableOriginX, mouseX)) continue;
 
       for (const page of paginatedLayout.pages) {
@@ -2355,13 +2404,18 @@ export class TextEditor {
         }
       }
 
+      if (target === 'footnote') {
+        const id = noteAt(paginatedLayout, this.getCanvasWidth(), canvasX, canvasY);
+        if (id && (this.editContext !== 'footnote' || this.doc.editFootnoteId !== id)) this.enterFootnote(id);
+      }
+
       if (!hold && this.clickCount >= 2 && (target === 'header' || target === 'footer') && target !== this.editContext) {
         // Double-click on header/footer: enter edit mode (only if not already in it)
         this.enterRegion(target, clickedPageIndex);
         return;
       }
 
-      if (!e.shiftKey && target !== 'body' && target === this.editContext && clickedPageIndex !== this.doc.editPageIndex) {
+      if (!e.shiftKey && target !== 'body' && target !== 'footnote' && target === this.editContext && clickedPageIndex !== this.doc.editPageIndex) {
         // The caret goes to the clicked page, and with it the editing to the
         // header or footer that page shows. An empty one takes a double-click.
         if (this.doc.document[regionKeyAt(this.doc.document, target, clickedPageIndex)]?.blocks.length) {
@@ -2436,6 +2490,7 @@ export class TextEditor {
           } else if (this.clickCount === 2) {
             // Double-click: select word in cell block
             const resolved = this.resolveOffsetInCell(pos.blockId, cellAddr, e);
+            if (!hold && this.openFootnoteAt(resolved, e)) return;
             const cellBlock = this.doc.getBlock(resolved.blockId);
             const blockText = getBlockText(cellBlock);
             const [start, end] = getWordRange(blockText, resolved.offset);
@@ -2513,6 +2568,7 @@ export class TextEditor {
       const snapped = this.setSnappedRange({ anchor: start, focus: end }, start);
       this.cursor.moveTo(snapped.focus);
     } else if (this.clickCount === 2) {
+      if (!hold && this.openFootnoteAt(pos, e)) return;
       // Double-click: select word. `getWordRange` breaks a URL at its
       // punctuation, so without the snap double-clicking inside
       // `https://example.com` selects `example` — a partially covered link,
@@ -3386,7 +3442,8 @@ export class TextEditor {
 
   private tryAutoConvert(blockId: string): boolean {
     const block = this.doc.getBlock(blockId);
-    if (!block || block.type !== 'paragraph') return false;
+    // The number of a footnote is stored as a `*`.
+    if (!block || block.type !== 'paragraph' || block.inlines.some(isStructuralInline)) return false;
     const text = getBlockText(block);
 
     // Heading: "# " through "###### "
@@ -4170,18 +4227,16 @@ export class TextEditor {
     const on = (key: keyof InlineStyle): boolean =>
       ((full[key] ?? defaults[key]) as boolean | undefined) === true;
     const {
-      image: _image,
-      pageNumber: _pageNumber,
       href: _href,
       ...raw
-    } = full;
+    } = besideStyle(full);
     return {
       ...raw,
       bold: on('bold'),
       italic: on('italic'),
       underline: on('underline'),
       strikethrough: on('strikethrough'),
-      superscript: on('superscript'),
+      superscript: raw.superscript === undefined && full.superscript ? false : on('superscript'),
       subscript: on('subscript'),
     };
   }
@@ -4870,7 +4925,7 @@ export class TextEditor {
         id: generateBlockId(),
         type: block.type,
         inlines: slicedInlines.length > 0 ? slicedInlines : [{ text: '', style: {} }],
-        style: { ...block.style },
+        style: withoutSectionMark({ ...block.style }),
       };
       if (block.headingLevel !== undefined) cloned.headingLevel = block.headingLevel;
       if (block.listKind !== undefined) cloned.listKind = block.listKind;
@@ -5001,16 +5056,9 @@ export class TextEditor {
       // Fresh ids for the whole (possibly nested) table so the paste is
       // independent of its source — no shared cell ids.
       const newBlock = cloneBlockWithFreshIds(blocks[0]);
-      if (this.isInCell(pos.blockId)) {
-        // Caret is inside a table cell: nest the pasted table into that cell.
-        // `getBlockIndex`/`insertBlockAt` are body-index based and can't reach
-        // a cell, so use the cell-aware `insertBlockAfter` (same primitive the
-        // Insert Table command uses via `insertTableInCell`).
-        this.doc.insertBlockAfter(pos.blockId, newBlock);
-      } else {
-        const blockIdx = this.doc.getBlockIndex(pos.blockId);
-        this.doc.insertBlockAt(blockIdx + 1, newBlock);
-      }
+      // Beside the caret's block wherever that is: `insertBlockAt` is
+      // body-index based and can't reach a cell, a header or a footnote.
+      this.doc.insertBlockAfter(pos.blockId, newBlock);
       const entered = firstCellBlock(newBlock);
       if (entered) {
         this.cursor.moveTo({ blockId: entered.id, offset: 0 }, 'forward');
@@ -5050,7 +5098,7 @@ export class TextEditor {
       let tailBlockId: string;
       if (splitExitsList) {
         const tail = createBlock('paragraph');
-        tail.style = { ...destBlock.style };
+        tail.style = withoutSectionMark({ ...destBlock.style });
         this.doc.insertBlockAfter(pos.blockId, tail);
         // Same pending-style rebind `docSplitBlock` does for a real split.
         this.pending?.rebindAnchor(tail.id);
@@ -5067,7 +5115,7 @@ export class TextEditor {
       const headLevel = foldedHeadingLevel(headBlock, firstPasted, headOwnTextLen);
       headBlock.inlines = this.spliceInlinesAt(headBlock.inlines, headOwnTextLen, firstPastedInlines);
       headBlock.type = firstPasted.type;
-      headBlock.style = { ...firstPasted.style };
+      headBlock.style = { ...withoutSectionMark(firstPasted.style), ...sectionMark(headBlock.style) };
       headBlock.headingLevel = headLevel;
       headBlock.listKind = firstPasted.listKind;
       headBlock.listLevel = firstPasted.listLevel;
@@ -5162,8 +5210,7 @@ export class TextEditor {
       // Copied cells carry merge spans verbatim; repair the grid invariant
       // before the table is inserted (see normalizeTableMerges).
       normalizeTableMerges(td);
-      const blockIdx = this.doc.getBlockIndex(pos.blockId);
-      this.doc.insertBlockAt(blockIdx + 1, tableBlock);
+      this.doc.insertBlockAfter(pos.blockId, tableBlock);
       this.invalidateLayout();
       // `cells` can be empty, and a table built from no rows has no cell to
       // put the caret in; leave it where it is rather than dereference one.
@@ -5400,9 +5447,14 @@ export class TextEditor {
    * Find the visual line containing the given position and return
    * the character offset range [start, end] within the block.
    */
+  private editedNoteParts(): NotePart[] {
+    return noteParts(this.getPaginatedLayout(), this.getCanvasWidth(), this.doc.editFootnoteId);
+  }
+
   private getActiveLayout(): DocumentLayout {
     if (this.editContext === 'header') return this.getHeaderLayout() ?? this.getLayout();
     if (this.editContext === 'footer') return this.getFooterLayout() ?? this.getLayout();
+    if (this.editContext === 'footnote') return this.editedNoteParts()[0]?.layout ?? this.getLayout();
     return this.getLayout();
   }
 
@@ -5520,7 +5572,23 @@ export class TextEditor {
     return start === pos.offset && start > 0 ? 'forward' : 'backward';
   }
 
+  private moveVerticalInNote(pos: DocPosition, direction: -1 | 1): DocPosition {
+    const parts = this.editedNoteParts();
+    const lines = parts[0]?.layout.blocks.flatMap((lb) => lb.lines.map((line) => ({ lb, line, y: lb.y + line.y }))) ?? [];
+    const here = this.regionCaretProvider?.();
+    const nearest = here && nearestPart(parts, here.y + here.height / 2);
+    if (!nearest) return pos;
+    const at = lines.findIndex(({ line, y }) => nearest.localY >= y && nearest.localY < y + line.height);
+    const next = lines[at + direction];
+    if (at < 0 || !next) return pos;
+    const moved = this.positionInRegion(nearest.part.layout, here.x - nearest.part.left, next.y + next.line.height / 2);
+    if (!moved) return pos;
+    this.cursor.lineAffinity = moved.lineAffinity;
+    return moved;
+  }
+
   private moveVertical(pos: DocPosition, direction: -1 | 1): DocPosition {
+    if (this.editContext === 'footnote') return this.moveVerticalInNote(pos, direction);
     // Header/footer: up/down not supported (typically 1-2 lines, use Home/End)
     if (this.editContext !== 'body') return pos;
 
@@ -5558,7 +5626,9 @@ export class TextEditor {
     if (result && result.blockId === pos.blockId && result.offset === pos.offset) {
       const pageInfo = findPageForPosition(paginatedLayout, pos.blockId, pos.offset, layout, this.cursor.lineAffinity);
       if (pageInfo) {
-        const nextPageIndex = pageInfo.pageIndex + direction;
+        let nextPageIndex = pageInfo.pageIndex + direction;
+        // Over a page with only the rest of a note.
+        while (paginatedLayout.pages[nextPageIndex]?.lines.length === 0) nextPageIndex += direction;
         const nextPage = paginatedLayout.pages[nextPageIndex];
         if (nextPage && nextPage.lines.length > 0) {
           // Down → first line of next page, Up → last line of previous page
@@ -5743,6 +5813,78 @@ export class TextEditor {
     return undefined;
   }
 
+  /** Refer to a new note at the caret and start editing it. */
+  insertFootnote(): void {
+    if (this.viewOnly || this.presentation || this.editContext !== 'body') return;
+    this.imageSelectionClearer?.();
+    this.saveSnapshot();
+    let id = '';
+    this.withUndoUnit(() => {
+      this.deleteSelection();
+      this.ensureEditableBlock();
+      id = this.doc.insertFootnote(this.cursor.position);
+    });
+    this.enterFootnote(id);
+  }
+
+  /** Start editing a note, with the caret at its start. */
+  private enterFootnote(id: string): void {
+    this.doc.editFootnoteId = id;
+    this.doc.ensureFootnote(id);
+    this.setEditContext('footnote');
+    const [first] = this.doc.getContextBlocks();
+    if (first) this.cursor.moveTo({ blockId: first.id, offset: 0 });
+    this.selection.setRange(null);
+    this.invalidateLayout();
+    this.requestRender();
+  }
+
+  /** Go to the note whose reference is at `pos`, if the pointer is on it and not only beside it. */
+  private openFootnoteAt({ blockId, offset }: DocPosition, e: MouseEvent): boolean {
+    if (this.viewOnly || this.editContext !== 'body') return false;
+    const x = (this.containerPoint(e.clientX, e.clientY).x + this.container.scrollLeft) / this.getScaleFactor();
+    let start = 0;
+    for (const { text, style } of this.doc.getBlock(blockId).inlines) {
+      const end = start + text.length;
+      if (style.footnote && offset >= start && offset <= end) {
+        const from = this.getPixelForPosition({ blockId, offset: start }, 'forward');
+        const to = this.getPixelForPosition({ blockId, offset: end });
+        if (from && to && x >= from.x && x <= to.x) {
+          this.enterFootnote(style.footnote);
+          return true;
+        }
+      }
+      start = end;
+    }
+    return false;
+  }
+
+  /** Go back to the text, just behind what refers to the note. */
+  leaveFootnote(): void {
+    const { blocks } = this.doc.document;
+    const at = this.doc.editFootnoteId && footnotePosition(blocks, this.doc.editFootnoteId);
+    this.setEditContext('body');
+    if (at) this.cursor.moveTo(at);
+    else if (blocks.length > 0) this.cursor.moveTo({ blockId: blocks[0].id, offset: 0 });
+    this.selection.setRange(null);
+    this.invalidateLayout();
+    this.requestRender();
+  }
+
+  /** Undo puts the caret where the change was, which can be in a note. */
+  followCaretToFootnote(): void {
+    const { blockId } = this.cursor.position;
+    const note = shownFootnotes(this.doc.document).find(({ blocks }) => hasBlock(blocks, blockId));
+    if (!note) {
+      // One a peer took off the page is no place to type in.
+      const [first] = this.doc.document.blocks;
+      if (first && inHiddenFootnote(this.doc.document, blockId)) this.cursor.moveTo({ blockId: first.id, offset: 0 });
+      return;
+    }
+    this.doc.editFootnoteId = note.id;
+    this.setEditContext('footnote');
+  }
+
   /** Start editing the header or footer the page at `pageIndex` shows. */
   private enterRegion(side: 'header' | 'footer', pageIndex: number): void {
     this.doc.editPageIndex = pageIndex;
@@ -5781,6 +5923,14 @@ export class TextEditor {
    * band, so the geometry is simpler than the body's paginated cell path.
    */
   private getHFPositionFromMouse(e: MouseEvent): (DocPosition & { lineAffinity: 'forward' | 'backward' }) | undefined {
+    if (this.editContext === 'footnote') {
+      const at = this.containerPoint(e.clientX, e.clientY);
+      const s = this.getScaleFactor();
+      const x = (at.x + this.container.scrollLeft) / s;
+      const y = (at.y - this.getCanvasOffsetTop() + this.container.scrollTop) / s;
+      const nearest = nearestPart(this.editedNoteParts(), y);
+      return nearest && this.positionInRegion(nearest.part.layout, x - nearest.part.left, nearest.localY);
+    }
     let hfLayout = this.editContext === 'header' ? this.getHeaderLayout() : this.getFooterLayout();
     if (!hfLayout) return undefined;
     const side = this.editContext === 'header' ? 'header' : 'footer';
@@ -5793,8 +5943,6 @@ export class TextEditor {
     const canvasY = (at.y - this.getCanvasOffsetTop()) / s + this.container.scrollTop / s;
 
     const paginatedLayout = this.getPaginatedLayout();
-    const pageX = getPageXOffset(paginatedLayout, this.getCanvasWidth());
-    const { margins } = paginatedLayout.pageSetup;
 
     // Find which page was clicked to get the base Y. One that shows another
     // header or footer (a drag can get there) stands for the page being edited.
@@ -5813,9 +5961,16 @@ export class TextEditor {
     }
 
     // Convert to layout-local coordinates
-    const localX = canvasX - pageX - margins.left;
-    const localY = canvasY - baseY;
+    const localX = canvasX - getTextLeft(paginatedLayout, this.getCanvasWidth(), pageIndex ?? this.doc.editPageIndex);
+    return this.positionInRegion(hfLayout, localX, canvasY - baseY);
+  }
+
+  /** The caret position at a point of a layout that is not paginated. */
+  private positionInRegion(
+    hfLayout: DocumentLayout, localX: number, pointY: number,
+  ): (DocPosition & { lineAffinity: 'forward' | 'backward' }) | undefined {
     const measurer = this.getMeasurer();
+    const localY = insideLine(hfLayout, pointY);
 
     // Find the closest block and line
     for (const lb of hfLayout.blocks) {
@@ -6050,9 +6205,7 @@ export class TextEditor {
     }
 
     // Find the column using table-logical X.
-    const { margins } = paginatedLayout.pageSetup;
-    const pageX = getPageXOffset(paginatedLayout, this.getCanvasWidth());
-    const localX = mouseX - pageX - margins.left;
+    const localX = mouseX - blockTextLeft(paginatedLayout, this.getCanvasWidth(), blockIndex);
     let colIndex = tl.columnPixelWidths.length - 1;
     for (let c = 0; c < tl.columnXOffsets.length; c++) {
       if (localX < tl.columnXOffsets[c] + tl.columnPixelWidths[c]) {
@@ -6111,13 +6264,11 @@ export class TextEditor {
     if (!cell || cell.merged) return { blockId: defaultBlockId, offset: 0, lineAffinity: 'backward' };
 
     const paginatedLayout = this.getPaginatedLayout();
-    const { margins } = paginatedLayout.pageSetup;
     if (logicalY !== undefined) logicalY = repeatedRowTarget(paginatedLayout, logicalY);
 
-    const pageX = getPageXOffset(paginatedLayout, this.getCanvasWidth());
     const dataCell = lb.block.tableData?.rows[cellAddr.rowIndex]?.cells[cellAddr.colIndex];
     const cellPadding = dataCell?.style.padding ?? 4;
-    const cellOriginX = pageX + margins.left + tl.columnXOffsets[cellAddr.colIndex] + cellPadding;
+    const cellOriginX = blockTextLeft(paginatedLayout, this.getCanvasWidth(), layout.blocks.indexOf(lb)) + tl.columnXOffsets[cellAddr.colIndex] + cellPadding;
     const localX = logicalX - cellOriginX;
 
     // Determine which line was clicked using Y coordinate. For merged
@@ -6602,7 +6753,7 @@ export class TextEditor {
     if (!found) return undefined;
 
     const { pageIndex, pageLine } = found;
-    const pageX = getPageXOffset(paginatedLayout, canvasWidth);
+    const pageX = getPageXOffset(paginatedLayout, canvasWidth, pageIndex);
     const pageY = getPageYOffset(paginatedLayout, pageIndex);
     const lb = layout.blocks[pageLine.blockIndex];
 

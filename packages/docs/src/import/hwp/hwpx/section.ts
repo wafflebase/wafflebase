@@ -106,6 +106,9 @@ class InlineBuilder {
   /** Whether a control that shows nothing came right before. */
   private hidden = false;
 
+  /** The char shape of the first run that has anything to show. */
+  lead?: number;
+
   constructor(readonly fields: FieldFrame[]) {}
 
   get href(): string | undefined {
@@ -230,7 +233,7 @@ export class SectionReader {
     // Also for tabs and line breaks before any text, which have no shape of their own.
     const lead = para.inlines.find((i) => i.kind !== 'control');
     if (firstRun && lead?.kind !== 'text') {
-      const runShape = resolveId(this.header.maps.charPr, attr(firstRun, 'charPrIDRef'));
+      const runShape = b.lead ?? resolveId(this.header.maps.charPr, attr(firstRun, 'charPrIDRef'));
       if (runShape !== undefined) para.charShapeId = runShape;
     }
     // The mark has the look of the last run, which holds nothing else when its own differs.
@@ -269,6 +272,7 @@ export class SectionReader {
       } else {
         this.item(c, cs, b, depth);
       }
+      if (b.lead === undefined && b.inlines.some((i) => i.kind !== 'control')) b.lead = cs;
     }
   }
 
@@ -432,6 +436,15 @@ export class SectionReader {
         marginGutter: intAttr(margin, 'gutter', 0),
       };
       this.section.pageDef = pageDef;
+    }
+    const notes = child(el, 'footNotePr');
+    if (notes) {
+      const spacing = child(notes, 'noteSpacing');
+      const suffix = attr(child(notes, 'autoNumFormat') ?? notes, 'suffixChar');
+      this.section.footnotes = {
+        above: intAttr(spacing, 'aboveLine', 850), below: intAttr(spacing, 'belowLine', 567), between: intAttr(spacing, 'betweenNotes', 283),
+        ...((suffix === ')' || suffix === '.') && { suffix }),
+      };
     }
     // Some writers nest the column definition inside secPr.
     const colPr = child(el, 'colPr');

@@ -126,3 +126,47 @@
   with no margin at all, not only on the corpus, which has none like that.
 - Read the log of a background run, not its exit code: that was the one of the
   last command, `echo`, and hid a browser lane that had failed.
+- What is taken back has to be what was put there. Notes worked out again from
+  the lines that stay were lost or came twice; a record of each step was not.
+- A place in a layout, in px, means nothing in another one. Carry the place in
+  the text.
+- A new place to type opens every old path that writes "to the body": insert,
+  split, search, auto-format. Go through the callers of the index-based writes.
+- Drive a menu on a phone to the end of the task, typing included. The item
+  worked, and the focus was on the button.
+- A PDF whose letters look squeezed may show a substituted face. The lines were
+  broken for the narrower one the file names; look for its width before looking
+  for a rule that narrows letters. "No rule was found" was a wrong question.
+- Before leaving a document as the only one of its kind, print the numbers: the
+  overlap that ruled out the table beside the pictures was 2.5 px.
+- Compare three ways: ours, the record in the file, and the PDF. Against the PDF
+  alone 14 % of the lines looked wrong; most were right by the record.
+- A rule made for one document needs the inputs that document lacks: margins,
+  spacing, fractions of a pixel, a second section, a cell. A review found five.
+- Say "each fix has a test" only after undoing each fix and watching one fail. A
+  review found six without one, and a test that never reached its condition.
+- "No tolerance does better" held for all faces together and was wrong for one.
+  Split by face, and count refused breaks by character pair, before calling a
+  difference a limit.
+- The corpus score did not move while the last word of justified paragraphs with
+  blanks behind it was spread over the line. A new way to end a line needs tests
+  for what asks "is this the last line", not only for where it ends.
+- Count what a measurement covers before drawing on it. The line ends of 243
+  HWPX files were missing from "6,060 line ends", and the half that was there
+  said to drop a correction that the whole says to keep.
+- When Hangul goes both ways on the same widths, stop looking for the rule and
+  look for the answer: the file had it recorded.
+- A score sees what it measures and nothing else. Ours took the middle of a line
+  box, so text 6 px low in every press release passed unseen for the whole task.
+  Compare what is drawn, too.
+- Time an import on the longest file at hand, not only on the corpus: a search of
+  40 layouts per paragraph cost nothing in press releases and 31 s in a book.
+- What a check lays out has to be what the page lays out. The line fit left out
+  the marker of list items and so moved lines that were right.
+- Before calling a remainder unexplained, print each case with what it would need.
+  Among 85 small misses was a paragraph 15 letters off, which was the wrong font.
+- The harness has to load the fonts the app loads. It had no Carlito, so text in
+  Calibri was measured in Arial.
+- A background command that ends in `tail` reports the exit code of `tail`. A
+  failed browser run was called passed that way, in the PR text too. Read the
+  result line of the log before writing it down.

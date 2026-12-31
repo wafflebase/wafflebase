@@ -6,6 +6,7 @@ import type {
   TableCell,
   TableData,
 } from '../model/types.js';
+import { footnoteLabels, shownFootnotes, withReferencesApart } from '../model/footnotes.js';
 import { regionSide, regionsOf } from '../model/page-regions.js';
 // Straight from `@wafflebase/core/url` rather than through
 // `view/url-detect.js` (which only re-exports them): a serializer has no
@@ -58,6 +59,11 @@ export interface MarkdownOptions {
   includeHeaderFooter?: boolean;
 }
 
+/** The options, and for the body the number of each note it refers to. */
+interface Context extends MarkdownOptions {
+  notes?: ReadonlyMap<string, string>;
+}
+
 /**
  * Serialize a `Document` to GitHub-Flavoured Markdown per design § 5.1.
  *
@@ -79,7 +85,13 @@ export function serializeMarkdown(
     }
   }
 
-  sections.push(serializeBlocks(doc.blocks, opts));
+  const notes = footnoteLabels({ blocks: doc.blocks });
+  sections.push(serializeBlocks(withReferencesApart(doc.blocks), { ...opts, notes }));
+  // GitHub's footnotes: what goes on in a note is indented under its number.
+  for (const { id, blocks } of shownFootnotes(doc)) {
+    const text = serializeBlocks(blocks, opts).replace(/\n(?=[^\n])/g, '\n    ');
+    sections.push(`[^${notes.get(id)}]: ${text}`);
+  }
 
   if (includeHF) {
     for (const [key, region] of regionsOf(doc)) {
@@ -95,12 +107,12 @@ export function serializeMarkdown(
 
 function serializeHeaderFooter(
   region: HeaderFooter,
-  opts: MarkdownOptions,
+  opts: Context,
 ): string {
   return serializeBlocks(region.blocks, opts);
 }
 
-function serializeBlocks(blocks: Block[], opts: MarkdownOptions): string {
+function serializeBlocks(blocks: Block[], opts: Context): string {
   // Block-level boundaries (paragraph→paragraph, paragraph→table,
   // list-end→paragraph, …) need a blank line between them so each side
   // renders as its own GFM block. The one exception is consecutive
@@ -126,7 +138,7 @@ function serializeBlocks(blocks: Block[], opts: MarkdownOptions): string {
   return out;
 }
 
-function blockToMarkdown(block: Block, opts: MarkdownOptions): string {
+function blockToMarkdown(block: Block, opts: Context): string {
   const text = inlinesToMarkdown(block.inlines, opts);
 
   switch (block.type) {
@@ -221,7 +233,7 @@ function codeBoxToMarkdown(lines: Block[]): string {
 function calloutToMarkdown(
   kind: keyof typeof CALLOUTS,
   body: Block[],
-  opts: MarkdownOptions,
+  opts: Context,
 ): string {
   const inner = serializeBlocks(body, opts);
   const lines = [`[!${kind}]`, ...(inner ? inner.split('\n') : [])];
@@ -236,7 +248,7 @@ function clampHeadingLevel(level: number | undefined): number {
 
 function tableToMarkdown(
   tableData: TableData | undefined,
-  opts: MarkdownOptions,
+  opts: Context,
 ): string {
   if (!tableData || tableData.rows.length === 0) return '';
 
@@ -263,7 +275,7 @@ function tableToMarkdown(
   return lines.join('\n');
 }
 
-function cellToMarkdown(cell: TableCell, opts: MarkdownOptions): string {
+function cellToMarkdown(cell: TableCell, opts: Context): string {
   // Cells may hold multiple blocks. A GFM table row is one source line, so
   // a newline would end the row; blocks are joined with `<br>` instead,
   // which GFM renderers show as the line break it stands for (a space would
@@ -287,7 +299,7 @@ function cellToMarkdown(cell: TableCell, opts: MarkdownOptions): string {
  * page-number inlines are special-cased ahead of any text-style logic
  * since they shouldn't be wrapped in `**`/`*`/`~~`.
  */
-function inlinesToMarkdown(inlines: Inline[], opts: MarkdownOptions): string {
+function inlinesToMarkdown(inlines: Inline[], opts: Context): string {
   let out = '';
   for (const inline of inlines) {
     out += inlineToMarkdown(inline, opts);
@@ -295,7 +307,7 @@ function inlinesToMarkdown(inlines: Inline[], opts: MarkdownOptions): string {
   return out;
 }
 
-function inlineToMarkdown(inline: Inline, opts: MarkdownOptions): string {
+function inlineToMarkdown(inline: Inline, opts: Context): string {
   const { style, text } = inline;
 
   if (style.image) {
@@ -303,6 +315,10 @@ function inlineToMarkdown(inline: Inline, opts: MarkdownOptions): string {
   }
   if (style.pageNumber) {
     return '#';
+  }
+  if (style.footnote) {
+    const number = opts.notes?.get(style.footnote);
+    return number ? `[^${number}]` : '';
   }
 
   // Strip stray ORC characters that aren't carrying a special role.
@@ -485,7 +501,7 @@ function isSafeImageSrc(src: string): boolean {
 
 function imageInline(
   image: NonNullable<Inline['style']['image']>,
-  opts: MarkdownOptions,
+  opts: Context,
 ): string {
   const alt = escapeMarkdownAlt(image.alt ?? '');
   // Case-insensitive to agree with `SAFE_IMAGE_DATA_URI` (and with every URL

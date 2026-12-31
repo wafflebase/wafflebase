@@ -617,6 +617,11 @@ describe('row heights only merged cells know', () => {
     expect(await heights([laid(0, 0, 750, 2400), laid(0, 1, 3000, 600, 2), laid(1, 0, 600, 300)])).toEqual([10, 8]);
   });
 
+  it('adds no least height for a row only a merged cell covers', async () => {
+    const rowHeights = await heights([cell(0, 0, 'x', { rowSpan: 2, height: 3000 })]);
+    expect(rowHeights).toEqual([0.01, 40]);
+  });
+
   it('gives no height to a row that adds none to the merged cells over it', async () => {
     // Rows 1 and 2 of one cell beside rows 2 and 3 of another: the first has all the height.
     const cells = (bottom: number | undefined) => [

@@ -86,6 +86,23 @@ describe('Ruler at a zoom', () => {
     expect(sides).toEqual(['left', 'right']);
   });
 
+  it('ends a drag whose margin could not be stored', () => {
+    let calls = 0;
+    const guides: unknown[] = [];
+    ruler.onMarginChange(() => { calls++; throw new Error('refused'); });
+    ruler.onDragGuideline((g) => guides.push(g));
+    ruler.render(layout(), 0, 816, 600, null, 0, 2);
+    const refused = (event: Event) => event.preventDefault();
+    window.addEventListener('error', refused);
+    mouse(hCanvas, 'mousedown', 192, 15);
+    mouse(document, 'mousemove', 240, 15);
+    mouse(document, 'mouseup', 240, 15);
+    mouse(document, 'mouseup', 240, 15);
+    window.removeEventListener('error', refused);
+    expect(calls).toBe(1);
+    expect(guides.at(-1)).toBeNull();
+  });
+
   it('reads a vertical margin drag back in document px', () => {
     const margins: PageMargins[] = [];
     const sides: string[] = [];

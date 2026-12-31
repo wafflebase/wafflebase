@@ -282,16 +282,21 @@ function sizeRowsOfMergedCells(rowHeights: (number | undefined)[], cells: Placed
   const open = new Set(rowHeights.keys());
   for (const { row, endRow } of cells) if (endRow - row === 1) open.delete(row);
   if (open.size === 0) return;
+  /** Rows of a cell whose height is known, which adds none to them. */
+  const covered = new Set<number>();
   for (const { source, row, endRow } of [...cells].sort((a, b) => a.endRow - b.endRow || b.row - a.row)) {
     let last = endRow - 1;
     while (last >= row && !open.has(last)) last--;
     if (last < row || !(source.height > 0)) continue;
+    for (let r = row; r < endRow; r++) covered.add(r);
     let rest = hwpUnitToPx(source.height);
     for (let r = row; r < endRow; r++) rest -= rowHeights[r] ?? 0;
     // Less is the rounding of the heights.
     rowHeights[last] = rest < 0.1 ? NO_ROW_HEIGHT : normalizeRowHeight(round2(rest));
     open.delete(last);
   }
+  // Without a height the layout would give them its least one, on top of the cell's.
+  for (const r of open) if (covered.has(r)) rowHeights[r] ??= NO_ROW_HEIGHT;
 }
 
 /**

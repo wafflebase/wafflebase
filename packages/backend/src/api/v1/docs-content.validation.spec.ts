@@ -101,6 +101,34 @@ describe('the block walks are bounded in depth', () => {
     expect(() => assertValidDocsBody(body)).toThrow(/nested too deeply/);
   });
 
+  it('takes only a string for the footnote a run refers to', () => {
+    const withFootnote = (footnote: unknown) => () =>
+      assertValidDocsBody({
+        blocks: [
+          {
+            id: 'b',
+            type: 'paragraph',
+            style: {},
+            inlines: [{ text: '*', style: { footnote } }],
+          },
+        ],
+      });
+    expect(withFootnote('n1')).not.toThrow();
+    expect(withFootnote({ a: 1 })).toThrow(/style.footnote/);
+  });
+
+  it('checks the blocks of footnotes like those of the body', () => {
+    const withNotes = (notes: unknown) => () =>
+      assertValidDocsBody({ blocks: [], footnotes: { notes } });
+    expect(withNotes([{ id: 'n', blocks: nestedTableBlocks(2) }])).not.toThrow();
+    expect(
+      withNotes([{ id: 'n', blocks: nestedTableBlocks(OVERFLOW_DEPTH) }]),
+    ).toThrow(/nested too deeply/);
+    expect(withNotes([{ id: '', blocks: [] }])).toThrow(/footnotes.notes\[0\].id/);
+    expect(withNotes([null])).toThrow(BadRequestException);
+    expect(withNotes('x')).toThrow(/must be an array/);
+  });
+
   it('still accepts the nesting a real document reaches', () => {
     // Two levels of table-in-table is already past anything the editor or the
     // DOCX/PPTX importers produce; the ceiling must not be near it.

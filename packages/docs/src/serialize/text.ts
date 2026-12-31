@@ -5,6 +5,7 @@ import type {
   Inline,
   TableCell,
 } from '../model/types.js';
+import { footnoteLabels, shownFootnotes, withReferencesApart } from '../model/footnotes.js';
 import { regionSide, regionsOf } from '../model/page-regions.js';
 
 /**
@@ -31,6 +32,8 @@ export interface TextOptions {
  * - `horizontal-rule` becomes a literal `----` line.
  * - `page-break` becomes a form-feed character on its own line; some
  *   downstream tools (`less`, paginators) treat it specially.
+ * - A footnote's number stands where it is referred to, and the notes follow
+ *   the body, a number before each.
  * - Image inlines render as `[image]`; page-number markers become `#`.
  */
 export function serializeText(doc: Document, opts: TextOptions = {}): string {
@@ -43,7 +46,11 @@ export function serializeText(doc: Document, opts: TextOptions = {}): string {
     }
   }
 
-  segments.push(serializeBlocks(doc.blocks));
+  const labels = footnoteLabels(doc);
+  segments.push(serializeBlocks(withReferencesApart(doc.blocks), labels));
+  for (const { id, blocks } of shownFootnotes(doc)) {
+    segments.push(`${labels.get(id)} ${serializeBlocks(blocks)}`);
+  }
 
   if (includeHF) {
     for (const [key, region] of regionsOf(doc)) {
@@ -58,41 +65,44 @@ function serializeHeaderFooter(region: HeaderFooter): string {
   return serializeBlocks(region.blocks);
 }
 
-function serializeBlocks(blocks: Block[]): string {
-  return blocks.map(blockToText).join('\n');
+type Labels = ReadonlyMap<string, string>;
+const NO_LABELS: Labels = new Map();
+
+function serializeBlocks(blocks: Block[], labels = NO_LABELS): string {
+  return blocks.map((block) => blockToText(block, labels)).join('\n');
 }
 
-function blockToText(block: Block): string {
+function blockToText(block: Block, labels: Labels): string {
   switch (block.type) {
     case 'horizontal-rule':
       return '----';
     case 'page-break':
       return '\f';
     case 'table':
-      return tableToText(block);
+      return tableToText(block, labels);
     default:
-      return inlinesToText(block.inlines);
+      return inlinesToText(block.inlines, labels);
   }
 }
 
-function tableToText(block: Block): string {
+function tableToText(block: Block, labels: Labels): string {
   if (!block.tableData) return '';
   return block.tableData.rows
-    .map((row) => row.cells.map(cellToText).join('\t'))
+    .map((row) => row.cells.map((cell) => cellToText(cell, labels)).join('\t'))
     .join('\n');
 }
 
-function cellToText(cell: TableCell): string {
+function cellToText(cell: TableCell, labels: Labels): string {
   // Cell content can itself contain multiple blocks (incl. nested
   // tables). Flatten them with a single space — newlines inside a cell
   // would shred the row's tab alignment. blockToText for a nested
   // `table` returns rows joined with `\n`, so we have to collapse any
   // line breaks (CR or LF) the joined string still contains, not just
   // the ones blockToText emits at top level.
-  return cell.blocks.map(blockToText).join(' ').replace(/[\r\n]+/g, ' ');
+  return cell.blocks.map((block) => blockToText(block, labels)).join(' ').replace(/[\r\n]+/g, ' ');
 }
 
-function inlinesToText(inlines: Inline[]): string {
+function inlinesToText(inlines: Inline[], labels: Labels): string {
   let out = '';
   for (const inline of inlines) {
     if (inline.style.image) {
@@ -101,6 +111,10 @@ function inlinesToText(inlines: Inline[]): string {
     }
     if (inline.style.pageNumber) {
       out += '#';
+      continue;
+    }
+    if (inline.style.footnote) {
+      out += labels.get(inline.style.footnote) ?? '';
       continue;
     }
     // Strip stray ORC (U+FFFC) characters that aren't carrying

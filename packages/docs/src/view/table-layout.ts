@@ -6,7 +6,7 @@ import { MAX_TABLE_NESTING_DEPTH } from '../model/table-nesting.js';
 import { effectiveBlockSpacing } from '../model/named-styles.js';
 import type { BlockSpacingContext, DocStyles, StyleSurface } from '../model/named-styles.js';
 import type { ComposingContext, LayoutLine } from './layout.js';
-import { applyAlignment, assignLineHeights, distributeLine, lastLetterSpacing, layoutBlock, lineAlignWidth, spreadsLetters } from './layout.js';
+import { applyAlignment, assignLineHeights, distributeLine, lastLetterSpacing, layoutBlock, lineAlignWidth, endsText, spreadsLetters } from './layout.js';
 import { ptToPx, Theme } from './theme.js';
 import type { TextMeasurer } from './measurer.js';
 import { pushContentDown, rowBorderRoom } from './word-rows.js';
@@ -222,7 +222,7 @@ function layoutCellBlocks(
       spacingCtx?.breakCjkBySyllable, undefined, undefined,
       // Hangul stacks a label one character per line in a column too narrow
       // for two; two would be painted over the borders on both sides.
-      hwpCells ? 1 : undefined,
+      hwpCells ? 1 : undefined, spacingCtx?.noteLabels,
     );
     // A cell paragraph resolves its leading the same way a body paragraph
     // does. Without the context it would decline `normal`'s catalog spacing
@@ -233,7 +233,8 @@ function layoutCellBlocks(
     for (let li = 0; li < blockLines.length; li++) {
       const line = blockLines[li];
       const width = lineAlignWidth(maxWidth, effectiveBlock.style, li);
-      const isLast = li === blockLines.length - 1;
+      const { hangulWidths } = effectiveBlock.style;
+      const isLast = hangulWidths ? endsText(blockLines, li) : li === blockLines.length - 1;
       if (spreadsLetters(line, effectiveBlock.style, isLast)) {
         distributeLine(line, width);
       } else if (hwpCells) {
@@ -337,7 +338,7 @@ export function lineContentHeight(line: LayoutLine): number {
  * (rhwp `baseline_distance_hwp`: `round(line_height × 0.85)`, the line
  * height being the tallest font size, gap excluded).
  */
-const HANGUL_BASELINE_RATIO = 0.85;
+export const HANGUL_BASELINE_RATIO = 0.85;
 
 /**
  * Hangul puts a line's baseline 0.85 × its tallest font size below the

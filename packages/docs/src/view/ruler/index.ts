@@ -134,7 +134,7 @@ export class Ruler {
     this.cachedScrollY = scrollY;
 
     const page = paginatedLayout.pages[cursorPageIndex] ?? paginatedLayout.pages[0];
-    const pageX = getPageXOffset(paginatedLayout, canvasWidth);
+    const pageX = getPageXOffset(paginatedLayout, canvasWidth, page.pageIndex);
     const margins = pageMargins(paginatedLayout, page.pageIndex);
 
     this.cachedPageX = pageX;
@@ -419,9 +419,13 @@ export class Ruler {
 
     const onMouseUp = () => {
       if (!this.dragging) return;
-      this.applyDrag();
-      this.dragging = null;
-      this.dragGuidelineCb?.(null);
+      try {
+        this.applyDrag();
+      } finally {
+        // Also where the margins were refused: the drag is over.
+        this.dragging = null;
+        this.dragGuidelineCb?.(null);
+      }
     };
 
     this.bindEvent(this.hCanvas, 'mousedown', onHMouseDown as EventListener);

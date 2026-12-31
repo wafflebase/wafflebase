@@ -471,7 +471,7 @@ export function renderTableContent(
           const drawText =
             pageNumber !== undefined && style.pageNumber
               ? String(pageNumber)
-              : run.text;
+              : run.label ?? run.text;
           fillSpacedText(ctx, drawText, runX, baselineY, style);
 
           // Underline

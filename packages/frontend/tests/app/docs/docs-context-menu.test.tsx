@@ -8,6 +8,7 @@ import type { EditorAPI } from '@wafflebase/docs';
 function makeEditor(overrides: Partial<EditorAPI> = {}): EditorAPI {
   return {
     isInTable: vi.fn(() => false),
+    getEditContext: vi.fn(() => 'body'),
     getActiveSelection: vi.fn(() => null),
     getSpellErrorAt: vi.fn(() => undefined),
     getSpellSuggestions: vi.fn(() => Promise.resolve([])),
@@ -243,6 +244,25 @@ describe('DocsContextMenu', () => {
     expect(screen.getByText('Cut')).toBeDefined();
     expect(screen.queryByText('Insert comment')).toBeNull();
     expect(onInsertComment).not.toHaveBeenCalled();
+  });
+
+  it('hides Insert comment in the text of a footnote, which takes none', () => {
+    const editor = makeEditor({
+      ...withSelection(),
+      getEditContext: () => 'footnote',
+    });
+    render(
+      <Wrapper
+        editor={editor}
+        readOnly={false}
+        canComment={true}
+        onInsertComment={vi.fn()}
+      />,
+    );
+    fireEvent.contextMenu(screen.getByTestId('doc-container'), { clientX: 10, clientY: 10 });
+
+    expect(screen.getByText('Cut')).toBeDefined();
+    expect(screen.queryByText('Insert comment')).toBeNull();
   });
 
   // A phone reading a document it may edit is view-only here, and may still

@@ -302,10 +302,10 @@ export function collectImageRects(
   const map = new Map<string, ImageRect>();
   if (paginatedLayout.pages.length === 0) return map;
 
-  const pageX = getPageXOffset(paginatedLayout, canvasWidth);
   const behind: [string, ImageRect][] = [];
   for (const page of paginatedLayout.pages) {
     const pageY = getPageYOffset(paginatedLayout, page.pageIndex);
+    const pageX = getPageXOffset(paginatedLayout, canvasWidth, page.pageIndex);
     for (const float of floatsOnPage(page, layout.blocks).reverse()) {
       const { x, y, width, height } = float;
       const rect: ImageRect = {
@@ -329,6 +329,7 @@ export function collectImageRects(
   // time would shift every handle right by one margin width.
   for (const page of paginatedLayout.pages) {
     const pageY = getPageYOffset(paginatedLayout, page.pageIndex);
+    const pageX = getPageXOffset(paginatedLayout, canvasWidth, page.pageIndex);
     for (const pl of page.lines) {
       const lb = layout.blocks[pl.blockIndex] as LayoutBlock | undefined;
       if (!lb) continue;

@@ -1,3 +1,4 @@
+import { hangulBaseline, hangulLineGap, hangulLinePitch } from '../../../src/import/hwp/master-page.js';
 import { describe, it, expect } from 'vitest';
 import { mapCharShape, mapParaShape, hwpLineHeight, percentPitchPt } from '../../../src/import/hwp/map-style.js';
 import { mapHwpFontName } from '../../../src/import/hwp/fonts.js';
@@ -410,5 +411,21 @@ describe('which 휴먼명조 a file was laid out with', () => {
   it('is the one the file names when it has no lines', () => {
     expect(facesOf(20)).toEqual([]);
     expect(facesOf(20, undefined, false)).toEqual(['휴먼명조']);
+  });
+});
+
+describe('hangulLineGap', () => {
+  it('counts the height of the font where the paragraph asks for it', () => {
+    const ps = paraShape({ lineSpacingType: 'percent', lineSpacing: 150, fontLineHeight: true });
+    expect(hangulLinePitch(ps, 16, '맑은 고딕')).toBeCloseTo(31.97, 1);
+    // Half of its 1.332 em, not what the pitch has over one em.
+    expect(hangulLineGap(ps, 16, '맑은 고딕')).toBeCloseTo(10.66, 1);
+    expect(hangulLineGap(ps, 16, '돋움체')).toBeCloseTo(8, 1);
+  });
+
+  it('has the baseline where that font has it', () => {
+    const own = paraShape({ fontLineHeight: true });
+    expect(hangulBaseline(own, 100, '맑은 고딕')).toBeCloseTo(108.9);
+    expect([hangulBaseline(own, 100, '바탕'), hangulBaseline(paraShape({}), 100, '맑은 고딕')]).toEqual([85, 85]);
   });
 });

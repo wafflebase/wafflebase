@@ -49,7 +49,8 @@ export type DocsKeyCommand =
   | 'heading5'
   | 'heading6'
   | 'pageBreak'
-  | 'softBreak';
+  | 'softBreak'
+  | 'footnote';
 
 /** Combos for both platforms, or one list per platform. */
 type Keys = ReadonlyArray<string> | { mac: ReadonlyArray<string>; other: ReadonlyArray<string> };
@@ -115,6 +116,7 @@ const RULES: ReadonlyArray<KeyRule> = [
   { command: 'heading6', keys: ['Mod+Alt+6'] },
   { command: 'pageBreak', keys: ['Mod+Enter'] },
   { command: 'softBreak', keys: ['Shift+Enter'] },
+  { command: 'footnote', keys: ['Mod+Alt+F'] },
 ];
 
 const resolve = (keys: Keys, mac: boolean): ReadonlyArray<string> =>

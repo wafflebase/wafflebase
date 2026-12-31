@@ -1,10 +1,11 @@
 import {
   bodyPageSetup,
   computeLayout,
+  docsLayoutOptions,
   DOCS_LAYOUT_OPTIONS,
   paginateLayout,
   resolvePageSetup,
-  getEffectiveDimensions,
+  contentWidths,
   type Document,
   type PaginatedLayout,
   type TextMeasurer,
@@ -17,21 +18,16 @@ import {
  * content` JSON path skips pagination entirely.
  *
  * Page setup falls back to `DEFAULT_PAGE_SETUP` (US Letter portrait, 1in
- * margins) when the document doesn't carry one. Content width is the
- * effective page width minus left/right margins, matching what the
- * editor's `DocCanvas` computes.
+ * margins) when the document doesn't carry one.
  */
 export function paginateForCli(
   doc: Document,
   measurer: TextMeasurer,
 ): PaginatedLayout {
   const pageSetup = resolvePageSetup(doc.pageSetup);
-  const { width: paperWidth } = getEffectiveDimensions(pageSetup);
-  const contentWidth =
-    paperWidth - pageSetup.margins.left - pageSetup.margins.right;
   const { layout } = computeLayout(
-    doc.blocks, measurer, contentWidth, undefined, undefined, undefined, doc.styles,
-    DOCS_LAYOUT_OPTIONS,
+    doc.blocks, measurer, contentWidths(doc.blocks, pageSetup), undefined, undefined, undefined, doc.styles,
+    docsLayoutOptions(doc),
   );
   return paginateLayout(
     layout, bodyPageSetup(doc, pageSetup, measurer, DOCS_LAYOUT_OPTIONS),

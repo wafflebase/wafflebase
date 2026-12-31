@@ -569,6 +569,24 @@ describe('YorkieDocStore local caret anchoring', { skip: !shouldRun }, () => {
       await ctx.cleanup();
     }
   });
+
+  it('keeps a footnote caret anchored across upstream edits', async () => {
+    const ctx = await createTwoUserDocs('caret-anchor-footnote', [makeBlock('Body')]);
+    try {
+      const note = makeBlock('NoteText');
+      ctx.storeA.addFootnotes([{ id: 'n', blocks: [note] }]);
+      await ctx.sync();
+      ctx.storeB.updateCursorPos({ blockId: note.id, offset: 4 });
+
+      ctx.storeA.insertText(note.id, 0, 'My ');
+      await ctx.sync();
+
+      const resolved = ctx.storeB.resolveAnchoredLocalCursor();
+      assert.deepEqual(resolved.cursor, { blockId: note.id, offset: 7 });
+    } finally {
+      await ctx.cleanup();
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -1023,6 +1041,40 @@ describe('YorkieDocStore concurrent table cell edits', { skip: !shouldRun }, () 
         cellB.blocks.map((b) => b.inlines.map((i) => i.text).join('')),
         'Cell blocks should converge across clients',
       );
+    } finally {
+      await ctx.cleanup();
+    }
+  });
+
+  it('two users adding a footnote at once should keep both, and what they type', async () => {
+    const block = makeBlock('HelloWorld');
+    const ctx = await createTwoUserDocs('two-footnotes', [block]);
+    try {
+      const note = (id: string) => ({ id, blocks: [{ ...makeBlock(''), id: `${id}-p` }] });
+      const reference = (id: string) => ({ text: '*', style: { superscript: true, footnote: id } });
+      // As `ensureTree` leaves a document that someone opens to edit.
+      ctx.storeA.addFootnotes([note('first')]);
+      await ctx.sync();
+
+      ctx.storeA.addFootnotes([note('a')]);
+      ctx.storeA.insertImageInline(block.id, 2, reference('a'));
+      ctx.storeA.insertText('a-p', 0, 'from A');
+      ctx.storeB.addFootnotes([note('b')]);
+      ctx.storeB.insertImageInline(block.id, 8, reference('b'));
+      ctx.storeB.insertText('b-p', 0, 'from B');
+      await ctx.sync();
+
+      const read = (store: typeof ctx.storeA) => {
+        const { blocks, footnotes } = store.getDocument();
+        return {
+          references: blocks[0].inlines.flatMap(({ style }) => style.footnote ?? []),
+          notes: Object.fromEntries(footnotes!.notes.map(({ id, blocks: own }) => [id, own[0].inlines[0].text])),
+        };
+      };
+      assert.deepEqual(read(ctx.storeA), read(ctx.storeB));
+      assert.deepEqual(read(ctx.storeA), {
+        references: ['a', 'b'], notes: { first: '', a: 'from A', b: 'from B' },
+      });
     } finally {
       await ctx.cleanup();
     }

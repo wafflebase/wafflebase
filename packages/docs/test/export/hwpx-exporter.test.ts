@@ -324,7 +324,9 @@ describe('HWPX page', () => {
     const [portrait] = all(await section({ pageSetup: pageSetup('portrait') }), 'hp:pagePr');
     expect([portrait.getAttribute('landscape'), num(portrait, 'width'), num(portrait, 'height')]).toEqual(['WIDELY', 59528, 84188]);
     const [margin] = all(portrait, 'hp:margin');
-    expect(['top', 'header', 'bottom', 'footer', 'left', 'right'].map((side) => num(margin, side))).toEqual([7200, 0, 5400, 0, 3600, 1800]);
+    expect(['top', 'header', 'bottom', 'footer', 'left', 'right'].map((side) => num(margin, side))).toEqual([7200, 0, 5400, 0, 3600, 1778]);
+    // The text is as wide as on our sheet of 794 px, which is 22 units wider.
+    expect(59528 - 3600 - 1778).toBe((794 - 48 - 24) * 75);
     const [landscape] = all(await section({ pageSetup: pageSetup('landscape') }), 'hp:pagePr');
     expect([landscape.getAttribute('landscape'), num(landscape, 'width'), num(landscape, 'height')]).toEqual(['NARROWLY', 59528, 84188]);
   });

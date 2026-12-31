@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { applyAlignment, computeLayout, distributeLine, layoutBlock } from '../../src/view/layout.js';
+import { applyAlignment, computeLayout, DOCS_LAYOUT_OPTIONS, distributeLine, endsText, layoutBlock } from '../../src/view/layout.js';
 import { advanceWidth, type ResolvedFont, type TextMeasurer } from '../../src/view/measurer.js';
 import { createBlock, type Block, type BlockStyle, type InlineStyle } from '../../src/model/types.js';
 import { deserializeBlocks, serializeBlocks } from '../../src/view/clipboard.js';
@@ -19,6 +19,14 @@ const face = (syllable = 1, space = 0.5): TextMeasurer => ({
   },
 });
 
+/** The same with fixed-width spaces of a quarter em. */
+const fixedFace = (): TextMeasurer => ({
+  measureWidth: (text: string, font: ResolvedFont) => {
+    const fixed = text.split('\u2007').length - 1;
+    return face().measureWidth(text, font) - fixed * 0.25 * font.size;
+  },
+});
+
 /** 7.5 pt is 10 px, so a syllable is 10 px and a space 5 px. */
 const block = (texts: string[], style: Partial<BlockStyle>, inline: InlineStyle = {}): Block => ({
   ...createBlock('paragraph'),
@@ -28,6 +36,36 @@ const block = (texts: string[], style: Partial<BlockStyle>, inline: InlineStyle 
 const lay = (text: string | string[], room: number, style: Partial<BlockStyle>, inline?: InlineStyle, measurer = face()) =>
   layoutBlock(block([text].flat(), style, inline), measurer, room);
 const wrap = (...args: Parameters<typeof lay>) => lay(...args).map((l) => l.runs.map((r) => r.text).join(''));
+
+describe('the baseline of a Hangul document', () => {
+  const lines = (style: Partial<BlockStyle>, inlines: Block['inlines']) => {
+    const b = { ...block([], style), inlines };
+    return computeLayout([b], face(), 100, undefined, undefined, undefined, undefined, DOCS_LAYOUT_OPTIONS).layout.blocks[0].lines;
+  };
+  const text = { text: '가나', style: { fontSize: 7.5, fontFamily: 'Test Face' } };
+  const picture = { text: '\uFFFC', style: { image: { src: 'p', width: 20, height: 40 } } };
+
+  it('is 85 % down the text, however far the next line is', () => {
+    for (const lineHeight of [0.9, 1.4, 2]) {
+      expect(lines({ hangulWidths: true, spacingOverflow: true, lineHeight }, [text])[0].baseline).toBeCloseTo(8.5, 6);
+    }
+  });
+
+  it('is 85 % down a picture on the line', () => {
+    expect(lines({ hangulWidths: true, spacingOverflow: true, lineHeight: 1.4 }, [picture, text])[0].baseline).toBeCloseTo(34, 6);
+  });
+
+  it('has a picture lower than the text stand on the bottom of the text', () => {
+    const low = { text: '\uFFFC', style: { image: { src: 'p', width: 8, height: 8 } } };
+    expect(lines({ hangulWidths: true, spacingOverflow: true, lineHeight: 1.4 }, [text, low])[0].textHeight).toBeCloseTo(10, 6);
+  });
+
+  it('stays that of the font in documents imported before', () => {
+    const old = lines({ hangulWidths: true, lineHeight: 1.4 }, [text])[0].baseline;
+    expect(old).toBeCloseTo(lines({ lineHeight: 1.4 }, [text])[0].baseline!, 6);
+    expect(old).not.toBeCloseTo(8.5, 1);
+  });
+});
 
 describe('BlockStyle.spaceSqueeze', () => {
   const text = '가나 다라마';
@@ -83,6 +121,43 @@ describe('BlockStyle.spaceSqueeze', () => {
     expect(wrap(words, 55, { spaceSqueeze: 75 })).toEqual(['가 나 다 라 ', '마']);
   });
 
+  it('squeezes the spaces behind a word that began on the line before', () => {
+    const style: Partial<BlockStyle> = { hangulWidths: true };
+    // The end of the word, a space and two syllables: 45 px, of which the space gives 1.25.
+    expect(wrap('가나다라마바 사아', 44, { ...style, spaceSqueeze: 25 })).toEqual(['가나다라', '마바 사아']);
+    expect(lay('가나다라마바 사아', 44, { ...style, spaceSqueeze: 25 })[1].width).toBeCloseTo(44);
+    expect(wrap('가나다라마바 사아', 43, { ...style, spaceSqueeze: 25 })).toEqual(['가나다라', '마바 ', '사아']);
+    expect(wrap('가나다라마바 사아', 44, style)).toEqual(['가나다라', '마바 ', '사아']);
+    // Two blanks hang; the third starts at 30 px, or at 25 with both squeezed by half.
+    expect(wrap('가나다라마바   ', 28, { ...style, spaceSqueeze: 50 })).toEqual(['가나', '다라', '마바   ']);
+    expect(wrap('가나다라마바   ', 28, style)).toEqual(['가나', '다라', '마바  ', ' ']);
+  });
+
+  it('squeezes behind such a word only the spaces of the line it ends on, after its text', () => {
+    const style: Partial<BlockStyle> = { hangulWidths: true, breakCjk: true, spaceSqueeze: 50 };
+    // Blanks before fixed-width spaces belong to the word, and stay on the line before.
+    const lines = lay('가나다라' + ' '.repeat(8) + '\u2007'.repeat(14) + ' 나다', 27, style, {}, fixedFace());
+    for (const { runs } of lines) for (const r of runs) {
+      r.charOffsets.forEach((x, i) => expect(x).toBeGreaterThanOrEqual(r.charOffsets[i - 1] ?? 0));
+    }
+    // Where not even two characters fit, the blanks start the next line.
+    const narrow: Partial<BlockStyle> = { hangulWidths: true, spaceSqueeze: 50 };
+    expect(wrap('가나' + ' '.repeat(6) + '다', 9, narrow)).toEqual(wrap('가나' + ' '.repeat(6) + '다', 9, { hangulWidths: true }));
+    expect(wrap('가나   .', 9, { ...narrow, spaceSqueeze: 75 }).at(-1)).toBe('.');
+  });
+
+  it('squeezes no spaces that hang before a line break or a floating picture', () => {
+    const style: Partial<BlockStyle> = { hangulWidths: true, spaceSqueeze: 50 };
+    const end = (b: Block) => {
+      const run = layoutBlock(b, face(), 23)[0].runs.find((r) => r.text.startsWith('나'))!;
+      return run.x + run.charOffsets[0];
+    };
+    expect(end(block(['가 나 \n다'], style))).toBeCloseTo(23);
+    const floating = { text: '\uFFFC', style: { image: { src: 'x', width: 10, height: 10, float: true } } } as unknown as Block['inlines'][0];
+    const before = block(['가 나 '], style);
+    expect(end({ ...before, inlines: [...before.inlines, floating] })).toBeCloseTo(23);
+  });
+
   it('leaves the spaces a line starts with alone', () => {
     // 40 px, of which only the space between the words can give 3.75 px.
     expect(wrap('   가 나', 36.5, { spaceSqueeze: 75 })).toEqual(['   가 나']);
@@ -116,6 +191,103 @@ describe('a blank to fill in, before a bracket', () => {
   });
 });
 
+describe('marks where a Hangul line may break', () => {
+  const style = { hangulWidths: true, breakCjk: true };
+
+  it('is not before a middle dot', () => {
+    // 나 fits in the 26 px, the dot behind it does not.
+    expect(wrap('가나·다', 21, style)[0]).toBe('가');
+    expect(wrap('가나·다', 21, { breakCjk: true })[0]).toBe('가나');
+    expect(wrap('가나 ·다', 26, style)[0]).toBe('가나 ');
+  });
+
+  it('is after a space of fixed width', () => {
+    expect(wrap('가나\u2007(다라)', 36, style)[0]).toBe('가나\u2007');
+  });
+
+  it('is behind a hyphen between digits or a wave before one, not behind a tilde', () => {
+    expect(wrap('02-2187-4117', 45, style)).toEqual(['02-2187-', '4117']);
+    expect(wrap('가월-2015', 26, style)[0]).toBe('가월');
+    expect(wrap('13일∼6월', 28, style)[0]).toBe('13일∼');
+    expect(wrap('가 1~3종', 27, style)[0]).toBe('가 ');
+    expect(wrap('가 02-2187', 35, { breakCjk: true })[0]).toBe('가 ');
+  });
+});
+
+describe('a run of blanks at the end of a Hangul line', () => {
+  const style = { hangulWidths: true, breakCjk: true };
+
+  it('leaves two on the line, and more only where they start inside it', () => {
+    expect(wrap('가나     다라', 21, style)).toEqual(['가나  ', '   ', '다라']);
+    expect(wrap('가나     다라', 32, style)).toEqual(['가나   ', '  다라']);
+    expect(wrap(['가나 ', '  ', '  다라'], 21, style)).toEqual(['가나  ', '   ', '다라']);
+    expect(wrap('가나  다라', 21, style)).toEqual(['가나  ', '다라']);
+    expect(wrap('가나     다라', 21, { breakCjk: true })).toEqual(['가나     ', '다라']);
+  });
+
+  it('gives those behind the last word a line, too, and counts what spaces may give up', () => {
+    expect(wrap('가나     ', 21, style)).toEqual(['가나  ', '   ']);
+    // Behind a word longer than its line, too.
+    expect(wrap('가나다라     ', 21, { hangulWidths: true })).toEqual(['가나', '다라  ', '   ']);
+    // The third starts at 30 px, 25 when the two before it are squeezed.
+    expect(wrap('가나   다', 26, { ...style, spaceSqueeze: 50 })).toEqual(['가나   ', '다']);
+    expect(wrap('가나   다', 26, style)).toEqual(['가나  ', ' 다']);
+    expect(wrap('가나   다', 23, { ...style, spaceSqueeze: 50 })[0]).toBe('가나  ');
+  });
+
+  it('counts from where the blank starts, whatever the letter spacing', () => {
+    // The third starts at 26 px, at 38 with the wide spacing.
+    expect(wrap('가나     다라', 26.5, style, { letterSpacing: -0.75 })[0]).toBe('가나   ');
+    expect(wrap('가나     다라', 38.5, style, { letterSpacing: 1.5 })[0]).toBe('가나   ');
+    expect(wrap('가나     다라', 37.5, style, { letterSpacing: 1.5 })[0]).toBe('가나  ');
+  });
+
+  it('stays one run where it does not wrap, or where there is no room at all', () => {
+    expect(lay('가     나 다라마', 60, style)[0].runs.map((r) => r.text)).toEqual(['가     ', '나 ', '다']);
+    expect(wrap('가     나', 15, { ...style, marginLeft: 20 })).toEqual(['가 ', '    ', '나']);
+  });
+
+  it('fills line after line, also where spaces may be squeezed', () => {
+    const lengths = (text: string, room: number, more: Partial<BlockStyle>, inline?: InlineStyle) =>
+      wrap(text, room, { ...style, ...more }, inline).map((line) => line.length);
+    const text = '가나' + ' '.repeat(60);
+    // A blank stays when it starts at 100 px or before.
+    expect(lengths(text, 100, {})).toEqual([19, 21, 21, 1]);
+    // On the first line the blanks give up half: 20 px and 32 of 2.5 px.
+    expect(lengths(text, 100, { spaceSqueeze: 50 })).toEqual([35, 21, 6]);
+    expect(lengths(' '.repeat(100) + '가나', 200, { spaceSqueeze: 25 })).toEqual([41, 41, 20]);
+    // 24 px of text and blanks of 7 px that give up 2.9: 19 of them.
+    expect(lengths(text, 100, { spaceSqueeze: 50 }, { letterSpacing: 1.5 })[0]).toBe(21);
+  });
+
+  it('is measured once, however many lines it takes', () => {
+    let calls = 0;
+    const counting: TextMeasurer = { measureWidth: (...args) => { calls++; return face().measureWidth(...args); } };
+    lay('가' + ' '.repeat(3000), 100, style, undefined, counting);
+    expect(calls).toBeLessThan(4000);
+  });
+
+  it('keeps the places of its characters', () => {
+    const runs = lay(['가나 ', '  ', '  다라'], 21, style).flatMap((l) => l.runs);
+    expect(runs.map((r) => [r.inlineIndex, r.charStart, r.charEnd, r.text])).toEqual([
+      [0, 0, 3, '가나 '], [1, 0, 1, ' '], [1, 1, 2, ' '], [2, 0, 2, '  '], [2, 2, 4, '다라'],
+    ]);
+    for (const r of runs) expect(r.charOffsets[r.text.length - 1]).toBeCloseTo(r.width);
+  });
+
+  it('leaves the last text of a justified paragraph as wide as it is', () => {
+    const last = (text: string, more: Partial<BlockStyle> = {}) => {
+      const { layout } = computeLayout([block([text], { ...style, alignment: 'justify', ...more })], face(), 200);
+      return layout.blocks[0].lines[0].runs.map((r) => [r.x, r.text.trim(), r.charOffsets[r.text.trim().length - 1]]);
+    };
+    expect(last('가나' + ' '.repeat(60))).toEqual([[0, '가나', 20]]);
+    expect(last('가나 다라' + ' '.repeat(50))).toEqual([[0, '가나', 20], [25, '다라', 20]]);
+    const floating = { text: '\uFFFC', style: { image: { src: 'x', width: 10, height: 10, position: { wrap: 'front' } } } } as unknown as Block['inlines'][0];
+    expect(endsText([{ runs: [{ text: '가' }] }, { runs: [{ text: '  ' }, { ...floating, floating: true }] }] as never, 0)).toBe(true);
+    expect(last('가나 다라' + ' '.repeat(50) + '\n마')).toEqual([[0, '가나', 20], [25, '다라', 20]]);
+  });
+});
+
 describe('the end of a Hangul line', () => {
   const style = { hangulWidths: true, breakCjk: true };
 
@@ -124,6 +296,14 @@ describe('the end of a Hangul line', () => {
     expect(wrap(text + '나', 209.96, style)[0]).toHaveLength(21);
     expect(wrap(text + '나', 209.92, style)[0]).toHaveLength(20);
     expect(wrap(text + '나', 209.96, { breakCjk: true })[0]).toHaveLength(20);
+  });
+
+  it('forgives text in 맑은 고딕 a quarter of a pixel', () => {
+    const text = '가'.repeat(20) + '나';
+    for (const fontFamily of ['맑은 고딕', 'Malgun Gothic']) {
+      expect(wrap(text, 209.75, style, { fontFamily })[0]).toHaveLength(21);
+      expect(wrap(text, 209.7, style, { fontFamily })[0]).toHaveLength(20);
+    }
   });
 
   it('leaves out the spacing of its last character, not of the space after it', () => {
@@ -193,6 +373,21 @@ describe('BlockStyle.oneLine', () => {
     // 5 + 10 + 5 px in 14: 3 px from each of two gaps.
     const [line] = lay('a12\u20DEb', 14, { oneLine: true });
     expect(line.runs[0].charOffsets.map((x) => Math.round(x * 100) / 100)).toEqual([2, 9, 9, 9, 14]);
+  });
+
+  it('takes a number and the box in another run as they are drawn, apart', () => {
+    const [line] = lay('a1', 100, {});
+    const [run] = line.runs;
+    line.runs = [
+      { ...run, text: 'a1', x: 0, width: 10, charOffsets: [5, 10] },
+      { ...run, text: '2\u20DEb', x: 10, width: 10, charOffsets: [5, 5, 10] },
+    ];
+    line.width = 20;
+    distributeLine(line, 14, true);
+    const end = line.runs[1];
+    // Four characters, three gaps of 2 px.
+    expect(line.letterSpread).toBeCloseTo(-2);
+    expect(end.x + end.width).toBeCloseTo(14);
   });
 
   it('takes text of any length before a boxed number', () => {
@@ -486,11 +681,11 @@ describe('BlockStyle.hangulWidths', () => {
     ]);
   });
 
-  it('lets all trailing spaces hang where their formatting changes', () => {
-    expect(wrap(['가나 ', '  ', '다'], 20, { hangulWidths: true })).toEqual(['가나   ', '다']);
-    expect(wrap(['가 나 ', '  ', '다'], 25, { hangulWidths: true })).toEqual(['가 나   ', '다']);
+  it('lets the trailing spaces hang where their formatting changes', () => {
+    expect(wrap(['가나 ', ' ', '다'], 20, { hangulWidths: true })).toEqual(['가나  ', '다']);
+    expect(wrap(['가 나 ', ' ', '다'], 25, { hangulWidths: true })).toEqual(['가 나  ', '다']);
     // Without the flag only the last run's own spaces do.
-    expect(wrap(['가 나 ', '  ', '다'], 25, {})).toEqual(['가 ', '나   ', '다']);
+    expect(wrap(['가 나 ', ' ', '다'], 25, {})).toEqual(['가 ', '나  ', '다']);
   });
 });
 

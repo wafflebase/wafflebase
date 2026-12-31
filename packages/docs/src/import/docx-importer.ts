@@ -1,6 +1,7 @@
 import JSZip from 'jszip';
-import type { Document, Block, ImageData, Inline, TableData, TableRow, TableCell, HeaderFooter, PageSetup } from '../model/types.js';
-import { createBlock, getEffectiveDimensions, generateBlockId, resolvePageSetup, DEFAULT_BLOCK_STYLE, DEFAULT_BORDER_STYLE, DEFAULT_CELL_STYLE } from '../model/types.js';
+import type { Document, Block, ImageData, Inline, TableData, TableRow, TableCell, HeaderFooter, PageSetup, Footnote, Footnotes } from '../model/types.js';
+import { createBlock, getEffectiveDimensions, generateBlockId, resolvePageSetup, DEFAULT_BLOCK_STYLE, DEFAULT_BORDER_STYLE, DEFAULT_CELL_STYLE, isStructuralInline } from '../model/types.js';
+import { normalizeInlines } from '../store/block-helpers.js';
 import { normalizeCellPadding } from '../model/numeric-attrs.js';
 import { liveImageIds, parseRelationships, parseHeaderFooterDistance, parseParagraph, parsePageSetup, type OpenField, type RelEntry } from './docx-parser.js';
 import {
@@ -22,7 +23,8 @@ import { hasOwnLine } from '../view/font-metrics.js';
 import { lineGrid, snapToGrid, type LineGrid } from './docx-line-grid.js';
 import { paragraphGeometry, type ParagraphGeometry } from './docx-geometry.js';
 import { DocxStyles } from './docx-styles.js';
-import { SectionMargins } from './section-margins.js';
+import { textWidth } from '../view/section-setup.js';
+import { isTurned, SectionMargins } from './section-margins.js';
 import { TableFormats, type CellPlace } from './docx-table-styles.js';
 import { activeHeaderFooterIds, frameAlignment, placeFrames, wordPartPath } from './docx-header-footer.js';
 import { REGION_KEYS, regionSide, type RegionKey } from '../model/page-regions.js';
@@ -356,7 +358,7 @@ export class DocxImporter {
       ],
     );
     const part: PartContext = { ...DocxImporter.partContext(shared, imageUrls, rels), notes };
-    part.floats = new DocxFloats(DocxImporter.blockChildElements(body), parsePageSetup, pageSetup?.margins.left);
+    part.floats = new DocxFloats(DocxImporter.blockChildElements(body), parsePageSetup, pageSetup);
     if (imageUploader) {
       part.diagrams = await loadDiagrams(
         DocxImporter.blockChildElements(body),
@@ -380,12 +382,27 @@ export class DocxImporter {
       // Among columns, a column break starts none.
       return last < 0 || (blocks[last].type === 'page-break' && !(sections.at(sectionAt)?.columns && isColumnBreak(blocks[last])));
     };
+    const { page: documentPage, span: documentSpan, geometry: documentGeometry } = part;
+    let entered: DocxSection | undefined;
+    /** The page of the section being read: only one that is turned round has its own. */
+    let setup = pageSetup;
     for (const el of DocxImporter.blockChildElements(body)) {
       const current = sections.at(sectionAt);
+      if (current !== entered) {
+        entered = current;
+        const own = current && parsePageSetup(current.sectPr);
+        const turned = own && isTurned(own, pageSetup);
+        setup = turned ? own : pageSetup;
+        part.page = turned ? getEffectiveDimensions(own) : documentPage;
+        const width = turned ? textWidth(own) : undefined;
+        part.span = documentSpan && turned
+          ? { ...documentSpan, width: textWidth(own), marginLeft: own.margins.left, marginRight: own.margins.right } : documentSpan;
+        part.geometry = width === undefined ? documentGeometry : { ...documentGeometry, textWidth: width };
+      }
       if (el.localName === 'p') {
         const [block, ...boxes] = DocxImporter.convertParagraph(el, part, undefined, 0, true);
         const newPage = part.pageBreakBefore.has(block)
-          || (!!page && !current?.columns && startsWithBackground(el, block, page));
+          || (!!part.page && !current?.columns && startsWithBackground(el, block, part.page));
         if (newPage && !startsPage()) blocks.push(pageBreakBlock());
         const ended = sectionEndedBy(el);
         // The break after it stands for a paragraph that only ends the
@@ -402,7 +419,7 @@ export class DocxImporter {
       }
       if (current?.columnEnds.has(el)) blocks.push(columnBreakBlock());
       if (current && el === current.elements[current.elements.length - 1]) {
-        DocxImporter.layOutSection(blocks, sectionStart, current, part, pageSetup, spanning, settled);
+        DocxImporter.layOutSection(blocks, sectionStart, current, part, setup, spanning, settled);
         pageMargins.section(parsePageSetup(current.sectPr), blocks.slice(sectionStart).filter((block) => !part.hidden.has(block)));
         sectionAt++;
       }
@@ -417,7 +434,8 @@ export class DocxImporter {
     DocxImporter.finishBlocks(blocks, part, false);
     part.floats.place(blocks);
     pageMargins.mark(blocks);
-    blocks.push(...await DocxImporter.convertNotes(notes, noteParts));
+    const { atEnd, footnotes } = await DocxImporter.convertNotes(notes, noteParts);
+    blocks.push(...atEnd);
     // Leave the caret somewhere to land after a trailing break, or columns.
     const last = blocks[blocks.length - 1]?.type;
     if (last === 'page-break' || (last === 'table' && sections.some((section) => section.columns))) blocks.push(createBlock());
@@ -444,7 +462,7 @@ export class DocxImporter {
     }
 
     finish();
-    return { blocks, pageSetup, ...regions };
+    return { blocks, pageSetup, ...regions, ...(footnotes && { footnotes }) };
   }
 
   /** Give the blocks from `start` on, all of one section, its columns if it can have them. */
@@ -553,24 +571,35 @@ export class DocxImporter {
     return out;
   }
 
-  /** The notes the document refers to, under a rule: footnotes, then endnotes. */
-  private static async convertNotes(notes: DocxNotes, parts: NoteParts): Promise<Block[]> {
+  /** The notes the document refers to: the footnotes, and under a rule for its end what is not kept as one, endnotes last. */
+  private static async convertNotes(notes: DocxNotes, parts: NoteParts): Promise<{ atEnd: Block[]; footnotes?: Footnotes }> {
     const out: Block[] = [];
+    const footnotes: Footnote[] = [];
     for (const kind of NOTE_KINDS) {
       // Grows while it is read: a footnote may itself refer to an endnote.
-      for (const { el, label } of notes.used[kind]) {
+      for (const { el, label, id } of notes.used[kind]) {
         await parts[kind]!.upload(el);
-        const part: PartContext = { ...parts[kind]!.part, notes, noteLabel: label, fields: [] };
+        const part: PartContext = { ...parts[kind]!.part, notes, noteLabel: id ? '' : label, fields: [] };
         const blocks: Block[] = [];
         for (const child of DocxImporter.blockChildElements(el)) {
           if (child.localName === 'p') blocks.push(...DocxImporter.convertParagraph(child, part));
           else if (child.localName === 'tbl') blocks.push(DocxImporter.convertTable(child, part));
         }
         DocxImporter.finishBlocks(blocks, part, false);
-        out.push(...blocks);
+        if (id) {
+          // The space between the number and the text comes with the number.
+          const first = blocks[0]?.inlines.find(({ text }) => text !== '');
+          if (first && !isStructuralInline(first)) first.text = first.text.replace(/^[ \t]+/, '');
+          if (blocks[0]) blocks[0].inlines = normalizeInlines(blocks[0].inlines);
+          footnotes.push({ id, blocks: blocks.length > 0 ? blocks : [createBlock()] });
+        } else out.push(...blocks);
       }
     }
-    return out.length > 0 ? [createBlock('horizontal-rule'), ...out] : out;
+    return {
+      atEnd: out.length > 0 ? [createBlock('horizontal-rule'), ...out] : out,
+      // Word has the line on a paragraph of its own, and nothing between notes.
+      ...(footnotes.length > 0 && { footnotes: { spaceAbove: 10, spaceBelow: 6, spaceBetween: 0, notes: footnotes } }),
+    };
   }
 
   /**

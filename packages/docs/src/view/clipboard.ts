@@ -1,7 +1,8 @@
 import type {
   Block, BlockMarker, BlockStyle, BlockType, BorderStyle, ImageData, Inline, InlineStyle,
-  HeadingLevel, TableCell, TableData, CellStyle,
+  HeadingLevel, TableCell, TableData, CellStyle, Footnote,
 } from '../model/types.js';
+import { withoutFootnotes } from '../model/footnotes.js';
 import type { StoredColor } from '../model/color.js';
 import { readRunExtras, RUN_EXTRAS } from '../model/run-extras.js';
 // The `[0, MAX_LIST_LEVEL]` band every reader of a `Block.listLevel` applies;
@@ -39,6 +40,7 @@ interface ClipboardPayload {
   version: 1;
   blocks: Block[];
   tableCells?: TableCell[][];
+  footnotes?: Footnote[];
 }
 
 export function serializeBlocks(blocks: Block[]): string {
@@ -82,6 +84,9 @@ const VERTICAL_ALIGNS = ['top', 'middle', 'bottom'] as const;
 
 /** Nested tables are legal but a payload could nest them without bound. */
 const MAX_TABLE_DEPTH = 8;
+
+/** Well past any id the editor makes. */
+const MAX_ID_LENGTH = 100;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -203,10 +208,21 @@ function sanitizeInlineStyle(value: unknown): InlineStyle {
   if (backgroundColor !== undefined) style.backgroundColor = backgroundColor;
   const underlineColor = asStoredColor(value.underlineColor);
   if (underlineColor !== undefined) style.underlineColor = underlineColor;
+  const footnote = asString(value.footnote);
+  if (footnote && footnote.length <= MAX_ID_LENGTH) style.footnote = footnote;
   const image = sanitizeImageData(value.image);
   if (image !== undefined) style.image = image;
 
   return style;
+}
+
+function sanitizeFootnotes(value: unknown): Footnote[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((raw) => {
+    const id = isRecord(raw) ? asString(raw.id) : undefined;
+    const blocks = isRecord(raw) ? withoutFootnotes(sanitizeBlocks(raw.blocks)) : [];
+    return id && blocks.length > 0 ? [{ id, blocks }] : [];
+  });
 }
 
 function sanitizeInlines(value: unknown): Inline[] {
@@ -540,6 +556,8 @@ export function capTableCellsNesting(
 export interface ClipboardData {
   blocks: Block[];
   tableCells?: TableCell[][];
+  /** The notes the blocks and cells refer to. */
+  footnotes?: Footnote[];
 }
 
 export function serializeClipboard(data: ClipboardData): string {
@@ -547,6 +565,7 @@ export function serializeClipboard(data: ClipboardData): string {
   if (data.tableCells) {
     payload.tableCells = data.tableCells;
   }
+  if (data.footnotes?.length) payload.footnotes = data.footnotes;
   return JSON.stringify(payload);
 }
 
@@ -559,6 +578,7 @@ export function deserializeClipboard(json: string): ClipboardData {
     return {
       blocks: sanitizeBlocks(payload.blocks),
       tableCells: sanitizeCellRows(payload.tableCells, 0),
+      footnotes: sanitizeFootnotes(payload.footnotes),
     };
   } catch {
     return { blocks: [] };
@@ -574,8 +594,8 @@ export function dropCellFields({ blocks }: Pick<ClipboardData, 'blocks'>): void 
 }
 
 /** Take off `data` what `BlockStyle`, `BlockMarker` and `RunExtras` hold for presentations only. */
-export function dropPresentationFields({ blocks, tableCells }: ClipboardData): void {
-  for (const block of [...blocks, ...(tableCells ?? []).flat().flatMap((cell) => cell.blocks)]) {
+export function dropPresentationFields({ blocks, tableCells, footnotes }: ClipboardData): void {
+  for (const block of [...blocks, ...(footnotes ?? []).flatMap((note) => note.blocks), ...(tableCells ?? []).flat().flatMap((cell) => cell.blocks)]) {
     const { style, marker, tableData, inlines } = block;
     for (const inline of inlines) {
       for (const key of RUN_EXTRAS) delete inline.style[key];

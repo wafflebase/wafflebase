@@ -291,4 +291,41 @@ describe('docs-tree-edit', () => {
       expect(read().blocks[0].inlines[0].text).toBe('abc');
     });
   });
+
+  it('keeps the number of a note when the text around it is replaced', () => {
+    seed({
+      blocks: [para('b1', [t('see'), t('*', { footnote: 'n1' }), t(' here')])],
+      footnotes: { notes: [{ id: 'n1', blocks: [para('p', [t('Note')])] }] },
+    });
+
+    doc.update((root) => replaceDocsText(root, '*', 'x', opts));
+    doc.update((root) => replaceDocsText(root, 'see', 'look', opts));
+
+    expect(read().blocks[0].inlines.map((inline) => inline.text)).toEqual([
+      'look',
+      '*',
+      ' here',
+    ]);
+    expect(read().footnotes?.notes).toHaveLength(1);
+  });
+
+  describe('a block that starts a landscape section', () => {
+    const turned = (id: string, pageOrientation?: 'landscape' | 'portrait') => {
+      const block = para(id, [t(id)]);
+      return pageOrientation
+        ? { ...block, style: { ...block.style, pageOrientation } }
+        : block;
+    };
+
+    it('leaves the section to the next block when it is deleted', () => {
+      seed({ blocks: [turned('a'), turned('b', 'landscape'), turned('c')] });
+
+      doc.update((root) => deleteDocsBlock(root, 'b'));
+
+      expect(read().blocks.map((b) => [b.id, b.style.pageOrientation])).toEqual([
+        ['a', undefined],
+        ['c', 'landscape'],
+      ]);
+    });
+  });
 });

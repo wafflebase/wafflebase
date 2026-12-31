@@ -58,7 +58,8 @@ function isCodeRun(inline: Inline): boolean {
     inline.text.length === 0 ||
     (inline.style.fontFamily === MARKDOWN_CODE_FONT &&
       !inline.style.image &&
-      !inline.style.pageNumber)
+      !inline.style.pageNumber &&
+      !inline.style.footnote)
   );
 }
 

@@ -7,7 +7,7 @@ import {
   type PDFRef,
 } from 'pdf-lib';
 import type { Document } from '../model/types.js';
-import { getEffectiveDimensions, resolvePageSetup } from '../model/types.js';
+import { resolvePageSetup } from '../model/types.js';
 import {
   PdfFonts,
   scanFontsUsed,
@@ -16,9 +16,11 @@ import {
   type PdfFontResolver,
 } from './pdf-fonts.js';
 import { computeLayout, computeListCounters, DOCS_LAYOUT_OPTIONS } from '../view/layout.js';
+import { docsLayoutOptions } from '../view/footnote-area.js';
 import type { RegionSide } from '../model/page-regions.js';
+import { contentWidths } from '../view/section-setup.js';
 import { layoutForPage, layoutRegions, pushPageMargins, regionOnPage } from '../view/header-footer-layout.js';
-import { paginateLayout } from '../view/pagination.js';
+import { pageMargins, paginateLayout } from '../view/pagination.js';
 import type { TextMeasurer } from '../view/measurer.js';
 import { subsettingFontkit } from './cff-subset.js';
 import { skipUnplaceable } from './pdf-page.js';
@@ -97,8 +99,6 @@ export class PdfExporter {
     // width, the pagination, and finally `addPage`, which rejects it with an
     // opaque type error from inside pdf-lib.
     const setup = resolvePageSetup(doc.pageSetup);
-    const { width: wPx } = getEffectiveDimensions(setup);
-    const contentWidth = wPx - setup.margins.left - setup.margins.right;
     const measurer = opts.measurer;
     // `DOCS_LAYOUT_OPTIONS` carries no `surface`, and that omission is
     // load-bearing rather than incidental: this exporter runs *in the browser*,
@@ -107,15 +107,17 @@ export class PdfExporter {
     // is what keeps a PDF exported from a dark-mode editor black-on-white
     // instead of baking `#B0B0B0` headings onto white paper. Never pass the
     // editor's options object here (see `LayoutOptions.surface`).
-    const { layout } = computeLayout(doc.blocks, measurer, contentWidth, undefined, undefined, undefined, doc.styles, DOCS_LAYOUT_OPTIONS);
+    const { layout } = computeLayout(doc.blocks, measurer, contentWidths(doc.blocks, setup), undefined, undefined, undefined, doc.styles, docsLayoutOptions(doc));
     // Headers and footers do not depend on how the body is paginated: each is
     // laid out once and reused by every page that shows it (with only
     // `pageNumber` sized and substituted per page below).
-    const regionLayouts = layoutRegions(doc, setup.margins, (blocks) =>
-      computeLayout(blocks, measurer, contentWidth, undefined, undefined, undefined, doc.styles, DOCS_LAYOUT_OPTIONS).layout);
+    const regionLayouts = layoutRegions(doc, setup, (blocks, width) =>
+      computeLayout(blocks, measurer, width, undefined, undefined, undefined, doc.styles, DOCS_LAYOUT_OPTIONS).layout, measurer);
     const pagination = paginateLayout(layout, pushPageMargins(doc, setup, regionLayouts));
     const regionAt = (side: RegionSide, pageIndex: number) => {
-      const region = regionOnPage(doc, regionLayouts, side, pageIndex);
+      const page = pagination.pages[pageIndex];
+      const { left, right } = pageMargins(pagination, pageIndex);
+      const region = regionOnPage(doc, regionLayouts, side, pageIndex, page.width - left - right);
       return region && { ...region, layout: layoutForPage(region.layout, pageIndex + 1, measurer) };
     };
 

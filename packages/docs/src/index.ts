@@ -25,6 +25,9 @@ export type {
   BlockCellInfo,
   TableCellRange,
   HeaderFooter,
+  Footnote,
+  Footnotes,
+  FootnoteFormat,
 } from './model/types.js';
 export {
   DEFAULT_BLOCK_STYLE,
@@ -43,6 +46,7 @@ export {
   getBlockTextLength,
   inlineStylesEqual,
   isStructuralInline,
+  besideStyle,
   normalizeStyleClears,
   normalizeCellStyleClears,
   resolvePageSetup,
@@ -63,6 +67,7 @@ export {
   BLOCK_ALIGNMENTS,
   BLOCK_STYLE_NUMERIC_FIELDS,
   BLOCK_STYLE_FLAGS,
+  isPageOrientation,
   TABLE_ROW_FLAGS,
   serializeRowFlags,
   parseRowFlags,
@@ -199,12 +204,17 @@ export type {
   LayoutRun,
 } from './view/layout.js';
 export { REGION_KEYS, isRegionKey, regionSide, regionKeyAt, regionTreeIndex, regionsOf, type RegionKey } from './model/page-regions.js';
+export { docsLayoutOptions, SEPARATOR_WIDTH, type PageNote, type PageNotes } from './view/footnote-area.js';
+export { FOOTNOTE_TEXT, blockListsOf, emptyFootnote, footnoteFormat, footnoteIds, footnoteLabels, footnoteReference, parseFootnoteFormat, serializeFootnoteFormat, shownFootnotes } from './model/footnotes.js';
+export { contentWidths, nextSetup, ownMargins, sectionAfterRemoval, sectionSetup, textWidth } from './view/section-setup.js';
+export { SECTION_MARK_FIELDS, sectionMark, withoutSectionMark } from './model/section-mark.js';
 export { bodyPageSetup, layoutRegions, pushPageMargins, regionOnPage, type RegionLayouts } from './view/header-footer-layout.js';
 export {
   paginateLayout,
   getPageYOffset,
   getTotalHeight,
   getPageXOffset,
+  pageMargins,
   findPageForPosition,
   paginatedPixelToPosition,
 } from './view/pagination.js';

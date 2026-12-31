@@ -1,5 +1,7 @@
 // packages/docs/src/store/block-helpers.ts
+import { withoutSectionMark } from '../model/section-mark.js';
 import type { Block, Inline, InlineStyle, BlockType } from '../model/types.js';
+import { besideStyle } from '../model/types.js';
 import {
   inlineStylesEqual,
   generateBlockId,
@@ -106,9 +108,8 @@ export function normalizeInlines(inlines: Inline[]): Inline[] {
   // All inlines were empty: produce a single fallback. Drop image style here
   // — an empty-text inline must never carry image style, otherwise the
   // canvas renders a ghost (image width comes from style.image, not text).
-  const fallbackStyle = { ...(inlines[0]?.style ?? {}) };
-  delete fallbackStyle.image;
-  return [{ text: '', style: fallbackStyle }];
+  // The same goes for a number: of a page, or of a note that is gone.
+  return [{ text: '', style: besideStyle(inlines[0]?.style ?? {}) }];
 }
 
 /**
@@ -134,9 +135,8 @@ export function applyInsertText(block: Block, offset: number, text: string): Blo
   // Yorkie tree path in `YorkieDocStore.insertText` puts the new node wholly
   // before or after the run either way. The two must not disagree.
   if (isStructuralInline(inline)) {
-    const { image: _img, pageNumber: _pn, ...plainStyle } = inline.style;
     const at = charOffset === 0 ? inlineIndex : inlineIndex + 1;
-    newBlock.inlines.splice(at, 0, { text, style: plainStyle });
+    newBlock.inlines.splice(at, 0, { text, style: besideStyle(inline.style) });
     newBlock.inlines = normalizeInlines(newBlock.inlines);
     return newBlock;
   }
@@ -244,6 +244,7 @@ export function applySplitBlock(
   const before = cloneBlock(block);
   const after = cloneBlock(block);
   after.id = newBlockId;
+  after.style = withoutSectionMark(after.style);
   after.type = newBlockType;
 
   const beforeInlines: Inline[] = [];

@@ -122,6 +122,18 @@ describe('paragraph spacing in table cells', () => {
   });
 });
 
+describe('blanks behind the text of a justified Hangul cell', () => {
+  it('leave the text as wide as it is', () => {
+    const block = para('가나' + ' '.repeat(40), 0, 0);
+    Object.assign(block.style, { alignment: 'justify', hangulWidths: true, breakCjk: true });
+    const data = table([block]);
+    data.cellLayout = 'hwp';
+    const { lines } = computeTableLayout(data, 't', stubMeasurer(7), 150, undefined, undefined, undefined, DOCS_LAYOUT_OPTIONS).cells[0][0];
+    expect(lines.length).toBeGreaterThan(1);
+    expect(lines[0].runs[0].inline.style.letterSpacing ?? 0).toBeLessThan(10);
+  });
+});
+
 describe('indents wider than a Hangul cell', () => {
   const lines = (style: Partial<Block['style']>, cellLayout?: 'hwp') => {
     const block = para('가나다라마바사아자차', 0, 0);

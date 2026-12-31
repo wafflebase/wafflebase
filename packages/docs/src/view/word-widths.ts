@@ -174,9 +174,11 @@ const FIXED_SPACE_EM = 0.25;
 /** With the spaces after a wide one, as justifying stretches between runs. */
 const PIECE = new RegExp(`(${WIDE.source} *|${FIXED_SPACE}+)`);
 /** The one family the import keeps by name whose own brackets are half an em too. */
-const NARROW_BRACKETS = /^(?:맑은|malgun)/i;
+const MALGUN = /^(?:맑은|malgun)/i;
 /** What a syllable lacks of 1 em in a real face; more means there were no metrics. */
 const MAX_LACK = 0.2;
+
+export const isMalgun = (family: string | undefined) => MALGUN.test(family ?? '');
 
 /** `word` cut around what `withHangulWidth` gives a face or a spacing of its own. */
 export function hangulPieces(word: string): string[] {
@@ -219,7 +221,7 @@ export function withHangulWidth(
   if (wide && (known(wide) ?? 1) < 0.9) face = undefined;
   else if (wide === DOT) face = HANGUL_DOT_FACE;
   // Units also not where the painted face has them 1 em wide.
-  else if (wide && (wide >= '\u3380' ? Math.abs(advance(wide, style) - 1) > 0.01 : !NARROW_BRACKETS.test(fontFamily ?? ''))) {
+  else if (wide && (wide >= '\u3380' ? Math.abs(advance(wide, style) - 1) > 0.01 : !isMalgun(fontFamily))) {
     face = isSerifFamily(fontFamily ?? '') ? 'Noto Serif KR' : 'Noto Sans KR';
   }
 

@@ -12,6 +12,7 @@ import {
   type Block,
   type BlockStyle,
   type Document,
+  type Footnote,
   type HeaderFooter,
   type ImageData,
   type Inline,
@@ -20,6 +21,7 @@ import {
   type TableCell,
 } from '../../model/types.js';
 import { regionSide, regionsOf, type RegionKey, type RegionSide } from '../../model/page-regions.js';
+import { FOOTNOTE_SPACING, shownFootnotes, withoutFootnotes } from '../../model/footnotes.js';
 import { blockStyleId, effectiveBlockSpacing, resolveStyleBlock, resolveStyleInline, type StyleId } from '../../model/named-styles.js';
 import { listMarkerText, markerFontSize } from '../../model/list-geometry.js';
 import { normalizeListLevel } from '../../model/list-level.js';
@@ -29,7 +31,7 @@ import { normalizeFloat } from '../../model/image-float.js';
 import { normalizeRotation, turnedSize, visiblePart } from '../../model/image-crop.js';
 import type { StoredColor } from '../../model/color.js';
 import { cellPaddingY } from '../../view/table-geometry.js';
-import { ownMargins } from '../../view/header-footer-layout.js';
+import { nextSetup, sectionSetup, textWidth } from '../../view/section-setup.js';
 import { pxToHwpUnit } from '../../import/units.js';
 import { imagePixelSize, sniffImage } from '../../import/hwp/images.js';
 import { safeHref } from '../../import/hwp/hwp-to-document.js';
@@ -77,6 +79,10 @@ export class SectionWriter {
   private readonly styleIds = new Map<StyleId, number>();
   private paragraphs = 0;
   private objects = 0;
+  /** The notes not referred to yet, by id, with their numbers. */
+  private readonly notes: Map<string, { number: number; note: Footnote }>;
+  /** Where the notes of the section go: across its page. */
+  private noteArea: Container = { width: 0, fills: [] };
 
   constructor(
     private readonly doc: Document,
@@ -84,41 +90,45 @@ export class SectionWriter {
     private readonly images: HwpxImages,
     private readonly report: HwpxExportReport,
   ) {
+    this.notes = new Map(shownFootnotes(doc).map((note, i) => [note.id, { number: i + 1, note }]));
     for (const [id, name, engName] of STYLES) this.styleIds.set(id, this.style(id, name, engName));
   }
 
   /** The section parts, in order: one, and another from wherever the page margins change. */
   write(): string[] {
     const setup = resolvePageSetup(this.doc.pageSetup);
-    const page = getEffectiveDimensions(setup);
-    const width = page.width - setup.margins.left - setup.margins.right;
     for (const [key, region] of regionsOf(this.doc)) {
       if (key.startsWith('first') && !isEmpty(region)) this.report.firstPageRegions++;
     }
-    return this.sections(setup.margins, page.height).map(({ margins, blocks }, i) => {
+    return this.sections(setup).map(({ setup: own, blocks }, i) => {
+      const { margins } = own;
+      const page = getEffectiveDimensions(own);
+      const width = textWidth(own);
       const counted = { ...this.report };
       const regions = this.regions(width, margins);
       // Every section repeats them; what they lose counts once.
       if (i > 0) Object.assign(this.report, counted);
-      const preamble = [this.sectionProperties(margins, page, setup.orientation === 'landscape', i === 0), regions]
+      const preamble = [this.sectionProperties(margins, page, own.orientation === 'landscape', i === 0), regions]
         .filter((run) => run !== '');
+      this.noteArea = { width, fills: [], overhang: margins.right };
       const body = this.blocks(blocks, { width, fills: [], body: true, overhang: margins.right }, preamble);
       return XML_DECLARATION + `<hs:sec ${CONTENT_NAMESPACES}>${body}</hs:sec>`;
     });
   }
 
   /** A section begins on a new page, so it stands for the page break before it, which ends a numbered list as well. */
-  private sections(margins: Margins, pageHeight: number): { margins: Margins; blocks: Block[] }[] {
-    const sections = [{ margins, blocks: [] as Block[] }];
+  private sections(setup: PageSetup): { setup: PageSetup; blocks: Block[] }[] {
+    const sections = [{ setup, blocks: [] as Block[] }];
     this.doc.blocks.forEach((block, i) => {
       const last = sections[sections.length - 1];
-      const own = block.style ? ownMargins(block, pageHeight) : undefined;
-      if (own && (own.top !== last.margins.top || own.bottom !== last.margins.bottom)) {
-        const changed = { ...last.margins, ...own };
-        if (i === 0) last.margins = changed;
-        else if (last.blocks[last.blocks.length - 1]?.type === 'page-break') {
-          last.blocks.pop();
-          sections.push({ margins: changed, blocks: [] });
+      const next = block.style ? nextSetup(block, setup, last.setup) : last.setup;
+      const turns = !!block.style && !!sectionSetup(block, setup);
+      if (turns || next.margins.top !== last.setup.margins.top || next.margins.bottom !== last.setup.margins.bottom) {
+        const afterBreak = last.blocks[last.blocks.length - 1]?.type === 'page-break';
+        if (i === 0) last.setup = next;
+        else if (afterBreak || turns) {
+          if (afterBreak) last.blocks.pop();
+          sections.push({ setup: next, blocks: [] });
         } else this.report.pageMarginChanges++;
       }
       sections[sections.length - 1].blocks.push(block);
@@ -173,14 +183,21 @@ export class SectionWriter {
     const header = area('header', margins.top);
     const footer = area('footer', margins.bottom);
     const hidden = (key: RegionKey) => (first && this.doc[key] && isEmpty(this.doc[key]!) ? 1 : 0);
-    const note = (name: string, line: Attrs, spacing: Attrs, place: string) => el(`hp:${name}`, {},
-      el('hp:autoNumFormat', { type: 'DIGIT', userChar: '', prefixChar: '', suffixChar: ')', supscript: 0 })
+    const note = (name: string, line: Attrs, spacing: Attrs, place: string, suffix = ')') => el(`hp:${name}`, {},
+      numberFormat(suffix)
       + el('hp:noteLine', { ...line, type: 'SOLID', width: '0.12 mm', color: '#000000' })
       + el('hp:noteSpacing', spacing)
       + el('hp:numbering', { type: 'CONTINUOUS', newNum: 1 })
       + el('hp:placement', { place, beneathText: 0 }));
+    const { footnotes } = this.doc;
+    const { spaceAbove, spaceBelow, spaceBetween } = { ...FOOTNOTE_SPACING, ...footnotes };
+    const footnoteSpacing = footnotes
+      ? { betweenNotes: pxToHwpUnit(spaceBetween), belowLine: pxToHwpUnit(spaceBelow), aboveLine: pxToHwpUnit(spaceAbove) }
+      : { betweenNotes: 283, belowLine: 567, aboveLine: 850 };
     // `WIDELY` is Hangul's portrait; the size stays that of the upright sheet.
     const [width, height] = (landscape ? [page.height, page.width] : [page.width, page.height]).map(paperLength);
+    // The text keeps its width: what the sheet has less than ours, the margin loses.
+    const right = Math.max(0, pxToHwpUnit(margins.right) - pxToHwpUnit(page.width) + paperLength(page.width));
     const secPr = el('hp:secPr', {
       id: '', textDirection: 'HORIZONTAL', spaceColumns: 1134, tabStop: 8000, tabStopVal: 4000,
       tabStopUnit: 'HWPUNIT', outlineShapeIDRef: OUTLINE_NUMBERING_ID, memoShapeIDRef: 0,
@@ -196,9 +213,9 @@ export class SectionWriter {
         landscape: landscape ? 'NARROWLY' : 'WIDELY', width, height, gutterType: 'LEFT_ONLY',
       }, el('hp:margin', {
         header: header.band, footer: footer.band, gutter: 0,
-        left: pxToHwpUnit(margins.left), right: pxToHwpUnit(margins.right), top: header.edge, bottom: footer.edge,
+        left: pxToHwpUnit(margins.left), right, top: header.edge, bottom: footer.edge,
       }))
-      + note('footNotePr', { length: -1 }, { betweenNotes: 283, belowLine: 567, aboveLine: 850 }, 'EACH_COLUMN')
+      + note('footNotePr', { length: -1 }, footnoteSpacing, 'EACH_COLUMN', this.noteSuffix())
       + note('endNotePr', { length: 14692344 }, { betweenNotes: 0, belowLine: 567, aboveLine: 850 }, 'END_OF_DOCUMENT')
       + ['BOTH', 'EVEN', 'ODD'].map((type) => el('hp:pageBorderFill', {
         type, borderFillIDRef: NO_BORDER_ID, textBorder: 'PAPER', headerInside: 0, footerInside: 0, fillArea: 'PAPER',
@@ -215,7 +232,7 @@ export class SectionWriter {
       const side = regionSide(key);
       const pages = key.startsWith('even') ? 'EVEN' : this.doc[side === 'header' ? 'evenHeader' : 'evenFooter'] ? 'ODD' : 'BOTH';
       const margin = side === 'header' ? margins.top : margins.bottom;
-      const content = this.blocks(region.blocks, { width, fills: [], overhang: margins.right });
+      const content = this.blocks(withoutFootnotes(region.blocks), { width, fills: [], overhang: margins.right });
       controls.push(el('hp:ctrl', {}, el(`hp:${side}`, { id: controls.length + 1, applyPageType: pages }, el('hp:subList', {
         ...SUB_LIST,
         vertAlign: side === 'header' ? 'TOP' : 'BOTTOM',
@@ -371,10 +388,35 @@ export class SectionWriter {
       }
       if (style.image) out += this.picture(style.image, charPrId);
       else if (style.pageNumber) out += this.run(charPrId, PAGE_NUMBER);
+      else if (style.footnote) out += this.footnote(style, at, spaces);
       else out += this.run(charPrId, el('hp:t', {}, textXml(style.caps ? text.toUpperCase() : text)));
     }
     close();
     return out;
+  }
+
+  private noteSuffix(): string {
+    const { footnotes } = this.doc;
+    // Hangul's own, for a document without notes yet.
+    return footnotes ? footnotes.suffix ?? '' : ')';
+  }
+
+  /** A note where the text refers to it, which is where Hangul keeps it. */
+  private footnote(style: InlineStyle, at: Container, spaces: Partial<BlockStyle>): string {
+    const entry = this.notes.get(style.footnote!);
+    // A second reference to one note would be a second note.
+    if (!entry) return '';
+    this.notes.delete(style.footnote!);
+    const { number, note } = entry;
+    const suffix = this.noteSuffix();
+    const label = el('hp:ctrl', {}, el('hp:autoNum', { num: number, numType: 'FOOTNOTE' }, numberFormat(suffix)))
+      // The importer takes this space off again.
+      + el('hp:t', {}, ' ');
+    const content = this.blocks(withoutFootnotes(note.blocks), this.noteArea, [label]);
+    // Hangul raises the number by itself.
+    return this.run(this.charPr({ ...style, superscript: undefined }, at, spaces), el('hp:ctrl', {}, el('hp:footNote', {
+      number, ...(suffix && { suffixChar: suffix.charCodeAt(0) }), instId: this.objectId(),
+    }, el('hp:subList', SUB_LIST, content))) + el('hp:t'));
   }
 
   /** A field around the runs of a link. It opens and closes in one paragraph. */
@@ -551,8 +593,10 @@ export class SectionWriter {
 
 const SPACING = { namedStyleSpacing: true, contextualListSpacing: true };
 
-const PAGE_NUMBER = el('hp:ctrl', {}, el('hp:autoNum', { num: 1, numType: 'PAGE' },
-  el('hp:autoNumFormat', { type: 'DIGIT', userChar: '', prefixChar: '', suffixChar: '', supscript: 0 })));
+const numberFormat = (suffixChar: string) =>
+  el('hp:autoNumFormat', { type: 'DIGIT', userChar: '', prefixChar: '', suffixChar, supscript: 0 });
+
+const PAGE_NUMBER = el('hp:ctrl', {}, el('hp:autoNum', { num: 1, numType: 'PAGE' }, numberFormat('')));
 
 const IN_LINE: Attrs = {
   treatAsChar: 1, flowWithText: 1, allowOverlap: 0, vertRelTo: 'PARA', horzRelTo: 'COLUMN', vertOffset: 0, horzOffset: 0,

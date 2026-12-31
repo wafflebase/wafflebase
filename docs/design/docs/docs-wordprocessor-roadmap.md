@@ -65,7 +65,8 @@ planned item links to (or will link to) its own design doc.
 | Spell check (English: red squiggles + suggestions popover; Korean/ignore/add-to-dictionary deferred) | ✅ |
 | Named styles (redefinable Normal/Title/Subtitle/Heading 1–6, per-user defaults) | ✅ |
 | DOCX import / export, PDF export | ✅ |
-| Multi-column layout, footnotes | ❌ Planned |
+| Footnotes at the bottom of their page | ✅ Implemented (see [docs-footnotes-sections.md](docs-footnotes-sections.md)) |
+| Multi-column layout, endnotes | ❌ Planned |
 | Insert: special characters, emoji, equations, drawing/shapes, charts, bookmarks, watermark | ❌ Planned |
 | Page setup dialog (paper size / orientation / margins) | ✅ |
 | Markdown / plain-text export | ✅ |
@@ -104,7 +105,9 @@ input. Syntax highlighting is a follow-up.
 
 ### Phase 4.3: Section Break
 
-Per-section `PageSetup` (orientation, margins, paper size). Continuous
+Imported documents keep the orientation and margins of their sections
+([`docs-footnotes-sections.md`](docs-footnotes-sections.md)). Open: a way to
+start a section in the editor, paper sizes, headers per section. Continuous
 and next-page section break types. Depends on extending
 [`docs-pagination.md`](docs-pagination.md) to multi-section documents.
 
@@ -126,7 +129,8 @@ previous versions, name versions.
 
 ### Phase 6: Advanced
 
-Multi-column layouts (2–3 columns), footnotes / endnotes. (Named styles
+Multi-column layouts (2–3 columns), endnotes. (Footnotes shipped, see
+[`docs-footnotes-sections.md`](docs-footnotes-sections.md).) (Named styles
 shipped as Phase 6.5, shortcut help dialog as 6.6, spell check as 6.3.)
 
 ### Parity gaps beyond the original 6 phases

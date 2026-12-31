@@ -42,6 +42,24 @@ function placed(text: string, offsets: number[], charScale = 1, letterSpacing = 
 }
 
 describe('drawPlacedText', () => {
+  it('shapes the letters of an old Hangul syllable, and a mark with its letter, as one', () => {
+    const shaped: string[] = [];
+    const encodeText = face.encodeText;
+    face.encodeText = (text) => { shaped.push(text); return encodeText(text); };
+    placed('\u1100\u1161\u1102\u1161\u11ABe\u0301가', [4, 8, 12, 16, 20, 24, 24, 34]);
+    face.encodeText = encodeText;
+    expect(shaped).toEqual(['\u1100\u1161', '\u1102\u1161\u11AB', 'e\u0301', '가']);
+  });
+
+  it('shapes a syllable with an old final, whose other letters are composed, as one', () => {
+    const shaped: string[] = [];
+    const encodeText = face.encodeText;
+    face.encodeText = (text) => { shaped.push(text); return encodeText(text); };
+    placed('\uB4C0\u11F0나', [10, 10, 20]);
+    face.encodeText = encodeText;
+    expect(shaped).toEqual(['\uB4C0\u11F0', '나']);
+  });
+
   it('centres a character in the room the layout gave it', () => {
     const [ga, na] = placed('가나', [10, 24]);
     expect(ga.x).toBeCloseTo(1, 1);

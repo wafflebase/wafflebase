@@ -106,14 +106,14 @@ describe('DOCX import: floating pictures', () => {
   it('uploads the pictures of notes the document shows, wherever the part is', async () => {
     const note = (id: number, pic: string) => `<w:footnote w:id="${id}">${p(run(inline(pic)))}</w:footnote>`;
     const target = (id: string) => `<Relationship Id="${id}" Type="${REL}/image" Target="../media/${id}.png"/>`;
-    const { blocks, upload } = await load(
+    const { footnotes, upload } = await load(
       p(run('<w:footnoteReference w:id="1"/>') + `<w:del>${run('<w:footnoteReference w:id="2"/>')}</w:del>`), undefined, undefined, {
         'word/_rels/document.xml.rels': `<Relationships ${RELS}><Relationship Id="n1" Type="${REL}/footnotes" Target="notes/footnotes.xml"/></Relationships>`,
         'word/notes/footnotes.xml': `<w:footnotes ${NS}>${note(1, 'r1')}${note(2, 'r2')}</w:footnotes>`,
         'word/notes/_rels/footnotes.xml.rels': `<Relationships ${RELS}>${target('r1')}${target('r2')}</Relationships>`,
       });
     expect(upload).toHaveBeenCalledTimes(1);
-    expect(pics(blocks)).toHaveLength(1);
+    expect(pics(footnotes!.notes.flatMap(({ blocks }) => blocks))).toHaveLength(1);
   });
 
   it('never makes a picture smaller than a pixel', async () => {

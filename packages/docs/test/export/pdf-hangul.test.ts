@@ -54,6 +54,21 @@ describe('PDF of a document imported from Hangul', () => {
     expect(await lines({ underline: true, underlineStyle: 'double' }, false)).toBe(1);
   });
 
+  it('draws an underline over the background of its run', async () => {
+    const order: string[] = [];
+    const spies = (['drawRectangle', 'drawLine'] as const).map((name) => {
+      const draw = PDFPage.prototype[name] as (...args: unknown[]) => void;
+      return vi.spyOn(PDFPage.prototype, name).mockImplementation(function (this: PDFPage, ...args: unknown[]) {
+        order.push(name);
+        draw.apply(this, args);
+      });
+    });
+    await exported([block('가나abc', { underline: true, underlineStyle: 'double', backgroundColor: '#FFFF00' }, true)]);
+    for (const spy of spies) spy.mockRestore();
+    expect(order).toContain('drawLine');
+    expect(order.lastIndexOf('drawRectangle')).toBeLessThan(order.indexOf('drawLine'));
+  });
+
   it('cuts the body where the canvas does', async () => {
     const clips = async (hangul: boolean) => (await exported([block('가', {}, hangul)])).operators.filter((op) => op === 'W').length;
     expect(await clips(true)).toBe(1);

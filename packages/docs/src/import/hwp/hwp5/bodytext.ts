@@ -142,15 +142,22 @@ function parseParagraph(
   };
   let next = 0;
   const tokens = textData ? decodeParaText(textData) : [];
+  /** Where a tab or line break comes before any text. */
+  let lead: number | undefined;
+  const noteLead = (pos: number) => {
+    if (inlines.every((i) => i.kind === 'control')) lead ??= pos;
+  };
   for (const t of tokens) {
     switch (t.kind) {
       case 'text':
         addText(t.pos, t.text);
         break;
       case 'tab':
+        noteLead(t.pos);
         inlines.push({ kind: 'tab' });
         break;
       case 'lineBreak':
+        noteLead(t.pos);
         inlines.push({ kind: 'lineBreak' });
         break;
       case 'fieldEnd':
@@ -187,9 +194,8 @@ function parseParagraph(
   }
 
   const para: HwpParagraph = { paraShapeId, styleId, inlines: mergeRuns(inlines) };
-  if (shapes.length > 0 && !para.inlines.some((i) => i.kind === 'text')) {
-    para.charShapeId = shapes[0][1];
-  }
+  if (shapes.length > 0 && lead !== undefined) para.charShapeId = shapeAt(lead);
+  else if (shapes.length > 0 && !para.inlines.some((i) => i.kind === 'text')) para.charShapeId = shapes[0][1];
   // The mark is the last character, so the last shape is its own.
   if (shapes.length > 0) para.markCharShapeId = shapes[shapes.length - 1][1];
   const lines = lineData ? readLines(lineData) : [];

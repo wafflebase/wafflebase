@@ -128,6 +128,9 @@ function parseBorder(r: ByteReader): HwpBorder {
   };
 }
 
+/** How a picture fills a box: 0-4 tiled, 5 stretched to its size, 6 and up placed at one side. */
+const STRETCHED = 5;
+
 export function parseBorderFill(data: Uint8Array): HwpBorderFill {
   const r = new ByteReader(data);
   // Bits 0–1 3D and shadow, 2–4 the shape of `/`, 5–7 of `\`, 8–12 bent and
@@ -151,6 +154,18 @@ export function parseBorderFill(data: Uint8Array): HwpBorderFill {
   const fillType = r.u32();
   if (fillType & 0x01) {
     bf.fillColor = hwpColor(r.u32()); // face (background) color
+    r.skip(8); // pattern color and type
+  }
+  if (fillType & 0x04) {
+    r.skip(1 + 16); // gradient type; angle, center x/y, blur
+    const count = Math.min(r.u32(), 64);
+    r.skip((count > 2 ? count * 4 : 0) + count * 4); // positions, colors
+  }
+  if (fillType & 0x02) {
+    const mode = r.u8();
+    r.skip(3); // brightness, contrast, effect
+    const binId = r.u16();
+    if (mode === STRETCHED && binId > 0) bf.fillPicture = String(binId);
   }
   return bf;
 }

@@ -6,13 +6,16 @@ import {
   computeCellLineLayouts,
   computeLayout,
   computeListCounters,
-  getEffectiveDimensions,
+  docsLayoutOptions,
+  contentWidths,
+  pageMargins,
   normalizeBlockStyle,
   paginateLayout,
   resolvePageSetup,
   REGION_KEYS,
+  SEPARATOR_WIDTH,
 } from '@wafflebase/docs';
-import type { Block, Document as DocsDocument } from '@wafflebase/docs';
+import type { Block, Document as DocsDocument, Footnote, PageNotes } from '@wafflebase/docs';
 import {
   MAX_DECK_FONT_SCALE,
   bandSlidesDocumentNumerics,
@@ -440,21 +443,26 @@ export function docsPageScene(
 ): SvgScene {
   const { blocks, truncated } = layoutableBlocks(doc?.blocks);
   const setup = resolvePageSetup(doc?.pageSetup);
-  const { width, height } = getEffectiveDimensions(setup);
-  const contentWidth = width - setup.margins.left - setup.margins.right;
   const measurer = estimateMeasurer();
+  // Not drawn, but one taller than its margin moves the body.
+  let regionTruncated = false;
+  // Those the shown blocks refer to are laid out one by one, as pages ask.
+  const footnotes = doc?.footnotes && {
+    ...doc.footnotes,
+    notes: boundedNotes(doc.footnotes.notes, () => {
+      regionTruncated = true;
+    }),
+  };
   const { layout } = computeLayout(
     blocks,
     measurer,
-    contentWidth,
+    contentWidths(blocks, setup),
     undefined,
     undefined,
     undefined,
     doc?.styles,
-    DOCS_LAYOUT_OPTIONS,
+    docsLayoutOptions({ blocks, footnotes }),
   );
-  // Not drawn, but one taller than its margin moves the body.
-  let regionTruncated = false;
   const region = (hf: DocsDocument['header']) => {
     if (!hf) return undefined;
     const laid = layoutableBlocks(
@@ -479,6 +487,7 @@ export function docsPageScene(
         ),
         styles: doc?.styles,
         blocks,
+        footnotes,
       },
       setup,
       measurer,
@@ -495,10 +504,13 @@ export function docsPageScene(
           `${pageCount} page(s) of this long document can be previewed`
         : `No page ${page}; the document has ${pageCount} page(s)`) +
         (regionTruncated
-          ? ', counted without the end of its very long header or footer'
+          ? ', counted without the end of its very long header, footer or footnote'
           : ''),
     );
   }
+  const { width, height } = current;
+  const { left, right } = pageMargins(paginated, index);
+  const contentWidth = width - left - right;
   const stats = newStats();
   const ctx: SceneContext = {
     theme: defaultLight,
@@ -559,6 +571,7 @@ export function docsPageScene(
     }
   }
   pushFloats(false);
+  if (current.notes) out.push(docsFootnotes(current.notes, left, paint));
   const notes = [
     TEXT_NOTE.replace('the editor', 'the editor (page breaks too)'),
     ...statNotes(stats),
@@ -568,7 +581,7 @@ export function docsPageScene(
   }
   if (regionTruncated) {
     notes.push(
-      `Only the start of a very long header or footer was laid out (preview ` +
+      `Only the start of a very long header, footer or footnote was laid out (preview ` +
         `limit: ${MAX_REGION_LAYOUT_BLOCKS} blocks, ` +
         `${MAX_REGION_LAYOUT_CHARS} characters), so pages may break elsewhere.`,
     );
@@ -588,6 +601,67 @@ export function docsPageScene(
     target: { kind: 'page', page: index + 1, pageCount },
     notes,
   };
+}
+
+/** The stored notes, no more of them than the preview lays out. */
+function boundedNotes(stored: unknown, onTruncated: () => void): Footnote[] {
+  const all = (Array.isArray(stored) ? (stored as Footnote[]) : []).filter(
+    (note) => note && typeof note.id === 'string',
+  );
+  let room = MAX_REGION_LAYOUT_CHARS;
+  const notes: Footnote[] = [];
+  for (const { id, blocks } of all) {
+    if (notes.length >= MAX_REGION_LAYOUT_BLOCKS || room <= 0) {
+      onTruncated();
+      break;
+    }
+    const laid = layoutableBlocks(blocks, MAX_REGION_LAYOUT_BLOCKS, room);
+    if (laid.truncated) onTruncated();
+    room -= laid.blocks.reduce((sum, block) => sum + blockChars(block), 0);
+    notes.push({ id, blocks: laid.blocks });
+  }
+  return notes;
+}
+
+/** The footnotes of a page, below their line. */
+function docsFootnotes(
+  { lineY, notes }: PageNotes,
+  x: number,
+  paint: TextPaint,
+): string {
+  const out = [horizontalRule(x, lineY, SEPARATOR_WIDTH)];
+  notes.forEach(({ layout, label, y, from, to }) => {
+    layout.blocks.forEach((lb, b) => {
+      const top = y + lb.y;
+      if (lb.layoutTable && lb.block.tableData) {
+        const { rowYOffsets } = lb.layoutTable;
+        rowYOffsets.forEach((offset, r) => {
+          const pl = {
+            blockIndex: b,
+            lineIndex: r,
+            x,
+            y: top + offset,
+          } as PageLineLike;
+          out.push(docsTableRow(lb.block, lb.layoutTable!, pl, paint));
+        });
+        return;
+      }
+      lb.lines.forEach((line, i) => {
+        const lineTop = lb.y + line.y;
+        // Of a note that goes on to another page, the lines of this one.
+        if (lineTop + line.height / 2 < from || lineTop + line.height / 2 > to)
+          return;
+        if (b === 0 && i === 0) {
+          const numbered = { ...line, runs: [label] };
+          out.push(paintLine(numbered, x + lb.x, y + lineTop, paint));
+        }
+        out.push(
+          paintLine(line, x + lb.x, y + lineTop, paint, lb.block.style.alignment),
+        );
+      });
+    });
+  });
+  return out.join('');
 }
 
 type LayoutTableLike = NonNullable<

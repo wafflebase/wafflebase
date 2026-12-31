@@ -4,8 +4,9 @@ import { describe, it, expect, vi } from 'vitest';
 import type { HwpMasterPage, HwpObjectPosition, HwpPageDef, HwpParagraph, HwpSection, HwpShape } from '../../../src/import/hwp/ir.js';
 import { mapPageSetup } from '../../../src/import/hwp/hwp-to-document.js';
 import { docsFirstBaseline } from '../../../src/import/hwp/master-page.js';
-import { resolvePageSetup, type Block } from '../../../src/model/types.js';
-import { computeLayout } from '../../../src/view/layout.js';
+import { recordFit } from '../../../src/import/hwp/recorded-lines.js';
+import { getEffectiveDimensions, resolvePageSetup, type Block } from '../../../src/model/types.js';
+import { computeLayout, DOCS_LAYOUT_OPTIONS } from '../../../src/view/layout.js';
 import { bodyPageSetup } from '../../../src/view/header-footer-layout.js';
 import { paginateLayout } from '../../../src/view/pagination.js';
 import { docsSingleLineMetrics } from '../../../src/view/font-metrics.js';
@@ -163,6 +164,19 @@ describe('sections and page setup', () => {
     expect(setup.margins.top).toBeCloseTo((5668 + 4252) / 75, 1);
   });
 
+  it('keeps the width of the text, which the paper in whole px does not have', () => {
+    const room = (pd: HwpPageDef) => {
+      const setup = mapPageSetup(pd);
+      return (getEffectiveDimensions(setup).width - setup.margins.left - setup.margins.right) * 75;
+    };
+    const sides = A4.marginLeft + A4.marginGutter + A4.marginRight;
+    // A4 is 793.7 px wide and the paper 794: 22 HWP units more, the syllable that just fits.
+    expect(Math.abs(room(A4) - (A4.width - sides))).toBeLessThan(1);
+    expect(Math.abs(room({ ...A4, landscape: true }) - (A4.height - sides))).toBeLessThan(1);
+    expect(Math.abs(room({ ...A4, width: 36020, height: 50000 }) - (36020 - sides))).toBeLessThan(1);
+    expect(mapPageSetup({ ...A4, width: 36040, marginRight: 0 }).margins.right).toBeGreaterThanOrEqual(0);
+  });
+
   it('maps landscape and custom sizes', () => {
     const land = mapPageSetup({ ...A4, landscape: true });
     expect(land.orientation).toBe('landscape');
@@ -176,7 +190,7 @@ describe('sections and page setup', () => {
       sections: [
         section([para([text('one')])], { pageDef: A4 }),
         section([para([text('two')])], { pageDef: A4, columnCount: 2 }),
-        section([para([text('three')])], { pageDef: { ...A4, landscape: true } }),
+        section([para([text('three')])], { pageDef: { ...A4, height: 70000 } }),
       ],
     });
     const { doc, report } = await run(ir);
@@ -223,7 +237,6 @@ describe('sections and page setup', () => {
     it('is still reported for what the model does not keep', async () => {
       const other: [string, HwpPageDef | undefined, unknown[]][] = [
         ['paper', { ...low, height: 70000 }, [undefined, undefined]],
-        ['orientation', { ...low, landscape: true }, [undefined, undefined]],
         ['no page', undefined, [undefined, undefined]],
         ['margins that leave no page', { ...low, marginTop: 80000 }, [undefined, undefined]],
       ];
@@ -237,6 +250,16 @@ describe('sections and page setup', () => {
       expect(marks(doc)[4]).toEqual(FIRST);
     });
 
+    it('turns the paper with its own side margins, which set nothing in', async () => {
+      const turned = { ...low, landscape: true, marginLeft: A4.marginLeft + 3000 };
+      const { doc, report } = await run(makeDoc({ sections: sections(A4, turned, A4) }));
+      expect(doc.blocks[3].style).toMatchObject({
+        pageOrientation: 'landscape', pageTop: LOW[0], pageBottom: LOW[1], pageLeft: px(turned.marginLeft), marginLeft: 0,
+      });
+      expect(doc.blocks[6].style).toMatchObject({ pageOrientation: 'portrait', pageTop: FIRST[0], pageLeft: px(A4.marginLeft) });
+      expect(report.sectionsMerged).toBe(0);
+    });
+
     it('is set in from the text of the widest section', async () => {
       const wide: HwpPageDef = { ...A4, marginLeft: A4.marginLeft - 1500, marginRight: A4.marginRight - 3000 };
       const table = control({ kind: 'table', rowCount: 1, colCount: 1, placement: 'inline', cells: [cell(0, 0, 'a')] });
@@ -245,7 +268,7 @@ describe('sections and page setup', () => {
         section([para([text('b')]), para([table])], { pageDef: wide }),
       ] });
       const { doc } = await run(ir);
-      expect(doc.pageSetup!.margins).toMatchObject({ left: px(wide.marginLeft), right: px(wide.marginRight) });
+      expect(doc.pageSetup!.margins).toMatchObject({ left: px(wide.marginLeft), right: expect.closeTo((wide.marginRight + 22) / 75, 1) });
       const sides = ({ style }: Block) => [style.marginLeft, style.marginRight ?? 0];
       expect(sides(doc.blocks[0])).toEqual([20, 40]);
       expect(sides(doc.header!.blocks[0])).toEqual([20, 40]);
@@ -720,23 +743,25 @@ describe('controls', () => {
     ]);
   });
 
-  it('marks footnotes in place and appends their text after a rule', async () => {
+  it('keeps footnotes, and appends the text of endnotes after a rule', async () => {
     const ir = makeDoc({
       sections: [
         section([
-          para([text('claim'), control({ kind: 'footnote', paragraphs: [para([text('source')])] }), text(' more')]),
+          para([text('claim'), control({ kind: 'footnote', paragraphs: [para([text(' source')])] }), text(' more')]),
           para([text('next'), control({ kind: 'endnote', paragraphs: [para([text('end')])] })]),
         ]),
       ],
     });
     const { doc, report } = await run(ir);
-    expect(blockText(doc.blocks[0])).toBe('claim1 more');
-    expect(doc.blocks[0].inlines[1]).toMatchObject({ text: '1', style: { superscript: true } });
+    const { notes, ...format } = doc.footnotes!;
+    expect(doc.blocks[0].inlines[1]).toMatchObject({ text: '*', style: { superscript: true, footnote: notes[0].id } });
+    // What Hangul has when the file does not say, in px.
+    expect(format).toEqual({ spaceAbove: 11.33, spaceBelow: 7.56, spaceBetween: 3.77, suffix: ')' });
+    expect(notes[0].blocks.map(blockText)).toEqual(['source']);
     const types = doc.blocks.map((b) => b.type);
-    expect(types.slice(2)).toEqual(['horizontal-rule', 'paragraph', 'paragraph']);
-    expect(blockText(doc.blocks[3])).toBe('1 source');
-    expect(blockText(doc.blocks[4])).toBe('2 end');
-    expect(report.footnotes).toBe(1);
+    expect(types.slice(2)).toEqual(['horizontal-rule', 'paragraph']);
+    expect(blockText(doc.blocks[3])).toBe('1 end');
+    expect(report.footnotes).toBe(0);
     expect(report.endnotes).toBe(1);
   });
 
@@ -853,7 +878,7 @@ describe('pictures', () => {
     });
     const { doc } = await run(ir, { imageUploader: async () => 'u' });
     const img = doc.blocks[0].inlines[0].style.image!;
-    const content = 794 - 2 * (8504 / 75);
+    const content = (59528 - 2 * 8504) / 75;
     expect([img.width, img.height]).toEqual([960, 480]);
     expect(doc.blocks[0].style.marginRight).toBeCloseTo(content - 960, 1);
   });
@@ -923,5 +948,163 @@ describe('pictures', () => {
     const none = await run(ir);
     expect(none.report.imagesSkipped).toBe(0);
     expect(none.report.unsupportedImages).toBe(0);
+  });
+});
+
+describe('places and heights of a paragraph\'s own', () => {
+  const pageDef = {
+    width: 59528, height: 84188, landscape: false, marginLeft: 7200, marginRight: 7200, marginTop: 7200, marginBottom: 7200,
+    marginHeader: 0, marginFooter: 0, marginGutter: 0,
+  };
+
+  const malgun = () => {
+    const fontFaces = makeDoc().fontFaces.map(() => [{ name: '맑은 고딕' }, { name: '바탕' }]) as never;
+    const inFace = (face: number, height: number) => charShape({ height, fontIds: charShape({}).fontIds.map(() => face) as never });
+    return { fontFaces, inFace };
+  };
+
+  it('draws a paragraph without Korean in the Latin face, where the editor has it', async () => {
+    const fontFaces = makeDoc().fontFaces.map((_, slot) => [{ name: slot === 1 ? 'Calibri' : '맑은 고딕' }, { name: slot === 1 ? 'HCI Poppy' : '맑은 고딕' }]) as never;
+    const { charShapes: [shape] } = makeDoc();
+    const inFace = (id: number) => ({ ...shape, fontIds: shape.fontIds.map(() => id) }) as typeof shape;
+    const { doc } = await run(makeDoc({
+      fontFaces, charShapes: [inFace(0), inFace(1)],
+      sections: [section([para([text('Terms, 2026')]), para([text('Terms '), text('약관')]), para([text('2026')]), para([text('Terms', 1)])])],
+    }));
+    expect(doc.blocks.slice(0, 4).map((b) => b.inlines[0].style.fontFamily)).toEqual(['Calibri', '맑은 고딕', '맑은 고딕', '맑은 고딕']);
+    expect(doc.blocks[0].inlines[0].style.hangulFaces).toBe('Calibri|맑은 고딕|Calibri|맑은 고딕');
+    // The line is as high in either.
+    const heights = doc.blocks.slice(0, 3).map((block) => computeLayout([block], recordFit().measurers[0], 600, undefined, undefined, undefined, undefined, DOCS_LAYOUT_OPTIONS).layout.totalHeight);
+    expect(heights[0]).toBeCloseTo(heights[2], 1);
+  });
+
+  it('goes back to the face of its own after a cell without Korean', async () => {
+    const fontFaces = makeDoc().fontFaces.map((_, slot) => [{ name: slot === 1 ? 'Calibri' : '맑은 고딕' }]) as never;
+    const { doc } = await run(makeDoc({
+      fontFaces, sections: [section([para([text('가'), control({ kind: 'table', rowCount: 2, colCount: 2, placement: 'inline', cells: [cell(0, 0, 'Terms'), cell(0, 1, 'of'), cell(1, 0, 'the'), cell(1, 1, 'fair')] }), text('나')])])],
+    }));
+    const texts = doc.blocks.filter((b) => b.type !== 'table').flatMap((b) => b.inlines).filter((i) => /[가나]/.test(i.text));
+    expect(texts.length).toBeGreaterThan(0);
+    for (const { style } of texts) expect(style.fontFamily).toBe('맑은 고딕');
+  });
+
+  it('counts the gap below a table by the face of the character that is the largest', async () => {
+    const { fontFaces, inFace } = malgun();
+    const table = control({ kind: 'table', rowCount: 1, colCount: 1, width: 7500, height: 1500, placement: 'inline', pageBreak: 'none', cells: [cell(0, 0, 'x', { width: 7500, height: 1500 })] });
+    const { doc } = await run(makeDoc({
+      fontFaces, charShapes: [inFace(0, 1000), inFace(1, 2400)],
+      paraShapes: [paraShape({ lineSpacingType: 'percent', lineSpacing: 160, fontLineHeight: true })],
+      sections: [section([para([table], { charShapeId: 0, markCharShapeId: 1 }), para([text('x')])], { pageDef })],
+    }));
+    // 24 pt of 바탕, 32 px, of which 60 %.
+    expect(doc.blocks[0].style.marginBottom).toBeCloseTo(19.2, 1);
+  });
+
+  it('counts the hidden line after a table by the face of its mark', async () => {
+    const { fontFaces, inFace } = malgun();
+    const after = async (hiddenAfter: boolean) => {
+      const table = control({ kind: 'table', rowCount: 1, colCount: 1, width: 60000, height: 1500, placement: 'inline', pageBreak: 'none', ...(hiddenAfter && { hiddenAfter }), cells: [cell(0, 0, 'x', { width: 60000, height: 1500 })] });
+      const { doc } = await run(makeDoc({
+        fontFaces, charShapes: [inFace(0, 1000), inFace(1, 2400)],
+        paraShapes: [paraShape({ lineSpacingType: 'percent', lineSpacing: 160, fontLineHeight: true })],
+        sections: [section([para([table], { charShapeId: 0, markCharShapeId: 1 }), para([text('x')])], { pageDef })],
+      }));
+      return doc.blocks[0].style.marginBottom;
+    };
+    // 24 pt of 바탕 at 160 %.
+    expect(await after(true) - await after(false)).toBeCloseTo(32 * 1.6, 1);
+  });
+
+  it('places the text of a master page by the height and baseline of its font', async () => {
+    const { fontFaces, inFace } = malgun();
+    const edge = async (face: number) => {
+      const box = control({
+        kind: 'shape', shapeType: 'rect', width: 20160, height: 3166, placement: 'floating', textParagraphs: [para([text('T')])],
+        position: { horzRelTo: 'paper', horzAlign: 'left', horzOffset: 19729, vertRelTo: 'paper', vertAlign: 'top', vertOffset: 2477 },
+        textBox: { marginLeft: 0, marginRight: 0, marginTop: 0, marginBottom: 0, verticalAlign: 'middle' },
+      });
+      const { doc } = await run(makeDoc({
+        fontFaces, charShapes: [inFace(face, 1000)], paraShapes: [paraShape({ fontLineHeight: true })],
+        sections: [section([para([text('body')])], { pageDef, masterPages: [{ apply: 'both', paragraphs: [para([box])] }] })],
+      }));
+      return doc.header!.marginFromEdge + docsFirstBaseline(doc.header!.blocks[0]);
+    };
+    const [middle, em] = [2477 / 75 + 3166 / 150, 1000 / 75];
+    expect(await edge(0)).toBeCloseTo(middle + (1.089 - 1.332 / 2) * em, 1);
+    expect(await edge(1)).toBeCloseTo(middle + (0.85 - 1 / 2) * em, 1);
+  });
+
+  it('puts an empty line above a table only where a line as high as its font fits', async () => {
+    const { fontFaces, inFace } = malgun();
+    const order = async (face: number, vertOffset: number) => {
+      const table = control({
+        kind: 'table', rowCount: 1, colCount: 1, width: 7500, height: 1500, placement: 'floating', pageBreak: 'none',
+        position: { vertRelTo: 'para', horzRelTo: 'para', vertAlign: 'top', horzAlign: 'left', vertOffset, horzOffset: 0, wrap: 'topBottom' },
+        cells: [cell(0, 0, 'x', { width: 7500, height: 1500 })],
+      });
+      const { doc } = await run(makeDoc({
+        fontFaces, charShapes: [inFace(1, 1000), inFace(face, 1000)],
+        paraShapes: [paraShape({ lineSpacingType: 'percent', lineSpacing: 50, fontLineHeight: true })],
+        sections: [section([para([text('above'), table]), para([], { charShapeId: 1 }), para([text('below')])], { pageDef })],
+      }));
+      return doc.blocks.map((b) => (b.type === 'table' ? 'table' : blockText(b))).slice(0, 3);
+    };
+    // The empty line of 맑은 고딕 is 17.8 px high, that of 바탕 13.3.
+    const first = async (face: number) => {
+      for (let px = 10; px < 60; px += 0.5) if ((await order(face, px * 75))[1] === '') return px;
+      return NaN;
+    };
+    expect(await first(0) - await first(1)).toBeCloseTo(4.4, 0);
+  });
+
+  it('counts the last line of a text box as high as its font', async () => {
+    const { fontFaces, inFace } = malgun();
+    const box = (y: number, content: string): HwpShape => ({
+      kind: 'shape', shapeType: 'rect', width: 15000, height: 3000, placement: 'inline', offset: [0, y], textParagraphs: [para([text(content)])],
+      textBox: { marginLeft: 0, marginRight: 0, marginTop: 0, marginBottom: 0, verticalAlign: 'top' },
+    });
+    const { doc } = await run(makeDoc({
+      fontFaces, charShapes: [inFace(0, 1500)],
+      paraShapes: [paraShape({ lineSpacingType: 'percent', lineSpacing: 160, fontLineHeight: true })],
+      sections: [section([para([control({ kind: 'shape', shapeType: 'container', width: 15000, height: 15000, placement: 'inline', children: [box(0, 'one'), box(7500, 'two')] })])], { pageDef })],
+    }));
+    const [, second] = doc.blocks[0].tableData!.rows[0].cells[0].blocks;
+    // 100 px less one line of 20 px, 1.332 em high, at 160 %.
+    expect(second.style.marginTop).toBeCloseTo(100 - 42.6, 0);
+  });
+
+  it('keeps the spacing of an empty paragraph that becomes a rule', async () => {
+    const none = { type: 'none', width: 0, color: '#000000' } as const;
+    const { doc } = await run(makeDoc({
+      borderFills: [{ left: none, right: none, top: none, bottom: { type: 'solid', width: 12, color: '#000000' } }] as never,
+      paraShapes: [paraShape({ borderFillId: 0, spacingBefore: 7200, spacingAfter: 150 })],
+      sections: [section([para([]), para([text('x')])])],
+    }));
+    expect(doc.blocks[0]).toMatchObject({ type: 'horizontal-rule', style: { marginTop: 96, marginBottom: 2 } });
+  });
+
+  it('places a picture from the page by the margins of its own section', async () => {
+    const picture = control({
+      kind: 'picture', binDataId: '1', width: 7500, height: 7500, placement: 'floating',
+      position: { horzRelTo: 'page', horzAlign: 'left', horzOffset: 0, vertRelTo: 'page', vertAlign: 'top', vertOffset: 0, wrap: 'inFront' },
+    } as never);
+    const { doc } = await run(makeDoc({
+      binData: new Map([['1', bin(PNG_BYTES)]]) as never,
+      sections: [
+        section([para([picture, text('one')])], { pageDef }),
+        section([para([picture, text('two')])], { pageDef: { ...pageDef, marginTop: 3600 } }),
+      ],
+    }), { imageUploader: async () => 'https://x/y.png' });
+    const tops = doc.blocks.flatMap((b) => b.inlines).flatMap(({ style }) => (style.image?.float ? [style.image.float.y] : []));
+    expect(tops).toEqual([96, 48]);
+  });
+});
+
+describe('docsFirstBaseline', () => {
+  it('is where the layout has it', async () => {
+    const { doc } = await run(makeDoc({ sections: [section([para([text('가나다')])])] }));
+    const [block] = doc.blocks;
+    const [{ y, lines }] = computeLayout([block], recordFit().measurers[0], 600, undefined, undefined, undefined, undefined, DOCS_LAYOUT_OPTIONS).layout.blocks;
+    expect(docsFirstBaseline(block)).toBeCloseTo(y + lines[0].y + lines[0].baseline!, 2);
   });
 });

@@ -88,7 +88,8 @@ function codePointAt(text: string, index: number): string {
  * `breakCjk` — between CJK characters (see
  * `LayoutOptions.breakCjkBySyllable`); `'word'` does so by Word's rules
  * (`BlockStyle.breakCjk`), `'hangul'` also between a blank to fill in (`____`)
- * and an opening bracket. `breakLatin` is `BlockStyle.breakLatin`.
+ * and an opening bracket, after a fixed-width space, after a hyphen between
+ * digits and between `∼` and a digit, but never before `·`. `breakLatin` is `BlockStyle.breakLatin`.
  */
 export function canBreakBefore(
   text: string,
@@ -109,6 +110,11 @@ export function canBreakBefore(
   if (nextCode >= 0xdc00 && nextCode <= 0xdfff) return false;
   if (insideBoxedNumber(text, index)) return false;
 
+  if (breakCjk === 'hangul') {
+    if (prev === '\u2007') return true;
+    if (next === '·') return false;
+    if (/[0-9]-[0-9]|∼[0-9]$/.test(text.slice(Math.max(0, index - 2), index + 1))) return true;
+  }
   if (prev === '-') {
     const joined = hyphenDigits ? LETTER_OR_DIGIT : LETTER;
     if (joined.test(codePointBefore(text, index - 1)) && joined.test(codePointAt(text, index))) {

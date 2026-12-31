@@ -1,4 +1,4 @@
-import type { Block, BlockStyle, CellStyle, Document, HeadingLevel, HeaderFooter, Inline, InlineStyle, PageSetup, TableRow, TableCell, BlockType } from '../model/types.js';
+import type { Block, BlockStyle, CellStyle, Document, HeadingLevel, HeaderFooter, Footnote, Inline, InlineStyle, PageSetup, TableRow, TableCell, BlockType } from '../model/types.js';
 import type { RegionKey } from '../model/page-regions.js';
 import type { DocStyles, NamedStyleDef, StyleId } from '../model/named-styles.js';
 
@@ -48,6 +48,8 @@ export interface DocStore {
   setFooter(footer: HeaderFooter | undefined): void;
   /** Set or remove any header or footer, those of the first and even pages included. */
   setRegion(key: RegionKey, region: HeaderFooter | undefined): void;
+  /** Add notes behind those there are, without what refers to them. One the document has already stays. */
+  addFootnotes(notes: Footnote[]): void;
   /** Save current state to the undo stack before a group of mutations. */
   snapshot(): void;
   /**

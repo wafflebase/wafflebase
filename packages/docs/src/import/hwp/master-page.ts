@@ -21,8 +21,9 @@
  */
 import type { Block, BlockStyle } from '../../model/types.js';
 import { docsSingleLineMetrics } from '../../view/font-metrics.js';
+import { hangulPaging } from '../../view/header-footer-layout.js';
 import { hwpUnitToPx } from '../units.js';
-import { percentPitchPt } from './map-style.js';
+import { fontHeightEm, percentPitchPt } from './map-style.js';
 import type { HwpControl, HwpPageDef, HwpParagraph, HwpParaShape, HwpShape } from './ir.js';
 
 /** A master-page paragraph and the text box holding it (none = the page's own). */
@@ -35,6 +36,8 @@ export interface MasterText {
 const TOLERANCE_PX = 1;
 /** Hangul puts a line's baseline at 85 % of its text height (rhwp `LineSeg`). */
 const HWP_BASELINE_RATIO = 0.85;
+/** The same in 맑은 고딕, in em, where a line is as high as the font. */
+const MALGUN_BASELINE_EM = 1.089;
 
 /**
  * The text a master page shows: its own non-empty paragraphs (objects
@@ -159,27 +162,32 @@ export function placeHorizontally(
 /**
  * Hangul's first baseline in a text box (px from the paper top): the text
  * block sits at the top, middle or bottom of the box's inner area, and the
- * baseline is 85 % of the first line's text height below its top.
- * `lines` are the box's paragraphs' (font px, line pitch px) in order.
+ * baseline of the first line is below its top.
+ * `lines` are the box's paragraphs' text height, baseline and pitch (px) in order.
  */
-export function hangulFirstBaseline(box: HwpShape, rect: BoxRect, lines: { size: number; pitch: number }[]): number {
+export function hangulFirstBaseline(box: HwpShape, rect: BoxRect, lines: { height: number; baseline: number; pitch: number }[]): number {
   const tb = box.textBox;
   const top = rect.y + hwpUnitToPx(tb?.marginTop ?? 0);
   const bottom = rect.y + rect.height - hwpUnitToPx(tb?.marginBottom ?? 0);
   // The last line ends at its text; the spacing only separates lines.
-  const textHeight = lines.reduce((sum, l, i) => sum + (i < lines.length - 1 ? l.pitch : l.size), 0);
-  const first = lines[0]?.size ?? 0;
+  const textHeight = lines.reduce((sum, l, i) => sum + (i < lines.length - 1 ? l.pitch : l.height), 0);
   const lineTop =
     tb?.verticalAlign === 'middle'
       ? top + (bottom - top - textHeight) / 2
       : tb?.verticalAlign === 'bottom'
         ? bottom - textHeight
         : top;
-  return lineTop + first * HWP_BASELINE_RATIO;
+  return lineTop + (lines[0]?.baseline ?? 0);
 }
 
-/** Hangul's line pitch for a paragraph shape at `size` px. */
-export function hangulLinePitch(ps: HwpParaShape, size: number): number {
+/** How far down a line of `sizePx` its baseline is: 85 %, or as the font has it where the line is as high as that. */
+export function hangulBaseline(ps: HwpParaShape, sizePx: number, family: string | undefined): number {
+  return sizePx * (fontHeightEm(ps, family) === 1 ? HWP_BASELINE_RATIO : MALGUN_BASELINE_EM);
+}
+
+/** Hangul's line pitch for a paragraph shape in a font of `family` at `sizePx`. */
+export function hangulLinePitch(ps: HwpParaShape, sizePx: number, family: string | undefined): number {
+  const size = sizePx * fontHeightEm(ps, family);
   switch (ps.lineSpacingType) {
     case 'fixed':
       return hwpUnitToPx(ps.lineSpacing);
@@ -192,10 +200,15 @@ export function hangulLinePitch(ps: HwpParaShape, size: number): number {
   }
 }
 
+/** The part of that pitch below the text. */
+export function hangulLineGap(ps: HwpParaShape, sizePx: number, family: string | undefined): number {
+  return hangulLinePitch(ps, sizePx, family) - sizePx * fontHeightEm(ps, family);
+}
+
 /**
  * The docs layout's first baseline below a block's top (px): its top
  * margin plus the font's `above` share of a single line, squeezed when the
- * spacing is under 1.0 (`assignFontRelativeLineHeights`).
+ * spacing is under 1.0, or where Hangul has it (`assignFontRelativeLineHeights`).
  */
 export function docsFirstBaseline(block: Block): number {
   const run = block.inlines[0]?.style;
@@ -204,7 +217,8 @@ export function docsFirstBaseline(block: Block): number {
   const single = (m.above + m.below) * size || size;
   const spaced = Math.max(single * Math.max(0, block.style.lineHeight || 1), size);
   const squeeze = Math.min(1, spaced / single);
-  return (block.style.marginTop ?? 0) + m.above * size * squeeze;
+  const baseline = hangulPaging(block) ? size * HWP_BASELINE_RATIO : m.above * size * squeeze;
+  return (block.style.marginTop ?? 0) + baseline;
 }
 
 /** True when the box would show a line or a non-white fill on the page. */

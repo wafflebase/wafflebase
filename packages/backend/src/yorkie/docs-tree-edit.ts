@@ -26,8 +26,11 @@ import {
   treeNodeToBlock,
   type DocsTreeNode,
   isRegionKey,
+  resolvePageSetup,
+  sectionAfterRemoval,
+  serializeBlockStyleAttrs,
 } from '@wafflebase/docs';
-import { buildBlockNode, type DocsYorkieRoot } from './docs-tree';
+import { buildBlockNode, readPageSetup, type DocsYorkieRoot } from './docs-tree';
 import type { DocsBlock } from './yorkie.types';
 
 /** A referenced block id is not a top-level body block. */
@@ -179,6 +182,19 @@ export function deleteDocsBlock(root: DocsYorkieRoot, blockId: string): void {
   if (children.filter((c) => c.type === 'block').length <= 1) {
     throw new DocsLastBlockError();
   }
+  // The section it starts goes on with the next block, as in the editor.
+  const blocks = children.map((child) =>
+    child.type === 'block'
+      ? treeNodeToBlock(child)
+      : { type: 'paragraph' as const, style: {} },
+  );
+  const setup = root.pageSetup && readPageSetup(root.pageSetup);
+  const after = children[at].attributes?.pageOrientation
+    ? sectionAfterRemoval(blocks, resolvePageSetup(setup), at)
+    : undefined;
+  if (after && children[after.index].type === 'block') {
+    tree.styleByPath([after.index], serializeBlockStyleAttrs(after.style));
+  }
   tree.editByPath([at], [at + 1]);
 }
 
@@ -191,7 +207,7 @@ interface InlineSeg {
   child: number;
   start: number;
   end: number;
-  /** Image / page-number runs: never edited by text replacement. */
+  /** Image, page-number and footnote runs: never edited by text replacement. */
   structural: boolean;
 }
 
@@ -230,7 +246,8 @@ function collectTextBlocks(tree: Tree): TextBlock[] {
         child: i,
         start: text.length,
         end: text.length + value.length,
-        structural: 'image.src' in attrs || 'pageNumber' in attrs,
+        structural:
+          'image.src' in attrs || 'pageNumber' in attrs || 'footnote' in attrs,
       });
       text += value;
     });

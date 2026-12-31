@@ -58,6 +58,7 @@ On a phone, shortcuts work only with a hardware keyboard. Find and replace have 
 | New paragraph | `Enter` |
 | Line break in the same paragraph | `Shift+Enter` |
 | Page break | `⌘+Enter` / `Ctrl+Enter` |
+| Footnote | `⌘+Option+F` / `Ctrl+Alt+F` |
 | Delete previous word | `Option+Backspace` / `Ctrl+Backspace` |
 | Delete next word | `Option+Delete` / `Ctrl+Delete` |
 | Delete to start of line (Mac only) | `⌘+Backspace` |

@@ -395,7 +395,7 @@ export function DocsTableContextMenu({
         an editor-role share link opened anonymously is editable
         (`readOnly === false`) with no user, so `!readOnly` does not imply it.
       */}
-      {onInsertComment && !readOnly && canComment && hasSelection && (
+      {onInsertComment && !readOnly && canComment && hasSelection && editor?.getEditContext() !== "footnote" && (
         <>
           <div role="separator" className={sep} />
           <InsertCommentMenuItem

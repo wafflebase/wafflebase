@@ -346,6 +346,25 @@ describe('parseDocsSnapshot', () => {
     expect(parseDocsSnapshot('{}')).toEqual({ blocks: [] });
   });
 
+  it('reads the footnotes beside the body, with their format', () => {
+    const tree = (type: string, child: string) =>
+      `Tree({"type":"${type}","children":[${child}]})`;
+    const block = (id: string, inline: string) =>
+      `{"type":"block","attrs":{"id":"\\"${id}\\"","type":"\\"paragraph\\""},"children":[${inline}]}`;
+    const inline = (text: string, attrs = '{}') =>
+      `{"type":"inline","attrs":${attrs},"children":[{"type":"text","value":"${text}"}]}`;
+    const snapshot =
+      `{"content":${tree('doc', block('b', inline('*', '{"footnote":"\\"n1\\""}')))},` +
+      `"notes":${tree('notes', `{"type":"footnote","attrs":{"id":"\\"n1\\""},"children":[${block('p', inline('Note'))}]}`)},` +
+      '"notesFormat":"{\\"suffix\\":\\")\\"}"}';
+
+    const doc = parseDocsSnapshot(snapshot);
+
+    expect(doc.blocks[0].inlines[0].style.footnote).toBe('n1');
+    expect(doc.footnotes).toMatchObject({ suffix: ')', notes: [{ id: 'n1' }] });
+    expect(doc.footnotes!.notes[0].blocks[0].inlines[0].text).toBe('Note');
+  });
+
   // `stylesJson` is only a string by convention — it comes out of a CRDT.
   // A number would pass `JSON.parse` via coercion and land a non-object in
   // `doc.styles`.

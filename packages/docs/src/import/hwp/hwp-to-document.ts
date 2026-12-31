@@ -15,6 +15,7 @@ import type {
   Block,
   BlockStyle,
   Document,
+  Footnote,
   HeaderFooter,
   HeadingLevel,
   Inline,
@@ -22,9 +23,11 @@ import type {
   PageSetup,
   PaperSize,
 } from '../../model/types.js';
+import { FOOTNOTE_TEXT, footnoteFormat, footnoteIds, footnoteReference } from '../../model/footnotes.js';
 import { lineBaselineY } from '../../view/theme.js';
 import {
   DEFAULT_BLOCK_STYLE,
+  DEFAULT_CELL_STYLE,
   DEFAULT_INLINE_STYLE,
   PAPER_SIZES,
   clampImageToWidth,
@@ -39,8 +42,10 @@ import {
 import { regionsOf, type RegionKey } from '../../model/page-regions.js';
 import { cloneBlockWithFreshIds } from '../../store/block-helpers.js';
 import { BUILTIN_STYLES, blockStyleId } from '../../model/named-styles.js';
-import { ownMargins } from '../../view/header-footer-layout.js';
-import { SectionMargins } from '../section-margins.js';
+import { computeLayout, DOCS_LAYOUT_OPTIONS } from '../../view/layout.js';
+import { ownMargins } from '../../view/section-setup.js';
+import { computeCellLineLayouts } from '../../view/table-geometry.js';
+import { isTurned, SectionMargins } from '../section-margins.js';
 import { MAX_TABLE_NESTING_DEPTH } from '../../model/table-nesting.js';
 import { SYMBOL_FONT } from '../../model/symbol-font.js';
 import { formatHangulFaces } from '../../view/hangul-faces.js';
@@ -78,11 +83,12 @@ import { defaultCharShape, defaultParaShape } from './ir.js';
 import type { HwpLimits } from './limits.js';
 import type { HwpImportReport } from './report.js';
 import { cropKey, resolveImages, type CropInsets, type PictureCrop } from './images.js';
-import { charShapeFontSizePt, hangulSpacePt, mapCharShape, mapParaShape, type ParagraphFont } from './map-style.js';
+import { charShapeFontSizePt, fontHeightEm, hangulSpacePt, mapCharShape, mapParaShape, type ParagraphFont } from './map-style.js';
 import { mapTable } from './map-table.js';
 import { mapSymbolChars, symbolRuns, symbolTableFor } from './symbol-chars.js';
 import { equationToRuns } from './equation.js';
 import { plainBoldFaces } from './bold-face.js';
+import { fitToRecord, recordFit } from './recorded-lines.js';
 import { countPoints } from './drawing.js';
 import {
   floatInline, intoEmptyCells, isObject, MIN_BESIDE, layerOf, startsBeside, topInParagraph,
@@ -92,7 +98,9 @@ import { drawingToEmf, type DrawingEmf } from './shape-emf.js';
 import {
   boxRect,
   docsFirstBaseline,
+  hangulBaseline,
   hangulFirstBaseline,
+  hangulLineGap,
   hangulLinePitch,
   hasVisibleFrame,
   masterPageItems,
@@ -204,6 +212,8 @@ interface ParaContext {
    * inline's placeholder for the real number.
    */
   headerFooter?: boolean;
+  /** Inside a note, which cannot have notes of its own. */
+  note?: boolean;
 }
 
 type MapTable = (table: HwpTable, ctx: ParaContext, placeTable: (width: number) => number) => Block[];
@@ -322,7 +332,11 @@ function collectImages(
         break;
       }
       case 'table':
-        for (const cell of c.cells) visitParas(cell.paragraphs);
+        for (const cell of c.cells) {
+          const fill = ir.borderFills[cell.borderFillId ?? -1]?.fillPicture;
+          if (fill) ids.push(fill);
+          visitParas(cell.paragraphs);
+        }
         visitParas(c.caption);
         break;
       case 'footnote':
@@ -374,7 +388,9 @@ function pictureCrop(pic: Extract<HwpControl, { kind: 'picture' }>): PictureCrop
 
 class HwpMapper {
   private readonly report: HwpImportReport;
+  /** Notes that stand at the end of the document: endnotes, and those referred to outside the body. */
   private readonly notes: Block[] = [];
+  private readonly footnotes: Footnote[] = [];
   private noteNumber = 0;
   /** The master page whose text became the header, if any. */
   private masterPageUsed: HwpMasterPage | undefined;
@@ -388,6 +404,10 @@ class HwpMapper {
   /** Page margins (px) beside that content. */
   private pageLeft = 96;
   private pageRight = 96;
+  /** The page the section comes out on: its own, or the document's where that cannot be kept. */
+  private pageDef: HwpPageDef | undefined;
+  /** The section's own page, which the places the file records are on. */
+  private recordedPage: HwpPageDef | undefined;
 
   constructor(
     private readonly ir: HwpDocument,
@@ -421,11 +441,15 @@ class HwpMapper {
     }
     const enter = (i: number) => {
       if (!pageSetup) return;
-      const { width, height } = getEffectiveDimensions(pageSetup);
-      const { top, bottom } = pageSetup.margins;
-      const { left, right } = sides[i] ?? pageSetup.margins;
-      this.contentHeight = Math.max(1, height - top - bottom);
       const { pageDef } = ir.sections[i];
+      const section = sectionSetup(pageDef, pageSetup);
+      this.pageDef = section === pageSetup ? first.pageDef : pageDef;
+      this.recordedPage = pageDef;
+      const page = isTurned(section, pageSetup) ? section : pageSetup;
+      const { width, height } = getEffectiveDimensions(page);
+      const { top, bottom } = page.margins;
+      const { left, right } = sides[i] ?? page.margins;
+      this.contentHeight = Math.max(1, height - top - bottom);
       const own = pageDef ? mapPageSetup(pageDef) : pageSetup;
       this.recordedHeight = Math.max(1, getEffectiveDimensions(own).height - own.margins.top - own.margins.bottom);
       this.contentWidth = Math.max(1, width - left - right);
@@ -439,6 +463,7 @@ class HwpMapper {
       if (i > 0) blocks.push(ruleBlock('page-break'));
       enter(i);
       const notes = this.notes.length;
+      const footnotes = this.footnotes.length;
       if ((section.columnCount ?? 1) > 1) this.report.multiColumnFlattened++;
       const mapped = this.mapParagraphs(section.paragraphs, { tableDepth: 0, width: this.contentWidth, body: true });
       if (section.hideEmptyAtPageTop) {
@@ -447,7 +472,7 @@ class HwpMapper {
         }
       }
       if (pageSetup) margins.section(sectionSetup(section.pageDef, pageSetup), mapped);
-      setBlocksIn([...mapped, ...this.notes.slice(notes)], setIn(i), this.contentWidth);
+      setBlocksIn([...mapped, ...this.notes.slice(notes), ...this.footnotes.slice(footnotes).flatMap((note) => note.blocks)], setIn(i), this.contentWidth);
       blocks.push(...mapped);
     });
     margins.mark(blocks);
@@ -478,6 +503,18 @@ class HwpMapper {
       }
     }
 
+    // Not those of text that was left out.
+    const cited = new Set(footnoteIds(blocks));
+    const notes = this.footnotes.filter(({ id }) => cited.has(id));
+    if (notes.length > 0) {
+      const { above = 850, below = 567, between = 283, suffix } = first?.footnotes ?? { suffix: ')' as const };
+      doc.footnotes = {
+        ...footnoteFormat({
+          spaceAbove: round2(hwpUnitToPx(above)), spaceBelow: round2(hwpUnitToPx(below)), spaceBetween: round2(hwpUnitToPx(between)), suffix,
+        }),
+        notes,
+      };
+    }
     if (this.notes.length > 0) {
       blocks.push(ruleBlock('horizontal-rule'), ...this.notes);
     }
@@ -596,11 +633,13 @@ class HwpMapper {
             .filter((i) => i.box === box)
             .map((i) => {
               const size = (charShapeFontSizePt(this.charShape(firstCharShapeId(i.para))) * 96) / 72;
-              return { size, pitch: hangulLinePitch(this.ir.paraShapes[i.para.paraShapeId] ?? defaultParaShape(), size) };
+              const ps = this.ir.paraShapes[i.para.paraShapeId] ?? defaultParaShape();
+              const { family } = this.paragraphFont(i.para);
+              return { height: size * fontHeightEm(ps, family), baseline: hangulBaseline(ps, size, family), pitch: hangulLinePitch(ps, size, family) };
             });
           const baseline = hangulFirstBaseline(box, rect, lines);
           // Only a box whose text starts inside the header band moves the edge.
-          if (baseline - (lines[0]?.size ?? 0) < paper.bodyTop) {
+          if (baseline - (lines[0]?.height ?? 0) < paper.bodyTop) {
             marginFromEdge = round2(Math.max(0, baseline - docsFirstBaseline(first)));
           }
         }
@@ -631,7 +670,8 @@ class HwpMapper {
 
   // ── Paragraphs ──────────────────────────────────────────────────────
 
-  mapParagraphs(paras: HwpParagraph[], ctx: ParaContext): Block[] {
+  mapParagraphs(source: HwpParagraph[], ctx: ParaContext): Block[] {
+    const paras = this.tablesBesidePictures(source, ctx);
     const out: Block[] = [];
     /** Room (px) an object with text beside it takes from the lines next to it. */
     let beside = 0;
@@ -693,6 +733,50 @@ class HwpMapper {
   }
 
   /**
+   * `paras` with each table drawn over the free end of the pictures of the next
+   * paragraph beside them, in a row of two cells: above them it would take its
+   * height once more. Only where all of it is known: not in a cell, whose place
+   * is not, nor with a paragraph of pictures whose own look both cells would have.
+   */
+  private tablesBesidePictures(paras: HwpParagraph[], ctx: ParaContext): HwpParagraph[] {
+    if (!ctx.body) return paras;
+    const out = [...paras];
+    for (let i = 0; i + 1 < out.length; i++) {
+      const p = out[i];
+      const next = out[i + 1];
+      // Something else in it may belong to the table, as what is drawn over an empty cell.
+      const [table, ...others] = p.inlines.flatMap((q) => (q.kind === 'control' ? [q.control] : []));
+      if (table?.kind !== 'table' || others.length > 0 || table.placement !== 'floating' || table.caption
+        || (table.position?.wrap !== 'front' && table.position?.wrap !== 'behind')) continue;
+      const row = pictureRow(next.inlines, (id) => hangulSpacePt(this.ir, this.charShape(id)).space * 100);
+      const ps = this.ir.paraShapes[next.paraShapeId];
+      if (!row || !ps || !p.laidOut || !next.laidOut || next.laidOut.count !== 1 || ps.align === 'center' || ps.align === 'right') continue;
+      if (ps.headingType !== 'none' || ps.marginLeft || ps.marginRight || ps.indent || ps.spacingBefore || ps.spacingAfter) continue;
+      const place = this.placeInParagraph(table, p);
+      // The recorded top is that of the line, and a place in the paragraph counts from above its spacing.
+      const above = table.position.vertRelTo === 'para' ? this.ir.paraShapes[p.paraShapeId]?.spacingBefore ?? 0 : 0;
+      const down = hwpUnitToPx(next.laidOut.top - p.laidOut.top + above);
+      if (!place || down <= 0) continue;
+      const [at, top] = [place[0], place[1] - down].map((px) => px / hwpUnitToPx(1));
+      const { width = 0, height = 0 } = table;
+      // Drawn over the text it may overlap the last picture by its own inner margin, and is moved off it.
+      const left = Math.max(at, row.width);
+      // Beside all of them, within their height and the text area.
+      if (width <= 0 || hwpUnitToPx(left - at) > MAX_OVERLAP || top < 0 || top + height > row.height || hwpUnitToPx(left + width) > ctx.width) continue;
+      const beside: HwpTable = { ...table, placement: 'inline', position: undefined, outerMargin: [0, 0, top, 0] };
+      const line = strokeBorder(undefined);
+      const cell = { padding: [0, 0, 0, 0] as [number, number, number, number], verticalAlign: 'top' as const, borderFill: { left: line, right: line, top: line, bottom: line } };
+      const both = oneRowTable({ width: left + width, height: row.height, placement: 'inline' }, [
+        { ...cell, width: left, paragraphs: [{ ...next, laidOut: undefined }] },
+        { ...cell, width, paragraphs: [{ ...next, laidOut: undefined, inlines: [{ kind: 'control', control: beside }] }] },
+      ]);
+      out[i] = { ...p, inlines: p.inlines.filter((q) => q.kind !== 'control' || q.control !== table) };
+      out[++i] = { ...next, inlines: [{ kind: 'control', control: both }] };
+    }
+    return out;
+  }
+
+  /**
    * Of the paragraph mapped last: room taken beside its objects, how far down a
    * frame in it goes, and what is free between its text and a table that starts
    * at `tableTop`. `clears`: its last table lets no text beside it, and
@@ -707,8 +791,8 @@ class HwpMapper {
     const font = this.paragraphFont(p);
     const { marginTop, marginBottom } = mapParaShape(ps, font);
     const size = font.sizePt * (96 / 72);
-    const height = hangulLinePitch(ps, size) + marginTop + marginBottom;
-    return { height, text: Math.max(height, marginTop + size) };
+    const height = hangulLinePitch(ps, size, font.family) + marginTop + marginBottom;
+    return { height, text: Math.max(height, marginTop + size * fontHeightEm(ps, font.family)) };
   }
 
   /** Indent a paragraph Hangul set beside an object as it did. False when it had lines of full width. */
@@ -739,7 +823,7 @@ class HwpMapper {
   }
 
   private inlineStyle(id: number | undefined): InlineStyle {
-    const mapped = mapCharShape(this.ir, this.charShape(id));
+    const mapped = mapCharShape(this.ir, this.charShape(id), this.western);
     return mapped.style;
   }
 
@@ -755,6 +839,7 @@ class HwpMapper {
 
   /** The paragraph's tallest run font — what its line height is relative to. */
   private paragraphFont(p: HwpParagraph): ParagraphFont {
+    const western = isWestern(p);
     let best: ParagraphFont | undefined;
     for (const inline of p.inlines) {
       if (inline.kind !== 'text' || !inline.text) continue;
@@ -762,7 +847,7 @@ class HwpMapper {
       const sizePt = charShapeFontSizePt(cs);
       if (!best || sizePt > best.sizePt) {
         const symbols = symbolRuns(this.inlineText(inline.text, inline.charShapeId)).every((run) => run.symbol);
-        best = { sizePt, family: symbols ? SYMBOL_FONT : mapCharShape(this.ir, cs).style.fontFamily };
+        best = { sizePt, family: symbols ? SYMBOL_FONT : mapCharShape(this.ir, cs, western).style.fontFamily };
       }
     }
     if (best) return best;
@@ -805,8 +890,20 @@ class HwpMapper {
     return mapSymbolChars(bullet?.char || '\u25CF', symbolTableFor(this.ir, shape));
   }
 
+  private readonly recordFit = recordFit();
+  /** Whether the paragraph being mapped has letters and none of Korean. */
+  private western = false;
+
   /** `endsCell`: nothing follows the paragraph in its table cell. */
   mapParagraph(own: HwpParagraph, ctx: ParaContext, endsCell = false, next?: HwpParagraph): Block[] {
+    const outer = this.western;
+    this.western = isWestern(own);
+    const blocks = this.mapOwnParagraph(own, ctx, endsCell, next);
+    this.western = outer;
+    return blocks;
+  }
+
+  private mapOwnParagraph(own: HwpParagraph, ctx: ParaContext, endsCell: boolean, next?: HwpParagraph): Block[] {
     const p = ctx.body ? this.withFilledCells(own) : own;
     const ps = this.ir.paraShapes[p.paraShapeId] ?? defaultParaShape();
     const kind = this.blockKind(p, ps);
@@ -841,13 +938,20 @@ class HwpMapper {
     if (ctx.body && (p.breakBefore === 'page' || ps.pageBreakBefore)) {
       out.push(ruleBlock('page-break'));
     }
-    if (p.inlines.length === 0 && isRule(this.ir.borderFills[ps.borderFillId ?? -1])) return [...out, ruleBlock('horizontal-rule')];
+    if (p.inlines.length === 0 && isRule(this.ir.borderFills[ps.borderFillId ?? -1])) {
+      const { marginTop, marginBottom, authoredMarginTop, authoredMarginBottom } = blockStyle;
+      const rule = ruleBlock('horizontal-rule');
+      Object.assign(rule.style, { marginTop, marginBottom }, authoredMarginTop && { authoredMarginTop }, authoredMarginBottom && { authoredMarginBottom });
+      return [...out, rule];
+    }
     const start = out.length;
     /** Pictures without room of their own, and those the text goes above and below. */
     const over: PlacedPicture[] = [];
     const stacked: PlacedPicture[] = [];
     const size = font.sizePt * (96 / 72);
-    const pitch = hangulLinePitch(ps, size);
+    const pitch = hangulLinePitch(ps, size, font.family);
+    /** The larger of that font and the one of the paragraph mark. */
+    const largest = markSize > font.sizePt ? { sizePt: markSize, family: this.inlineStyle(p.markCharShapeId).fontFamily } : font;
     /** Whether the paragraph has a line that Hangul keeps clear of its objects, and how high the first is. */
     const inLine = p.inlines.flatMap((i) => (i.kind === 'control' && isObject(i.control) && i.control.placement === 'inline' ? [i.control] : []));
     const hasLine = hasText || inLine.length > 0;
@@ -942,7 +1046,7 @@ class HwpMapper {
         this.objectLeft(table, width, ctx, blockStyle, ps, afterText, lead));
       const hangs = hasText && hangsBelowFirstLine(table, font);
       if (blocks[0]?.type === 'table') {
-        const room = tableRoom(table, ps, Math.max(font.sizePt, markSize), hasText, endsCell && !textFollows(p, source));
+        const room = tableRoom(table, ps, largest, hasText, endsCell && !textFollows(p, source));
         /** Whether the file tells which line it stands on. */
         let recorded = false;
         if (table.placement === 'inline') {
@@ -983,7 +1087,7 @@ class HwpMapper {
           // What is above it already takes part of the way down to it.
           const own = hwpUnitToPx(table.outerMargin?.[2] ?? 0);
           // One with text above it may start in the gap below that text.
-          const inGap = hangs && tablesBottom <= linesBottom && top - own >= linesBottom - Math.max(0, pitch - size) - 0.02;
+          const inGap = hangs && tablesBottom <= linesBottom && top - own >= linesBottom - Math.max(0, hangulLineGap(ps, size, font.family)) - 0.02;
           room.marginTop = round2(inGap ? Math.max(0, top - above) : Math.max(room.marginTop, hasLine && !hangs ? 0 : top - above, own));
           freeAbove = hangs ? Math.max(0, top - above - own) : 0;
           tableTop = top;
@@ -1010,13 +1114,16 @@ class HwpMapper {
           }
         }
         if (!recorded && this.fillsLine(table, ctx, blockStyle)) {
-          const line = (sizePt: number) => hangulLinePitch(ps, sizePt * (96 / 72));
+          const line = (id: number | undefined) => {
+            const cs = this.charShape(id);
+            return hangulLinePitch(ps, charShapeFontSizePt(cs) * (96 / 72), this.inlineStyle(id).fontFamily);
+          };
           const spaces = !hasText && !afterText && out.every((b) => b.type === 'page-break') && current.length > 0
             && current.every((i) => !i.style.image);
           if (spaces || (table.hiddenBefore && current.length === 0)) {
-            room.marginTop = round2(room.marginTop + line(charShapeFontSizePt(this.charShape(this.startCharShapeId(p)))));
+            room.marginTop = round2(room.marginTop + line(this.startCharShapeId(p)));
           }
-          if (table.hiddenAfter && !textFollows(p, source)) room.marginBottom = round2(room.marginBottom + line(markSize || font.sizePt));
+          if (table.hiddenAfter && !textFollows(p, source)) room.marginBottom = round2(room.marginBottom + (markSize > 0 ? line(p.markCharShapeId) : pitch));
         }
         Object.assign(blocks[0].style, room);
       }
@@ -1051,7 +1158,7 @@ class HwpMapper {
         y = Math.max(0, Math.min(y, this.contentHeight - hwpUnitToPx(p.laidOut.top) - height));
       }
       // The line of a treat-as-char one has its gap below it.
-      const below = how !== 'text' ? hwpUnitToPx(object.outerMargin?.[3] ?? 0) : endsCell ? 0 : Math.max(0, pitch - size);
+      const below = how !== 'text' ? hwpUnitToPx(object.outerMargin?.[3] ?? 0) : endsCell ? 0 : Math.max(0, hangulLineGap(ps, size, font.family));
       if (how === 'over' && wrap === 'beside') beside = Math.max(beside, width + hwpUnitToPx((object.outerMargin?.[0] ?? 0) + (object.outerMargin?.[1] ?? 0)));
       for (const picture of pictures) {
         (how === 'over' ? over : stacked).push({
@@ -1138,6 +1245,13 @@ class HwpMapper {
         }
         case 'footnote':
         case 'endnote': {
+          if (control.kind === 'footnote' && !ctx.headerFooter && !ctx.note) {
+            const id = generateBlockId();
+            const { style } = footnoteReference(id);
+            current.push({ text: FOOTNOTE_TEXT, style: { ...lastStyle, ...style, subscript: undefined } });
+            this.footnotes.push({ id, blocks: this.footnoteBlocks(control.paragraphs) });
+            break;
+          }
           if (control.kind === 'footnote') this.report.footnotes++;
           else this.report.endnotes++;
           const n = ++this.noteNumber;
@@ -1246,6 +1360,8 @@ class HwpMapper {
     if (last && emittedText && last.type !== 'table' && last.type !== 'page-break' && (markSize > lastSize || alone)) {
       last.style.markFontSize = markSize;
     }
+    const record = p.lines?.map((line) => line.start) ?? p.laidOut?.count;
+    if (last && emittedText && record && out.length === start + 1) fitToRecord(last, record, ctx.width, this.recordFit);
     placeCollected();
     this.objectsOf = { beside, bottom: frameBottom, above: freeAbove, tableTop, clears, clearsTo, textBelow };
     out.push(...after);
@@ -1377,16 +1493,18 @@ class HwpMapper {
     const known = paragraphs[paragraphs.length - 1].laidOutBottom;
     if (known !== undefined) return hwpUnitToPx(known);
     return paragraphs.reduce((sum, p, i) => {
-      const size = this.paragraphFont(p).sizePt * (96 / 72);
+      const { family, sizePt } = this.paragraphFont(p);
+      const size = sizePt * (96 / 72);
       const ps = this.ir.paraShapes[p.paraShapeId] ?? defaultParaShape();
-      return sum + (i < paragraphs.length - 1 ? hangulLinePitch(ps, size) : size);
+      return sum + (i < paragraphs.length - 1 ? hangulLinePitch(ps, size, family) : size * fontHeightEm(ps, family));
     }, 0);
   }
 
   /** The room (px) below the text of a line of `p`, to the next line. */
   private lineGap(p: HwpParagraph): number {
-    const size = this.paragraphFont(p).sizePt * (96 / 72);
-    return hangulLinePitch(this.ir.paraShapes[p.paraShapeId] ?? defaultParaShape(), size) - size;
+    const { family, sizePt } = this.paragraphFont(p);
+    const size = sizePt * (96 / 72);
+    return hangulLineGap(this.ir.paraShapes[p.paraShapeId] ?? defaultParaShape(), size, family);
   }
 
   /** `p` with what is drawn over the empty cells of its table in them. */
@@ -1396,7 +1514,7 @@ class HwpMapper {
 
   /** Left (from the text area) and top (from the paragraph) of a floating object of `p` in px, where the file says so. */
   private placeInParagraph(object: HwpObjectBox, p: HwpParagraph): [left: number, top: number] | undefined {
-    const pageDef = this.ir.sections[0]?.pageDef;
+    const pageDef = this.recordedPage ?? this.ir.sections[0]?.pageDef;
     const { width = 0, height = 0, placement, position } = object;
     if (!pageDef) return undefined;
     const paper = paperFrame(pageDef);
@@ -1408,7 +1526,7 @@ class HwpMapper {
 
   /** How far down the page an object is that is placed from the page or the paper, in px. */
   private topOnPage(object: HwpObjectBox): number {
-    const pageDef = this.ir.sections[0]?.pageDef;
+    const { pageDef } = this;
     const { width = 0, height = 0, placement, position } = object;
     return (pageDef && boxRect({ width, height, placement, position }, paperFrame(pageDef))?.y) ?? 0;
   }
@@ -1498,23 +1616,63 @@ class HwpMapper {
     return pos.horzAlign === 'right' || pos.horzAlign === 'outside' ? right - width - offset : left + offset;
   }
 
+  /**
+   * Put the picture a cell is filled with, by the id of its first block, behind
+   * its text: the model has no such fill. Where the text is in the cell, and how
+   * large that is, comes from laying the table out.
+   */
+  private fillCells(block: Block, fills: ReadonlyMap<unknown, string>, width: number): void {
+    const filled = block.tableData!.rows.flatMap((row, r) => row.cells.flatMap((cell, c) => {
+      const src = fills.get(cell.blocks[0]?.id);
+      if (!src) return [];
+      if (cell.blocks.every((b) => b.type === 'table')) cell.blocks.unshift(pictureBlock(undefined, width, []));
+      return [{ src, cell, r, c }];
+    }));
+    const table = computeLayout([block], this.recordFit.measurers[0], width, undefined, undefined, undefined, undefined, DOCS_LAYOUT_OPTIONS)
+      .layout.blocks[0].layoutTable!;
+    const sum = (sizes: number[], from: number, count = 1) => Math.round(sizes.slice(from, from + count).reduce((a, b) => a + b, 0));
+    for (const { src, cell, r, c } of filled) {
+      const { lines, blockBoundaries } = table.cells[r][c];
+      const at = cell.blocks.findIndex((b) => b.type !== 'table');
+      const line = computeCellLineLayouts(lines, cell, r, table.rowYOffsets, table.rowHeights)[blockBoundaries[at]];
+      const holder = cell.blocks[at];
+      const image = { src, width: sum(table.columnPixelWidths, c, cell.colSpan), height: sum(table.rowHeights, r, cell.rowSpan) };
+      const picture = floatInline(
+        { image, x: -(cell.style.padding ?? DEFAULT_CELL_STYLE.padding ?? 0), y: table.rowYOffsets[r], below: 0, behind: true },
+        line.runLineY, fontOf(holder.inlines[0]?.style ?? {}),
+      );
+      holder.inlines = [picture, ...holder.inlines.filter(({ text }) => text.length > 0)];
+    }
+  }
+
   private mapTableOrFlatten(table: HwpTable, ctx: ParaContext, placeTable: (width: number) => number): Block[] {
     if (ctx.tableDepth < MAX_TABLE_NESTING_DEPTH) {
-      return [
-        mapTable(
-          table,
-          {
-            borderFills: this.ir.borderFills,
-            report: this.report,
-            width: ctx.width,
-            maxWidth: ctx.width + (ctx.tableDepth === 0 ? this.pageRight : ctx.cellPadding ?? 0),
-            placeTable,
-            mapCellParagraphs: (paras, depth, width, cellPadding) =>
-              this.mapParagraphs(paras, { tableDepth: depth, width, cellPadding, body: false, headerFooter: ctx.headerFooter }),
+      /** The picture each cell is filled with, by the paragraphs of the cell and then by its first block. */
+      const fills = new Map<unknown, string>();
+      for (const { borderFillId, paragraphs } of table.cells) {
+        const id = this.ir.borderFills[borderFillId ?? -1]?.fillPicture;
+        const src = id && this.images.get(id);
+        if (src) fills.set(paragraphs, src);
+      }
+      const block = mapTable(
+        table,
+        {
+          borderFills: this.ir.borderFills,
+          report: this.report,
+          width: ctx.width,
+          maxWidth: ctx.width + (ctx.tableDepth === 0 ? this.pageRight : ctx.cellPadding ?? 0),
+          placeTable,
+          mapCellParagraphs: (paras, depth, width, cellPadding) => {
+            const blocks = this.mapParagraphs(paras, { tableDepth: depth, width, cellPadding, body: false, headerFooter: ctx.headerFooter, note: ctx.note });
+            const fill = fills.get(paras);
+            if (fill && blocks[0]) fills.set(blocks[0].id, fill);
+            return blocks;
           },
-          ctx.tableDepth,
-        ),
-      ];
+        },
+        ctx.tableDepth,
+      );
+      if (fills.size > 0) this.fillCells(block, fills, ctx.width);
+      return [block];
     }
     // Past the editor's nesting cap: keep the text, lose the grid.
     this.report.nestedTablesFlattened++;
@@ -1524,8 +1682,16 @@ class HwpMapper {
     return out;
   }
 
+  /** The text of a footnote, without the space Hangul has between it and its number. */
+  private footnoteBlocks(paragraphs: HwpParagraph[]): Block[] {
+    const blocks = this.mapParagraphs(paragraphs, { tableDepth: 0, width: this.contentWidth, body: false, note: true });
+    const inline = blocks[0]?.inlines[0];
+    if (inline && !isStructuralInline(inline)) inline.text = inline.text.replace(/^ +/, '');
+    return blocks.length > 0 ? blocks : [emptyParagraph()];
+  }
+
   private appendNote(n: number, paragraphs: HwpParagraph[]): void {
-    const blocks = this.mapParagraphs(paragraphs, { tableDepth: 0, width: this.contentWidth, body: false });
+    const blocks = this.mapParagraphs(paragraphs, { tableDepth: 0, width: this.contentWidth, body: false, note: true });
     const firstText = blocks.find((b) => b.type !== 'table' && b.type !== 'page-break');
     const { image: _image, pageNumber: _pageNumber, ...base } = firstText?.inlines[0]?.style ?? {};
     const marker: Inline = { text: `${n} `, style: { ...base, superscript: true, subscript: undefined } };
@@ -1614,7 +1780,7 @@ function strokeBorder(stroke: HwpShapeStroke | undefined): HwpBorderFill['left']
   return { type: stroke.lineType, widthMm: Math.max(0.1, (stroke.width / 7200) * 25.4), color: stroke.color };
 }
 
-function oneRowTable(object: HwpShape, cells: Pick<HwpTable['cells'][number], 'width' | 'paragraphs' | 'padding' | 'borderFill' | 'verticalAlign'>[]): HwpTable {
+function oneRowTable(object: HwpObjectBox & Pick<HwpShape, 'width' | 'height'>, cells: Pick<HwpTable['cells'][number], 'width' | 'paragraphs' | 'padding' | 'borderFill' | 'verticalAlign'>[]): HwpTable {
   const { width, height, placement, position, outerMargin } = object;
   return {
     kind: 'table', rowCount: 1, colCount: cells.length, width, height, placement, position, outerMargin, pageBreak: 'none',
@@ -1694,6 +1860,28 @@ function boxBesidePictures(inlines: HwpInline[], placeOf: (box: HwpShape) => [le
   return [{ kind: 'control', control: {
     kind: 'shape', shapeType: 'container', placement: 'inline', width: left + box.width, height, children,
   } }];
+}
+
+/** Most px a table drawn beside pictures may start over the last of them. */
+const MAX_OVERLAP = 6;
+
+/** The size of a line of nothing but pictures, in whole pixels, and the blanks between them, each `spaceOf` wide. */
+function pictureRow(inlines: HwpInline[], spaceOf: (charShapeId: number) => number): { width: number; height: number } | undefined {
+  let [width, height] = [0, 0];
+  let blanks = 0;
+  for (const inline of inlines) {
+    if (inline.kind === 'text' && inline.text.trim() === '') {
+      blanks += inline.text.length * spaceOf(inline.charShapeId);
+      continue;
+    }
+    const control = inline.kind === 'control' ? inline.control : undefined;
+    if (control?.kind !== 'picture' || control.placement !== 'inline' || control.caption) return undefined;
+    // Those behind the last picture take no room.
+    width += blanks + Math.ceil(hwpUnitToPx(control.width)) / hwpUnitToPx(1);
+    blanks = 0;
+    height = Math.max(height, control.height);
+  }
+  return height > 0 ? { width, height } : undefined;
 }
 
 /**
@@ -1865,7 +2053,7 @@ function textFollows({ inlines }: HwpParagraph, control: HwpControl): boolean {
 function tableRoom(
   table: HwpTable,
   ps: HwpParaShape,
-  sizePt: number,
+  { family, sizePt }: ParagraphFont,
   hasText: boolean,
   endsCell: boolean,
 ): Pick<BlockStyle, 'marginTop' | 'marginBottom' | 'authoredMarginTop' | 'authoredMarginBottom'> {
@@ -1879,7 +2067,7 @@ function tableRoom(
       if (percentGap(ps)) {
         const size = sizePt * (96 / 72);
         // Below 100 % the next line comes up over the table.
-        gap = hangulLinePitch(ps, size) - size;
+        gap = hangulLineGap(ps, size, family);
       }
     }
   }
@@ -1949,6 +2137,12 @@ function setBlocksIn(blocks: Block[], by: { left: number; right: number }, width
   }
 }
 
+/** Whether `p` has letters and all of them are of a Latin face. */
+function isWestern(p: HwpParagraph): boolean {
+  const text = p.inlines.map((i) => (i.kind === 'text' ? i.text : '')).join('');
+  return /[A-Za-z]/.test(text) && !/[\u1100-\u11ff\u2e80-\ud7ff\uf900-\ufaff]/.test(text);
+}
+
 /** The font of symbols in a run of `style`. The faces of the run are not used for them, but an export needs their names. */
 function symbolStyle({ fontFamily, hangulFaces }: InlineStyle): InlineStyle {
   const faces = hangulFaces
@@ -1967,12 +2161,12 @@ function sharesPage(a: PageSetup, b: PageSetup): boolean {
 /** The page setup of a later section: the document's where its own cannot be kept. */
 function sectionSetup(pageDef: HwpPageDef | undefined, document: PageSetup): PageSetup {
   const own = pageDef && mapPageSetup(pageDef);
-  return own && sharesPage(own, document) ? own : document;
+  return own && (sharesPage(own, document) || isTurned(own, document)) ? own : document;
 }
 
 /**
  * Whether a later section's pages come out as its page definition has them.
- * The document has one place for each header and footer, which have the width of the first section.
+ * The document has one place for each header and footer, which have the width of the first section on its paper.
  */
 function keepsPageDef(
   own: HwpPageDef | undefined, first: HwpPageDef | undefined, { header, footer }: Pick<Document, 'header' | 'footer'>,
@@ -1981,10 +2175,12 @@ function keepsPageDef(
   // Sections of one file differ by a unit or so where they are meant to be alike.
   const same = (...keys: Exclude<keyof HwpPageDef, 'landscape'>[]) =>
     keys.every((k) => Math.abs(hwpUnitToPx(own[k] - first[k])) < 0.5);
-  if (own.landscape !== first.landscape || !same('width', 'height')) return false;
-  if ((header || footer) && !same('marginLeft', 'marginRight', 'marginGutter')) return false;
+  // Headers and footers are laid out in the width of each.
+  const turned = isTurned(mapPageSetup(own), mapPageSetup(first));
+  if (!turned && (own.landscape !== first.landscape || !same('width', 'height'))) return false;
+  if (!turned && (header || footer) && !same('marginLeft', 'marginRight', 'marginGutter')) return false;
   if ((header && !same('marginTop')) || (footer && !same('marginBottom'))) return false;
-  return same('marginTop', 'marginHeader', 'marginBottom', 'marginFooter') || sharesPage(mapPageSetup(own), mapPageSetup(first));
+  return same('marginTop', 'marginHeader', 'marginBottom', 'marginFooter') || turned || sharesPage(mapPageSetup(own), mapPageSetup(first));
 }
 
 /**
@@ -2007,6 +2203,9 @@ export function mapPageSetup(pd: HwpPageDef): PageSetup {
   const portraitW = Math.min(w, h);
   const portraitH = Math.max(w, h);
   const paperSize: PaperSize = matchPaper(portraitW, portraitH);
+  // The paper is in whole px. What that adds is not for the text, which would
+  // take a syllable more on a line that is full to the last unit.
+  const extra = (orientation === 'landscape' ? paperSize.height : paperSize.width) - effW;
   return resolvePageSetup({
     paperSize,
     orientation,
@@ -2014,7 +2213,7 @@ export function mapPageSetup(pd: HwpPageDef): PageSetup {
       top: round2(hwpUnitToPx(pd.marginTop + pd.marginHeader)),
       bottom: round2(hwpUnitToPx(pd.marginBottom + pd.marginFooter)),
       left: round2(hwpUnitToPx(pd.marginLeft + pd.marginGutter)),
-      right: round2(hwpUnitToPx(pd.marginRight)),
+      right: Math.max(0, round2(hwpUnitToPx(pd.marginRight) + extra)),
     },
   });
 }
