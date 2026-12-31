@@ -3,13 +3,20 @@
 // `audiences.mjs` so llms.mjs can write the same links into the landing's
 // Markdown copy, and scripts/test/docs-llms.test.mjs checks that each one
 // names a page (VitePress's dead-link check does not see component hrefs).
-import { withBase } from "vitepress";
+import { computed } from "vue";
+import { useData, withBase } from "vitepress";
 
-import { AUDIENCE_PATHS as paths } from "../audiences.mjs";
+import { audiencePaths } from "../audiences.mjs";
+
+const { lang } = useData();
+const paths = computed(() => audiencePaths(lang.value));
+const label = computed(() =>
+  lang.value === "ko" ? "시작할 곳 고르기" : "Choose where to start",
+);
 </script>
 
 <template>
-  <nav class="audiences" aria-label="Choose where to start">
+  <nav class="audiences" :aria-label="label">
     <section v-for="path in paths" :key="path.title" class="path">
       <h2 class="title">
         <a :href="withBase(path.href)">{{ path.title }}</a>

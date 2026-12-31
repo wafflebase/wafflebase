@@ -175,6 +175,8 @@ test("selection against the real lane graph", async (t) => {
       tags: ["documentation"],
     });
     assert.ok(selected.has("documentation:build"));
+    // The Korean pages are checked against the English ones.
+    assert.ok(selected.has("verify:docs-ko"));
     // core's docs-site-theme test reads the docs theme.
     assert.ok(selected.has("core:test"));
     assert.ok(!selected.has("frontend:build"));

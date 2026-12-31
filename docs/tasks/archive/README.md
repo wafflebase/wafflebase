@@ -6,9 +6,9 @@ Completed task records, grouped by year/month.
 - Move completed tasks from root/active into archive: `pnpm tasks:archive`
 - Back to tasks index: [../README.md](../README.md)
 
-Total archived tasks: 837
+Total archived tasks: 840
 
-## 2026/12 (126 tasks)
+## 2026/12 (128 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
@@ -39,6 +39,7 @@ Total archived tasks: 837
 | chat server gate (2026-12-25) | [20261225-chat-server-gate-todo.md](./2026/12/20261225-chat-server-gate-todo.md) | [20261225-chat-server-gate-lessons.md](./2026/12/20261225-chat-server-gate-lessons.md) |
 | docx import fidelity (2026-12-25) | [20261225-docx-import-fidelity-todo.md](./2026/12/20261225-docx-import-fidelity-todo.md) | [20261225-docx-import-fidelity-lessons.md](./2026/12/20261225-docx-import-fidelity-lessons.md) |
 | docx word compare (2026-12-25) | [20261225-docx-word-compare-todo.md](./2026/12/20261225-docx-word-compare-todo.md) | [20261225-docx-word-compare-lessons.md](./2026/12/20261225-docx-word-compare-lessons.md) |
+| gh pages single commit (2026-12-25) | [20261225-gh-pages-single-commit-todo.md](./2026/12/20261225-gh-pages-single-commit-todo.md) | [20261225-gh-pages-single-commit-lessons.md](./2026/12/20261225-gh-pages-single-commit-lessons.md) |
 | sentry token routes (2026-12-25) | [20261225-sentry-token-routes-todo.md](./2026/12/20261225-sentry-token-routes-todo.md) | [20261225-sentry-token-routes-lessons.md](./2026/12/20261225-sentry-token-routes-lessons.md) |
 | sheets chart engine (2026-12-25) | [20261225-sheets-chart-engine-todo.md](./2026/12/20261225-sheets-chart-engine-todo.md) | [20261225-sheets-chart-engine-lessons.md](./2026/12/20261225-sheets-chart-engine-lessons.md) |
 | backend event loop stall (2026-12-24) | [20261224-backend-event-loop-stall-todo.md](./2026/12/20261224-backend-event-loop-stall-todo.md) | [20261224-backend-event-loop-stall-lessons.md](./2026/12/20261224-backend-event-loop-stall-lessons.md) |
@@ -57,6 +58,7 @@ Total archived tasks: 837
 | fold docs sheets toolbar (2026-12-21) | [20261221-fold-docs-sheets-toolbar-todo.md](./2026/12/20261221-fold-docs-sheets-toolbar-todo.md) | [20261221-fold-docs-sheets-toolbar-lessons.md](./2026/12/20261221-fold-docs-sheets-toolbar-lessons.md) |
 | homepage docs audiences (2026-12-21) | [20261221-homepage-docs-audiences-todo.md](./2026/12/20261221-homepage-docs-audiences-todo.md) | [20261221-homepage-docs-audiences-lessons.md](./2026/12/20261221-homepage-docs-audiences-lessons.md) |
 | recents row scroll (2026-12-21) | [20261221-recents-row-scroll-todo.md](./2026/12/20261221-recents-row-scroll-todo.md) | [20261221-recents-row-scroll-lessons.md](./2026/12/20261221-recents-row-scroll-lessons.md) |
+| release v0.7.1 (2026-12-21) | [20261221-release-v0.7.1-todo.md](./2026/12/20261221-release-v0.7.1-todo.md) | [20261221-release-v0.7.1-lessons.md](./2026/12/20261221-release-v0.7.1-lessons.md) |
 | template track b (2026-12-21) | [20261221-template-track-b-todo.md](./2026/12/20261221-template-track-b-todo.md) | [20261221-template-track-b-lessons.md](./2026/12/20261221-template-track-b-lessons.md) |
 | agent authoring tools (2026-12-20) | [20261220-agent-authoring-tools-todo.md](./2026/12/20261220-agent-authoring-tools-todo.md) | [20261220-agent-authoring-tools-lessons.md](./2026/12/20261220-agent-authoring-tools-lessons.md) |
 | agent first site (2026-12-20) | [20261220-agent-first-site-todo.md](./2026/12/20261220-agent-first-site-todo.md) | [20261220-agent-first-site-lessons.md](./2026/12/20261220-agent-first-site-lessons.md) |
@@ -139,7 +141,7 @@ Total archived tasks: 837
 | chat gap designs (2026-12-02) | [20261202-chat-gap-designs-todo.md](./2026/12/20261202-chat-gap-designs-todo.md) | [20261202-chat-gap-designs-lessons.md](./2026/12/20261202-chat-gap-designs-lessons.md) |
 | chat markdown (2026-12-02) | [20261202-chat-markdown-todo.md](./2026/12/20261202-chat-markdown-todo.md) | [20261202-chat-markdown-lessons.md](./2026/12/20261202-chat-markdown-lessons.md) |
 
-## 2026/11 (73 tasks)
+## 2026/11 (74 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
@@ -165,6 +167,7 @@ Total archived tasks: 837
 | chat usability pass (2026-11-22) | [20261122-chat-usability-pass-todo.md](./2026/11/20261122-chat-usability-pass-todo.md) | [20261122-chat-usability-pass-lessons.md](./2026/11/20261122-chat-usability-pass-lessons.md) |
 | chat default general (2026-11-21) | [20261121-chat-default-general-todo.md](./2026/11/20261121-chat-default-general-todo.md) | [20261121-chat-default-general-lessons.md](./2026/11/20261121-chat-default-general-lessons.md) |
 | datasources in settings (2026-11-21) | [20261121-datasources-in-settings-todo.md](./2026/11/20261121-datasources-in-settings-todo.md) | [20261121-datasources-in-settings-lessons.md](./2026/11/20261121-datasources-in-settings-lessons.md) |
+| font relative leading (2026-11-21) | [20261121-font-relative-leading-todo.md](./2026/11/20261121-font-relative-leading-todo.md) | [20261121-font-relative-leading-lessons.md](./2026/11/20261121-font-relative-leading-lessons.md) |
 | notification unread paging (2026-11-21) | [20261121-notification-unread-paging-todo.md](./2026/11/20261121-notification-unread-paging-todo.md) | [20261121-notification-unread-paging-lessons.md](./2026/11/20261121-notification-unread-paging-lessons.md) |
 | release v0.6.17 (2026-11-21) | [20261121-release-v0.6.17-todo.md](./2026/11/20261121-release-v0.6.17-todo.md) | [20261121-release-v0.6.17-lessons.md](./2026/11/20261121-release-v0.6.17-lessons.md) |
 | release v0.6.18 (2026-11-21) | [20261121-release-v0.6.18-todo.md](./2026/11/20261121-release-v0.6.18-todo.md) | [20261121-release-v0.6.18-lessons.md](./2026/11/20261121-release-v0.6.18-lessons.md) |

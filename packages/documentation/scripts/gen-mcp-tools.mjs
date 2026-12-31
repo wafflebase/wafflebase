@@ -15,6 +15,10 @@
 // first sentence of its backend description; reword it in the table, and the
 // next run keeps your wording.
 //
+// KOREAN. `ko/developers/mcp.md` carries the same table with translated cells.
+// This script does not write it: after a change here, edit its rows by hand.
+// `pnpm verify:docs-ko` fails until the tools and kinds match.
+//
 // ORDER. Rows are grouped Read, Write, Sensitive. Within a group, rows already
 // in the table keep their place and new tools follow, in catalog order.
 //
@@ -280,5 +284,6 @@ if (isDirectRun()) {
     const next = updateDoc(doc, catalog);
     if (next !== doc) writeFileSync(docFile, next);
     console.log(`${PREFIX} ${next === doc ? "unchanged" : "updated"}: ${catalog.length} tools`);
+    if (next !== doc && !docArg) console.log(`${PREFIX} now update the same rows in packages/documentation/ko/developers/mcp.md`);
   }
 }

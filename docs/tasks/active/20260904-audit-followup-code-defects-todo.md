@@ -84,6 +84,8 @@ noting when deciding what tests to add.
       TypeErrors escape as 500s (e.g. an omitted `cells` key on batch update
       throws in `Object.entries`). Adding one is a cross-cutting change to
       every route's error contract and deserves its own design pass.
+      (2026-12-31: `SentryServerErrorFilter` is now global, but it only
+      reports and then delegates to Nest, so the contract is unchanged.)
 - [ ] **Cross-sheet references to a non-sheet tab fail silently as empty**
       rather than `#REF!`. `sheet-view.tsx` filters resolution to
       `type === "sheet"` and the evaluator reads the miss as `''`, so

@@ -239,7 +239,10 @@ Phase 2. What is new:
       `WAFFLEBASE_TEMPLATE_WORKSPACE_ID` is **not** needed — frozen-copy
       promotion is deferred in favour of re-review-on-change, so there is no
       system workspace to seed.
-- [ ] devops repo bump for the two new env vars (separate repo).
+- [x] devops repo bump for the two new env vars (separate repo). Set in
+      production under their current names: `WAFFLEBASE_ADMIN_IDS` (renamed in
+      #1350, devops#443), and `PUBLIC_API_URL`, which `configuredPublicApiUrl()`
+      reads ahead of `WAFFLEBASE_API_ORIGIN`.
 
 ## Open questions
 

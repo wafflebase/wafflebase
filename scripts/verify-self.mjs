@@ -216,6 +216,17 @@ const LANES = [
     pkgs: ["backend", "documentation"],
     tags: ["documentation"],
   },
+  // The docs site's Korean pages against the English ones: headings, links,
+  // tables and code. The file is in `scripts/test/`, so `scripts:tests` runs it
+  // on a full pass too, but that lane has no selector and a docs-only change,
+  // the one that makes the two drift, is not a full pass.
+  {
+    name: "verify:docs-ko",
+    cmd: "pnpm verify:docs-ko",
+    group: "misc",
+    pkgs: ["documentation"],
+    tags: ["documentation"],
+  },
   // Import-boundary rules. Neither arch config sets `parserOptions.project`, so
   // both are pure syntactic lints and need no `dist/` — which is why they sit
   // above the builds rather than after them.

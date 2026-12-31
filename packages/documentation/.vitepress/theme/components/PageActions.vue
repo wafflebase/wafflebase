@@ -9,7 +9,41 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useData, useRoute } from "vitepress";
 
-const { page, frontmatter, site } = useData();
+const { page, frontmatter, site, lang } = useData();
+
+const MESSAGES = {
+  en: {
+    prompt: (url: string) => `Read ${url} so I can ask questions about it.`,
+    copy: "Copy page",
+    copied: "Copied",
+    copyFailed: "Copy failed",
+    copiedStatus: "Page copied as Markdown",
+    failedStatus: "Couldn't copy the page. Use View as Markdown instead.",
+    more: "More ways to use this page",
+    markdown: "View as Markdown",
+    markdownHint: "This page as plain text",
+    claude: "Open in Claude",
+    chatgpt: "Open in ChatGPT",
+    askHint: "Ask questions about this page",
+    newTab: " (opens in a new tab)",
+  },
+  ko: {
+    prompt: (url: string) => `${url} 문서를 읽어 줘. 이 문서에 대해 질문할게.`,
+    copy: "페이지 복사",
+    copied: "복사됨",
+    copyFailed: "복사 실패",
+    copiedStatus: "페이지를 Markdown으로 복사했습니다",
+    failedStatus: "페이지를 복사하지 못했습니다. Markdown으로 보기를 사용하세요.",
+    more: "이 페이지를 활용하는 다른 방법",
+    markdown: "Markdown으로 보기",
+    markdownHint: "이 페이지를 일반 텍스트로 봅니다",
+    claude: "Claude에서 열기",
+    chatgpt: "ChatGPT에서 열기",
+    askHint: "이 페이지에 대해 질문합니다",
+    newTab: " (새 탭에서 열림)",
+  },
+};
+const t = computed(() => (lang.value === "ko" ? MESSAGES.ko : MESSAGES.en));
 const route = useRoute();
 
 const PUBLIC_ORIGIN = "https://wafflebase.io";
@@ -24,6 +58,7 @@ const visible = computed(() => {
   return !(
     page.value.isNotFound ||
     page.value.relativePath === "index.md" ||
+    page.value.relativePath === "ko/index.md" ||
     fm.layout === "home" ||
     fm.search === false ||
     fm.draft === true ||
@@ -34,9 +69,7 @@ const visible = computed(() => {
 
 const markdownPath = computed(() => `${site.value.base}${page.value.relativePath}`);
 const markdownUrl = computed(() => `${origin.value}${markdownPath.value}`);
-const prompt = computed(
-  () => `Read ${markdownUrl.value} so I can ask questions about it.`,
-);
+const prompt = computed(() => t.value.prompt(markdownUrl.value));
 const claudeUrl = computed(
   () => `https://claude.ai/new?q=${encodeURIComponent(prompt.value)}`,
 );
@@ -89,10 +122,10 @@ async function copyPage() {
   try {
     await writeClipboard();
     status.value = "copied";
-    announcement.value = "Page copied as Markdown";
+    announcement.value = t.value.copiedStatus;
   } catch {
     status.value = "failed";
-    announcement.value = "Couldn't copy the page. Use View as Markdown instead.";
+    announcement.value = t.value.failedStatus;
   }
   resetTimer = setTimeout(() => {
     status.value = "idle";
@@ -101,7 +134,11 @@ async function copyPage() {
 }
 
 const copyLabel = computed(() =>
-  status.value === "copied" ? "Copied" : status.value === "failed" ? "Copy failed" : "Copy page",
+  status.value === "copied"
+    ? t.value.copied
+    : status.value === "failed"
+      ? t.value.copyFailed
+      : t.value.copy,
 );
 
 async function setOpen(next: boolean, focusFirst = false) {
@@ -190,7 +227,7 @@ onBeforeUnmount(() => {
         class="button toggle"
         :aria-expanded="open"
         aria-controls="page-actions-menu"
-        aria-label="More ways to use this page"
+        :aria-label="t.more"
         @click="setOpen(!open)"
         @keydown="onToggleKeydown"
       >
@@ -208,16 +245,16 @@ onBeforeUnmount(() => {
       @keydown="onMenuKeydown"
     >
       <a class="item" :href="markdownPath" target="_blank" rel="noopener">
-        <span class="label">View as Markdown<span class="vh"> (opens in a new tab)</span></span>
-        <span class="hint">This page as plain text</span>
+        <span class="label">{{ t.markdown }}<span class="vh">{{ t.newTab }}</span></span>
+        <span class="hint">{{ t.markdownHint }}</span>
       </a>
       <a class="item" :href="claudeUrl" target="_blank" rel="noopener noreferrer">
-        <span class="label">Open in Claude<span class="vh"> (opens in a new tab)</span></span>
-        <span class="hint">Ask questions about this page</span>
+        <span class="label">{{ t.claude }}<span class="vh">{{ t.newTab }}</span></span>
+        <span class="hint">{{ t.askHint }}</span>
       </a>
       <a class="item" :href="chatgptUrl" target="_blank" rel="noopener noreferrer">
-        <span class="label">Open in ChatGPT<span class="vh"> (opens in a new tab)</span></span>
-        <span class="hint">Ask questions about this page</span>
+        <span class="label">{{ t.chatgpt }}<span class="vh">{{ t.newTab }}</span></span>
+        <span class="hint">{{ t.askHint }}</span>
       </a>
     </div>
 
