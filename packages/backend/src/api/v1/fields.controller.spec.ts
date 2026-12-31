@@ -262,6 +262,23 @@ describe('ApiV1FieldsController', () => {
       expect(attaches).toEqual(['readonly', undefined]);
     });
 
+    it('says when none of several fields has an answer', async () => {
+      documentService.fieldList.mockResolvedValue({
+        ...LIST,
+        fields: LIST.fields.map((f) => ({ ...f, required: false })),
+        atLeastOne: [['name', 'phone']],
+      });
+      renderer.planFill.mockResolvedValue(planned({ edits: [] }));
+      await expect(fill()).resolves.toMatchObject({
+        missingOneOf: [['name', 'phone']],
+      });
+      await expect(controller.list('w1', 'd1')).resolves.toMatchObject({
+        atLeastOne: [['name', 'phone']],
+      });
+      renderer.planFill.mockResolvedValue(planned());
+      await expect(fill()).resolves.not.toHaveProperty('missingOneOf');
+    });
+
     it('does not touch the document when nothing changes', async () => {
       renderer.planFill.mockResolvedValue(planned({ edits: [] }));
       await expect(fill()).resolves.toMatchObject({ filled: ['name'] });

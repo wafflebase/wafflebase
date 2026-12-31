@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { hasResidentNumber } from '../../src/fields/field-values.js';
-import { readFieldStates } from '../../src/fields/field-states.js';
+import { missingOneOf, readFieldStates } from '../../src/fields/field-states.js';
 import { applyFillEdits } from '../../src/fields/fill-edits.js';
 import { planFill } from '../../src/fields/plan-fill.js';
 import type { Document } from '../../src/model/types.js';
@@ -274,6 +274,24 @@ describe('planFill: refusals', () => {
     expect(made.personOnly).toEqual(['b', 'seal']);
     expect(fill(after, fields, { c: '값' }).plan.missingRequired).toEqual([]);
     expect(fill(after, fields, { c: '값' }, { clear: ['a'] }).plan.missingRequired).toEqual(['a']);
+  });
+
+  it('says when none of several fields has an answer', () => {
+    const blank = doc(para('p', ''), para('q', ''), para('r', ''));
+    const lines = { a: line('p', gap()), b: line('q', gap()), c: line('r', gap()) };
+    const either = { ...list(lines, [text('a'), text('b'), text('c')]), atLeastOne: [['a', 'b']] };
+    const { plan: none, after } = fill(blank, either, { c: '값' });
+    expect(none).toMatchObject({ missingRequired: [], missingOneOf: [['a', 'b']] });
+    const one = fill(after, either, { b: '값' });
+    expect(one.plan).not.toHaveProperty('missingOneOf');
+    expect(fill(one.after, either, { c: '값' }).plan).not.toHaveProperty('missingOneOf');
+    expect(fill(one.after, either, {}, { clear: ['b'] }).plan.missingOneOf).toEqual([['a', 'b']]);
+    // A field that cannot be read may well be filled.
+    const broken = doc(para('q', ''), para('r', ''));
+    expect(fill(broken, either, { c: '값' }).plan).not.toHaveProperty('missingOneOf');
+    expect(missingOneOf(either, readFieldStates(after, either))).toEqual({ missingOneOf: [['a', 'b']] });
+    expect(missingOneOf(either, readFieldStates(one.after, either))).toEqual({});
+    expect(missingOneOf(either, readFieldStates(broken, either))).toEqual({});
   });
 
   it('protects another value, and takes the same one again', () => {

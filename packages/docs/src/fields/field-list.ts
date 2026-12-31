@@ -1,5 +1,5 @@
 import type { Document } from '../model/types.js';
-import type { FieldList, FieldSlot } from '../model/fields.js';
+import type { Field, FieldList, FieldSlot } from '../model/fields.js';
 import { BlockIndex, fieldSlots, gapsOf, isBlank, lineText, readGaps, slotKey } from './line-reader.js';
 import { readFieldStates } from './field-states.js';
 
@@ -222,9 +222,25 @@ function slotProblems({ lines, fields }: FieldList): string[] {
   return problems;
 }
 
+function parseAtLeastOne(value: unknown, fields: Field[]): void {
+  const byId = new Map(fields.map((field) => [field.id, field]));
+  list(value, 'atLeastOne').forEach((group, i) => {
+    const at = `atLeastOne[${i}]`;
+    const ids = list(group, at).map((entry, j) => id(entry, `${at}[${j}]`));
+    if (ids.length < 2) fail(at, 'must name two or more fields');
+    unique(ids, at);
+    for (const name of ids) {
+      const field = byId.get(name);
+      if (!field) fail(at, `there is no field "${name}"`);
+      if (field.required) fail(at, `"${name}" is required by itself`);
+      if (field.personOnly) fail(at, `"${name}" is personOnly`);
+    }
+  });
+}
+
 /** Check the shape of a field list. Throws `FieldListError` at the first fault. */
 export function parseFieldList(value: unknown): FieldList {
-  const root = object(value, 'field list', ['version', 'source', 'pages', 'lines', 'fields']);
+  const root = object(value, 'field list', ['version', 'source', 'pages', 'lines', 'fields'], ['atLeastOne']);
   if (root.version !== 1) fail('version', 'must be 1');
   parseSource(root.source);
   if (!Number.isInteger(root.pages) || (root.pages as number) < 1) fail('pages', 'must be a page count');
@@ -234,6 +250,7 @@ export function parseFieldList(value: unknown): FieldList {
   const parsed = value as FieldList;
   const [problem] = slotProblems(parsed);
   if (problem !== undefined) throw new FieldListError(problem);
+  if (root.atLeastOne !== undefined) parseAtLeastOne(root.atLeastOne, parsed.fields);
   return parsed;
 }
 

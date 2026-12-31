@@ -24,7 +24,8 @@ export const EXPORT_TOOLS: ToolDef[] = [
       'within 15 minutes, so do not open it yourself, and call again for a ' +
       'new one. The PDF shows the document as it is when the link is opened, ' +
       'later edits included. Tell the person what is not done: ' +
-      'missingRequired (answers still blank), personOnly (what they must ' +
+      'missingRequired (answers still blank), missingOneOf (groups that need ' +
+      'one answer and have none), personOnly (what they must ' +
       'write or sign themselves), problems, and a page count that differs ' +
       'from expectedPages. Example: {document_id}.',
     inputSchema: z.object({

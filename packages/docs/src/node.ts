@@ -301,7 +301,7 @@ export type { TextOptions } from './serialize/text.js';
 
 export type * from './model/fields.js';
 export { FieldListError, checkFieldList, parseFieldList } from './fields/field-list.js';
-export { readFieldStates } from './fields/field-states.js';
+export { missingOneOf, readFieldStates } from './fields/field-states.js';
 export { planFill } from './fields/plan-fill.js';
 export type { FillMeasure } from './fields/fill-measure.js';
 export { applyFillEdits } from './fields/fill-edits.js';

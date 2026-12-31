@@ -106,6 +106,7 @@ interface FieldList {
   pages: number;         // page count of the blank form
   lines: Record<string, Line>;   // key: line name, used by slots
   fields: Field[];
+  atLeastOne?: string[][];       // ids; each group needs one answer
 }
 
 /** One paragraph, as fixed text and blanks in turn. */
@@ -172,6 +173,10 @@ type Field = FieldBase & (
 ```
 
 - `slots` is always a list of *copies*: every entry gets the same answer.
+- `atLeastOne` is for "phone or mobile": `[["phone", "mobile"]]`. A group has
+  two or more fields, none of them `required` or `personOnly`. The version stays
+  1, so lists without the key work on every server. One from before it refuses a
+  list that has it (`unknown key`), so deploy the server before such a form.
 - `choice` with `check` writes `√`, or the list's `symbol` where the form asks
   for another sign, into the option's gap. `strike-others`
   strikes through the options not chosen ("영수 / 청구"); its slots point at the
@@ -308,6 +313,7 @@ The usual order is `list_templates` → `create_from_template` →
 - `value` is read from the live document, so it includes what people typed.
 - A person-only field returns `filled` and never its value.
 - `problems` lists fields whose line is missing, changed or unreadable.
+- `atLeastOne` is returned where the list has it.
 - Slots, lines and block ids are not returned; an agent has no use for them.
 - A document without a list answers 404 `NO_FIELD_LIST`. The tool then says to
   use the ordinary editing tools.
@@ -341,7 +347,8 @@ Sending the same value again is not an error.
 
 A success returns `{ filled, shrunk, missingRequired, personOnly, pages }`.
 `missingRequired` is information, not an error, because people answer over
-several turns.
+several turns. So is `missingOneOf`, the groups of `atLeastOne` with no answer;
+it is left out when there is none, here and in the export's result.
 
 **Fitting.** A value that makes its row taller is set smaller in steps, to no
 less than 60 % and 6 pt. If it still does not fit, that is `OVERFLOW`;

@@ -802,7 +802,7 @@ permanent delete. There is **no automatic purge** yet. Design:
 
 | Method | Path | Description |
 | --- | --- | --- |
-| `POST` | `/api/v1/workspaces/:wid/documents/:did/exports/pdf` | `write` scope, `doc` documents, 20/min per user. Renders the document and answers `{ url, expiresAt, pages, expectedPages, missingRequired, personOnly, problems }`. `503` with `code` (`RENDERER_BUSY` + `Retry-After`, `RENDER_TIMEOUT`, `RENDER_FAILED`, `PDF_FONTS_MISSING`) |
+| `POST` | `/api/v1/workspaces/:wid/documents/:did/exports/pdf` | `write` scope, `doc` documents, 20/min per user. Renders the document and answers `{ url, expiresAt, pages, expectedPages, missingRequired, missingOneOf?, personOnly, problems }`. `503` with `code` (`RENDERER_BUSY` + `Retry-After`, `RENDER_TIMEOUT`, `RENDER_FAILED`, `PDF_FONTS_MISSING`) |
 | `GET` | `/exports/pdf/:token` | No sign-in, 30/min per address. The PDF of the document as it is now, 5 times within 15 minutes, while the link's maker may still read it. A link that does not work is always the same `404`; a busy renderer is `503` and costs no use; a PDF that fails is `500` and costs one. `HEAD` renders nothing |
 
 Only the token's SHA-256 is stored, and no PDF is. See

@@ -15,7 +15,11 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
-import { parseFieldList, readFieldStates } from '@wafflebase/docs';
+import {
+  missingOneOf,
+  parseFieldList,
+  readFieldStates,
+} from '@wafflebase/docs';
 import type {
   Document as DocsDocument,
   FieldList,
@@ -61,12 +65,19 @@ const CONFLICT_CODES: ReadonlySet<FillErrorCode> = new Set<FillErrorCode>([
 export interface FieldsResponse {
   source: { name: string; revised: string; url: string };
   fields: FieldState[];
+  /** Groups of field ids that need one answer each; absent without any. */
+  atLeastOne?: string[][];
   problems: FieldProblem[];
 }
 
 export type FillResponse = Pick<
   FillPlan,
-  'filled' | 'shrunk' | 'missingRequired' | 'personOnly' | 'pages'
+  | 'filled'
+  | 'shrunk'
+  | 'missingRequired'
+  | 'missingOneOf'
+  | 'personOnly'
+  | 'pages'
 > & {
   /** Fields that cannot be read back; absent when there is none. */
   problems?: FieldProblem[];
@@ -80,9 +91,9 @@ export type FillResponse = Pick<
  *
  * Answers are personal data. Errors and logs here name fields, never values.
  *
- * - `GET fields` → `{ source, fields, problems }`.
- * - `POST fields/fill` → 200 `{ filled, shrunk, missingRequired, personOnly,
- *   pages, problems? }`. All or nothing: any 4xx means nothing was written,
+ * - `GET fields` → `{ source, fields, atLeastOne?, problems }`.
+ * - `POST fields/fill` → 200 `{ filled, shrunk, missingRequired,
+ *   missingOneOf?, personOnly, pages, problems? }`. All or nothing: any 4xx means nothing was written,
  *   and the body is `{ code, message, errors: [{ field, code, message }] }`
  *   with 409 when the document is in the way and 422 when an answer is.
  */
@@ -109,7 +120,12 @@ export class ApiV1FieldsController {
       list,
     );
     const { name, revised, url } = list.source;
-    return { source: { name, revised, url }, fields, problems };
+    return {
+      source: { name, revised, url },
+      fields,
+      ...(list.atLeastOne ? { atLeastOne: list.atLeastOne } : {}),
+      problems,
+    };
   }
 
   @Post('fill')
@@ -152,6 +168,7 @@ export class ApiV1FieldsController {
             !f.value?.length,
         )
         .map((f) => f.id),
+      ...missingOneOf(list, { fields, problems }),
       personOnly: fields
         .filter((f) => f.personOnly && f.filled !== true)
         .map((f) => f.id),

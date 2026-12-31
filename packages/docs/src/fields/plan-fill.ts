@@ -10,7 +10,7 @@ import type {
   FillPlan,
   FillSpan,
 } from '../model/fields.js';
-import { FieldReader } from './field-states.js';
+import { FieldReader, blankGroups } from './field-states.js';
 import type { SlotPlace } from './field-states.js';
 import { MAX_TOTAL, blankCopies, checkValue, valueSize } from './field-values.js';
 import type { SlotWrite } from './field-values.js';
@@ -244,7 +244,7 @@ function summary(
   { clear = [] }: FillOptions,
   reader: FieldReader,
   units: FitUnit[],
-): Pick<FillPlan, 'filled' | 'shrunk' | 'missingRequired' | 'personOnly'> {
+): Pick<FillPlan, 'filled' | 'shrunk' | 'missingRequired' | 'missingOneOf' | 'personOnly'> {
   const given = new Set(Object.keys(values));
   const shrunk = new Map<string, { field: string; from: number; to: number }>();
   for (const { field, slot, variants, at } of units) {
@@ -254,18 +254,17 @@ function summary(
     if (to < from && (!other || to < other.to)) shrunk.set(field, { field, from, to });
   }
   const ids = (keep: (field: Field) => boolean): string[] => list.fields.filter(keep).map((field) => field.id);
+  const isBlank = (field: Field): boolean =>
+    !given.has(field.id) &&
+    // A broken field may well be filled; `problems` lists it.
+    !reader.problem(field) &&
+    (clear.includes(field.id) || reader.value(field) === null);
+  const blank = new Set(ids((field) => !field.personOnly && isBlank(field)));
   return {
     filled: ids((field) => given.has(field.id)),
     shrunk: [...shrunk.values()],
-    missingRequired: ids(
-      (field) =>
-        field.required === true &&
-        !field.personOnly &&
-        !given.has(field.id) &&
-        // A broken field may well be filled; `problems` lists it.
-        !reader.problem(field) &&
-        (clear.includes(field.id) || reader.value(field) === null),
-    ),
+    missingRequired: ids((field) => field.required === true && blank.has(field.id)),
+    ...blankGroups(list, (id) => blank.has(id)),
     personOnly: ids((field) => field.personOnly === true && (reader.problem(field) !== undefined || !reader.filled(field))),
   };
 }

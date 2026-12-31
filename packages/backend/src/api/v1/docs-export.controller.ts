@@ -30,6 +30,7 @@ export interface PdfExportResponse {
   /** Pages of the blank form; null for a document without a field list. */
   expectedPages: number | null;
   missingRequired: string[];
+  missingOneOf?: string[][];
   personOnly: string[];
   problems: string[];
 }
@@ -84,6 +85,7 @@ export class ApiV1DocsExportController {
       pages,
       expectedPages: fields.expectedPages,
       missingRequired: fields.missingRequired,
+      ...(fields.missingOneOf ? { missingOneOf: fields.missingOneOf } : {}),
       personOnly: fields.personOnly,
       problems: [...problems, ...fields.problems],
     };
