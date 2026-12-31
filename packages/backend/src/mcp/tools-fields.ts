@@ -86,8 +86,9 @@ export const FIELDS_TOOLS: ToolDef[] = [
       'choice an option (or a list when multiple), rows a list of { column ' +
       'id: text }. All or nothing: an error names the fields and means ' +
       'nothing was written. problems lists answers that were written but can ' +
-      'no longer be read back: ask the person to check those lines. Then tell the person what missingRequired and ' +
-      'personOnly still list, and ask them to review the form.',
+      'no longer be read back: ask the person to check those lines. Then ' +
+      'tell the person what missingRequired and personOnly still list, and ' +
+      'ask them to review the form.',
     inputSchema: z.object({
       document_id: documentId,
       values: z

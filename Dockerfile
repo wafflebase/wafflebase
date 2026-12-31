@@ -137,6 +137,12 @@ ENV LAKEHOUSE_DUCKDB_EXTENSION_DIR=/app/.duckdb-extensions
 COPY packages/backend/scripts/bundle-duckdb-extensions.cjs ./scripts/
 RUN node scripts/bundle-duckdb-extensions.cjs "$LAKEHOUSE_DUCKDB_EXTENSION_DIR"
 
+# Bundle the Korean fonts that server-side PDF export and form filling measure
+# and draw with, checked by SHA-256. A server must not fetch them per request.
+ENV PDF_FONT_DIR=/app/.pdf-fonts
+COPY packages/backend/scripts/bundle-pdf-fonts.cjs ./scripts/
+RUN node scripts/bundle-pdf-fonts.cjs "$PDF_FONT_DIR"
+
 ENV NODE_ENV=production
 ENV PORT=3000
 

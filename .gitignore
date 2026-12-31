@@ -196,6 +196,9 @@ packages/documentation/.vitepress/cache
 # Superpowers
 .superpowers/
 
+# Fonts of the server-side PDF export (`pnpm backend fonts:pdf`)
+packages/backend/.pdf-fonts/
+
 # pnpm local store (when store-dir is set to .pnpm-store in repo)
 .pnpm-store/
 .ooxml-preset-ref.xml

@@ -119,6 +119,7 @@ Each tool is marked for the client as read-only, a write, or a sensitive write. 
 | `board_update_elements` | Move, resize, recolor, or retext board elements | Write (overwrites) |
 | `sheets_update_chart` | Change a chart's type, data, place, or look | Write (overwrites) |
 | `docs_fill_fields` | Fill a form's fields with the answers you give the agent | Write (overwrites) |
+| `docs_export_pdf` | Make a PDF of a docs document and get a download link for the person | Write |
 | `docs_delete_block` | Delete one block from a doc | Sensitive |
 | `slides_delete_slide` | Delete one slide from a deck | Sensitive |
 | `sheets_delete_tab` | Delete a sheet tab with its cells, charts, and images | Sensitive |

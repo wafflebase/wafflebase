@@ -19,7 +19,7 @@ and layout stay as they are.
 5. \`docs_fill_fields\` with what they told you. Several calls are fine as
    answers come in.
 6. Give them the document link and ask them to check every answer.
-7. When they agree, docs_export_pdf returns a link to the PDF. The link
+7. When they agree, \`docs_export_pdf\` returns a link to the PDF. The link
    expires soon, so pass it on at once, with what is still missing.
 
 ## Rules

@@ -42,7 +42,8 @@ For an instance with no OAuth app. See [Sign in with a password](/developers/sel
 | `BACKEND_TRUST_PROXY` | No | `0` | Number of proxy hops to trust for the client IP. Set `1` behind one TLS proxy |
 | `BACKEND_JSON_BODY_LIMIT` | No | `25mb` | Request body limit for JSON, form, and text bodies. Raise it if large imports with inline images are rejected |
 | `WAFFLEBASE_API_ORIGIN` | No | origin of `GITHUB_CALLBACK_URL` | The backend's public origin, for a deployment that does not set `PUBLIC_API_URL` |
-| `PUBLIC_API_URL` | No | `WAFFLEBASE_API_ORIGIN` | The backend's public URL, without a trailing slash. Names the [MCP server](/developers/mcp) (`<url>/mcp`) and the OAuth issuer that agents connect to. Set it explicitly in production, to the same origin as `VITE_BACKEND_API_URL` |
+| `PDF_FONT_DIR` | No | `packages/backend/.pdf-fonts`; `/app/.pdf-fonts` in the image | Where the Korean fonts for server-side PDF export are. The image contains them. Outside it, run `pnpm --filter @wafflebase/backend fonts:pdf` once |
+| `PUBLIC_API_URL` | No | `WAFFLEBASE_API_ORIGIN` | The backend's public URL, without a trailing slash. Names the [MCP server](/developers/mcp) (`<url>/mcp`), the OAuth issuer that agents connect to, and PDF download links. Set it explicitly in production, to the same origin as `VITE_BACKEND_API_URL` |
 
 ::: danger
 Set `BACKEND_TRUST_PROXY` only when a proxy really is in front. At `0` behind a proxy, every request shares one rate-limit bucket. Above `0` with no proxy, clients can spoof `X-Forwarded-For` and evade rate limits.

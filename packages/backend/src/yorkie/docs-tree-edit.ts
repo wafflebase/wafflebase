@@ -215,6 +215,8 @@ export function deleteDocsBlock(root: DocsYorkieRoot, blockId: string): void {
 // Text replacement
 // ---------------------------------------------------------------------------
 
+type Attrs = Record<string, string>;
+
 interface InlineSeg {
   /** Child index of the inline element inside its block node. */
   child: number;
@@ -227,12 +229,18 @@ interface InlineSeg {
    * spans to the left must not take the run for empty.
    */
   tail?: number;
+  attrs: Attrs;
 }
 
 interface TextBlock {
   id: string | undefined;
   path: number[];
   segs: InlineSeg[];
+  /**
+   * Children of its node. This and `segs` follow the writes, because reading
+   * the tree again converts the whole document.
+   */
+  runs: number;
   text: string;
   /** In a table cell with a background of its own. */
   shaded: boolean;
@@ -278,10 +286,18 @@ function collectTextBlocks(tree: Tree): TextBlock[] {
         end: text.length + value.length,
         structural:
           'image.src' in attrs || 'pageNumber' in attrs || 'footnote' in attrs,
+        attrs,
       });
       text += value;
     });
-    out.push({ id: blockIdOf(node), path, segs, text, shaded });
+    out.push({
+      id: blockIdOf(node),
+      path,
+      segs,
+      runs: (node.children ?? []).length,
+      text,
+      shaded,
+    });
   };
   topChildren(tree).forEach((child, i) => {
     if (child.type === 'block') visitBlock(child, [i], false);
@@ -417,27 +433,18 @@ export function fillDocsFields(root: DocsYorkieRoot, edits: FillEdit[]): void {
   });
 
   for (const { block, spans } of plan) {
-    const origin = nodeAt(tree, block.path);
     // Right to left, so earlier offsets and child indices stay valid.
     const writes = [...spans]
       .reverse()
-      .flatMap((span) => spanWrites(origin, block, span));
-    for (const write of writes) {
-      const node = nodeAt(tree, block.path);
-      replaceSpan(tree, block.path, node, block.segs, write);
-    }
+      .flatMap((span) => spanWrites(block, span));
+    for (const write of writes) replaceSpan(tree, block, write);
   }
 }
 
-function nodeAt(tree: Tree, path: number[]): Node {
-  let node = tree.getRootTreeNode() as Node;
-  for (const i of path) node = node.children![i];
-  return node;
-}
-
 /** A node was added or removed at `from`: the runs behind it move. */
-function shiftRuns(segs: InlineSeg[], from: number, by: number): void {
-  for (const g of segs) if (g.child >= from) g.child += by;
+function shiftRuns(block: TextBlock, from: number, by: number): void {
+  for (const g of block.segs) if (g.child >= from) g.child += by;
+  block.runs += by;
 }
 
 /** A replacement of `[start, end)`, and the attributes its text gets. */
@@ -454,10 +461,8 @@ interface SpanWrite {
  * What a span writes, right to left. The style rules are those of
  * `applyFillEdits` in `@wafflebase/docs`, which the layout was measured with.
  */
-function spanWrites(node: Node, block: TextBlock, span: FillSpan): SpanWrite[] {
+function spanWrites(block: TextBlock, span: FillSpan): SpanWrite[] {
   const { start, end, text } = span;
-  const attrsOf = (g: InlineSeg | undefined): Attrs =>
-    (g && node.children![g.child].attributes) ?? {};
   const filled = block.segs.filter((g) => g.end > g.start);
   const replaced = overlapping(filled, start, end);
   if (text !== '' && block.text.slice(start, end) === text) {
@@ -469,7 +474,7 @@ function spanWrites(node: Node, block: TextBlock, span: FillSpan): SpanWrite[] {
         start: from,
         end: to,
         text: block.text.slice(from, to),
-        attrs: styledAttrs(attrsOf(g), span),
+        attrs: styledAttrs(g.attrs, span),
         keep: true,
       };
     });
@@ -478,7 +483,7 @@ function spanWrites(node: Node, block: TextBlock, span: FillSpan): SpanWrite[] {
     replaced[0] ??
     filled.find((g) => g.start < start && start <= g.end) ??
     block.segs[0];
-  const attrs = besideAttrs(attrsOf(beside));
+  const attrs = besideAttrs(beside?.attrs ?? {});
   // It would show as a patch on the cell's own shading.
   if (block.shaded) delete attrs.backgroundColor;
   return [{ start, end, text, attrs: styledAttrs(attrs, span) }];
@@ -515,11 +520,10 @@ function runAt(segs: InlineSeg[], at: number): InlineSeg | undefined {
  */
 function replaceSpan(
   tree: Tree,
-  path: number[],
-  block: Node,
-  segs: InlineSeg[],
+  block: TextBlock,
   { start, end, text, attrs: styled, keep }: SpanWrite,
 ): void {
+  const { path, segs } = block;
   const hit = overlapping(segs, start, end);
   if (hit.length === 0) {
     const at = runAt(segs, start);
@@ -530,19 +534,17 @@ function replaceSpan(
     // No run to write into: an empty paragraph, or one beside an image.
     if (text.length === 0) return;
     const next = segs.find((g) => g.start >= start);
-    const at = next ? next.child : (block.children ?? []).length;
+    const at = next ? next.child : block.runs;
     tree.editByPath([...path, at], [...path, at], inlineNode(styled, text));
-    shiftRuns(segs, at, 1);
+    shiftRuns(block, at, 1);
     return;
   }
 
   // A paragraph keeps at least one run, as `deleteText` does.
-  let runs = (block.children ?? []).length;
   const removeRun = (g: InlineSeg): void => {
     tree.editByPath([...path, g.child], [...path, g.child + 1]);
     segs.splice(segs.indexOf(g), 1);
-    shiftRuns(segs, g.child, -1);
-    runs--;
+    shiftRuns(block, g.child, -1);
   };
   for (const g of rest.reverse()) {
     if (g.end <= end && !g.tail) {
@@ -556,7 +558,7 @@ function replaceSpan(
   const before = start - first.start;
   const cut = Math.min(end, first.end) - start;
   const after = first.end + (first.tail ?? 0) - start - cut;
-  const attrs = block.children![first.child].attributes ?? {};
+  const { attrs } = first;
   const sameStyle = sameAttrs(styled, attrs);
   const from = [...path, first.child, before];
   const to = [...path, first.child, before + cut];
@@ -564,29 +566,30 @@ function replaceSpan(
   first.tail = after;
 
   if (text.length === 0) {
-    if (before === 0 && after === 0 && runs > 1) removeRun(first);
+    if (before === 0 && after === 0 && block.runs > 1) removeRun(first);
     else if (cut > 0) tree.editByPath(from, to);
     return;
   }
   if (sameStyle || (before === 0 && after === 0)) {
     // Text that stays is left alone, so an edit made inside it merges.
     if (!keep) tree.editByPath(from, to, { type: 'text', value: text });
-    if (!sameStyle) restyle(tree, [...path, first.child], attrs, styled);
+    if (!sameStyle) {
+      restyle(tree, [...path, first.child], attrs, styled);
+      first.attrs = styled;
+    }
     first.tail = after + text.length;
     return;
   }
   if (cut > 0) tree.editByPath(from, to);
   if (before > 0 && after > 0) {
     tree.editByPath(from, from, undefined, 1);
-    shiftRuns(segs, first.child + 1, 1);
+    shiftRuns(block, first.child + 1, 1);
   }
   const child = first.child + (before > 0 ? 1 : 0);
   tree.editByPath([...path, child], [...path, child], inlineNode(styled, text));
-  shiftRuns(segs, child, 1);
+  shiftRuns(block, child, 1);
   if (before > 0) first.tail = 0;
 }
-
-type Attrs = Record<string, string>;
 
 function inlineNode(attributes: Attrs, text: string): TreeNode {
   return {

@@ -12,19 +12,28 @@ One PR. Not deployed and not merged by this task.
 
 ## Implementation
 
-- [ ] Engine: line reader, fill planner with fitting, field list checks
-- [ ] Engine: Node PDF exporter shared by CLI and backend; clipped text fix
-- [ ] Backend: column, copy, sync, v1 routes, `docs_list_fields`,
+- [x] Engine: line reader, fill planner with fitting, field list checks
+- [x] Engine: Node PDF exporter shared by CLI and backend; clipped text fix
+- [x] Backend: column, copy, sync, v1 routes, `docs_list_fields`,
       `docs_fill_fields`, guide topic, `list_templates` locale and fillable
-- [ ] Backend: worker, bundled fonts, download links, `docs_export_pdf`
-- [ ] Catalog: about 10 statutory forms with field lists and CI checks
+- [x] Backend: worker, bundled fonts, download links, `docs_export_pdf`
+- [x] Catalog: about 10 statutory forms with field lists and CI checks
 
 ## Verification
 
-- [ ] Fill and export time and memory on the server path; set the limits
-- [ ] End to end through a local MCP server
-- [ ] `/self-review`, `verify:self`, integration tests
+- [x] Fill and export time and memory on the server path; set the limits
+- [x] End to end through a local MCP server
+- [x] `/self-review`, `verify:self`, integration tests
 
 ## Review
 
-_(fill in before the PR)_
+Ten forms ship. Run through `/mcp` on a built server with a scratch database:
+found with `list_templates`, copied, listed, filled with made-up answers,
+exported, and the PDFs looked at one by one.
+
+- The largest form took 4.1 s to fill; the writer read the whole tree again for
+  every answer. Now 26 ms, and 1,500 random cases match `applyFillEdits`.
+- `docs_export` lost the field list after the merge, because Prisma omits that
+  column by default. It now asks `DocumentService.fieldList`.
+- Not done here: the Docker image build with its font download, a measurement
+  on the production image, and a trial by people who did not build it.

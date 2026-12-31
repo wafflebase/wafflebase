@@ -345,6 +345,12 @@ PUBLIC_SHARE_URL=                       # Optional, a host of its own for share
                                         # a boundary). Cards use it for
                                         # og:url/og:image. Pair with the
                                         # frontend's VITE_SHARE_LINK_URL.
+PDF_FONT_DIR=                           # Optional, the directory with the Noto
+                                        # KR fonts that server-side PDF export
+                                        # and form filling lay text out with.
+                                        # Set in the image. Unset falls back to
+                                        # packages/backend/.pdf-fonts; see
+                                        # "PDF export: fonts are bundled".
 MUSE_DOMAIN_CHALLENGES=                 # Optional, comma-separated Muse (Meta)
                                         # host-ownership challenge tokens.
                                         # GET /.well-known/muse-challenge/<token>
@@ -531,6 +537,21 @@ Outside the image â€” a developer machine, or an image built without that step â
 `LAKEHOUSE_DUCKDB_EXTENSION_DIR` is unset, DuckDB falls back to `~/.duckdb`,
 and the service downloads any extension whose `LOAD` fails. Loading is always
 tried first, so nothing hits the network when the binaries are already there.
+
+### PDF export: fonts are bundled into the image
+
+`docs_export_pdf` and form filling lay documents out in a worker thread
+(`src/docs-render/`) that has no network, so the fonts are on disk. The image
+build runs `scripts/bundle-pdf-fonts.cjs`, which downloads four Noto KR files
+(25 MB, SIL OFL 1.1) by tagged URL and checks each SHA-256. On a developer's
+machine, run it once:
+
+```bash
+pnpm --filter @wafflebase/backend fonts:pdf   # into packages/backend/.pdf-fonts
+```
+
+Without the files both answer `503` with code `PDF_FONTS_MISSING`.
+`test/smoke-docs-render.cjs` fills and exports a form through the built worker.
 
 ### Yorkie auth webhook (per-document access control)
 
@@ -777,6 +798,16 @@ listings survive and come back on restore; the blob is kept until the
 permanent delete. There is **no automatic purge** yet. Design:
 [`docs/design/document-trash.md`](../../docs/design/document-trash.md).
 
+### PDF export (`/exports/pdf/:token`)
+
+| Method | Path | Description |
+| --- | --- | --- |
+| `POST` | `/api/v1/workspaces/:wid/documents/:did/exports/pdf` | `write` scope, `doc` documents, 20/min per user. Renders the document and answers `{ url, expiresAt, pages, expectedPages, missingRequired, personOnly, problems }`. `503` with `code` (`RENDERER_BUSY` + `Retry-After`, `RENDER_TIMEOUT`, `RENDER_FAILED`, `PDF_FONTS_MISSING`) |
+| `GET` | `/exports/pdf/:token` | No sign-in, 30/min per address. The PDF of the document as it is now, 5 times within 15 minutes, while the link's maker may still read it. Anything else is the same `404`; a busy renderer is `503` and costs no use. `HEAD` renders nothing |
+
+Only the token's SHA-256 is stored, and no PDF is. See
+[`docs/design/docs/docs-fillable-forms.md`](../../docs/design/docs/docs-fillable-forms.md).
+
 ### Share link previews (`/s/:token`)
 
 The URL the Share dialog copies, so pasting it into Slack, Facebook, X or
@@ -928,8 +959,9 @@ teaching every deployment a new setting.
 #### Seeding the gallery
 
 Four operator commands fill a deployment's public gallery from the catalogue in
-`src/template/seed/catalog/` (everything there is authored for this repo and
-Apache-2.0 licensed; see that directory's `README.md` before adding to it).
+`src/template/seed/catalog/` (authored for this repo and Apache-2.0 licensed,
+except the official forms under `imported/`, each of which records its own
+source and terms; see that directory's `README.md` before adding to it).
 
 ```bash
 pnpm backend seed:templates:build --workspace <workspaceId> --author <userId>

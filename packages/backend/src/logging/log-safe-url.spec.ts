@@ -179,4 +179,19 @@ describe('logSafeUrl', () => {
   it('still redacts an /auth path with a malformed percent escape', () => {
     expect(logSafeUrl('/auth/%zz?code=abc')).toBe('/auth/%zz?<redacted>');
   });
+
+  it('redacts the token of a PDF download link', () => {
+    const token = 'q7Jx_0-9aZ'.repeat(4) + 'abc';
+    for (const path of [
+      `/exports/pdf/${token}`,
+      `/exports/pdf/${token}/`,
+      `/Exports//PDF/${token}?x=1`,
+    ]) {
+      expect(logSafeUrl(path)).not.toContain(token);
+    }
+    expect(logSafeUrl(`/exports/pdf/${token}`)).toBe('/exports/pdf/<redacted>');
+    // The route that makes a link has an id there, not a token.
+    const create = '/api/v1/workspaces/w/documents/d/exports/pdf';
+    expect(logSafeUrl(create)).toBe(create);
+  });
 });

@@ -26,6 +26,7 @@ import { IMAGE_TOOLS } from './tools-images';
 import { BOARD_TOOLS } from './tools-boards';
 import { PREVIEW_TOOLS } from './tools-preview';
 import { FIELDS_TOOLS } from './tools-fields';
+import { EXPORT_TOOLS } from './tools-export';
 import { noMatchMessage } from './replace-candidate';
 
 /**
@@ -1081,6 +1082,7 @@ export const TOOLS: ToolDef[] = [
   ...BOARD_TOOLS,
   ...PREVIEW_TOOLS,
   ...FIELDS_TOOLS,
+  ...EXPORT_TOOLS,
 ];
 
 // ---------------------------------------------------------------- running

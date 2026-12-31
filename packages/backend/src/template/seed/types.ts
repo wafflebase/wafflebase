@@ -114,12 +114,6 @@ export interface TemplateSeed {
    * entry that matches nothing fails as stale. See `provenance.ts`.
    */
   assets?: SeedAsset[];
-  /**
-   * Where the answers of a fillable `doc` go
-   * (docs/design/docs/docs-fillable-forms.md). It refers to block ids of
-   * `content`, so the two change together.
-   */
-  fieldList?: FieldList;
   /** Set for a template under `catalog/imported/`: where the whole of it is from. */
   provenance?: ImportedProvenance;
 }

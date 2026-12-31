@@ -11,6 +11,7 @@ import {
   NotFoundException,
   Param,
   Post,
+  UseFilters,
   UseGuards,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
@@ -26,6 +27,7 @@ import type {
   FillPlan,
 } from '@wafflebase/docs';
 import { CombinedAuthGuard } from '../../api-key/combined-auth.guard';
+import { DocsRenderErrorFilter } from '../../docs-render/docs-render.errors';
 import { DocsRenderer } from '../../docs-render/docs-render.types';
 import { DocumentService } from '../../document/document.service';
 import { UserThrottlerGuard } from '../../notification/user-throttler.guard';
@@ -86,6 +88,7 @@ export type FillResponse = Pick<
  */
 @Controller('api/v1/workspaces/:workspaceId/documents/:documentId/fields')
 @UseGuards(CombinedAuthGuard, WorkspaceScopeGuard, ApiKeyWriteScopeGuard)
+@UseFilters(DocsRenderErrorFilter)
 export class ApiV1FieldsController {
   private readonly logger = new Logger(ApiV1FieldsController.name);
 

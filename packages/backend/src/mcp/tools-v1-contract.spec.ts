@@ -13,6 +13,7 @@ import { FIXTURES as PREVIEW_FIXTURES } from './contract-fixtures/preview';
 import { FIXTURES as SLIDES_FIXTURES } from './contract-fixtures/slides';
 import { FIXTURES as DOCS_FIXTURES } from './contract-fixtures/docs';
 import { FIXTURES as FIELDS_FIXTURES } from './contract-fixtures/fields';
+import { FIXTURES as EXPORT_FIXTURES } from './contract-fixtures/export';
 
 /**
  * Every MCP tool must call `/api/v1` routes that exist.
@@ -199,6 +200,7 @@ const FIXTURES: Record<string, Case[]> = {
   ...SLIDES_FIXTURES,
   ...DOCS_FIXTURES,
   ...FIELDS_FIXTURES,
+  ...EXPORT_FIXTURES,
   // One case per branch: each document type reads different routes.
   read_document: ['note', 'doc', 'slides', 'board', 'form', 'sheet', 'pdf'].map(
     (docType) => ({ docType }),

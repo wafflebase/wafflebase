@@ -10,6 +10,7 @@ import { auditMessages } from "./messages";
 export const AUDIT_FILTER_GROUPS: Array<{ group: string; actions: string[] }> =
   [
     { group: "share_link", actions: ["created", "revoked"] },
+    { group: "pdf_link", actions: ["created"] },
     { group: "api_key", actions: ["created", "revoked"] },
     { group: "invite", actions: ["created", "revoked", "accepted"] },
     {
