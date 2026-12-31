@@ -341,3 +341,30 @@ test('every docs landing card link names a real page', () => {
     }
   }
 });
+
+test('another edition builds its own index under its prefix, with its own cards', () => {
+  const files = {
+    ...PLANTED,
+    'ko/index.md': page('Acme KO', '오피스입니다.', '<AudienceCards />'),
+    'ko/start/guide.md': page('시작하기', '시작합니다.', '[공유](/ko/start/share) 참고.'),
+    'ko/start/share.md': page('공유', '공유합니다.', '본문.'),
+  };
+  withTree(files, (root) => {
+    const { files: out, entries } = writeLlmsFiles(
+      planted(root, {
+        pages: Object.keys(files).filter((p) => p.startsWith('ko/')),
+        sidebar: { '/ko/': [{ text: '시작', items: [{ text: '가이드', link: '/ko/start/guide' }] }] },
+        prefix: 'ko/',
+        otherLanguages: [{ name: 'English', prefix: '' }],
+      }),
+    );
+    assert.equal(entries.length, 3);
+    assert.ok(existsSync(path.join(root, 'dist/ko/llms.txt')) && !out.has('llms.txt'));
+    const txt = out.get('ko/llms.txt');
+    assert.ok(txt.includes('https://acme.test/docs/ko/llms-full.txt'));
+    assert.ok(txt.includes('These docs in English: https://acme.test/docs/llms.txt'));
+    assert.ok(out.get('ko/start/guide.md').includes('> Documentation index: https://acme.test/docs/ko/llms.txt'));
+    assert.ok(out.get('ko/start/guide.md').includes('(https://acme.test/docs/ko/start/share.md)'));
+    assert.ok(out.get('ko/index.md').includes('[문서 편집하기](https://acme.test/docs/ko/start/getting-started.html)'));
+  });
+});

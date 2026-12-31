@@ -150,7 +150,7 @@ cat standup.md | wafflebase notes import - --title "Standup log"
 wafflebase notes import standup.md --replace <doc-id> --yes
 ```
 
-`--title`, `--replace`, and `--yes` work as on [`docs import`](#import-a-word-file).
+`--title`, `--replace`, and `--yes` work as on [`docs import`](#import-a-word-or-hangul-file).
 
 ### Replace a note from JSON
 

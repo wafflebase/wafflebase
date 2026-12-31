@@ -159,13 +159,37 @@
   --vp-code-bg: rgba(244, 201, 93, 0.08);
 }
 
+/*
+ * Korean pages. Neither Fraunces nor Inter carries Hangul, and the system
+ * serif a browser puts under Fraunces reads as brushed calligraphy. Headings
+ * switch whole to Pretendard, so none mixes Fraunces Latin with sans Hangul;
+ * body text keeps Inter for Latin. Same rule as the app's `index.css`.
+ */
+:root:lang(ko) {
+  --wb-docs-font-display:
+    "Pretendard Variable", Pretendard, ui-sans-serif, system-ui, sans-serif;
+  --vp-font-family-base:
+    "Inter", "Pretendard Variable", Pretendard, ui-sans-serif, system-ui,
+    sans-serif;
+  /* Wrap between words, not inside them; a long run still wraps. */
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+
 /* Display headings use Fraunces to match homepage */
 .vp-doc h1,
 .vp-doc h2,
 .vp-doc h3,
 .vp-doc h4 {
-  font-family:
-    "Fraunces", ui-serif, Georgia, "Times New Roman", Times, serif;
+  font-family: var(
+    --wb-docs-font-display,
+    "Fraunces",
+    ui-serif,
+    Georgia,
+    "Times New Roman",
+    Times,
+    serif
+  );
   font-feature-settings: "ss01" on, "ss02" on;
   letter-spacing: -0.01em;
 }

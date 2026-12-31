@@ -7,7 +7,7 @@
 // (https://llmstxt.org) is the index an agent reads first; each entry links the
 // page's `.md` so the next fetch is clean text too.
 //
-// GROUPING COMES FROM THE SIDEBAR, read from the resolved site config at build
+// GROUPING COMES FROM THE SIDEBAR, passed in by `config.ts` for each language at build
 // time, so a new sidebar section shows up here with no edit to this file. A
 // listed page the sidebar does not reach still lands, under "More pages".
 //
@@ -22,7 +22,7 @@
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { AUDIENCE_PATHS } from "./theme/audiences.mjs";
+import { audiencePaths } from "./theme/audiences.mjs";
 
 /**
  * The scalar keys of a leading YAML frontmatter block, plus the body after it.
@@ -223,10 +223,10 @@ export function absolutizeLinks(body, { page, siteUrl, emitted, pages, selfUrl }
  * and unwrap `<ClientTabs>` so each tab's Markdown (it has its own `##`
  * heading) reads in order. Fenced code blocks are left alone, so a fence that
  * shows `<template>` or `<script setup>` as an example keeps it, blank lines
- * included.
+ * included. `locale` picks the cards' language.
  */
-export function componentsToMarkdown(body) {
-  const cards = AUDIENCE_PATHS.map((p) =>
+export function componentsToMarkdown(body, locale = "en") {
+  const cards = audiencePaths(locale).map((p) =>
     [
       `### [${p.title}](${p.href})`,
       "",
@@ -356,10 +356,14 @@ function withoutLeadingH1(body) {
  * @param {string} options.title      llms.txt H1
  * @param {string} options.description  the one-line blockquote summary
  * @param {unknown} options.sidebar   themeConfig.sidebar
+ * @param {string} [options.prefix]   "ko/" for the Korean edition, whose pages
+ *   and indexes all sit under it; "" for English
+ * @param {{ name: string, prefix: string }[]} [options.otherLanguages]
+ *   the site's other editions, pointed at from this one's llms.txt
  * @returns {{ files: Map<string,string>, entries: object[] }}
  *   `files` maps output paths (relative to outDir) to their contents.
  */
-export function buildLlmsFiles({ srcDir, pages, rewrites = {}, origin, base, title, description, sidebar }) {
+export function buildLlmsFiles({ srcDir, pages, rewrites = {}, origin, base, title, description, sidebar, prefix = "", otherLanguages = [] }) {
   const siteUrl = `${origin.replace(/\/+$/, "")}${base}`;
   const outPath = (page) => rewrites[page] ?? page;
   // Sidebar links name output paths; map them back to sources.
@@ -375,7 +379,7 @@ export function buildLlmsFiles({ srcDir, pages, rewrites = {}, origin, base, tit
       page,
       title: String(data.title ?? firstHeading(body) ?? page),
       description: data.description ? String(data.description) : "",
-      body: componentsToMarkdown(body),
+      body: componentsToMarkdown(body, page.startsWith("ko/") ? "ko" : "en"),
     });
   }
   const emitted = new Set(info.keys());
@@ -404,18 +408,19 @@ export function buildLlmsFiles({ srcDir, pages, rewrites = {}, origin, base, tit
   }
   const rest = [...emitted].filter((p) => !placed.has(p)).map((p) => info.get(p));
   // The landing page leads "More pages": it is the site's front door.
-  rest.sort((a, b) => (a.page === "index.md" ? -1 : b.page === "index.md" ? 1 : 0));
+  rest.sort((a, b) => (a.page === `${prefix}index.md` ? -1 : b.page === `${prefix}index.md` ? 1 : 0));
   if (rest.length) sections.push({ title: "More pages", entries: rest });
 
   const urlOf = (entry) => `${siteUrl}${outPath(entry.page)}`;
-  const home = info.get("index.md");
+  const home = info.get(`${prefix}index.md`);
   const lines = [`# ${title}`, "", `> ${description}`, ""];
   if (home?.description && home.description !== description) lines.push(home.description, "");
-  const pageUrl = (page) => (info.has(page) ? urlOf(info.get(page)) : null);
+  const pageUrl = (page) => (info.has(prefix + page) ? urlOf(info.get(prefix + page)) : null);
   const instructions = agentInstructions(pageUrl);
   lines.push(...instructions);
   lines.push(
-    `Every link below is the page's raw Markdown. All pages in one file: ${siteUrl}llms-full.txt`,
+    `Every link below is the page's raw Markdown. All pages in one file: ${siteUrl}${prefix}llms-full.txt`,
+    ...otherLanguages.map((l) => `These docs in ${l.name}: ${siteUrl}${l.prefix}llms.txt`),
     "",
   );
   for (const section of sections) {
@@ -428,7 +433,7 @@ export function buildLlmsFiles({ srcDir, pages, rewrites = {}, origin, base, tit
   }
 
   const files = new Map();
-  files.set("llms.txt", lines.join("\n"));
+  files.set(`${prefix}llms.txt`, lines.join("\n"));
 
   const ordered = sections.flatMap((s) => s.entries);
   const emittedOut = new Set([...emitted].map(outPath));
@@ -437,7 +442,7 @@ export function buildLlmsFiles({ srcDir, pages, rewrites = {}, origin, base, tit
   for (const entry of ordered) {
     const context = { page: outPath(entry.page), siteUrl, emitted: emittedOut, pages: pagesOut };
     const body = absolutizeLinks(entry.body, context).trim();
-    files.set(outPath(entry.page), `${withIndexNote(body, `${siteUrl}llms.txt`)}\n`);
+    files.set(outPath(entry.page), `${withIndexNote(body, `${siteUrl}${prefix}llms.txt`)}\n`);
     const fullBody = absolutizeLinks(entry.body, { ...context, selfUrl: urlOf(entry) }).trim();
     full.push(
       "---",
@@ -450,7 +455,7 @@ export function buildLlmsFiles({ srcDir, pages, rewrites = {}, origin, base, tit
       "",
     );
   }
-  files.set("llms-full.txt", full.join("\n"));
+  files.set(`${prefix}llms-full.txt`, full.join("\n"));
 
   return { files, entries: ordered.map((e) => ({ ...e, url: urlOf(e), file: outPath(e.page) })) };
 }
@@ -461,7 +466,7 @@ export function buildLlmsFiles({ srcDir, pages, rewrites = {}, origin, base, tit
  * on disk.
  */
 export function writeLlmsFiles(options) {
-  const { outDir } = options;
+  const { outDir, prefix = "" } = options;
   const { files, entries } = buildLlmsFiles(options);
   for (const [rel, contents] of files) {
     const abs = path.join(outDir, rel);
@@ -469,10 +474,10 @@ export function writeLlmsFiles(options) {
     writeFileSync(abs, contents);
   }
 
-  const index = readFileSync(path.join(outDir, "llms.txt"), "utf8");
+  const index = readFileSync(path.join(outDir, `${prefix}llms.txt`), "utf8");
   const problems = [];
   for (const entry of entries) {
-    if (!index.includes(`](${entry.url})`)) problems.push(`llms.txt lacks ${entry.url}`);
+    if (!index.includes(`](${entry.url})`)) problems.push(`${prefix}llms.txt lacks ${entry.url}`);
     try {
       readFileSync(path.join(outDir, entry.file));
     } catch {

@@ -105,6 +105,7 @@ test("every download link names an asset the release uploads", () => {
   const sources = {
     "packages/desktop/README.md": names(read("packages/desktop/README.md"), fullUrl),
     "packages/documentation/start/desktop.md": names(read("packages/documentation/start/desktop.md"), fullUrl),
+    "packages/documentation/ko/start/desktop.md": names(read("packages/documentation/ko/start/desktop.md"), fullUrl),
   };
   const homepage = read("packages/frontend/src/app/home/desktop-download.ts");
   assert.match(
