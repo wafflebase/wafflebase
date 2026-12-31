@@ -479,7 +479,8 @@ describe('exportXlsxWorkbook sheets', () => {
     ws.dataValidations = [any, any];
     ws.pivotTable = any;
     ws.filter = {
-      startRow: 1, endRow: 3, startCol: 1, endCol: 1, columns: {}, hiddenRows: [2],
+      startRow: 1, endRow: 3, startCol: 1, endCol: 1, hiddenRows: [2],
+      columns: { '1': { op: 'in', values: [] } },
     };
     const { report } = await exported(book({ S: ws }));
     expect(report).toMatchObject({

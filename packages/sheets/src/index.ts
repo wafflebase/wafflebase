@@ -342,6 +342,7 @@ import {
   type XlsxExportOptions,
   type XlsxExportReport,
   type XlsxExportResult,
+  type XlsxShapeSerializer,
 } from './export/xlsx-exporter';
 import { importJsonText } from './import/json-importer';
 import type {
@@ -647,6 +648,7 @@ export type {
   XlsxExportOptions,
   XlsxExportReport,
   XlsxExportResult,
+  XlsxShapeSerializer,
   CsvExportOptions,
   JsonImportMode,
   JsonImportOptions,

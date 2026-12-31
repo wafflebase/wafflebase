@@ -34,6 +34,13 @@ export const CHART_LABEL_POSITIONS = [
 export const CHART_LABEL_CONTENTS = ['value', 'percent', 'category', 'series'] as const;
 export const CHART_BLANKS = ['gap', 'zero', 'span'] as const;
 export const CHART_PALETTES = ['default', 'warm', 'cool'] as const;
+/** Palettes with the same colors in every theme. The default follows the theme. */
+export const CHART_FIXED_PALETTES: Readonly<
+  Record<Exclude<(typeof CHART_PALETTES)[number], 'default'>, readonly string[]>
+> = {
+  warm: ['#e76f51', '#f4a261', '#e9c46a', '#d4a373', '#c97c5d'],
+  cool: ['#264653', '#2a9d8f', '#457b9d', '#6a8caf', '#84a9c4'],
+};
 
 /** Absent ⇒ inherited: of the chart for its parts, of the page for the chart. */
 export type ChartTextOptions = {

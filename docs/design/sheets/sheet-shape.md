@@ -34,8 +34,7 @@ validator (Microsoft 365 schema).
   PowerPoint's `p:style`.
 - Export via the slides serializers (prefix rewrite, `nvPr` dropped,
   px→EMU 9525) validated with 0 schema errors, so the XLSX exporter can
-  reuse them. It does not write shapes yet; it reports them as left out
-  ([xlsx-export.md](xlsx-export.md)).
+  reuse them ([Export](#export)).
 
 ## Design
 
@@ -83,6 +82,15 @@ Anchor details settled in implementation:
   centre.
 - `mc:AlternateContent` reads the first `mc:Choice`, else `mc:Fallback`.
   Hidden objects (`cNvPr hidden`) are skipped.
+
+### Export
+
+`serializeXlsxDrawingObject` in slides runs the PPTX serializers at 9525 EMU per
+px, and the frontend passes it as `serializeShape` after refitting the element to
+its box. It numbers objects from 1 and leaves link addresses in `r:id`; the
+drawing writer ([xlsx-export.md](xlsx-export.md)) makes both unique to the part.
+Pictures and tables inside a group, picture fills and connector labels are not
+written; imported shapes have none.
 
 ### Style references (`packages/slides`, shared with PPTX)
 

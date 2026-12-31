@@ -285,7 +285,9 @@ panel is outlined on the chart.
 REST has `PATCH` and `DELETE` per chart besides the collection routes
 ([rest-api.md](../rest-api.md)); MCP lists, adds, updates and deletes charts
 ([remote-mcp.md](../remote-mcp.md)). XLSX import creates charts; see
-[file-import.md](file-import.md).
+[file-import.md](file-import.md). XLSX export writes them as native Excel charts;
+see [xlsx-export.md](xlsx-export.md). A new option also needs a mapping in
+`xlsx-chart.ts`.
 
 ### 6. Color Palettes
 

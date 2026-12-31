@@ -14,6 +14,12 @@ export const transfersMessages = defineMessages({
         `${n} conditional formatting rule(s) that sheets don't have skipped`,
       skippedHyperlinks: (n: number) =>
         `${n} link(s) that cells can't keep skipped`,
+      skippedFormulas: (n: number) => `${n} formula(s) kept as values`,
+      skippedDataValidations: (n: number) =>
+        `${n} data validation rule(s) that sheets don't have skipped`,
+      skippedFilters: (n: number) =>
+        `${n} filter condition(s) that sheets don't have skipped`,
+      skippedComments: (n: number) => `${n} comment(s) skipped`,
       unsupportedImages: (n: number) =>
         `${n} image(s) in an unsupported format skipped`,
       /** Titles of documents an import creates (persisted). */
@@ -82,6 +88,12 @@ export const transfersMessages = defineMessages({
         `시트에 없는 조건부 서식 규칙 ${n}개 건너뜀`,
       skippedHyperlinks: (n: number) =>
         `셀에 넣을 수 없는 링크 ${n}개 건너뜀`,
+      skippedFormulas: (n: number) => `수식 ${n}개를 값으로 저장함`,
+      skippedDataValidations: (n: number) =>
+        `시트에서 지원하지 않는 데이터 확인 규칙 ${n}개 건너뜀`,
+      skippedFilters: (n: number) =>
+        `시트에서 지원하지 않는 필터 조건 ${n}개 건너뜀`,
+      skippedComments: (n: number) => `댓글 ${n}개 건너뜀`,
       unsupportedImages: (n: number) =>
         `지원하지 않는 형식의 이미지 ${n}개 건너뜀`,
       importedDocument: "가져온 문서",

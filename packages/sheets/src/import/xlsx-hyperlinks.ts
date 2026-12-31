@@ -29,7 +29,7 @@ function linkCell(cell: Cell, url: string): boolean {
     ? parseHyperlinkFormula(cell.f)?.url
     : wholeTextLink(cell.v ?? '');
   if (own && new URL(own).href === new URL(url).href) return true;
-  if (cell.f || !cell.v) return false;
+  if (cell.f || cell.spillAnchor || !cell.v) return false;
   cell.f = toHyperlinkFormula(url, cell.v);
   return true;
 }

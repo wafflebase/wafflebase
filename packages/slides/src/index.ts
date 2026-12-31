@@ -499,6 +499,9 @@ export {
 export { exportPptx } from './export/pptx/index.js';
 export type { ExportPptxOptions } from './export/pptx/index.js';
 
+// Export — one shape of an XLSX drawing part (DOM-free)
+export { serializeXlsxDrawingObject } from './export/xlsx-drawing';
+
 
 // Slide layout report + deterministic linter (contrast / out-of-bounds /
 // overlap / edge-margin / min-font / overflow / token-wrap / empty-region /
