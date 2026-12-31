@@ -63,6 +63,19 @@ describe('XLSX hyperlink import', () => {
     expect(skipped).toBe(1);
   });
 
+  it('leaves the cells of a spilled array alone', async () => {
+    const { cell, skipped } = await imported(
+      'https://example.com',
+      {
+        1: '<c r="A1"><v>1</v></c><c r="B1"><v>2</v></c><c r="D1"><f t="array" ref="D1:D2">TRANSPOSE(A1:B1)</f><v>1</v></c>',
+        2: '<c r="D2"><v>2</v></c>',
+      },
+      link('D2'),
+    );
+    expect(cell('D2')).toEqual({ v: '2', spillAnchor: 'D1' });
+    expect(skipped).toBe(1);
+  });
+
   it('drops and counts links it has no place for', async () => {
     const { cell, skipped } = await imported(
       'https://example.com',

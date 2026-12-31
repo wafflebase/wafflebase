@@ -1848,6 +1848,13 @@ const mathCatalog: Array<Omit<FunctionInfo, 'category'>> = [
     ],
   },
   {
+    name: 'LOG10',
+    description: 'Returns the base-10 logarithm of a number',
+    args: [
+      { name: 'number' },
+    ],
+  },
+  {
     name: 'SIN',
     description: 'Returns the sine of an angle in radians',
     args: [

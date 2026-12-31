@@ -43,8 +43,8 @@ gap that motivated this work and the current import status after Phase 1/2:
 | Column widths / hidden cols | `<cols>` customWidth ×9 + `hidden="1"` | ✅ |
 | Conditional formatting | 5 `conditionalFormatting` blocks (dxf-based) | ✅ for the rules the sheet has |
 | Hyperlinks | 20 in sheet 1 alone | ✅ web and mail, through `HYPERLINK()` |
-| Comments | 12 legacy + threaded | ❌ |
-| Drawings (images) | `drawing1`–`drawing8` | ❌ |
+| Comments | 12 legacy + threaded | ✅ |
+| Drawings (images) | `drawing1`–`drawing8` | ✅ ([sheet-shape.md](sheet-shape.md)) |
 | Merges | — | ✅ |
 
 ### Root cause (addressed for styles in Phase 1)
@@ -60,9 +60,6 @@ and `<v>` (the `s` attribute was ignored) and `importXlsxWorkbook()` never read
   styles flow onto `worksheet.rangeStyles`.
 - The frontend wiring (`xlsx-actions.ts`) still copies `sheet.worksheet`
   verbatim, so the imported styles reach the store with no downstream change.
-
-Still unread: `xl/drawings/*` and `xl/comments*.xml` (images/comments — see
-Non-Goals).
 
 ## Goals / Non-Goals
 
@@ -88,10 +85,7 @@ size part of Phase 3. A hyperlink field on the cell remains open.
 
 - **Cell-internal rich-text runs** (different formatting within one cell) —
   `CellStyle` is per-cell; run-level styling is out of scope.
-- **Images / drawings** import — needs binary extraction + the floating-image
-  pipeline; deferred to a later phase (see Rollout Phase 4).
-- **Comments import** — deferred; the `comments` model exists but the anchor /
-  author mapping is a separate effort.
+- **Images / drawings** — see [sheet-shape.md](sheet-shape.md).
 - **Export** of styles back to `.xlsx` — see
   [xlsx-export.md](xlsx-export.md).
 - Theme-color resolution beyond a basic indexed/theme→RGB fallback.
@@ -232,13 +226,43 @@ is no `Cell.lk`, so a link uses what a cell already has:
   other than http, https or mailto are skipped and counted in
   `skippedHyperlinks`.
 
+### 8. Formulas and frozen panes
+
+Excel writes a filled formula once and refers to it by index.
+`xlsx-shared-formula.ts` gives each cell its own text, moving relative references
+by the distance from the master, also those to other sheets. A reference that
+leaves the grid becomes `#REF!`. A cell whose master is missing keeps its value
+and is counted in `skippedFormulas`, as is a what-if data table.
+
+The block of an array formula is marked as spilled cells when our engine spills
+the formula into the same block. Other blocks stay values, since a recalculation
+would clear them.
+
+A frozen pane sets `frozenRows` and `frozenCols`. A split pane is ignored, an axis
+over `MaxSnappedFreeze` is left unfrozen, and the line moves past a merge it would
+cut.
+
+### 9. Comments, validation rules and filters
+
+- **Comments** are found by relationship type: threaded comments, else legacy
+  notes. The author id is `import:<name>`, which matches no account, so nobody can
+  edit one as its author or be notified through it ([comments.md](comments.md)).
+- **Validation rules** are the inverse of the export
+  ([xlsx-export.md](xlsx-export.md#validation-rules)). A list that refers to cells
+  is skipped: a copy of its values would refuse the ones added later.
+- **Filters**: Excel stores a filtered row as an ordinary hidden row. One inside
+  the range that fails a kept condition goes to the filter; the others stay hidden
+  by hand. Conditions without an equivalent are counted. A year or a month becomes the
+  dates in it. A sheet has one filter, so that of an Excel table is read when the
+  sheet has none of its own; the conditions of other tables are counted.
+
 ## Current Limitations
 
 1. Border style/width/color collapse to a boolean per side (model has no border
    weight/color).
 2. Theme/indexed colors use a static fallback palette — exotic theme overrides
    may resolve approximately.
-3. Rich-text runs, images, and comments are not imported (later phases).
+3. Rich-text runs are not imported.
 4. Conditional formats beyond the mapped rules are skipped rather than
    approximated.
 5. A cell in Arial or at 10 points in a file with another default font is shown
@@ -256,7 +280,8 @@ is no `Cell.lk`, so a link uses what a cell already has:
   is **not yet built**.
 - **Phase 3 — model extension. ◐ Partly shipped.** `CellStyle.ff`/`fs` (font
   family/size) ship; `Cell.lk` (hyperlink) is not started.
-- **Phase 4 — images & comments** (optional, largest surface). Not started.
+- **Phase 4 — images & comments. ✅ Shipped**, with frozen panes, validation rules
+  and filters.
 
 ## Risks and Mitigation
 

@@ -277,6 +277,7 @@ Every function you can use in a Sheets formula, grouped by category, with its sy
 | `EXP` | `EXP(exponent)` | Returns Euler's number raised to a power |
 | `LN` | `LN(number)` | Returns the natural logarithm of a number |
 | `LOG` | `LOG(number, [base])` | Returns the logarithm of a number given a base |
+| `LOG10` | `LOG10(number)` | Returns the base-10 logarithm of a number |
 | `SIN` | `SIN(angle)` | Returns the sine of an angle in radians |
 | `COS` | `COS(angle)` | Returns the cosine of an angle in radians |
 | `TAN` | `TAN(angle)` | Returns the tangent of an angle in radians |

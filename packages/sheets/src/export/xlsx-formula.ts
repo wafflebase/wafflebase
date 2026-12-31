@@ -230,9 +230,7 @@ class FormulaCheck {
     const callable =
       callee instanceof BooleanContext ||
       callee instanceof FunctionContext ||
-      callee instanceof CallContext ||
-      // The lexer reads `LOG10` as the cell in column LOG.
-      callee.text.toUpperCase() === 'LOG10';
+      callee instanceof CallContext;
     if (!callable) throw new NotExpressible();
   }
 
@@ -374,10 +372,7 @@ function rewriteTokens(
       continue;
     }
     if (type === 'REFERENCE') {
-      out +=
-        text.toUpperCase() === 'LOG10' && tokens[i + 1]?.text === '('
-          ? 'LOG10'
-          : rewriteReference(text, sheetNames);
+      out += rewriteReference(text, sheetNames);
       continue;
     }
     if (text.startsWith('"') && text.length - 2 > MaxStringLength) {

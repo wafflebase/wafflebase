@@ -1,22 +1,19 @@
 import type { Cell, Sref } from '../model/core/types';
 import { parseHyperlinkFormula } from '../model/worksheet/hyperlink';
 import { wholeTextLink } from '../view/cell-links';
-import { escapeXml, XmlHeader } from './xlsx-text';
+import { OfficeRelationshipNs, type PartRelationships } from './xlsx-package';
+import { escapeXml } from './xlsx-text';
 
 /** Excel calls a sheet with more of them damaged. */
 const MaxHyperlinks = 65530;
-
-const PackageRelationshipNs =
-  'http://schemas.openxmlformats.org/package/2006/relationships';
-const HyperlinkType =
-  'http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink';
 
 /** Collects the links of one sheet. */
 export class SheetHyperlinks {
   /** Links that did not fit. */
   leftOut = 0;
-  private readonly ids = new Map<string, number>();
   private readonly links: string[] = [];
+
+  constructor(private readonly rels: PartRelationships) {}
 
   /**
    * Notes the link of a cell and returns the cell to write. A `HYPERLINK` of
@@ -43,10 +40,9 @@ export class SheetHyperlinks {
     const hash = url.indexOf('#');
     const target = hash < 0 ? url : url.slice(0, hash);
     const location = hash < 0 ? '' : url.slice(hash + 1);
-    let id = this.ids.get(target);
-    if (id === undefined) this.ids.set(target, (id = this.ids.size + 1));
+    const id = this.rels.add(`${OfficeRelationshipNs}/hyperlink`, target, true);
     this.links.push(
-      `<hyperlink ref="${sref}" r:id="rId${id}"${location ? ` location="${escapeXml(location)}"` : ''}/>`,
+      `<hyperlink ref="${sref}" r:id="${id}"${location ? ` location="${escapeXml(location)}"` : ''}/>`,
     );
     return true;
   }
@@ -55,17 +51,5 @@ export class SheetHyperlinks {
     return this.links.length > 0
       ? `<hyperlinks>${this.links.join('')}</hyperlinks>`
       : '';
-  }
-
-  /** The relationships part of the sheet, or undefined when it needs none. */
-  relationshipsXml(): string | undefined {
-    if (this.ids.size === 0) return undefined;
-    const items = [...this.ids]
-      .map(
-        ([target, id]) =>
-          `<Relationship Id="rId${id}" Type="${HyperlinkType}" Target="${escapeXml(target)}" TargetMode="External"/>`,
-      )
-      .join('');
-    return `${XmlHeader}<Relationships xmlns="${PackageRelationshipNs}">${items}</Relationships>`;
   }
 }

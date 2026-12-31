@@ -5,6 +5,7 @@ import { buildMergeCoverMap } from '../model/worksheet/merging';
 import type { RangeStylePatch } from '../model/worksheet/range-styles';
 import {
   defaultTabName,
+  type SheetShape,
   type SpreadsheetDocument,
   type Worksheet,
 } from '../model/workbook/worksheet-document';
@@ -18,9 +19,19 @@ import {
 } from '../model/workbook/worksheet-record';
 import { DefaultCellHeight, DefaultCellWidth } from '../view/layout';
 import { RowStyleResolver } from './row-styles';
+import { autoFilterXml } from './xlsx-auto-filter';
+import { XlsxComments } from './xlsx-comments';
 import { conditionalFormatsXml } from './xlsx-conditional-format';
+import { dataValidationsXml } from './xlsx-data-validation';
+import { writeSheetDrawing } from './xlsx-drawing';
 import { SheetHyperlinks } from './xlsx-hyperlinks';
 import { XlsxMaxColumn, XlsxMaxRow, toXlsxFormula } from './xlsx-formula';
+import {
+  OfficeRelationshipNs,
+  PartRelationships,
+  XlsxPackage,
+  type SheetPartContext,
+} from './xlsx-package';
 import { XlsxStyleSheet } from './xlsx-style-sheet';
 import { escapeCellText, escapeXml, XmlHeader } from './xlsx-text';
 import { toXlsxValue, type XlsxValue } from './xlsx-value';
@@ -33,7 +44,26 @@ export type XlsxExportOptions = {
   /** Locale that decides an unnamed currency. Absent ⇒ the viewer's. */
   locale?: string;
   onProgress?: ExportProgress;
+  /**
+   * Bytes of an image by its `src`, asked for once each. Absent or undefined ⇒
+   * the image is left out.
+   */
+  fetchImage?: (src: string) => Promise<Uint8Array | undefined>;
+  /** Writes a shape. Absent or undefined ⇒ the shape is left out. */
+  serializeShape?: XlsxShapeSerializer;
 };
+
+/**
+ * Turns a shape into its `<xdr:sp>`, `<xdr:cxnSp>` or `<xdr:grpSp>` at the
+ * shape's size, with every namespace it uses declared on it. The slides
+ * package does this, and sheets must not depend on it.
+ *
+ * Objects are numbered from 1, a link's `r:id` holds its address, and the first
+ * `<a:xfrm>` is the box; the drawing writer makes ids and links the part's own.
+ */
+export type XlsxShapeSerializer = (
+  shape: SheetShape,
+) => Promise<string | undefined>;
 
 /** What the file does not carry. Every field is 0 or empty for a full copy. */
 export type XlsxExportReport = {
@@ -48,7 +78,7 @@ export type XlsxExportReport = {
   hyperlinks: number;
   /** Validation rules: checkboxes, dropdowns and comparison rules. */
   dataValidations: number;
-  /** Filters. The rows they hide stay hidden. */
+  /** Conditions of filters. The rows they hide stay hidden. */
   filters: number;
   /** Pivot tables, exported as the values they show. */
   pivotTables: number;
@@ -74,9 +104,6 @@ export type XlsxExportResult = { bytes: Uint8Array; report: XlsxExportReport };
 
 const SpreadsheetNs =
   'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
-const RelationshipNs =
-  'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
-const PackageNs = 'http://schemas.openxmlformats.org/package/2006';
 const ContentTypeBase =
   'application/vnd.openxmlformats-officedocument.spreadsheetml';
 
@@ -166,6 +193,7 @@ class SharedStrings {
 type WorkbookContext = {
   styles: XlsxStyleSheet;
   strings: SharedStrings;
+  comments: XlsxComments;
   /** Upper-cased tab name to the name in the file. */
   sheetNames: ReadonlyMap<string, string>;
   report: XlsxExportReport;
@@ -198,7 +226,7 @@ class SheetWriter {
   private hidden: ReadonlyMap<Sref, Sref> = new Map();
   /** Cells of the spilled arrays written so far. */
   private readonly spilled = new Set<Sref>();
-  private readonly links = new SheetHyperlinks();
+  private readonly links: SheetHyperlinks;
   private readonly hiddenRows: Set<number>;
   private readonly styles: RowStyleResolver;
   private lastContentColumn = 0;
@@ -209,7 +237,9 @@ class SheetWriter {
     private readonly name: string,
     private readonly ws: Worksheet,
     private readonly ctx: WorkbookContext,
+    private readonly part: SheetPartContext,
   ) {
+    this.links = new SheetHyperlinks(part.rels);
     this.hiddenRows = new Set([
       ...(ws.hiddenRows ?? []),
       ...(ws.filter?.hiddenRows ?? []),
@@ -271,11 +301,6 @@ class SheetWriter {
     }
   }
 
-  /** The relationships part of the sheet. Read it after `toXml`. */
-  relationshipsXml(): string | undefined {
-    return this.links.relationshipsXml();
-  }
-
   async toXml(selected: boolean): Promise<string> {
     const data = await this.sheetData();
     const { report, styles } = this.ctx;
@@ -285,22 +310,28 @@ class SheetWriter {
     );
     report.conditionalFormats += rules.leftOut;
     report.hyperlinks += this.links.leftOut;
+    const drawing = await writeSheetDrawing(this.part);
+    const legacyDrawing = this.ctx.comments.writeSheet(this.part);
     const merges = this.merges
       .map(
         ([from, to]) => `<mergeCell ref="${toSref(from)}:${toSref(to)}"/>`,
       )
       .join('');
     return (
-      `${XmlHeader}<worksheet xmlns="${SpreadsheetNs}" xmlns:r="${RelationshipNs}">` +
+      `${XmlHeader}<worksheet xmlns="${SpreadsheetNs}" xmlns:r="${OfficeRelationshipNs}">` +
       `<sheetViews><sheetView${selected ? ' tabSelected="1"' : ''} workbookViewId="0">${this.pane()}</sheetView></sheetViews>` +
       `<sheetFormatPr defaultColWidth="${toColumnWidth(DefaultCellWidth)}" defaultRowHeight="${toRowHeight(DefaultCellHeight)}" customHeight="1"/>` +
       this.columns() +
       `<sheetData>${data}</sheetData>` +
+      autoFilterXml(this.part) +
       (merges
         ? `<mergeCells count="${this.merges.length}">${merges}</mergeCells>`
         : '') +
       rules.xml +
+      dataValidationsXml(this.part) +
       this.links.toXml() +
+      drawing +
+      legacyDrawing +
       '</worksheet>'
     );
   }
@@ -636,18 +667,6 @@ function emptyReport(): XlsxExportReport {
   };
 }
 
-function countLeftOut(ws: Worksheet, report: XlsxExportReport): void {
-  const size = (record: Record<string, unknown> | undefined) =>
-    safeWorksheetRecordKeys(record ?? {}).length;
-  report.charts += size(ws.charts);
-  report.images += size(ws.images);
-  report.shapes += size(ws.shapes);
-  report.comments += size(ws.comments);
-  report.dataValidations += ws.dataValidations?.length ?? 0;
-  report.filters += ws.filter ? 1 : 0;
-  report.pivotTables += ws.pivotTable ? 1 : 0;
-}
-
 /**
  * Writes every sheet tab of a workbook to `.xlsx`, and reports what the file
  * leaves out.
@@ -687,6 +706,7 @@ export async function exportXlsxWorkbook(
   const ctx: WorkbookContext = {
     styles: new XlsxStyleSheet(options.locale),
     strings: new SharedStrings(),
+    comments: new XlsxComments(),
     sheetNames,
     report,
     pacer: new ExportPacer(total, options.onProgress),
@@ -695,60 +715,70 @@ export async function exportXlsxWorkbook(
   };
 
   const zip = new JSZip();
-  const sheetPath = (i: number) => `worksheets/sheet${i + 1}.xml`;
-  for (const [i, tab] of sheets.entries()) {
-    const ws = doc.sheets[tab.id];
-    countLeftOut(ws, report);
-    const writer = new SheetWriter(names[i], ws, ctx);
-    zip.file(`xl/${sheetPath(i)}`, await writer.toXml(i === 0));
-    const relationships = writer.relationshipsXml();
-    if (relationships) {
-      zip.file(`xl/worksheets/_rels/sheet${i + 1}.xml.rels`, relationships);
-    }
-  }
+  const pkg = new XlsxPackage(zip);
+  const workbookRels = new PartRelationships();
+  const definedNames: string[] = [];
+  const namesByTabId = new Map(sheets.map((tab, i) => [tab.id, names[i]]));
+  /** Adds a part the workbook refers to, and returns the id it does so by. */
+  const addWorkbookPart = (
+    path: string,
+    type: string,
+    xml: string,
+    rels?: PartRelationships,
+  ) => {
+    pkg.addPart(`xl/${path}`, `${ContentTypeBase}.${type}+xml`, xml, rels);
+    return workbookRels.add(`${OfficeRelationshipNs}/${type}`, path);
+  };
 
-  const parts = [
-    ...names.map((_, i) => ({ path: sheetPath(i), type: 'worksheet' })),
-    { path: 'styles.xml', type: 'styles' },
-    { path: 'sharedStrings.xml', type: 'sharedStrings' },
-  ];
-  if (ctx.usesDynamicArrays) {
-    parts.push({ path: 'metadata.xml', type: 'sheetMetadata' });
-    zip.file('xl/metadata.xml', DynamicArrayMetadata);
+  const sheetIds: string[] = [];
+  for (const [index, tab] of sheets.entries()) {
+    const ws = doc.sheets[tab.id];
+    report.pivotTables += ws.pivotTable ? 1 : 0;
+    const rels = new PartRelationships();
+    const writer = new SheetWriter(names[index], ws, ctx, {
+      index,
+      tabId: tab.id,
+      name: names[index],
+      ws,
+      doc,
+      namesByTabId,
+      pkg,
+      rels,
+      report,
+      options,
+      definedNames,
+    });
+    const xml = await writer.toXml(index === 0);
+    sheetIds.push(
+      addWorkbookPart(`worksheets/sheet${index + 1}.xml`, 'worksheet', xml, rels),
+    );
   }
-  zip.file('xl/styles.xml', ctx.styles.toXml());
-  zip.file('xl/sharedStrings.xml', ctx.strings.toXml());
-  zip.file(
+  addWorkbookPart('styles.xml', 'styles', ctx.styles.toXml());
+  addWorkbookPart('sharedStrings.xml', 'sharedStrings', ctx.strings.toXml());
+  if (ctx.usesDynamicArrays) {
+    addWorkbookPart('metadata.xml', 'sheetMetadata', DynamicArrayMetadata);
+  }
+  ctx.comments.finish(pkg, workbookRels);
+
+  pkg.addPart(
     'xl/workbook.xml',
-    `${XmlHeader}<workbook xmlns="${SpreadsheetNs}" xmlns:r="${RelationshipNs}"><bookViews><workbookView/></bookViews><sheets>${names
+    `${ContentTypeBase}.sheet.main+xml`,
+    `${XmlHeader}<workbook xmlns="${SpreadsheetNs}" xmlns:r="${OfficeRelationshipNs}"><bookViews><workbookView/></bookViews><sheets>${names
       .map(
         (name, i) =>
-          `<sheet name="${escapeXml(name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`,
+          `<sheet name="${escapeXml(name)}" sheetId="${i + 1}" r:id="${sheetIds[i]}"/>`,
       )
-      .join('')}</sheets><calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>`,
+      .join('')}</sheets>${
+      definedNames.length > 0
+        ? `<definedNames>${definedNames.join('')}</definedNames>`
+        : ''
+    }<calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>`,
+    workbookRels,
   );
-  zip.file(
-    'xl/_rels/workbook.xml.rels',
-    `${XmlHeader}<Relationships xmlns="${PackageNs}/relationships">${parts
-      .map(
-        ({ path, type }, i) =>
-          `<Relationship Id="rId${i + 1}" Type="${RelationshipNs}/${type}" Target="${path}"/>`,
-      )
-      .join('')}</Relationships>`,
-  );
-  zip.file(
-    '_rels/.rels',
-    `${XmlHeader}<Relationships xmlns="${PackageNs}/relationships"><Relationship Id="rId1" Type="${RelationshipNs}/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
-  );
-  zip.file(
-    '[Content_Types].xml',
-    `${XmlHeader}<Types xmlns="${PackageNs}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${ContentTypeBase}.sheet.main+xml"/>${parts
-      .map(
-        ({ path, type }) =>
-          `<Override PartName="/xl/${path}" ContentType="${ContentTypeBase}.${type}+xml"/>`,
-      )
-      .join('')}</Types>`,
-  );
+  const rootRels = new PartRelationships();
+  rootRels.add(`${OfficeRelationshipNs}/officeDocument`, 'xl/workbook.xml');
+  zip.file('_rels/.rels', rootRels.toXml()!);
+  zip.file('[Content_Types].xml', pkg.contentTypesXml());
 
   const bytes = await zip.generateAsync({
     type: 'uint8array',

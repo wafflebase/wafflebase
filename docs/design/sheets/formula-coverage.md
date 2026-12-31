@@ -14,7 +14,7 @@ count as their own registered name) covering core, power-user, and
 specialist spreadsheet needs. This document maps every Google Sheets
 function against our current support status.
 
-**Current coverage**: ~463 / ~500 functions (~93%)
+**Current coverage**: ~464 / ~500 functions (~93%)
 
 Coverage is effectively complete for daily use. The remaining gaps are:
 - **Legacy aliases** (BETADIST, CHIDIST, etc.) — older names for modern
@@ -29,7 +29,7 @@ Coverage is effectively complete for daily use. The remaining gaps are:
 
 | Category    | Google | Ours | Coverage |
 | ----------- | -----: | ---: | -------: |
-| Math        |     84 |   83 |      99% |
+| Math        |     84 |   84 |     100% |
 | Statistical |   ~130 |  103 |      79% |
 | Text        |     49 |   46 |      94% |
 | Date        |     26 |   25 |      96% |
@@ -49,8 +49,6 @@ Notes:
 - **Statistical** gap is mostly legacy aliases (BETADIST, CHIDIST, etc.)
   for which we have the modern equivalents (BETA.DIST, CHISQ.DIST, etc.).
 - **Web** gap is entirely IMPORT* functions (external HTTP from formula).
-- **Math** gap is LOG10 only, which was removed due to an ANTLR lexer
-  conflict (LOG + 10). Use `LOG(x,10)` instead.
 
 ## Implementation Approach
 
@@ -69,11 +67,13 @@ Notes:
 4. Add tests in `packages/sheets/test/formula/`.
 5. Run `pnpm verify:fast`.
 
-### Known parser limitations
+### Functions named like a cell
 
-- **LOG10**: The ANTLR lexer splits `LOG10(...)` into `LOG` (function) +
-  `10` (number) because `LOG` is already a function name. Use
-  `LOG(x, 10)` instead.
+`LOG10` is also the cell in column LOG, row 10. The lexer rule
+`CELL_NAMED_FUNC` reads it as a function when a `(` follows, and as a
+reference anywhere else. Another function named by one to three letters and
+digits only has to be added to that rule. `ATAN2` or `BIN2DEC` need nothing:
+they are longer than any reference the lexer could read there.
 
 ## Per-Function Reference
 
@@ -116,7 +116,6 @@ ASC, FINDB, LEFTB, LENB, MIDB, REPLACEB, RIGHTB, SEARCHB
 
 | Function         | Category    | Notes                                |
 | ---------------- | ----------- | ------------------------------------ |
-| LOG10            | Math        | Removed (parser conflict). Use LOG() |
 | VDB              | Financial   | Variable declining balance           |
 | SORTN            | Filter      | Sort + limit (SORT works)            |
 | EPOCHTODATE      | Date        | Unix timestamp conversion            |

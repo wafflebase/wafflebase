@@ -1,5 +1,5 @@
 import { ErrValue, extractTokens } from '../../formula/formula';
-import { parseARef, parseColumnLabel, parseRef, toASref, toColumnLabel, toSref } from '../core/coordinates';
+import { isUnboundedRange, parseARef, parseColumnLabel, parseRef, toASref, toColumnLabel, toSref } from '../core/coordinates';
 import { ARef, Axis, Cell, Grid, Ref, Sref } from '../core/types';
 
 /**
@@ -56,6 +56,46 @@ export function moveRef(
 }
 
 /**
+ * `rewriteReferences` puts every row and column number of the references in a
+ * formula through `map`, and keeps the `$` markers. A whole column (`A:A`), a
+ * whole row (`1:1`) or an open end (`A2:A`) has only one of the two. A `null`
+ * makes the whole reference `#REF!`. References to other sheets stay as they are.
+ */
+function rewriteReferences(
+  formula: string,
+  map: (axis: Axis, index: number, isAbsolute: boolean) => number | null,
+): string {
+  const rewrite = (endpoint: string): string | null => {
+    const [, column, row] = /^(\$?[A-Za-z]+)?(\$?\d+)?$/.exec(endpoint)!;
+    let result = '';
+    for (const [axis, part] of [['column', column], ['row', row]] as const) {
+      if (!part) continue;
+      const mark = part.startsWith('$') ? '$' : '';
+      const text = part.slice(mark.length);
+      const index = map(
+        axis,
+        axis === 'row' ? Number(text) : parseColumnLabel(text.toUpperCase()),
+        mark !== '',
+      );
+      if (index === null) return null;
+      result += mark + (axis === 'row' ? index : toColumnLabel(index));
+    }
+    return result;
+  };
+
+  let result = '=';
+  for (const { type, text } of extractTokens(formula)) {
+    if (type !== 'REFERENCE' || text.includes('!')) {
+      result += text;
+      continue;
+    }
+    const endpoints = text.split(':').map(rewrite);
+    result += endpoints.includes(null) ? ErrValue.REF : endpoints.join(':');
+  }
+  return result;
+}
+
+/**
  * `moveFormula` remaps all cell references in a formula string
  * after moving `count` rows/columns from `src` to before `dst`.
  */
@@ -66,33 +106,9 @@ export function moveFormula(
   count: number,
   dst: number,
 ): string {
-  const tokens = extractTokens(formula);
-
-  let result = '=';
-  for (const token of tokens) {
-    if (token.type === 'REFERENCE') {
-      const text = token.text;
-      if (text.includes('!')) {
-        // Cross-sheet ref — don't shift
-        result += text;
-      } else if (text.includes(':')) {
-        const [startStr, endStr] = text.split(':');
-        const startARef = parseARef(startStr.toUpperCase());
-        const endARef = parseARef(endStr.toUpperCase());
-        const newStart = moveRef(startARef, axis, src, count, dst);
-        const newEnd = moveRef(endARef, axis, src, count, dst);
-        result += toASref({ ...newStart, ...(startARef.absCol ? { absCol: true } : {}), ...(startARef.absRow ? { absRow: true } : {}) }) + ':' + toASref({ ...newEnd, ...(endARef.absCol ? { absCol: true } : {}), ...(endARef.absRow ? { absRow: true } : {}) });
-      } else {
-        const aref = parseARef(text.toUpperCase());
-        const moved = moveRef(aref, axis, src, count, dst);
-        result += toASref({ ...moved, ...(aref.absCol ? { absCol: true } : {}), ...(aref.absRow ? { absRow: true } : {}) });
-      }
-    } else {
-      result += token.text;
-    }
-  }
-
-  return result;
+  return rewriteReferences(formula, (at, i) =>
+    at === axis ? remapIndex(i, src, count, dst) : i,
+  );
 }
 
 /**
@@ -149,18 +165,6 @@ export function moveDimensionMap<T = number>(
 }
 
 /**
- * `relocateARef` shifts an ARef by deltas, skipping absolute axes.
- */
-function relocateARef(ref: ARef, deltaRow: number, deltaCol: number): ARef {
-  return {
-    r: ref.absRow ? ref.r : ref.r + deltaRow,
-    c: ref.absCol ? ref.c : ref.c + deltaCol,
-    ...(ref.absCol ? { absCol: true } : {}),
-    ...(ref.absRow ? { absRow: true } : {}),
-  };
-}
-
-/**
  * `relocateFormula` adjusts all cell references in a formula by the given
  * row and column deltas. Used when copy-pasting formulas to a new location.
  * Returns a formula with `#REF!` if any reference goes below row 1 or column 1.
@@ -170,38 +174,11 @@ export function relocateFormula(
   deltaRow: number,
   deltaCol: number,
 ): string {
-  const tokens = extractTokens(formula);
-
-  let result = '=';
-  for (const token of tokens) {
-    if (token.type === 'REFERENCE') {
-      const text = token.text;
-      if (text.includes('!')) {
-        // Cross-sheet ref — don't relocate
-        result += text;
-      } else if (text.includes(':')) {
-        const [startStr, endStr] = text.split(':');
-        const startRef = relocateARef(parseARef(startStr.toUpperCase()), deltaRow, deltaCol);
-        const endRef = relocateARef(parseARef(endStr.toUpperCase()), deltaRow, deltaCol);
-        if (startRef.r < 1 || startRef.c < 1 || endRef.r < 1 || endRef.c < 1) {
-          result += ErrValue.REF;
-        } else {
-          result += toASref(startRef) + ':' + toASref(endRef);
-        }
-      } else {
-        const ref = relocateARef(parseARef(text.toUpperCase()), deltaRow, deltaCol);
-        if (ref.r < 1 || ref.c < 1) {
-          result += ErrValue.REF;
-        } else {
-          result += toASref(ref);
-        }
-      }
-    } else {
-      result += token.text;
-    }
-  }
-
-  return result;
+  return rewriteReferences(formula, (axis, i, isAbsolute) => {
+    if (isAbsolute) return i;
+    const moved = i + (axis === 'row' ? deltaRow : deltaCol);
+    return moved < 1 ? null : moved;
+  });
 }
 
 /**
@@ -237,6 +214,9 @@ export function redirectFormula(
       if (text.includes('!')) {
         // Cross-sheet ref — don't redirect
         result += text;
+      } else if (isUnboundedRange(text)) {
+        // Only some of its cells move, so it stays.
+        result += text;
       } else if (text.includes(':')) {
         const [startStr, endStr] = text.split(':');
         const startARef = parseARef(startStr.toUpperCase());
@@ -265,12 +245,22 @@ export function redirectFormula(
 }
 
 /**
- * `shiftRef` shifts a Ref along the given axis.
- * Returns `null` if the ref falls in a deleted zone.
+ * `shiftIndex` shifts a 1-based row or column number.
+ * Returns `null` if it falls in a deleted zone.
  *
- * - Insert (count > 0): refs at >= index shift by +count
- * - Delete (count < 0): refs in [index, index+|count|) → null;
- *   refs at >= index+|count| shift by count
+ * - Insert (count > 0): numbers at >= index shift by +count
+ * - Delete (count < 0): numbers in [index, index+|count|) → null;
+ *   numbers at >= index+|count| shift by count
+ */
+function shiftIndex(i: number, index: number, count: number): number | null {
+  if (i < index) return i;
+  if (count < 0 && i < index - count) return null;
+  return i + count;
+}
+
+/**
+ * `shiftRef` shifts a Ref along the given axis, as `shiftIndex` does.
+ * Returns `null` if the ref falls in a deleted zone.
  */
 export function shiftRef(
   ref: Ref,
@@ -278,32 +268,9 @@ export function shiftRef(
   index: number,
   count: number,
 ): Ref | null {
-  const value = axis === 'row' ? ref.r : ref.c;
-
-  if (count > 0) {
-    // Insert: shift refs at or after index
-    if (value >= index) {
-      return axis === 'row'
-        ? { r: ref.r + count, c: ref.c }
-        : { r: ref.r, c: ref.c + count };
-    }
-    return ref;
-  }
-
-  // Delete: count < 0
-  const absCount = Math.abs(count);
-  if (value >= index && value < index + absCount) {
-    // Ref is in the deleted zone
-    return null;
-  }
-  if (value >= index + absCount) {
-    // Ref is after the deleted zone, shift up/left
-    return axis === 'row'
-      ? { r: ref.r + count, c: ref.c }
-      : { r: ref.r, c: ref.c + count };
-  }
-
-  return ref;
+  const shifted = shiftIndex(axis === 'row' ? ref.r : ref.c, index, count);
+  if (shifted === null) return null;
+  return axis === 'row' ? { r: shifted, c: ref.c } : { r: ref.r, c: shifted };
 }
 
 /**
@@ -327,27 +294,7 @@ export function shiftSref(
 }
 
 /**
- * `shiftARef` shifts an ARef and preserves absolute markers.
- * Insert/delete shifts even absolute refs (Excel behavior), but the `$` flags are kept.
- */
-function shiftARef(
-  ref: ARef,
-  axis: Axis,
-  index: number,
-  count: number,
-): ARef | null {
-  const shifted = shiftRef(ref, axis, index, count);
-  if (!shifted) return null;
-  return {
-    ...shifted,
-    ...(ref.absCol ? { absCol: true } : {}),
-    ...(ref.absRow ? { absRow: true } : {}),
-  };
-}
-
-/**
  * `shiftFormula` shifts all cell references in a formula string.
- * Uses extractTokens() to find REFERENCE tokens and applies shiftRef to each.
  * Handles range refs (e.g. A1:B3) by shifting each endpoint.
  * Replaces deleted refs with #REF!.
  */
@@ -357,41 +304,10 @@ export function shiftFormula(
   index: number,
   count: number,
 ): string {
-  const tokens = extractTokens(formula);
-
-  // Rebuild formula from tokens, replacing REFERENCE tokens
-  let result = '=';
-  for (const token of tokens) {
-    if (token.type === 'REFERENCE') {
-      const text = token.text;
-      if (text.includes('!')) {
-        // Cross-sheet ref — don't shift
-        result += text;
-      } else if (text.includes(':')) {
-        // Range reference: shift each endpoint
-        const [startStr, endStr] = text.split(':');
-        const newStart = shiftARef(parseARef(startStr.toUpperCase()), axis, index, count);
-        const newEnd = shiftARef(parseARef(endStr.toUpperCase()), axis, index, count);
-        if (!newStart || !newEnd) {
-          result += ErrValue.REF;
-        } else {
-          result += toASref(newStart) + ':' + toASref(newEnd);
-        }
-      } else {
-        // Single reference
-        const shifted = shiftARef(parseARef(text.toUpperCase()), axis, index, count);
-        if (!shifted) {
-          result += ErrValue.REF;
-        } else {
-          result += toASref(shifted);
-        }
-      }
-    } else {
-      result += token.text;
-    }
-  }
-
-  return result;
+  // Insert/delete shifts even absolute refs (Excel behavior).
+  return rewriteReferences(formula, (at, i) =>
+    at === axis ? shiftIndex(i, index, count) : i,
+  );
 }
 
 /**

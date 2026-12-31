@@ -97,6 +97,25 @@ describe("importXlsx formatting", () => {
   });
 });
 
+describe("importXlsx left-out counts", () => {
+  it.each([
+    "skippedFormulas",
+    "skippedDataValidations",
+    "skippedFilters",
+    "skippedComments",
+  ])("adds up %s, and leaves it out at none", async (field) => {
+    mocks.importXlsxWorkbook.mockResolvedValue([
+      { ...SHEET, [field]: 2 },
+      { ...SHEET, [field]: 3 },
+    ]);
+    const file = new File([new Uint8Array([1])], "Book.xlsx");
+    expect(await importXlsx(file)).toHaveProperty(field, 5);
+
+    mocks.importXlsxWorkbook.mockResolvedValue([SHEET]);
+    expect(await importXlsx(file)).not.toHaveProperty(field);
+  });
+});
+
 describe("importXlsx drawings", () => {
   it("passes a drawing parser and, with a workspace, an image uploader", async () => {
     await importXlsx(new File([new Uint8Array([1])], "Book.xlsx"), {

@@ -36,6 +36,14 @@ export type ImportedSpreadsheetFile = {
   skippedConditionalFormats?: number;
   /** Hyperlinks no cell could keep. Absent for none. */
   skippedHyperlinks?: number;
+  /** Formulas kept as their values. Absent for none. */
+  skippedFormulas?: number;
+  /** Data validation rules sheets cannot express. Absent for none. */
+  skippedDataValidations?: number;
+  /** Filter criteria sheets cannot express. Absent for none. */
+  skippedFilters?: number;
+  /** Comments that could not be read. Absent for none. */
+  skippedComments?: number;
 };
 
 function fileExtension(fileName: string): string {
@@ -150,12 +158,20 @@ export async function importXlsx(
     (sheet) => sheet.skippedConditionalFormats,
   );
   const skippedHyperlinks = total((sheet) => sheet.skippedHyperlinks);
+  const skippedFormulas = total((sheet) => sheet.skippedFormulas);
+  const skippedDataValidations = total((sheet) => sheet.skippedDataValidations);
+  const skippedFilters = total((sheet) => sheet.skippedFilters);
+  const skippedComments = total((sheet) => sheet.skippedComments);
   return {
     document: createSpreadsheetDocumentFromImportedSheets(importedSheets),
     fileName: file.name,
     ...(skippedCharts > 0 && { skippedCharts }),
     ...(skippedConditionalFormats > 0 && { skippedConditionalFormats }),
     ...(skippedHyperlinks > 0 && { skippedHyperlinks }),
+    ...(skippedFormulas > 0 && { skippedFormulas }),
+    ...(skippedDataValidations > 0 && { skippedDataValidations }),
+    ...(skippedFilters > 0 && { skippedFilters }),
+    ...(skippedComments > 0 && { skippedComments }),
   };
 }
 

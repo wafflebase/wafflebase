@@ -498,6 +498,10 @@ describe("upload-queue worker", () => {
         skippedCharts: 2,
         skippedConditionalFormats: 3,
         skippedHyperlinks: 1,
+        skippedFormulas: 4,
+        skippedDataValidations: 5,
+        skippedFilters: 6,
+        skippedComments: 7,
       })),
       createDoc: vi.fn(async (_ws, p) => ({
         id: "d",
@@ -517,7 +521,11 @@ describe("upload-queue worker", () => {
     expect(item?.warning).toBe(
       "2 chart(s) that sheets can't show skipped, " +
         "3 conditional formatting rule(s) that sheets don't have skipped, " +
-        "1 link(s) that cells can't keep skipped",
+        "1 link(s) that cells can't keep skipped, " +
+        "4 formula(s) kept as values, " +
+        "5 data validation rule(s) that sheets don't have skipped, " +
+        "6 filter condition(s) that sheets don't have skipped, " +
+        "7 comment(s) skipped",
     );
   });
 
