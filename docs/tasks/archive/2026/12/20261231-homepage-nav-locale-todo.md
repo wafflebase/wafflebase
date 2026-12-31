@@ -24,7 +24,7 @@ checked in a browser.
 - [x] Browser check with a stub backend: templates, compare, footer, Back
 - [x] All 29 Korean docs URLs answer 200 in Korean, with their anchors
 - [x] `pnpm verify:fast`
-- [ ] Self-review and PR
+- [x] Self-review (1 round, clean), phone and keyboard pass, PR
 
 ## Left alone
 

@@ -38,7 +38,7 @@ export function JobsSection() {
     <section
       id="features"
       aria-labelledby="jobs-title"
-      className="bg-[color:var(--wb-bg)] py-16 md:py-20 px-6 md:px-8"
+      className="bg-[color:var(--wb-bg)] py-16 md:py-20 px-6 md:px-8 scroll-mt-6 md:scroll-mt-0"
     >
       <div className="max-w-[1100px] mx-auto">
         <SectionHead title={t.title} titleId="jobs-title" sub={t.sub} />

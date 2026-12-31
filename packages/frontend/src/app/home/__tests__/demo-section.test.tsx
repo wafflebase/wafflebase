@@ -61,6 +61,7 @@ describe("DemoSection", () => {
   // moves that section up from under it.
   it("goes back to the section the URL names once it hides", async () => {
     resolveShareLink.mockRejectedValue(new HttpError("Share link not found", 404));
+    const original = Element.prototype.scrollIntoView;
     const scrollIntoView = vi.fn();
     Element.prototype.scrollIntoView = scrollIntoView;
     window.history.replaceState(null, "", "/#features");
@@ -74,6 +75,7 @@ describe("DemoSection", () => {
       await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1));
       expect(scrollIntoView.mock.contexts[0]).toHaveAttribute("id", "features");
     } finally {
+      Element.prototype.scrollIntoView = original;
       window.history.replaceState(null, "", "/");
     }
   });

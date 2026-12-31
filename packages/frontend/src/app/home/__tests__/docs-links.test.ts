@@ -26,7 +26,7 @@ function docsPageFor(page: string, edition = ""): string | null {
   return hit ? path.join(docsRoot, edition, hit) : null;
 }
 
-/** Every `.ts`/`.tsx` source under the marketing pages, tests aside. */
+/** Every `.ts`/`.tsx` source under a folder, tests aside. */
 function sources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const full = path.join(dir, entry.name);
@@ -39,13 +39,18 @@ const files = sources(homeDir).map(
   (file) => [path.relative(homeDir, file), readFileSync(file, "utf8")] as const,
 );
 
-const links = files.flatMap(([file, text]) =>
-  [...text.matchAll(/docsUrl\("([^"]*)"\)/g)]
-    .map((m) => [file, m[1]] as const)
-    .filter(([, page]) => !page.endsWith(".txt")),
+/** The whole app: other features link to the docs through `docsUrl` too. */
+const appFiles = sources(path.resolve(homeDir, "..")).map(
+  (file) => [path.relative(homeDir, file), readFileSync(file, "utf8")] as const,
 );
 
-describe("homepage docs links", () => {
+const links = appFiles.flatMap(([file, text]) =>
+  [...text.matchAll(/docsUrl\(["']([^"']*)["']\)/g)]
+    .map((m) => [file, m[1]] as const)
+    .filter(([, page]) => page !== "..." && !page.endsWith(".txt")),
+);
+
+describe("docs links", () => {
   it("finds the links it is meant to check", () => {
     expect(links.length).toBeGreaterThan(5);
   });
