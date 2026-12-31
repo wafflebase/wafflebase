@@ -132,7 +132,7 @@ describe('measureDocument of tables over several pages', () => {
     };
     const long = table([1, 150, 2]);
     long.tableData!.rows[0].repeatHeader = true;
-    // A merged cell and a table inside a cell add no rows of their own.
+    // A merged cell adds no rows of its own; those of a table inside a cell follow.
     const merged = table([1, 3, 1]);
     merged.tableData!.rows[0].cells[1].rowSpan = 2;
     merged.tableData!.rows[1].cells[1].colSpan = 0;
@@ -142,11 +142,12 @@ describe('measureDocument of tables over several pages', () => {
     const measurer = await prepareMeasurer(doc, fonts);
     const { pages, rowHeights } = measureDocument(doc, measurer);
     expect(pages).toBeGreaterThan(2);
-    expect(rowHeights).toHaveLength(6);
+    expect(rowHeights).toHaveLength(8);
     // The whole height of the split row, more than a page.
     expect(rowHeights[1]).toBeGreaterThan(1000);
     expect(rowHeights[0]).toBeLessThan(rowHeights[2]);
     expect(rowHeights[3]).toBeLessThan(rowHeights[4]);
+    expect(rowHeights[6] + rowHeights[7]).toBeLessThan(rowHeights[5]);
     expect(measureDocument({ blocks: [merged] }, measurer).rowHeights).toEqual(rowHeights.slice(3));
   });
 });

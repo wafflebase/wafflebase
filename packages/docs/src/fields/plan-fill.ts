@@ -16,7 +16,8 @@ import { MAX_TOTAL, blankCopies, checkValue, valueSize } from './field-values.js
 import type { SlotWrite } from './field-values.js';
 import { applyFillEdits } from './fill-edits.js';
 import { fitUnits, writeVariants } from './fit.js';
-import type { FillMeasure, FitUnit, Overflow } from './fit.js';
+import type { FillMeasure } from './fill-measure.js';
+import type { FitUnit, Overflow } from './fit.js';
 import { isBlank } from './line-reader.js';
 
 /**

@@ -350,6 +350,11 @@ Spaces are taken from the gap to make room, so the fixed text keeps its place.
 The baseline is the same document with its listed fields emptied, so edits
 elsewhere do not count as overflow.
 
+A row counts wherever its table is: a table inside a cell is held to its own
+row heights, also where the row around it has room. Before, such a value was
+neither set smaller nor refused, and pushed down what follows in the cell.
+Inner tables are settled before the rows that hold them.
+
 **Writing.** `fillDocsFields` joins `docs-tree-edit.ts` and uses the same
 `editByPath` edits as `replaceDocsText`, touching only the gaps. Inside the
 update it checks that each line still reads as it did when the layout was

@@ -408,6 +408,31 @@ describe('planFill: fitting', () => {
     expect(errors(doc(outer), list(lines, [text('m'), text('b')]), { m: long.repeat(4), b: '가' })).toEqual(['m OVERFLOW']);
   });
 
+  it('holds a value to its row in a table inside a cell that has room', () => {
+    // The merged-free outer row is as high as its last cell, so it never grows.
+    const inner = table('i', [[cell(para('m', '')), cell(para('n', ''))]], [0.2, 0.8]);
+    const tall = cell(...Array.from({ length: 12 }, (_, i) => para(`t${i}`, '줄')));
+    const outer = doc(table('o', [[cell(para('x', ''), inner), cell(para('b', '')), tall]], [0.6, 0.2, 0.2]));
+    const fields = list({ m: line('m', gap()), n: line('n', gap()), b: line('b', gap()) }, [text('m'), text('n'), text('b')]);
+
+    const { after, plan: made } = fill(outer, fields, { m: long, n: '가나', b: '다라' });
+    expect(made.shrunk.map((s) => s.field)).toEqual(['m']);
+    expect(heights(after)).toEqual(heights(outer));
+    expect(errors(outer, fields, { m: long.repeat(4), n: '가나' })).toEqual(['m OVERFLOW']);
+    expect(sizeOf(fill(outer, fields, { m: long.repeat(4) }, { allowOverflow: true }).after, 'm')).toBe(10);
+    // The cell around the inner table still has room for more lines, its own row is what counts.
+    expect(fill(outer, fields, { b: '가나다 라마바 사아자 차카타' }).plan.shrunk).toEqual([]);
+  });
+
+  it('blames the inner table for its own growth, not the row around it', () => {
+    const inner = table('i', [[cell(para('m', ''))]]);
+    const outer = doc(table('o', [[cell(inner), cell(para('b', ''))]], [0.15, 0.85]));
+    const fields = list({ m: line('m', gap()), b: line('b', gap()) }, [text('m'), text('b')]);
+    const { after, plan: made } = fill(outer, fields, { m: long.repeat(4), b: long }, { allowOverflow: true });
+    expect(made.shrunk).toEqual([]);
+    expect([sizeOf(after, 'm'), sizeOf(after, 'b')]).toEqual([10, 10]);
+  });
+
   it('counts a paragraph outside tables only when it adds a page', () => {
     const page = (lines: number) => doc(...Array.from({ length: lines }, (_, i) => para(`x${i}`, '줄')), para('p', ''));
     const { measure } = counter();

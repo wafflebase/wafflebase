@@ -1,12 +1,7 @@
 import type { InlineStyle } from '../model/types.js';
+import type { FillMeasure } from './fill-measure.js';
 import type { SlotPlace } from './field-states.js';
 import { isBlank } from './line-reader.js';
-
-/** Page count, and the height of every row of every top-level table in order. */
-export interface FillMeasure {
-  pages: number;
-  rowHeights: number[];
-}
 
 /** One way to write a value: the whole text of its gap, and its size. */
 export interface Variant {
@@ -129,8 +124,9 @@ type Measure = () => FillMeasure;
  * takes the value at full size when that is allowed.
  *
  * A layout takes tens of milliseconds. Two settle the usual case, where
- * everything fits. Rows do not affect each other's height, so the rows that
- * grew are searched side by side.
+ * everything fits. Rows of one table do not affect each other's height, so the
+ * rows that grew are searched side by side. A row holds the tables in its
+ * cells, so the innermost tables are settled first.
  */
 export function fitUnits(
   units: FitUnit[],
@@ -148,19 +144,31 @@ export function fitUnits(
   const full = measure();
   const overflows: Overflow[] = [];
 
-  const searches = rowGroups(units)
-    .map(({ units: members, from, to }) => {
-      const over = (now: FillMeasure, base: FillMeasure): number => {
-        let most = 0;
-        for (let row = from; row <= to; row++) most = Math.max(most, now.rowHeights[row] - base.rowHeights[row]);
-        return most > TOLERANCE ? most : 0;
-      };
-      return over(full, blank) > 0
-        ? search(members, blank, over, allowOverflow, (unit, height) => overflows.push({ unit, height }))
-        : undefined;
-    })
-    .filter((group) => group !== undefined);
-  run(searches, measure);
+  const depths = [...new Set(units.filter(({ slot }) => slot.place.rows).map(({ slot }) => slot.place.depth))].sort((a, b) => b - a);
+  depths.forEach((depth, i) => {
+    const level = units.filter(({ slot }) => slot.place.depth === depth);
+    let [low, high] = [blank, full];
+    if (i > 0) {
+      // What an inner table was allowed to grow by is not this level's doing.
+      level.forEach((unit) => (unit.at = BLANK));
+      low = measure();
+      level.forEach((unit) => (unit.at = 0));
+      high = measure();
+    }
+    const searches = rowGroups(level)
+      .map(({ units: members, from, to }) => {
+        const over = (now: FillMeasure, base: FillMeasure): number => {
+          let most = 0;
+          for (let row = from; row <= to; row++) most = Math.max(most, now.rowHeights[row] - base.rowHeights[row]);
+          return most > TOLERANCE ? most : 0;
+        };
+        return over(high, low) > 0
+          ? search(members, low, over, allowOverflow, (unit, height) => overflows.push({ unit, height }))
+          : undefined;
+      })
+      .filter((group) => group !== undefined);
+    run(searches, measure);
+  });
 
   // Outside tables a value may take more lines, but no more pages. Rows that
   // each grew by less than the tolerance can add a page too.

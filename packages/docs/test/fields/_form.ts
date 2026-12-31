@@ -8,7 +8,8 @@ import { DEFAULT_BLOCK_STYLE, getBlockText, resolvePageSetup } from '../../src/m
 import type { Block, Document, Inline, InlineStyle, TableCell } from '../../src/model/types.js';
 import type { Field, FieldLine, FieldList, LinePart } from '../../src/model/fields.js';
 import type { TextMeasurer } from '../../src/view/measurer.js';
-import type { FillMeasure } from '../../src/fields/fit.js';
+import { fillMeasure } from '../../src/fields/fill-measure.js';
+import type { FillMeasure } from '../../src/fields/fill-measure.js';
 
 /** A made-up form; nothing here is taken from a published one. */
 export function para(id: string, inlines: string | Inline[], style: InlineStyle = { fontSize: 10 }): Block {
@@ -101,7 +102,7 @@ export function counter(): { measure: (document: Document) => FillMeasure; calls
         document.styles, docsLayoutOptions(document),
       );
       const { pages } = paginateLayout(layout, bodyPageSetup(document, setup, measurer, DOCS_LAYOUT_OPTIONS));
-      return { pages: pages.length, rowHeights: layout.blocks.flatMap((block) => block.layoutTable?.rowHeights ?? []) };
+      return fillMeasure(layout, pages.length);
     },
   };
 }
