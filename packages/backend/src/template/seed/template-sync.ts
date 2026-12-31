@@ -1,7 +1,8 @@
-import type {
-  Document as DocumentModel,
-  TemplateListing,
-  TemplateSeedRecord,
+import {
+  Prisma,
+  type Document as DocumentModel,
+  type TemplateListing,
+  type TemplateSeedRecord,
 } from '@prisma/client';
 import type { PrismaService } from '../../database/prisma.service';
 import type { ImageService } from '../../image/image.service';
@@ -10,10 +11,11 @@ import {
   assertYorkieAuthEnforced,
 } from '../template-review';
 import { ADMIN_IDS_ENV, adminIdsFrom } from '../../admin/admin-ids';
+import { checkFieldList, parseFieldList } from '@wafflebase/docs';
 import type { TemplateService } from '../template.service';
 import { normalizeTags } from '../template-taxonomy';
 import { seedFamilyKey, seedLocale } from './locale';
-import { seedContentHash, seedDocumentId } from './seed-hash';
+import { seedContentHash, seedDocumentId, stableStringify } from './seed-hash';
 import type { SeedContent, SeedLocale, TemplateSeed } from './types';
 
 /**
@@ -273,11 +275,15 @@ export class TemplateSync {
     const { prisma } = this.deps;
     const { authorId } = this.options;
     const documentId = seedDocumentId(seed.slug);
-    const doc = await prisma.document.findUnique({ where: { id: documentId } });
+    const doc = await prisma.document.findUnique({
+      where: { id: documentId },
+      omit: { fieldList: false },
+    });
     this.assertSeedDocument(seed, doc);
+    this.assertFieldList(seed);
     await this.assertManages(documentId);
 
-    const contentHash = seedContentHash(seed.content);
+    const contentHash = seedContentHash(seed.content, seed.fieldList);
     // The renderer echoes the content hash it was handed. A mismatch is a
     // picture of content the catalogue no longer holds, and publishing it
     // would be exactly the stale card this command exists to avoid.
@@ -356,6 +362,15 @@ export class TemplateSync {
       !record.appliedAt ||
       !record.writtenHash ||
       record.contentHash !== contentHash;
+    // The list is not in the document's root, so the read-back below does not
+    // see it. A row holding another one (a write that failed halfway, a
+    // restored database) gets both written again, and so a new approval.
+    if (
+      stableStringify(doc.fieldList ?? null) !==
+      stableStringify(seed.fieldList ?? null)
+    ) {
+      contentChanged = true;
+    }
     // A seed document belongs to the catalogue, so one that no longer holds
     // what this command wrote is rewritten rather than reported on every run:
     // the stranger's edit is replaced, and what is then approved is the
@@ -448,6 +463,21 @@ export class TemplateSync {
         documentId,
         seed.content,
       );
+      // Written behind the content, so the listing never offers a new list on
+      // the old text: a list whose lines do not match is reported as broken,
+      // not filled. A failure here leaves the record as it was, and the next
+      // run writes both again.
+      if (seed.fieldList || doc.fieldList) {
+        await prisma.document.update({
+          where: { id: documentId },
+          data: {
+            fieldList: seed.fieldList
+              ? (seed.fieldList as unknown as Prisma.InputJsonObject)
+              : Prisma.DbNull,
+          },
+          select: { id: true },
+        });
+      }
       // Recorded before the wait with `appliedAt` cleared: a wait that times
       // out leaves nothing to attest, and the next run rewrites.
       record = await this.saveRecord(documentId, seed.slug, {
@@ -624,6 +654,32 @@ export class TemplateSync {
       throw new SeedStop(
         'failed',
         `the seeded document is a ${doc.type}, the catalogue says ${seed.content.kind}`,
+      );
+    }
+  }
+
+  /**
+   * A list that does not fit the content would put answers in the wrong
+   * place, so nothing of the seed is applied.
+   */
+  private assertFieldList(seed: TemplateSeed): void {
+    if (!seed.fieldList) return;
+    if (seed.content.kind !== 'doc') {
+      throw new SeedStop('failed', 'only a doc seed can have a field list');
+    }
+    let problems: string[];
+    try {
+      problems = checkFieldList(
+        seed.content.document,
+        parseFieldList(seed.fieldList),
+      );
+    } catch (err) {
+      problems = [err instanceof Error ? err.message : String(err)];
+    }
+    if (problems.length > 0) {
+      throw new SeedStop(
+        'failed',
+        `invalid field list: ${problems.join('; ')}`,
       );
     }
   }

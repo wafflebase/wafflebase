@@ -1571,6 +1571,8 @@ unaffected; their authority is workspace membership and document ownership.
 | `POST` | `/api/v1/workspaces/:wid/documents/:did/copy` | Duplicate as `<title> (copy)` |
 | `DELETE` | `/api/v1/workspaces/:wid/documents/:did` | Move to the trash; `?permanent=true` deletes a trashed document for good |
 | `POST` | `/api/v1/workspaces/:wid/documents/:did/restore` | Restore a trashed document |
+| `GET` | `/api/v1/workspaces/:wid/documents/:did/fields` | List the fields of a fillable form (`doc` only; `404` `NO_FIELD_LIST` when it has none) |
+| `POST` | `/api/v1/workspaces/:wid/documents/:did/fields/fill` | Fill them (`{ values, clear?, overwrite?, allowOverflow? }`), all or nothing; 20/min per user |
 
 `PATCH` reads `title` and `folderId` independently — omitting `folderId` leaves
 the document where it is, and `null` returns it to the workspace root. A rename
@@ -1579,6 +1581,11 @@ is open to any member; filing it elsewhere is manager-gated, matching the web
 API key is bound to one workspace. `POST .../copy` runs the same
 `DocumentCopyService` the web "Make a copy" does and is gated on membership
 alone, since a copy never touches the source.
+
+`Document.fieldList` holds what a form's blanks are. Only `sync:templates`
+writes it and a copy carries it. `PrismaService` omits the column from every
+query that does not ask for it, so no response returns it by accident. Design:
+[`docs/design/docs/docs-fillable-forms.md`](../../docs/design/docs/docs-fillable-forms.md).
 
 #### Folders
 

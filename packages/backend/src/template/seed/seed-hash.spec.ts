@@ -1,3 +1,4 @@
+import type { FieldList } from '@wafflebase/docs';
 import { seedContentHash } from './seed-hash';
 import type { SeedContent } from './types';
 
@@ -104,5 +105,59 @@ describe('seedContentHash on a sheet seed', () => {
     expect(ruled).not.toBe(
       seedContentHash(sheet({ conditionalFormats: [rule('#FBE8A8')] })),
     );
+  });
+});
+
+describe('seedContentHash with a field list', () => {
+  const content = (first: string, second: string): SeedContent =>
+    ({
+      kind: 'doc',
+      document: {
+        blocks: [
+          { id: first, type: 'paragraph', inlines: [{ text: '' }] },
+          { id: second, type: 'paragraph', inlines: [{ text: '' }] },
+        ],
+      },
+    }) as unknown as SeedContent;
+  const list = (block: string, id = 'name'): FieldList => ({
+    version: 1,
+    source: {
+      name: 'Request',
+      law: 'Rule 1',
+      revised: '2024-09-13',
+      url: 'https://example.com/form',
+      checkedAt: '2026-12-31',
+    },
+    pages: 1,
+    lines: { name: { block, parts: [{ gap: '' }], fontSize: 10 } },
+    fields: [{ id, label: 'Name', type: 'text', slots: [] }],
+  });
+
+  it('leaves a seed without a list at the hash it always had', () => {
+    // Recorded before field lists existed: a different value here rewrites
+    // and re-approves every public template on the next sync.
+    expect(seedContentHash(content('a', 'b'))).toBe(
+      '028bfb38dea481fae4cf9409fbe57873eee6f9f59b004318185ad97b75296461',
+    );
+  });
+
+  it('moves when a list is added, and when only the list changes', () => {
+    const base = seedContentHash(content('a', 'b'), list('a'));
+    expect(base).not.toBe(seedContentHash(content('a', 'b')));
+    expect(seedContentHash(content('a', 'b'), list('b'))).not.toBe(base);
+    expect(seedContentHash(content('a', 'b'), list('a', 'other'))).not.toBe(
+      base,
+    );
+  });
+
+  it('ignores block ids that moved together, and only those', () => {
+    const base = seedContentHash(content('a', 'b'), list('a'));
+    expect(seedContentHash(content('x', 'y'), list('x'))).toBe(base);
+    // A field that happens to be called like a block keeps its own name.
+    expect(seedContentHash(content('a', 'b'), list('a', 'a'))).not.toBe(
+      seedContentHash(content('x', 'y'), list('x', 'x')),
+    );
+    // A list pointing at no block is not one pointing at the first.
+    expect(seedContentHash(content('a', 'b'), list('#0'))).not.toBe(base);
   });
 });

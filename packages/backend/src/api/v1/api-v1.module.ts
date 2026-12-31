@@ -12,6 +12,7 @@ import { ApiV1WorksheetChartsController } from './worksheet-charts.controller';
 import { ApiV1WorksheetStructureController } from './worksheet-structure.controller';
 import { ApiV1DocsContentController } from './docs-content.controller';
 import { ApiV1DocsEditController } from './docs-edit.controller';
+import { ApiV1FieldsController } from './fields.controller';
 import { ApiV1CommentsController } from './comments.controller';
 import { ApiV1SlidesController } from './slides.controller';
 import { ApiV1BoardController } from './board.controller';
@@ -92,6 +93,7 @@ import { OptionalCombinedAuthGuard } from '../../api-key/optional-combined-auth.
     ApiV1WorksheetImagesController,
     ApiV1DocsContentController,
     ApiV1DocsEditController,
+    ApiV1FieldsController,
     ApiV1CommentsController,
     ApiV1SlidesController,
     ApiV1BoardController,

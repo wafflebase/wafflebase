@@ -137,7 +137,7 @@ function scrubAttributes(data: Record<string, unknown> | undefined): void {
 
 /**
  * Strip capability tokens from everything in an event that carries a request
- * URL, before it leaves the process.
+ * URL, and drop the request body, before it leaves the process.
  *
  * `sendDefaultPii: false` does not touch URLs, and several routes put the
  * whole of someone's access in one: `GET /s/:token` and `/s/:token/image`
@@ -149,11 +149,16 @@ function scrubAttributes(data: Record<string, unknown> | undefined): void {
  * attributes, HTTP breadcrumbs — and transactions are sampled
  * (`tracesSampleRate`), so both hooks run this.
  *
+ * The body goes entirely: the SDK attaches up to 10 KB of it whatever
+ * `sendDefaultPii` says, and it holds document content, such as the answers
+ * somebody gives a form (`fields/fill`, or the same call through `/mcp`).
+ *
  * Exported for its own tests, for the same reason `logSafeUrl` is.
  */
 export function scrubEvent<T extends Event>(event: T): T {
   const request = event.request;
   if (request) {
+    delete request.data;
     if (typeof request.url === 'string') {
       request.url = sentrySafeUrl(request.url);
     }
@@ -189,11 +194,8 @@ if (dsn) {
     // Same string the frontend reports, so one deploy's two halves line up.
     release: nonEmpty(process.env.SENTRY_RELEASE) ?? packageVersion(),
     tracesSampleRate: tracesSampleRate(),
-    // Left at the default. Request bodies here carry document content
-    // (BACKEND_JSON_BODY_LIMIT is 25MB because they carry inlined images), so
-    // turning this on needs a body-scrubbing policy first. It never covered
-    // URLs either way: share and invite tokens in them are stripped by
-    // `scrubEvent` below.
+    // Left at the default. It covers neither URLs, whose share and invite
+    // tokens `scrubEvent` below strips, nor request bodies, which it drops.
     sendDefaultPii: false,
     beforeSend: scrubEvent,
     beforeSendTransaction: scrubEvent,

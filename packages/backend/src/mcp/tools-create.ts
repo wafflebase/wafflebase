@@ -1,3 +1,4 @@
+import { LOCALES } from '@wafflebase/core/i18n';
 import { z } from 'zod';
 import type { DocumentMeta, ToolDef } from './tools';
 import { json } from './render';
@@ -45,6 +46,8 @@ interface TemplateCard {
   description?: string | null;
   category?: string | null;
   tags?: string[];
+  locale?: string;
+  fillable?: boolean;
   useCount?: number;
 }
 
@@ -74,7 +77,9 @@ export const CREATE_TOOLS: ToolDef[] = [
     description:
       "List document templates: the workspace's own gallery by default, or " +
       'the public gallery. Returns id, title, type, description, category, ' +
-      'tags and use count for each, plus nextCursor for the next page.',
+      'tags, language and use count for each, plus nextCursor for the next ' +
+      'page. fillable: true is an official form with fields to fill in ' +
+      '(guide topic fields).',
     inputSchema: z.object({
       scope: z
         .enum(['workspace', 'public'])
@@ -82,6 +87,10 @@ export const CREATE_TOOLS: ToolDef[] = [
         .default('workspace')
         .describe('"workspace" (this workspace\'s templates) or "public"'),
       type: z.enum(TEMPLATE_TYPES).optional().describe('Only this type'),
+      locale: z
+        .enum(LOCALES)
+        .optional()
+        .describe('Only this language; Korean forms are "ko"'),
       query: z
         .string()
         .min(1)
@@ -91,11 +100,11 @@ export const CREATE_TOOLS: ToolDef[] = [
       limit: z.number().int().min(1).max(50).optional().default(24),
       cursor: z.uuid().optional().describe('nextCursor from a previous page'),
     }),
-    async handler({ scope, type, query, limit, cursor }, { v1 }) {
+    async handler({ scope, type, locale, query, limit, cursor }, { v1 }) {
       const page = await v1.get<{
         items?: TemplateCard[];
         nextCursor?: string | null;
-      }>('templates', { scope, type, q: query, limit, cursor });
+      }>('templates', { scope, type, locale, q: query, limit, cursor });
       const templates = (page?.items ?? []).map((t) => ({
         id: t.id,
         title: t.title,
@@ -103,6 +112,8 @@ export const CREATE_TOOLS: ToolDef[] = [
         description: t.description ?? null,
         category: t.category ?? null,
         tags: t.tags ?? [],
+        locale: t.locale ?? null,
+        fillable: t.fillable === true,
         useCount: t.useCount ?? 0,
       }));
       const result = { templates, nextCursor: page?.nextCursor ?? null };
@@ -117,18 +128,18 @@ export const CREATE_TOOLS: ToolDef[] = [
     description:
       'Create a new document in the workspace from a template (ids from ' +
       "list_templates). Returns the new document's id and web URL. Read " +
-      'guide (topic for its type) before filling it in.',
+      'guide (topic for its type) before filling it in. When it is ' +
+      'fillable, read guide topic fields and go on with docs_list_fields.',
     inputSchema: z.object({
       template_id: z.string().min(1).describe('Template id'),
       folder_id: folderId,
     }),
     async handler({ template_id, folder_id }, { v1 }) {
-      const doc = created(
-        await v1.post<DocumentMeta>(
-          `templates/${seg(template_id)}/use`,
-          folder_id ? { folderId: folder_id } : {},
-        ),
+      const res = await v1.post<DocumentMeta & { fillable?: boolean }>(
+        `templates/${seg(template_id)}/use`,
+        folder_id ? { folderId: folder_id } : {},
       );
+      const doc = { ...created(res), fillable: res.fillable === true };
       return { text: json(doc), structured: doc };
     },
   }),

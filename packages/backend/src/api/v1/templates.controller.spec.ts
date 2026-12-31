@@ -27,6 +27,7 @@ describe('ApiV1TemplatesController', () => {
   const templateService = {
     browse: jest.fn(),
     use: jest.fn(),
+    fillableIds: jest.fn(),
   };
 
   beforeAll(async () => {
@@ -70,6 +71,8 @@ describe('ApiV1TemplatesController', () => {
   beforeEach(() => {
     templateService.browse.mockReset();
     templateService.use.mockReset();
+    templateService.fillableIds.mockReset();
+    templateService.fillableIds.mockResolvedValue(new Set());
     templateService.browse.mockResolvedValue({ items: [], nextCursor: null });
   });
 
@@ -85,17 +88,40 @@ describe('ApiV1TemplatesController', () => {
       templateService.browse.mockResolvedValue(page);
       const res = await request(server()).get(base);
       expect(res.status).toBe(200);
-      expect(res.body).toEqual(page);
+      expect(res.body).toEqual({
+        items: [{ id: TEMPLATE, title: 'Weekly report', fillable: false }],
+        nextCursor: null,
+      });
       expect(templateService.browse).toHaveBeenCalledWith(
         expect.objectContaining({ scope: 'workspace', workspaceId: WS }),
         USER,
       );
     });
 
+    it('marks the templates that start a fillable form', async () => {
+      templateService.browse.mockResolvedValue({
+        items: [{ id: TEMPLATE }, { id: 'other' }],
+        nextCursor: null,
+      });
+      templateService.fillableIds.mockResolvedValue(new Set([TEMPLATE]));
+      const res = await request(server()).get(base);
+      expect(res.body).toMatchObject({
+        items: [
+          { id: TEMPLATE, fillable: true },
+          { id: 'other', fillable: false },
+        ],
+      });
+      expect(templateService.fillableIds).toHaveBeenCalledWith([
+        TEMPLATE,
+        'other',
+      ]);
+    });
+
     it('passes the public scope and the filters through', async () => {
       const res = await request(server()).get(base).query({
         scope: 'public',
         type: 'slides',
+        locale: 'ko',
         q: 'pitch',
         sort: 'recent',
         limit: '5',
@@ -106,6 +132,7 @@ describe('ApiV1TemplatesController', () => {
           scope: 'public',
           workspaceId: WS,
           type: 'slides',
+          locale: 'ko',
           q: 'pitch',
           sort: 'recent',
           limit: 5,
@@ -116,6 +143,7 @@ describe('ApiV1TemplatesController', () => {
 
     it.each([
       ['an unknown scope', { scope: 'unlisted' }],
+      ['an unknown locale', { locale: 'fr' }],
       ['a limit over 50', { limit: '51' }],
       ['a non-UUID cursor', { cursor: 'nope' }],
       // The workspace comes from the route; a query override would let a
@@ -139,7 +167,11 @@ describe('ApiV1TemplatesController', () => {
       });
       const res = await request(server()).post(`${base}/${TEMPLATE}/use`);
       expect(res.status).toBe(201);
-      expect(res.body).toMatchObject({ id: 'doc-new', type: 'doc' });
+      expect(res.body).toMatchObject({
+        id: 'doc-new',
+        type: 'doc',
+        fillable: false,
+      });
       expect(templateService.use).toHaveBeenCalledWith(
         TEMPLATE,
         USER,

@@ -1,4 +1,8 @@
-import type { TemplateListing, TemplateSeedRecord } from '@prisma/client';
+import {
+  Prisma,
+  type TemplateListing,
+  type TemplateSeedRecord,
+} from '@prisma/client';
 import { seedContentHash, seedDocumentId, stableStringify } from './seed-hash';
 import {
   cardDrift,
@@ -8,6 +12,22 @@ import {
   type TemplateSyncOptions,
 } from './template-sync';
 import type { TemplateSeed } from './types';
+
+// The list's own rules are the engine's to test; here one is either fine or not.
+jest.mock('@wafflebase/docs', () => ({
+  ...jest.requireActual<object>('@wafflebase/docs'),
+  parseFieldList: (value: { version: number }) => {
+    if (value.version !== 1) throw new Error('version must be 1');
+    return value;
+  },
+  checkFieldList: (
+    doc: { blocks: { id: string }[] },
+    list: { lines: Record<string, { block: string }> },
+  ) =>
+    Object.entries(list.lines)
+      .filter(([, line]) => !doc.blocks.some((b) => b.id === line.block))
+      .map(([name]) => `line ${name}: no such block`),
+}));
 
 /**
  * The `sync:templates` state table (docs/design/template-catalog-scaling.md
@@ -126,6 +146,7 @@ interface World {
     type: string;
     workspaceId: string;
     deletedAt: Date | null;
+    fieldList?: unknown;
   } | null;
   /**
    * Runs right after a content read-back — an edit racing the approval.
@@ -174,6 +195,13 @@ function setup(
   const prisma = {
     document: {
       findUnique: jest.fn(() => Promise.resolve(world.doc)),
+      update: jest.fn(({ data }: { data: { fieldList: unknown } }) => {
+        world.doc = {
+          ...world.doc!,
+          fieldList: data.fieldList === Prisma.DbNull ? null : data.fieldList,
+        };
+        return Promise.resolve({ id: DOC_ID });
+      }),
     },
     templateListing: {
       findUnique: jest.fn(() => {
@@ -219,16 +247,16 @@ function setup(
         dto: CardDto,
         opts: { familyKey?: string | null } = {},
       ) => {
-      world.listing = listingRow({
-        locale: dto.locale ?? 'en',
-        familyKey: opts.familyKey ?? null,
-        visibility: 'unlisted',
-        status: 'listed',
-        thumbnailId: dto.thumbnailId,
-        contentChangedAt: null,
-        reviewedContentAt: null,
-      });
-      return Promise.resolve({});
+        world.listing = listingRow({
+          locale: dto.locale ?? 'en',
+          familyKey: opts.familyKey ?? null,
+          visibility: 'unlisted',
+          status: 'listed',
+          thumbnailId: dto.thumbnailId,
+          contentChangedAt: null,
+          reviewedContentAt: null,
+        });
+        return Promise.resolve({});
       },
     ),
     update: jest.fn(
@@ -238,20 +266,22 @@ function setup(
         dto: CardDto,
         opts: { familyKey?: string | null } = {},
       ) => {
-      const l = world.listing!;
-      // `cardReviewReset`: a card field on a public listed listing → pending.
-      const cardTouched = (
-        ['title', 'description', 'category', 'thumbnailId', 'locale'] as const
-      ).some((k) => dto[k] !== undefined);
-      world.listing = {
-        ...l,
-        ...dto,
-        ...(opts.familyKey !== undefined ? { familyKey: opts.familyKey } : {}),
-        ...(cardTouched && l.visibility === 'public' && l.status === 'listed'
-          ? { status: 'pending' }
-          : {}),
-      } as TemplateListing;
-      return Promise.resolve({});
+        const l = world.listing!;
+        // `cardReviewReset`: a card field on a public listed listing → pending.
+        const cardTouched = (
+          ['title', 'description', 'category', 'thumbnailId', 'locale'] as const
+        ).some((k) => dto[k] !== undefined);
+        world.listing = {
+          ...l,
+          ...dto,
+          ...(opts.familyKey !== undefined
+            ? { familyKey: opts.familyKey }
+            : {}),
+          ...(cardTouched && l.visibility === 'public' && l.status === 'listed'
+            ? { status: 'pending' }
+            : {}),
+        } as TemplateListing;
+        return Promise.resolve({});
       },
     ),
     submit: jest.fn(() => {
@@ -1572,6 +1602,165 @@ describe('TemplateSync', () => {
   });
 });
 
+describe('TemplateSync with a field list', () => {
+  const FORM: TemplateSeed = {
+    ...SEED,
+    content: {
+      kind: 'doc',
+      document: {
+        blocks: [{ id: 'b1', type: 'paragraph', inlines: [], style: {} }],
+      },
+    } as unknown as TemplateSeed['content'],
+    fieldList: {
+      version: 1,
+      source: {
+        name: 'Request',
+        law: 'Rule 1',
+        revised: '2024-09-13',
+        url: 'https://example.com/form',
+        checkedAt: '2026-12-31',
+      },
+      pages: 1,
+      lines: { name: { block: 'b1', parts: [{ gap: '' }], fontSize: 10 } },
+      fields: [
+        {
+          id: 'name',
+          label: 'Name',
+          type: 'text',
+          slots: [{ line: 'name', gap: 0 }],
+        },
+      ],
+    },
+  };
+  const HASH = seedContentHash(FORM.content, FORM.fieldList);
+  const thumb = (seed: TemplateSeed): SeedThumbnail => ({
+    ...THUMB,
+    contentHash: seedContentHash(seed.content, seed.fieldList),
+  });
+  const doc = (fieldList: unknown) => ({
+    id: DOC_ID,
+    type: 'doc',
+    workspaceId: 'ws',
+    deletedAt: null,
+    fieldList,
+  });
+  const relabelled: TemplateSeed = {
+    ...FORM,
+    fieldList: {
+      ...FORM.fieldList!,
+      fields: [{ ...FORM.fieldList!.fields[0], label: 'Full name' }],
+    },
+  };
+
+  it('writes the list behind the content, before the approval', async () => {
+    const { world, make, prisma, templates, writeContent } = setup({
+      doc: doc(null),
+    });
+
+    const outcome = await make().syncOne(FORM, thumb(FORM));
+
+    expect(outcome.result).toBe('published');
+    expect(world.doc!.fieldList).toEqual(FORM.fieldList);
+    const [written] = prisma.document.update.mock.invocationCallOrder;
+    expect(writeContent.mock.invocationCallOrder[0]).toBeLessThan(written);
+    expect(written).toBeLessThan(templates.review.mock.invocationCallOrder[0]);
+    expect(world.record).toMatchObject({ contentHash: HASH });
+  });
+
+  it('is a no-op when the row holds the same list, in any key order', async () => {
+    const { fields, ...rest } = FORM.fieldList!;
+    const { make, prisma, writeContent } = setup({
+      doc: doc({ fields, ...rest }),
+      listing: listingRow(),
+      record: recordRow({ contentHash: HASH }),
+    });
+    expect((await make().syncOne(FORM, thumb(FORM))).result).toBe('unchanged');
+    expect(prisma.document.update).not.toHaveBeenCalled();
+    expect(writeContent).not.toHaveBeenCalled();
+  });
+
+  it('writes both and approves again when only the list changed', async () => {
+    const { world, make, templates, writeContent } = setup({
+      doc: doc(FORM.fieldList),
+      listing: listingRow(),
+      record: recordRow({ contentHash: HASH }),
+    });
+    const outcome = await make().syncOne(relabelled, thumb(relabelled));
+    expect(outcome.result).toBe('approved');
+    expect(writeContent).toHaveBeenCalledTimes(1);
+    expect(templates.review).toHaveBeenCalledTimes(1);
+    expect(world.doc!.fieldList).toEqual(relabelled.fieldList);
+  });
+
+  it('puts back a list the row lost, and removes one the seed dropped', async () => {
+    const lost = setup({
+      doc: doc(null),
+      listing: listingRow(),
+      record: recordRow({ contentHash: HASH }),
+    });
+    expect((await lost.make().syncOne(FORM, thumb(FORM))).result).toBe(
+      'approved',
+    );
+    expect(lost.world.doc!.fieldList).toEqual(FORM.fieldList);
+
+    const plain = { ...FORM, fieldList: undefined };
+    const dropped = setup({
+      doc: doc(FORM.fieldList),
+      listing: listingRow(),
+      record: recordRow({ contentHash: HASH }),
+    });
+    await dropped.make().syncOne(plain, thumb(plain));
+    expect(dropped.world.doc!.fieldList).toBeNull();
+  });
+
+  it('writes both again after the list write failed', async () => {
+    const { world, make, prisma, templates, writeContent } = setup({
+      doc: doc(FORM.fieldList),
+      listing: listingRow(),
+      record: recordRow({ contentHash: HASH }),
+    });
+    prisma.document.update.mockRejectedValueOnce(new Error('db down'));
+    const failed = await make().syncOne(relabelled, thumb(relabelled));
+    expect(failed.result).toBe('failed');
+    expect(templates.review).not.toHaveBeenCalled();
+
+    const retry = await make().syncOne(relabelled, thumb(relabelled));
+    expect(retry.result).toBe('approved');
+    expect(writeContent).toHaveBeenCalledTimes(2);
+    expect(world.doc!.fieldList).toEqual(relabelled.fieldList);
+  });
+
+  it.each<[string, Partial<TemplateSeed>, RegExp]>([
+    [
+      'a line with no paragraph',
+      {
+        fieldList: {
+          ...FORM.fieldList!,
+          lines: { name: { block: 'gone', parts: [], fontSize: 10 } },
+        },
+      },
+      /line name: no such block/,
+    ],
+    [
+      'an unknown version',
+      { fieldList: { ...FORM.fieldList!, version: 2 as never } },
+      /version must be 1/,
+    ],
+    ['a seed that is not a doc', { content: SEED.content }, /only a doc seed/],
+  ])('applies nothing with %s', async (_name, over, reason) => {
+    const seed = { ...FORM, ...over };
+    const { make, prisma, templates, writeContent } = setup({
+      doc: { ...doc(null), type: seed.content.kind },
+    });
+    const outcome = await make().syncOne(seed, thumb(seed));
+    expect(outcome.result).toBe('failed');
+    expect(outcome.detail).toMatch(reason);
+    expect(writeContent).not.toHaveBeenCalled();
+    expect(prisma.document.update).not.toHaveBeenCalled();
+    expectNoServiceWrites(templates);
+  });
+});
+
 describe('seed hashes', () => {
   it('ignores key order and undefined members', () => {
     expect(stableStringify({ b: 1, a: [1, { d: undefined, c: 2 }] })).toBe(
@@ -1633,7 +1822,7 @@ describe('seed hashes', () => {
     });
   });
 
-  it('compares locale and family key against the seed\'s effective values', () => {
+  it("compares locale and family key against the seed's effective values", () => {
     const ko: TemplateSeed = { ...SEED, slug: 'demo-deck.ko' };
     const listing = {
       title: SEED.title,

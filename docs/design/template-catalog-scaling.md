@@ -564,7 +564,9 @@ Where the shipped command differs from the proposal above, and why:
   hash over raw content changed on every run. `seedContentHash` renumbers
   every `id` (and strings that are, or are prefixed by, one) in traversal
   order before hashing, so it captures which element refers to which, not the
-  names. A spec loads the catalogue twice and asserts equal hashes.
+  names. A spec loads the catalogue twice and asserts equal hashes. A seed's
+  field list is part of the hash, so a changed list is rewritten; a seed
+  without one hashes as before.
 - **`thumbnailHash` is the sha256 of the uploaded bytes**, the literal
   "identical bytes skip the upload" condition. Freshness against content is
   enforced separately: `render:thumbnails` echoes the `contentHash` it
