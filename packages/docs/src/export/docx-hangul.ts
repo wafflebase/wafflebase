@@ -72,10 +72,14 @@ function countLines(block: Block, width: number): number {
         if (piece.trim() === '') continue;
         lines += Math.ceil(wide / room) || 1;
         at = wide % room;
-      } else if (wide > room + 1) {
-        lines += Math.ceil(wide / room) - 1;
-        at = wide % room;
-      } else at += wide;
+      } else {
+        // A word alone on its line; a hanging indent leaves the first one more room.
+        at += wide;
+        if (at > room + 1) {
+          lines += Math.ceil(at / room) - 1;
+          at %= room;
+        }
+      }
     }
   }
   return lines;

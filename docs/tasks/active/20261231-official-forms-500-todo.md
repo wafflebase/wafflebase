@@ -59,7 +59,7 @@ pull request (branch `official-forms-fidelity`).
 
 - One review round with three independent readers; nine findings fixed, each
   with a test that failed first. What stays open is in the pull request.
-- Code review on the pull request: 14 minor findings, 12 fixed with a test each.
+- Code review on the pull request: 16 minor findings, 14 fixed with a test each.
   Left: two lists that start at the same number count as one, and a dot leader
   that changes its formatting midway. All 583 packages import and fill the same
   after the fixes; of the 43 whose DOCX changed none has more pages.

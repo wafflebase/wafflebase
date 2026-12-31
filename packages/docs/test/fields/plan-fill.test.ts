@@ -588,6 +588,18 @@ describe('planFill: numbers and Latin words stay whole', () => {
     expect(scaleOf(fill(after, fields, { b: '김' }, { overwrite: true }).after)).toBe(1);
   });
 
+  it('goes back to the width of a small label that the form has narrow itself', () => {
+    const own = para('p', [{ text: '전화 ', style: { fontSize: 6, charScale: 0.8 } }, { text: ' '.repeat(6), style: { fontSize: 10, charScale: 0.8 } }]);
+    Object.assign(own.style, { breakCjk: true, breakLatin: true, hangulWidths: true });
+    const document = doc(table('t', [[cell(own), cell(para('q', '가\n나'))]], [94 / 600, 506 / 600]));
+    document.pageSetup = { paperSize: { name: 'x', width: 660, height: 1123 }, orientation: 'portrait', margins: { top: 40, bottom: 40, left: 30, right: 30 } };
+    const fields = list({ f: line('p', '전화 ', gap(' '.repeat(6))) }, [text('f')]);
+    const { after } = fill(document, fields, { f: 'hong.gildong.north@example.com' });
+    const scales = (d: Document) => find(d, 'p').inlines.map(({ style }) => style.charScale ?? 1);
+    expect(Math.min(...scales(after))).toBeLessThan(0.8);
+    expect(scales(fill(after, fields, {}, { clear: ['f'] }).after).every((scale) => scale === 0.8)).toBe(true);
+  });
+
   it('parts a long number behind a hyphen before it gets hard to read', () => {
     const number = '0000-1111-2222-333333';
     const fitted = (room: number, value = number, size = 10) => {

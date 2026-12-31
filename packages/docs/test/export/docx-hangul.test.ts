@@ -111,6 +111,14 @@ describe('hangulForWord', () => {
     expect(cellOf(block).blocks[0].style.lineHeightPt).toBeLessThan(14);
   });
 
+  it('knows that a hanging indent leaves the first line more room', () => {
+    const pageSetup = { paperSize: { name: 'A4', width: 256, height: 1123 }, orientation: 'portrait' as const, margins: { top: 76, bottom: 38, left: 76, right: 76 } };
+    const pitch = (style: Partial<BlockStyle>) =>
+      cellOf(hangulForWord({ blocks: [table([para('가나다라마바사', style)], 30)], pageSetup }).blocks[0]).blocks[0].style.lineHeightPt;
+    // 93 px of text in 100 px, of which later lines have 60.
+    expect(pitch({ marginLeft: 40, textIndent: -40 })).toBe(pitch({}));
+  });
+
   it('makes room for a table that Hangul lets run into the bottom margin', () => {
     const pageSetup = {
       paperSize: { name: 'A4', width: 794, height: 1123 }, orientation: 'portrait' as const,

@@ -129,14 +129,19 @@ export function ownScale(slot: SlotPlace): number | undefined {
   if (isBlank(gap.text) || charScale === undefined || charScale >= 1) return undefined;
   if (fontSize === undefined || fontSize > Math.min(line.fontSize, ...smallerSizes(line.fontSize))) return undefined;
   let pos = 0;
+  let widest: number | undefined;
   for (const { text, style } of place.block.inlines) {
-    const outside = pos + text.length <= gap.start || pos >= gap.end;
+    // A run may go on into the gap: the spaces beside a value have the style of the text there.
+    const outside = pos < gap.start || pos + text.length > gap.end;
     pos += text.length;
     // Text as small and narrow as this may be another narrowed value.
     const narrowed = style.charScale !== undefined && style.charScale < 1 && (style.fontSize ?? line.fontSize) <= fontSize;
-    if (outside && text !== '' && !narrowed) return style.charScale ?? 1;
+    if (!outside || text === '') continue;
+    if (!narrowed) return style.charScale ?? 1;
+    widest = Math.max(widest ?? 0, style.charScale!);
   }
-  return 1;
+  // Or a small label that the form itself has narrow, which an answer is not wider than.
+  return widest ?? 1;
 }
 
 function styleOf({ place, gap }: SlotPlace, at = gap.start): InlineStyle {
