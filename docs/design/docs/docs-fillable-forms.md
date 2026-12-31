@@ -98,7 +98,8 @@ interface FieldList {
   source: {
     name: string;        // "정보공개 청구서"
     law: string;         // "공공기관의 정보공개에 관한 법률 시행규칙 별지 제1호의2서식"
-    revised: string;     // "2024-09-13", printed on the form
+    revised: string;     // "2024-09-13", printed on the form; one that
+                         // prints none has its rule's date
     url: string;         // where the official file is
     checkedAt: string;   // when a person last compared the two
   };

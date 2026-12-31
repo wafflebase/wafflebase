@@ -1,3 +1,4 @@
+import { docsUrl } from "@/app/home/site-pages";
 import {
   IconAdjustmentsHorizontal,
   IconAlignJustified,
@@ -46,9 +47,9 @@ export function QuestionTypeGlyph({
 
 /** Forms pages on the docs site, absolute like the app's other docs links. */
 const FORMS_DOCS = {
-  branching: "https://wafflebase.io/docs/forms/sections-and-branching#send-respondents-to-a-section",
-  validation: "https://wafflebase.io/docs/forms/build-a-form#check-answers",
-  publishing: "https://wafflebase.io/docs/forms/collect-responses#publish-the-form",
+  branching: () => `${docsUrl("forms/sections-and-branching")}#send-respondents-to-a-section`,
+  validation: () => `${docsUrl("forms/build-a-form")}#check-answers`,
+  publishing: () => `${docsUrl("forms/collect-responses")}#publish-the-form`,
 } as const;
 
 /** A "Learn more" link to a Forms docs topic, in a new tab. */
@@ -66,7 +67,7 @@ export function LearnMoreLink({
 }) {
   return (
     <a
-      href={FORMS_DOCS[topic]}
+      href={FORMS_DOCS[topic]()}
       target="_blank"
       rel="noopener noreferrer"
       aria-label={label}

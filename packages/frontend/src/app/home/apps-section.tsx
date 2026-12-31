@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 import appStoreBadge from "@/assets/home/app-store-badge.svg";
 import { WbButton } from "./primitives/wb-button";
 import { homeMessages } from "./messages";
-import { DESKTOP_GUIDE_URL, IOS_GUIDE_URL } from "./docs-links";
+import { desktopGuideUrl, iosGuideUrl } from "./docs-links";
 import {
   APP_STORE_URL,
   currentDesktopPlatform,
@@ -40,7 +40,7 @@ export function AppsSection() {
   const t = homeMessages().apps;
   const onPhone = platform === "ios" || platform === "android";
   const iosGuide = (
-    <GuideLink href={IOS_GUIDE_URL} lead={platform === "ios"}>
+    <GuideLink href={iosGuideUrl()} lead={platform === "ios"}>
       {t.iosGuide}
     </GuideLink>
   );
@@ -136,7 +136,7 @@ export function AppsSection() {
           elsewhere the Mac notes come first. */}
       <div className="mt-4 flex flex-wrap gap-x-6 gap-y-2">
         {platform === "ios" && iosGuide}
-        <GuideLink href={DESKTOP_GUIDE_URL} lead={!onPhone}>
+        <GuideLink href={desktopGuideUrl()} lead={!onPhone}>
           {t.macGuide}
         </GuideLink>
         {platform !== "ios" && iosGuide}

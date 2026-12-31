@@ -162,7 +162,9 @@ You write a form as a directory of small files, outside the repository:
    numbers and signatures. Leave out what the office fills. Run it again to
    check the list and get a PDF with each id in its blanks.
 5. Complete `card.json` and `samples.json`. The description names the rule and
-   the revision date, and says `해당 기관이 제공하는 것이 아닙니다`.
+   the revision date, and says `해당 기관이 제공하는 것이 아닙니다`. A form that
+   prints no date has not changed since its rule was enacted or last rewritten
+   in full: record that date as `revised` and set `undated`.
 6. `pnpm backend forms:push <dir> --check` runs every check, filling the form
    with the samples among them. Without `--check` it then stores the forms.
    Publishing them is `sync:templates`, as for any template.

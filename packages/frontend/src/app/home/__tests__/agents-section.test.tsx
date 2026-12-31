@@ -105,6 +105,6 @@ describe("AgentsSection", () => {
     expect(screen.getByRole("link", { name: "Claude에 추가" })).toBeInTheDocument();
     expect(
       screen.getByRole("link", { name: /에이전트로 할 수 있는 일 보기/ }),
-    ).toHaveAttribute("href", "https://wafflebase.io/docs/agents/");
+    ).toHaveAttribute("href", "https://wafflebase.io/docs/ko/agents/");
   });
 });

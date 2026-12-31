@@ -24,14 +24,12 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
+import { docsUrl } from '@/app/home/site-pages';
 import { useOpenDm } from '@/components/chat/use-chat';
 import { CLI_DEFAULT_SERVER, apiServer } from '../cli-server';
 import { botStatus, connectPollMs, hostStatus } from './bot-status';
 import { botsQueryKey } from './use-workspace-bots';
 import { botsMessages } from './messages';
-
-/** Where the bot setup guide lives; self-hosted images ship no docs site. */
-export const BOTS_GUIDE_URL = 'https://wafflebase.io/docs/developers/bots';
 
 /** How long "Copied" stays on the copy button. */
 const COPIED_MS = 2_000;
@@ -331,7 +329,7 @@ export function ConnectBotDialog({
               <code className="font-mono text-xs">wafflebase</code>
               {t.needsAfter(apiServer())}{' '}
               <a
-                href={BOTS_GUIDE_URL}
+                href={docsUrl('developers/bots')}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center gap-1 underline underline-offset-4"

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { chatShots, type ChatScene } from "@/assets/home/shots";
 import { cn } from "@/lib/utils";
-import { CHAT_GUIDE_URL } from "./docs-links";
+import { chatGuideUrl } from "./docs-links";
 import { docsUrl } from "./site-pages";
 import { SectionHead } from "./primitives/section-head";
 import { Shot } from "./primitives/shot";
@@ -31,19 +31,19 @@ type Specific = {
 const SPECIFICS: Specific[] = [
   {
     id: "channels",
-    href: CHAT_GUIDE_URL,
+    get href() { return chatGuideUrl(); },
   },
   {
     id: "files",
-    href: `${CHAT_GUIDE_URL}#share-a-file`,
+    get href() { return `${chatGuideUrl()}#share-a-file`; },
   },
   {
     id: "discussed",
-    href: `${docsUrl("collaborate/chat-and-documents")}#open-a-document-from-the-channel-discussing-it`,
+    get href() { return `${docsUrl("collaborate/chat-and-documents")}#open-a-document-from-the-channel-discussing-it`; },
   },
   {
     id: "search",
-    href: `${docsUrl("collaborate/chat-catch-up")}#search-messages`,
+    get href() { return `${docsUrl("collaborate/chat-catch-up")}#search-messages`; },
   },
 ];
 

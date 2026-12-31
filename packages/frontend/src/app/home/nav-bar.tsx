@@ -7,7 +7,7 @@ import { WaffleLogo } from "@/components/waffle-logo";
 import { ThemeToggle } from "./primitives/theme-toggle";
 import { WbButton } from "./primitives/wb-button";
 import { homeMessages } from "./messages";
-import { DOCUMENTATION_URL } from "./site-pages";
+import { docsUrl } from "./site-pages";
 
 const SCROLL_BORDER_THRESHOLD = 8;
 
@@ -95,7 +95,7 @@ export function NavBar({
             {t.templates}
           </Link>
           <a
-            href={DOCUMENTATION_URL}
+            href={docsUrl()}
             className="no-underline hover:text-[color:var(--wb-ink)] transition-colors"
           >
             {t.documentation}
@@ -166,7 +166,7 @@ export function NavBar({
             {t.templates}
           </Link>
           <a
-            href={DOCUMENTATION_URL}
+            href={docsUrl()}
             onClick={() => setOpen(false)}
             className={MOBILE_LINK}
           >

@@ -66,7 +66,7 @@ describe("HeroSection", () => {
     );
     expect(
       screen.getByRole("link", { name: /AI 에이전트 연결하기/ }),
-    ).toHaveAttribute("href", "https://wafflebase.io/docs/agents/connect");
+    ).toHaveAttribute("href", "https://wafflebase.io/docs/ko/agents/connect");
   });
 });
 

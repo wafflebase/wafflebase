@@ -227,8 +227,9 @@ emits `hreflang` alternates, and local search indexes each language apart.
 - **Type**: Pretendard for headings and Hangul body text, with
   `word-break: keep-all`, as in the app ([i18n.md](i18n.md)).
 - Moved-page stubs have no Korean copy, since no Korean URL pointed at them.
-- The site does not pick a language from the browser, and app and homepage
-  links go to the English pages, which carry the language menu.
+- The site does not pick a language from the browser. Links from the app and
+  the homepage do: `docsUrl()` (`packages/frontend/src/app/home/site-pages.ts`)
+  sends a reader whose UI is Korean to the page's twin under `ko/`.
 
 ### Generated MCP tool table
 

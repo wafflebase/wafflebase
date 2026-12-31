@@ -6,15 +6,16 @@ Completed task records, grouped by year/month.
 - Move completed tasks from root/active into archive: `pnpm tasks:archive`
 - Back to tasks index: [../README.md](../README.md)
 
-Total archived tasks: 846
+Total archived tasks: 847
 
-## 2026/12 (134 tasks)
+## 2026/12 (135 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
 | docs site korean (2026-12-31) | [20261231-docs-site-korean-todo.md](./2026/12/20261231-docs-site-korean-todo.md) | [20261231-docs-site-korean-lessons.md](./2026/12/20261231-docs-site-korean-lessons.md) |
 | fillable forms (2026-12-31) | [20261231-fillable-forms-todo.md](./2026/12/20261231-fillable-forms-todo.md) | [20261231-fillable-forms-lessons.md](./2026/12/20261231-fillable-forms-lessons.md) |
 | gallery language default (2026-12-31) | [20261231-gallery-language-default-todo.md](./2026/12/20261231-gallery-language-default-todo.md) | [20261231-gallery-language-default-lessons.md](./2026/12/20261231-gallery-language-default-lessons.md) |
+| homepage nav locale (2026-12-31) | [20261231-homepage-nav-locale-todo.md](./2026/12/20261231-homepage-nav-locale-todo.md) | [20261231-homepage-nav-locale-lessons.md](./2026/12/20261231-homepage-nav-locale-lessons.md) |
 | log10 reference (2026-12-31) | [20261231-log10-reference-todo.md](./2026/12/20261231-log10-reference-todo.md) | [20261231-log10-reference-lessons.md](./2026/12/20261231-log10-reference-lessons.md) |
 | release v0.7.5 (2026-12-31) | [20261231-release-v0.7.5-todo.md](./2026/12/20261231-release-v0.7.5-todo.md) | [20261231-release-v0.7.5-lessons.md](./2026/12/20261231-release-v0.7.5-lessons.md) |
 | xlsx fidelity (2026-12-31) | [20261231-xlsx-fidelity-todo.md](./2026/12/20261231-xlsx-fidelity-todo.md) | [20261231-xlsx-fidelity-lessons.md](./2026/12/20261231-xlsx-fidelity-lessons.md) |

@@ -16,7 +16,7 @@ export interface FieldListSource {
   name: string;
   /** The rule the form belongs to, with its number. */
   law: string;
-  /** Revision date printed on the form, `YYYY-MM-DD`. */
+  /** Revision date printed on the form, else its rule's, `YYYY-MM-DD`. */
   revised: string;
   /** Where the official file is. */
   url: string;

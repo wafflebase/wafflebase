@@ -6,7 +6,7 @@ import { MarketingPage } from "../marketing-page";
 import NotFoundPage from "../not-found-page";
 import CompareIndexPage from "./compare-index-page";
 import { WbButton } from "../primitives/wb-button";
-import { SELF_HOST_URL } from "../docs-links";
+import { selfHostUrl } from "../docs-links";
 import { compareMessages } from "./compare.messages";
 import {
   COMPARISONS,
@@ -91,7 +91,7 @@ function Comparison({ slug, name }: { slug: CompetitorSlug; name: string }) {
               size="lg"
               className="w-full max-w-[320px] sm:w-auto"
             >
-              <a href={SELF_HOST_URL}>{t.selfHost}</a>
+              <a href={selfHostUrl()}>{t.selfHost}</a>
             </WbButton>
           </div>
         </div>

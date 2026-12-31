@@ -33,7 +33,7 @@ import { shellMessages } from "@/components/shell.messages";
 import { logout } from "@/api/auth";
 import { User } from "@/types/users";
 import { useOpenAccountSettings } from "@/app/settings/use-account-settings";
-import { DOCUMENTATION_URL } from "@/app/home/site-pages";
+import { docsUrl } from "@/app/home/site-pages";
 import { AdminMenuGroup } from "@/components/admin-menu-group";
 import {
   adminWaitingTotal,
@@ -156,7 +156,7 @@ export function NavUser({ user }: { user: User }) {
                 Support, Terms and Privacy. */}
             <DropdownMenuItem asChild className="cursor-pointer">
               <a
-                href={DOCUMENTATION_URL}
+                href={docsUrl()}
                 target="_blank"
                 rel="noopener noreferrer"
               >

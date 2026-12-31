@@ -30,6 +30,7 @@ import {
   SharedDocumentByToken,
   sharedBlobKind,
 } from "@/app/shared/shared-document";
+import { setPageTitle } from "@/lib/page-title";
 import type { DocumentType } from "@/types/documents";
 import { templatesMessages } from "./messages";
 
@@ -71,6 +72,13 @@ export function TemplateLanding() {
     enabled: !!id,
     retry: false,
   });
+
+  const title = listing.data?.title;
+  useEffect(() => {
+    setPageTitle(
+      title ? `${title} — Wafflebase` : templatesMessages().public.pageTitle,
+    );
+  }, [title]);
 
   const me = useQuery({
     queryKey: ["me-optional"],
