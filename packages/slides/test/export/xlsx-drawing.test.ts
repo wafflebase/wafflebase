@@ -183,6 +183,15 @@ describe('serializeXlsxDrawingObject', () => {
     expect(root.getElementsByTagName('a:stCxn')[0].getAttribute('id')).toBe('3');
   });
 
+  it.each(['https://bank.example@evil.example/', 'https://evil.exa\tmple/', 'javascript:alert(1)'])(
+    'leaves out the link %j, but not its text',
+    (href) => {
+      const xml = serializeXlsxDrawingObject(shape({ text: { blocks: blocks('label', { href }) } }));
+      expect(xml).toContain('label');
+      expect(xml).not.toContain('hlinkClick');
+    },
+  );
+
   it('puts the address of a link where its relationship goes', () => {
     const href = 'https://example.com/?a=1&b=2';
     const xml = serializeXlsxDrawingObject(

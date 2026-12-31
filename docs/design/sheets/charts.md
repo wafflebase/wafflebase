@@ -302,8 +302,7 @@ const COLOR_PALETTES = {
     "var(--chart-4)",
     "var(--chart-5)",
   ],
-  warm: ["#e76f51", "#f4a261", "#e9c46a", "#d4a373", "#c97c5d"],
-  cool: ["#264653", "#2a9d8f", "#457b9d", "#6a8caf", "#84a9c4"],
+  ...CHART_FIXED_PALETTES, // warm and cool, shared with the XLSX export
 };
 ```
 
@@ -312,7 +311,7 @@ The `default` palette is the design system's categorical series
 each with a lifted dark-mode stop). It used to be five `color-mix` tints of
 the one syrup accent, which rendered as orange / brick / salmon and could
 not be told apart in a legend. Past its five colors a palette goes on in
-lighter and darker rounds of the same five (`getSeriesColor`), so the sixth
+lighter and darker rounds of the same five (`chartPaletteStep`), so the sixth
 series differs from the first instead of repeating it. Named palettes use fixed colors that work
 across light and dark themes.
 

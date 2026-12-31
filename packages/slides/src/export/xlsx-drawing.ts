@@ -1,3 +1,4 @@
+import { hasUrlAlteringChars } from '@wafflebase/core/url';
 import type { ConnectorElement } from '../model/connector';
 import type { Element } from '../model/element';
 import { buildElementWorldLookup } from '../model/group';
@@ -55,6 +56,16 @@ function drawable(el: Element): Element | undefined {
   return el.type === 'shape' || el.type === 'text' || el.type === 'connector' ? el : undefined;
 }
 
+/**
+ * As for the links of cells: none with a user name, which can make one host look
+ * like another, and none a reader could take for another address.
+ */
+function isPlainAddress(href: string): boolean {
+  if (hasUrlAlteringChars(href) || readLink(href)?.kind !== 'url') return false;
+  const { username, password } = new URL(href);
+  return !username && !password;
+}
+
 function contextOf(elements: Element[]): ElementXmlCtx {
   const world = buildElementWorldLookup(elements);
   const targets = (el: ConnectorElement) => connectorTargets(el, elements, world);
@@ -65,7 +76,7 @@ function contextOf(elements: Element[]): ElementXmlCtx {
       groupRotation: groupRotation(el, elements),
     }),
     connectorGlue: (el) => connectorGlue(el, targets(el)),
-    resolveHyperlinkRId: (href) => (readLink(href)?.kind === 'url' ? href : null),
+    resolveHyperlinkRId: (href) => (isPlainAddress(href) ? href : null),
   };
 }
 

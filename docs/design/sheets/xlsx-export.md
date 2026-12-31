@@ -149,8 +149,8 @@ shapes see [sheet-shape.md](sheet-shape.md).
 Comments are written as threaded comments, with the legacy note and VML shape
 Excel puts beside each. Excel has one thread for a cell, so several become one in
 time order, open while any of them is. A thread under a merge moves to the
-merge's first cell. The file holds display names only, never user ids, addresses
-or photos. Comments on deleted rows or off the grid, and those that are empty or
+merge's first cell. The file holds display names only, never user ids or photos.
+An address in a name is cut to the part before the `@`. Comments on deleted rows or off the grid, and those that are empty or
 shortened, are counted.
 
 ### Validation rules

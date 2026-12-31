@@ -21,3 +21,6 @@
   over for the Korean page. Disputed: the code and the todo both show the
   features as done. Fixed two of the notes: a validation rule showing through one
   that did not fit, and a chart lost to its hidden rows.
+- Self-review round 3: blocked on links of shapes, which kept `user@host`
+  addresses that cell links refuse, and on no test for the order of worksheet
+  elements. Both fixed. One writer with two link gates needs both compared.

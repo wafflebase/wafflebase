@@ -27,7 +27,7 @@ comments, validation rules and filters. This closes all of it in one PR.
 - [x] Round trip of a workbook with everything, checked by another reader
 - [x] Run in the app: import and export
 - [x] User docs (en, ko), compare page, design docs
-- [ ] `/self-review`, `verify:self`, PR
+- [x] `/self-review`, `verify:self`, PR
 
 ## Review
 
@@ -43,4 +43,7 @@ comments, validation rules and filters. This closes all of it in one PR.
   text inside shapes, also for the source file.
 - Not opened in Excel: none was available. Do that before relying on the
   threaded comments.
+- Self-review ran its three rounds. The third blocked on two new findings, fixed
+  after it with a test each and not reviewed again: links on shapes now pass the
+  rule of cell links, and a test checks the order of worksheet elements.
 - 389 JS chunks against 383 on main; the cap went from 388 to 394.

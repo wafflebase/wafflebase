@@ -63,6 +63,7 @@ function workbook(): SpreadsheetDocument {
         createdAt: Date.UTC(2026, 0, 2),
       },
     };
+    ws.merges = { G6: { rs: 2, cs: 2 } };
     const place = { offsetX: 4, offsetY: 5, width: 300, height: 200 };
     ws.charts = {
       c: { id: 'c', type: 'bar', title: 'Sales', sourceTabId: 't', sourceRange: 'A1:B4', anchor: 'D8', ...place },
@@ -109,6 +110,15 @@ it('takes a workbook with everything out and back in', async () => {
       expect(zip.file(resolved), `${path} → ${target}`).not.toBeNull();
     }
   }
+
+  // The order the schema wants; Excel repairs a file without it.
+  const sheetXml = await zip.file('xl/worksheets/sheet1.xml')!.async('string');
+  const { children } = new DOMParser().parseFromString(sheetXml, 'application/xml').documentElement;
+  const names = Array.from(children, (el) => el.localName);
+  expect(names.slice(names.indexOf('sheetData'))).toEqual([
+    'sheetData', 'autoFilter', 'mergeCells', 'conditionalFormatting',
+    'dataValidations', 'hyperlinks', 'drawing', 'legacyDrawing',
+  ]);
 
   const imported = await importXlsxWorkbook(bytes, {
     uploadImage: async () => '/images/new',
