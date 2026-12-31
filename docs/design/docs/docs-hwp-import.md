@@ -927,6 +927,20 @@ below is laid out exactly as before.
   space comes out at the width the import solved, also where the reader's own
   face has another one. All of it is zero where the reader has the font and the
   text has no 자간.
+- **Wide Latin words are drawn narrower.** 굴림체 and its like have every letter
+  half an em wide, and the capitals of the painted face have 0.7 em. Made up
+  for with letter spacing, `NGUYEN THI PHUONG THAO` in a filled form was printed
+  letter over letter. A word of two or more Latin letters, digits and marks alone that has
+  less than 0.84 of its own width (0.95 with two capitals in a row, so that the
+  words of a name look alike) gets a `charScale` for that share, times the
+  author's 장평, and only the author's 자간. The word is exactly as wide as with
+  spacing, so lines and pages stay; inside it the letters are where they are
+  drawn, for the caret as well. In a centred or right-aligned line that ends in
+  such a word the text moves by half or all of the spacing that is gone: that
+  was counted as 자간 after the last letter, which hangs past the edge. The
+  style is that of the laid-out run only, never of the document. Digits, and
+  small letters that are not bold, nearly fit and are drawn as before, and so is
+  a word with Korean in the same run, whose syllables take part of what the letters lack.
 - **자간 comes in steps** (`trackingEm`). Hangul rounds what the percent comes to
   for each character, spaces too, to 0.04 pt, halves away from zero: -1 % of
   14 pt is -0.16 pt. The recorded lines of 177 documents tell: 14 of 4,425
