@@ -42,7 +42,7 @@ import {
 import { regionsOf, type RegionKey } from '../../model/page-regions.js';
 import { cloneBlockWithFreshIds } from '../../store/block-helpers.js';
 import { BUILTIN_STYLES, blockStyleId } from '../../model/named-styles.js';
-import { computeLayout, DOCS_LAYOUT_OPTIONS } from '../../view/layout.js';
+import { computeLayout, DOCS_LAYOUT_OPTIONS, layoutBlock } from '../../view/layout.js';
 import { ownMargins } from '../../view/section-setup.js';
 import { computeCellLineLayouts } from '../../view/table-geometry.js';
 import { isTurned, SectionMargins } from '../section-margins.js';
@@ -80,7 +80,7 @@ import type {
   HwpShapeStroke,
   HwpTable,
 } from './ir.js';
-import { defaultCharShape, defaultParaShape } from './ir.js';
+import { defaultCharShape, defaultParaShape, hasTable } from './ir.js';
 import type { HwpLimits } from './limits.js';
 import type { HwpImportReport } from './report.js';
 import { cropKey, resolveImages, type CropInsets, type PictureCrop } from './images.js';
@@ -141,6 +141,12 @@ const NO_BREAK_SPACE = '\u00A0';
 /** The height of a box that passes for a character of its line, in font sizes of the line. */
 const MAX_LABEL_LINES = 2;
 const PAPER_TOLERANCE_PX = 2;
+/** Room (px) the text between two tables of a line gets on top of its own width. */
+const TEXT_SLACK = 2;
+/** By how much of its width that text may be squeezed for all to fit. */
+const MAX_TEXT_SQUEEZE = 0.15;
+/** Wide enough (px) for any one line. */
+const MAX_LINE = 100_000;
 /** How far down (HWPUNIT) a recorded line may end to be believed: two pages of A4. */
 const MAX_LINE_END = 2 * 84188;
 /** Hangul's tab stops where a paragraph has none of its own: every 40 pt, in px. */
@@ -909,9 +915,98 @@ class HwpMapper {
   mapParagraph(own: HwpParagraph, ctx: ParaContext, endsCell = false, next?: HwpParagraph): Block[] {
     const outer = this.western;
     this.western = isWestern(own);
-    const blocks = this.mapOwnParagraph(own, ctx, endsCell, next);
+    const blocks = this.mapOwnParagraph(this.tablesOnOneLine(own, ctx) ?? own, ctx, endsCell, next);
     this.western = outer;
     return blocks;
+  }
+
+  /**
+   * `p` with the treat-as-char tables of its only line in a row, a cell for each
+   * and for the text between them: a table is a block here, which would put
+   * each on a line of its own. Undefined for any other paragraph, also when the
+   * file does not record that Hangul had them on one line, or when all of them
+   * can be characters of its text.
+   */
+  private tablesOnOneLine(p: HwpParagraph, ctx: ParaContext): HwpParagraph | undefined {
+    if (p.laidOut?.count !== 1 || !hasTable(p) || ctx.tableDepth + 1 >= MAX_TABLE_NESTING_DEPTH) return undefined;
+    const ps = this.ir.paraShapes[p.paraShapeId] ?? defaultParaShape();
+    if (this.blockKind(p, ps).type !== 'paragraph') return undefined;
+    /** Text, or a table and the blanks before it. */
+    const pieces: { texts: HwpInline[]; table?: HwpTable }[] = [];
+    let texts: HwpInline[] = [];
+    const blank = () => texts.every((i) => i.kind === 'text' && i.text.trim() === '');
+    for (const inline of p.inlines) {
+      if (inline.kind === 'text') {
+        texts.push(inline);
+        continue;
+      }
+      const table = inline.kind === 'control' && inline.control.kind === 'table' ? inline.control : undefined;
+      if (table?.placement !== 'inline' || table.caption || !table.width) return undefined;
+      if (!blank()) {
+        pieces.push({ texts });
+        texts = [];
+      }
+      pieces.push({ texts, table });
+      texts = [];
+    }
+    if (!blank()) pieces.push({ texts });
+    if (pieces.length < 2) return undefined;
+    const size = this.paragraphFont(p).sizePt * (96 / 72);
+    const inText = (table: HwpTable) => this.labelInText(table, size, ctx.width) !== undefined || onlyPicture(table, size) !== undefined;
+    if (pieces.some(({ table }) => !table) && pieces.every(({ table }) => !table || inText(table))) return undefined;
+
+    const plain = { ...p, paraShapeId: this.plainParaShape(p.paraShapeId), laidOut: undefined, laidOutBottom: undefined, lines: undefined };
+    const unit = hwpUnitToPx(1);
+    const room = (ctx.width - hwpUnitToPx(ps.marginLeft + ps.marginRight + Math.max(0, ps.indent))) / unit;
+    const line = strokeBorder(undefined);
+    let height = 0;
+    const cells = pieces.map(({ texts: own, table }) => {
+      const [before, after, above, below] = table?.outerMargin ?? [0, 0, 0, 0];
+      const lead = own.length > 0 ? this.lineWidth({ ...plain, inlines: own }) / unit : 0;
+      if (table) height = Math.max(height, (table.height ?? 0) + above + below);
+      const inlines: HwpInline[] = table
+        ? [{ kind: 'control', control: { ...table, outerMargin: [before + lead, after, above, below] } }] : own;
+      return {
+        width: table ? lead + before + table.width! + after : lead + TEXT_SLACK / unit,
+        oneLine: !table, padding: [0, 0, 0, 0] as [number, number, number, number], verticalAlign: 'bottom' as const,
+        borderFill: { left: line, right: line, top: line, bottom: line }, paragraphs: [{ ...plain, inlines }],
+      };
+    });
+    const sum = (list: typeof cells) => list.reduce((total, { width }) => total + width, 0);
+    const labels = cells.filter((_, i) => !pieces[i].table);
+    const over = sum(cells) - room;
+    // Text is as wide as it is measured, give or take; more than that is not this line.
+    if (over > sum(labels) * MAX_TEXT_SQUEEZE) return undefined;
+    const last = cells[cells.length - 1];
+    if (over > 0) {
+      const share = 1 - over / sum(labels);
+      for (const cell of labels) cell.width *= share;
+    } else if (last.oneLine && ps.align !== 'center' && ps.align !== 'right') {
+      last.width -= over;
+      last.oneLine = false;
+    }
+    const row = oneRowTable({ width: sum(cells), height, placement: 'inline' }, cells);
+    for (const cell of row.cells) cell.height = 0;
+    return { ...p, charShapeId: this.startCharShapeId(p), inlines: [{ kind: 'control', control: row }] };
+  }
+
+  /** The para shape `id` without a place of its own, for text in a table that has it. */
+  private plainParaShape(id: number): number {
+    let plain = this.plainShapes.get(id);
+    if (plain === undefined) {
+      const ps = this.ir.paraShapes[id] ?? defaultParaShape();
+      plain = this.ir.paraShapes.push({ ...ps, align: 'left', marginLeft: 0, marginRight: 0, indent: 0, spacingBefore: 0, spacingAfter: 0 }) - 1;
+      this.plainShapes.set(id, plain);
+    }
+    return plain;
+  }
+  private readonly plainShapes = new Map<number, number>();
+
+  /** Width (px) of the text of `p` on one line. */
+  private lineWidth(p: HwpParagraph): number {
+    const [block] = this.mapParagraph(p, { tableDepth: 1, width: MAX_LINE, body: false });
+    return Math.max(...this.recordFit.measurers.map((measurer) =>
+      layoutBlock(block, measurer, MAX_LINE).reduce((widest, { runs }) => Math.max(widest, ...runs.map((run) => run.x + run.width)), 0)));
   }
 
   private mapOwnParagraph(own: HwpParagraph, ctx: ParaContext, endsCell: boolean, next?: HwpParagraph): Block[] {
@@ -1791,7 +1886,7 @@ function strokeBorder(stroke: HwpShapeStroke | undefined): HwpBorderFill['left']
   return { type: stroke.lineType, widthMm: Math.max(0.1, (stroke.width / 7200) * 25.4), color: stroke.color };
 }
 
-function oneRowTable(object: HwpObjectBox & Pick<HwpShape, 'width' | 'height'>, cells: Pick<HwpTable['cells'][number], 'width' | 'paragraphs' | 'padding' | 'gapAfter' | 'borderFill' | 'verticalAlign'>[]): HwpTable {
+function oneRowTable(object: HwpObjectBox & Pick<HwpShape, 'width' | 'height'>, cells: Pick<HwpTable['cells'][number], 'width' | 'paragraphs' | 'padding' | 'gapAfter' | 'oneLine' | 'borderFill' | 'verticalAlign'>[]): HwpTable {
   const { width, height, placement, position, outerMargin } = object;
   return {
     kind: 'table', rowCount: 1, colCount: cells.length, width, height, placement, position, outerMargin, pageBreak: 'none',

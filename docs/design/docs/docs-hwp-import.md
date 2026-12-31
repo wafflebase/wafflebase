@@ -748,6 +748,22 @@ without lines or padding, which edits and exports as any nested table:
   nesting cap, whose text follows in order. Columns of the body are still
   flattened and reported.
 
+### Tables on a line of text
+
+A treat-as-char table (글자처럼 취급) is a character of its line; here a table is
+a block, which would stack the digit boxes after 사업장관리번호 below each other.
+A paragraph whose recorded layout is one line, with such tables next to text or
+to each other, becomes a one-row table without lines (`tablesOnOneLine`): a cell
+for each table, nested in it, and one for each text between, aligned to the
+bottom. Text cells are as wide as their text measures, plus 2 px, on one line
+(`oneLine`); text at the end of a left-aligned line has the rest of it. Blanks
+before a table are room beside it. The row has the indent and alignment of the
+paragraph. When it is wider than the line the text is squeezed, by 15 % at most.
+
+As before: a paragraph of several lines or without a recorded layout, one with
+any other object, a caption or a floating table, and one whose tables all pass
+for characters of its text (`labelInText`).
+
 ### Font substitution
 
 `import/hwp/fonts.ts` maps each Hancom face to one face the editor loads

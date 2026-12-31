@@ -855,3 +855,74 @@ describe('text of a cell in columns', () => {
     expect(block.tableData!.rows[0].cells[0].blocks.map(blockText)).toEqual(['1', '2']);
   });
 });
+
+describe('tables that are characters of one line', () => {
+  /** Too high to pass for a label in the text. */
+  const box = (t = '', extra: Partial<HwpTable> = {}) => control(table(
+    [cell(0, 0, t, { width: 1500, height: 3000, padding: [0, 0, 0, 0] })], { width: 1500, height: 3000, outerMargin: [150, 150, 150, 150], ...extra },
+  ));
+  const LINE = { top: 0, count: 1, left: 0, width: 37500, sizes: [[0, 3300, 600]] as [number, number, number][] };
+  const mapLine = async (inlines: HwpInline[], extra: Partial<HwpParagraph> = {}, overrides = {}) => {
+    const paragraphs = [para(inlines, { laidOut: LINE, ...extra }), para([text('next')])];
+    const { block } = await mapOne(table([cell(0, 0, '', { width: 37500, padding: [0, 0, 0, 0], paragraphs })]), overrides);
+    return block.tableData!.rows[0].cells[0].blocks;
+  };
+  const show = (block: Block): unknown => (block.type === 'table' ? block.tableData!.rows[0].cells.map((c) => c.blocks.map(show)) : blockText(block));
+
+  it('stay side by side with the text between them', async () => {
+    const [row, next, ...rest] = await mapLine([text('번호'), box('1'), box('2'), text(' '), text('- '), box('3')]);
+    expect(rest).toEqual([]);
+    expect(blockText(next)).toBe('next');
+    expect(show(row)).toEqual([['번호'], [[['1']]], [[['2']]], [' - '], [[['3']]]]);
+    const { rows: [{ cells }], columnWidths } = row.tableData!;
+    for (const { style } of cells) expect(style).toMatchObject({ padding: 0, paddingY: 0, verticalAlign: 'bottom', borderLeft: { style: 'none' } });
+    // 1500 of 37500 HWPUNIT and 150 at each side.
+    expect(columnWidths[1]).toBeCloseTo(0.048);
+    expect(cells[1].blocks[0].style).toMatchObject({ marginLeft: 2, marginTop: 2, marginBottom: 2 });
+    // Two characters of 10 pt, on one line whatever the font.
+    expect(columnWidths[0] * 500).toBeGreaterThan(2 * 13.33);
+    expect(columnWidths[0] * 500).toBeLessThan(2 * 13.33 + 6);
+    expect(cells[0].blocks[0].style.oneLine).toBe(true);
+    // The gap below the line, which the file records.
+    expect(row.style.marginBottom).toBeCloseTo(8);
+  });
+
+  it('gives the text at the end the rest of the line', async () => {
+    const [row] = await mapLine([box('1'), text(' 뒤')]);
+    expect(show(row)).toEqual([[[['1']]], [' 뒤']]);
+    expect(row.tableData!.columnWidths.reduce((a, b) => a + b)).toBeCloseTo(1);
+    expect(row.tableData!.rows[0].cells[1].blocks[0].style.oneLine).toBeUndefined();
+  });
+
+  it('has the indent and alignment of the paragraph once, for the whole row', async () => {
+    const left = { paraShapes: [paraShape({ marginLeft: 750, align: 'left' })] };
+    const [indented] = await mapLine([text('가'), box('1')], {}, left);
+    expect(indented.style.marginLeft).toBe(10);
+    expect(indented.tableData!.rows[0].cells[0].blocks[0].style.marginLeft).toBe(0);
+    const [centred] = await mapLine([text('가'), box('1')], {}, { paraShapes: [paraShape({ align: 'center' })] });
+    const width = centred.tableData!.columnWidths.reduce((a, b) => a + b) * 500;
+    expect(centred.style.marginLeft).toBeCloseTo((500 - width) / 2, 0);
+  });
+
+  it('keeps blanks between two tables as room', async () => {
+    const [row] = await mapLine([box('1'), text('  '), box('2')]);
+    const { cells } = row.tableData!.rows[0];
+    expect(cells).toHaveLength(2);
+    expect(cells[1].blocks[0].style.marginLeft).toBeGreaterThan(5);
+  });
+
+  it('does not touch lines that are not one, or that the file does not record', async () => {
+    const types = async (inlines: HwpInline[], extra: Partial<HwpParagraph> = {}) =>
+      (await mapLine(inlines, extra)).slice(0, -1).map((b) => b.type);
+    expect(await types([text('가'), box('1'), box('2')], { laidOut: { ...LINE, count: 2 } })).toEqual(['paragraph', 'table', 'table']);
+    expect(await types([text('가'), box('1')], { laidOut: undefined })).toEqual(['paragraph', 'table']);
+    expect((await mapLine([box('1')]))[0].tableData!.rows[0].cells[0].blocks[0].type).toBe('paragraph');
+    expect(await types([text('가'), box('1', { width: 37500 })])).toEqual(['paragraph', 'table']);
+  });
+
+  it('leaves boxes that pass for a label in the text, unless one beside them is empty', async () => {
+    const low = (t: string) => control(table([cell(0, 0, t, { width: 1500, height: 1500 })], { width: 1500, height: 1500 }));
+    expect((await mapLine([text('가'), low('1')]))[0].type).toBe('paragraph');
+    expect(show((await mapLine([text('가'), low('1'), low('')]))[0])).toEqual([['가'], [[['1']]], [[['']]]]);
+  });
+});
