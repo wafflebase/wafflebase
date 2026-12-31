@@ -310,6 +310,36 @@ page that uses them, with `<script setup>`:
   and open their tab. Use `::: code-group` instead when only a code block
   differs.
 
+## Korean pages
+
+Every page has a Korean twin at the same path under `ko/`, served at
+`/docs/ko/…`. English is the source; the Korean page says the same thing.
+
+- **Same PR.** A PR that adds, removes, or rewords an English page updates its
+  Korean page too. `scripts/test/docs-ko.test.mjs` fails when the two differ in
+  headings, links, images, tables, containers, or code. It cannot see a
+  sentence reworded in place, so check that yourself.
+- **Run `node packages/documentation/scripts/sync-ko.mjs`** after editing. It
+  writes the English anchors onto the Korean headings, moves links under
+  `/ko/`, and titles bare containers, then runs the check. Write a heading and
+  a link as on the English page and let the script finish them.
+- **Titles and sidebar labels** come from `.vitepress/ko.mjs`; add the label
+  there when you add a page.
+- **Terms** follow `docs/design/i18n-glossary.md`. **UI labels** are the ones
+  the app shows in Korean: look them up in the feature's `messages.ts`. A label
+  the app leaves in English stays in English.
+- **Tone**: `합니다`체 for statements and `하세요` for steps ("**공유**를
+  클릭하세요."). How-to titles end in `-하기`; reference titles are nouns.
+  Write what a Korean writer would, not the English word order. Drop "you"
+  and "your" unless the sentence needs a subject. No `당신`.
+- **Particles** after a bold label or code span follow how it is read aloud:
+  `**저장**을`, `` `Tab`을 ``, `` `Enter`를 ``.
+  After a label that ends in punctuation, add a noun: `**이동…** 항목을`.
+  Markdown does not close the bold in `**이동…**을`.
+- **Leave as is**: product names, code, commands, flags, field names, function
+  names, keys, URLs, and screenshots (the images show the English UI). Do
+  translate alt text, comments in code samples, and example prompts.
+
 ## Limits and known issues
 
 - State limits as facts in `Before you start` or a `## Known limitations`
@@ -333,7 +363,8 @@ page that uses them, with `<script setup>`:
 ## Keeping pages current
 
 - A PR that changes user-visible behavior updates the matching page, its
-  screenshots, and the shortcut reference in the same PR.
+  screenshots, the shortcut reference, and the [Korean page](#korean-pages) in
+  the same PR.
 - New features get a task heading, not a new bullet in an inventory.
 - Before merging a docs change, run `pnpm dev`, open the page, and check every
   link, image, and step against the running app.

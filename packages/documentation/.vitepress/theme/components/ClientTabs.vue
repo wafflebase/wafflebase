@@ -13,11 +13,12 @@
 // Every panel is rendered (v-show), so search, the outline, and readers with
 // no JavaScript still get all of it, and headings keep their anchors. A link
 // to a heading inside a hidden panel (`#connect-chatgpt`) opens that tab.
-import { getScrollOffset } from "vitepress";
+import { getScrollOffset, useData } from "vitepress";
 import { nextTick, onBeforeUnmount, onMounted, ref, useId } from "vue";
 
 const props = defineProps<{ tabs: { id: string; label: string }[] }>();
 
+const { lang } = useData();
 const uid = useId();
 const active = ref(props.tabs[0]?.id ?? "");
 const panels = ref<Record<string, HTMLElement | null>>({});
@@ -75,7 +76,7 @@ onBeforeUnmount(() => window.removeEventListener("hashchange", revealHash));
 
 <template>
   <div class="client-tabs">
-    <div class="tablist" role="tablist" aria-label="Choose your AI client">
+    <div class="tablist" role="tablist" :aria-label="lang === 'ko' ? 'AI 클라이언트 고르기' : 'Choose your AI client'">
       <button
         v-for="(tab, index) in tabs"
         :id="tabId(tab.id)"

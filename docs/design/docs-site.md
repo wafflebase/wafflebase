@@ -21,11 +21,12 @@ page type, and `packages/documentation/STYLE.md` holds the writing rules.
 - Deploy under `/docs` subpath alongside the existing frontend
 - Integrate into the monorepo build pipeline
 - Update homepage navigation to link to the docs site
+- Offer every page in English and Korean
 
 ## Non-Goals
 
 - Replacing internal design docs (`docs/design/`) with VitePress
-- i18n support (can be added later)
+- Languages beyond English and Korean
 - Full-text search (VitePress built-in local search is sufficient for now)
 
 ## Proposal Details
@@ -37,6 +38,7 @@ packages/documentation/
 ├── package.json              # @wafflebase/documentation
 ├── STYLE.md                  # Writing rules: page types, titles, steps, screenshots (not built)
 ├── .vitepress/
+│   ├── ko.mjs                # Korean nav/sidebar labels, theme and search strings
 │   ├── config.ts             # base: '/docs/', audience nav, four sidebars
 │   ├── llms.mjs              # buildEnd: llms.txt, llms-full.txt, per-page .md
 │   └── theme/
@@ -45,6 +47,8 @@ packages/documentation/
 │       ├── components/       # AudienceCards.vue, ClientTabs.vue, PageActions.vue
 │       └── style.css         # Brand overrides
 ├── scripts/gen-mcp-tools.mjs # Generates the MCP tool table in developers/mcp.md
+├── scripts/sync-ko.mjs       # Anchors and links of the Korean pages; parity check
+├── ko/                       # The Korean edition: every page below, same paths
 ├── index.md                  # Landing page: <AudienceCards />, per-editor row
 ├── start/                    # Getting started, concepts, phone, desktop app, troubleshooting
 ├── collaborate/              # Workspaces, sharing, comments, chat, report/block, history, templates, folders, trash
@@ -192,6 +196,37 @@ page throws, failing `pnpm documentation build` (a `verify:self` lane);
 `scripts/test/docs-llms.test.mjs` covers the generator. GitHub Pages is
 deployed with `enable_jekyll: false`, so `.md` files are served as-is.
 
+### Korean edition
+
+Every listed page is served in Korean at `/docs/ko/<same path>`, through
+VitePress `locales`. English is the root locale, so no English URL changed.
+The nav's language menu switches between a page and its twin, `transformHead`
+emits `hreflang` alternates, and local search indexes each language apart.
+
+- **English is the source; Korean mirrors it page for page.** A structural
+  mirror can be checked by a script. `scripts/sync-ko.mjs --check` compares
+  headings, link and image targets, tables, containers, and code, and
+  `scripts/test/docs-ko.test.mjs` runs it over the site in `verify:self`. An
+  English page added or restructured without its Korean twin therefore fails
+  CI. A sentence reworded in place passes: `STYLE.md` asks for both languages
+  in one PR.
+- **Anchors are the English ones.** `sync-ko.mjs` writes
+  `{#english-slug}` on each Korean heading, so a deep link from the app works
+  after a language switch, and rewording a Korean heading breaks nothing.
+- **Nav and sidebars are derived**, not duplicated: `.vitepress/ko.mjs` maps
+  each English label to Korean and moves links under `/ko/`. A label with no
+  entry throws and fails the build.
+- **Terms** follow [i18n-glossary.md](i18n-glossary.md), and UI labels are the
+  strings the app shows in Korean. Screenshots are shared and show the
+  English UI.
+- **Agent output** is split: `llms.txt` and `llms-full.txt` stay English, and
+  `ko/llms.txt` and `ko/llms-full.txt` cover Korean. Each names the other.
+- **Type**: Pretendard for headings and Hangul body text, with
+  `word-break: keep-all`, as in the app ([i18n.md](i18n.md)).
+- Moved-page stubs have no Korean copy, since no Korean URL pointed at them.
+- The site does not pick a language from the browser, and app and homepage
+  links go to the English pages, which carry the language menu.
+
 ### Generated MCP tool table
 
 The tool table in `developers/mcp.md`, between `<!-- mcp-tools:start -->`
@@ -250,4 +285,5 @@ README mirrors it page by page. Its shape:
 |------|------------|
 | VitePress version conflicts with existing Vite | VitePress uses its own bundled Vite; isolated in separate package |
 | `/docs` path conflicts with frontend routing | Frontend uses hash/client-side routing; `/docs` serves static files |
+| Korean pages fall behind English | Parity test in `verify:self`; same-PR rule in `STYLE.md` |
 | Build output copy step is fragile | Simple `cp -r` command; can upgrade to proper build tool later |
