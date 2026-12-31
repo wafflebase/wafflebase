@@ -276,5 +276,6 @@ describe('footnotes on their page', () => {
       expect(placed.size).toBe(layout.blocks.reduce((sum, lb) => sum + (lb.layoutTable?.rowHeights.length ?? lb.lines.length), 0));
       expect([...shown].sort()).toEqual(notes.map(({ id, blocks: own }) => [id, own.length * LINE]).sort());
     }
-  });
+    // 150 documents: 2 s here, 10 s on a CI runner that measures coverage.
+  }, 30_000);
 });
