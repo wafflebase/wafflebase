@@ -1,6 +1,6 @@
 ---
 title: docs-footnotes-sections
-target-version: 0.8.0
+target-version: 0.7.5
 ---
 
 # Footnotes on Their Page, and Landscape Sections

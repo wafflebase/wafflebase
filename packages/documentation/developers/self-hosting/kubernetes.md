@@ -21,7 +21,7 @@ Install a complete Wafflebase with Helm: the app, the backend, Yorkie, and the d
 1. Get the chart. It is in the repository:
 
    ```bash
-   git clone --depth 1 --branch v0.7.4 https://github.com/wafflebase/wafflebase.git
+   git clone --depth 1 --branch v0.7.5 https://github.com/wafflebase/wafflebase.git
    cd wafflebase
    ```
 

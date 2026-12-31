@@ -217,7 +217,7 @@ Wafflebase가 인증서를 받아 갱신하고, 포트 80과 443에서 `https://
 
 새 버전을 다운로드하고, 데이터베이스를 업데이트하고, 사이트를 다시 시작합니다. `.env`와 `backend.env`는 유지하고 `compose.yaml`은 교체합니다. 직접 바꾼 내용은 `compose.override.yaml`에 보관하고, 그 파일을 `.env`의 `COMPOSE_FILE`에 추가하세요.
 
-기본적으로 main 브랜치의 최신 빌드를 받습니다. 특정 릴리스를 유지하려면 `--version v0.7.4`처럼 태그를 전달하세요.
+기본적으로 main 브랜치의 최신 빌드를 받습니다. 특정 릴리스를 유지하려면 `--version v0.7.5`처럼 태그를 전달하세요.
 
 ## 실행 중인 서비스 확인하기 {#see-what-is-running}
 
