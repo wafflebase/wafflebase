@@ -371,9 +371,29 @@ Only a paragraph where one is cut is changed, by the first of these that helps:
 
 A line may end after `~` and at a hyphen between letters. A word over 40
 characters may be cut, since few blanks hold one. A date or phone number written
-with spaces is kept on one line at 80 % of the size or more, and never refused
+with spaces is kept on one line at 85 % of the size or more, and never refused
 for it. Short answers of one line that fit alone but not together are all set
 smaller.
+
+**The form's own words.** Those beside a blank should stay where they are:
+"신청인 [blank] (서명 또는 인)". The spaces a value takes from its gap are first
+estimated, then `keepPlaces` measures the line and corrects them, so that the
+words behind the gap stand where they did in the blank form. What a wide value
+takes too much is made up for in the next gap of the line. The correction is kept
+only if a word had moved by more than 4 px, the words of the paragraph end up
+nearer their places together, and no line, row or page is added.
+
+If a value would push the words behind it to another line, it is set smaller: to
+any size for a place to sign or seal, to 85 % for other words. If that does not
+bring them back, the value stays as it was.
+
+Not solved, because there is no space to take or its width is not known:
+
+- A right-aligned or centred line that ends with its blank ("신청인 [blank]").
+  Spaces at the end of a line do not count for its alignment, so the label moves
+  by the width of the value. A form should align such a line to the left.
+- A blank of no or too few spaces with no other gap behind it.
+- Gaps of tabs, and justified paragraphs of several lines.
 
 **Writing.** `fillDocsFields` joins `docs-tree-edit.ts` and uses the same
 `editByPath` edits as `replaceDocsText`, touching only the gaps. Inside the

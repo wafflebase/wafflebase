@@ -574,3 +574,63 @@ describe('planFill: numbers and Latin words stay whole', () => {
     expect(find(fill(document, fields, { f: '가나 123' }).after, 'p').style.keepWords).toBeUndefined();
   });
 });
+
+describe('planFill: the form’s own words keep their place', () => {
+  /** Where `words` start and end in the one line of paragraph 'p'. */
+  const spot = (d: Document, words: string): { x: number; line: number } => {
+    const at = textOf(d, 'p').indexOf(words);
+    const lines = counter().measure(d, new Set(['p'])).lines.get('p')!;
+    const line = lines.findIndex(({ start, edges }) => at >= start && at < start + edges.length - 1);
+    return { x: lines[line].edges[at - lines[line].start], line };
+  };
+  /** Half a space of 10 pt text and a bit, in px. */
+  const near = 1.8;
+
+  it.each(['left', 'right', 'center'] as const)('beside a name in a line aligned %s', (alignment) => {
+    const blank = `신청인${' '.repeat(20)}(서명 또는 인)`;
+    const p = para('p', blank);
+    p.style = { ...p.style, alignment };
+    const document = doc(p);
+    const fields = list({ f: line('p', '신청인', gap(' '.repeat(20)), '(서명 또는 인)') }, [text('f')]);
+    // The estimate takes a Latin letter for wider than this measurer does.
+    for (const name of ['홍길동', 'WILLIAMS', 'Ann']) {
+      const { after } = fill(document, fields, { f: name });
+      for (const words of ['신청인', '(서명']) expect(Math.abs(spot(after, words).x - spot(document, words).x)).toBeLessThan(near * 2);
+    }
+  });
+
+  it('makes up for a value wider than its gap in the next one', () => {
+    const wide = ' '.repeat(16);
+    const blank = `  년${wide}월${wide}일`;
+    const document = doc(para('p', blank));
+    const l = line('p', gap('  '), '년', gap(wide), '월', gap(wide), '일');
+    const fields = list({ l }, [{ id: 'd', label: 'd', type: 'date', slots: [{ y: slot('l', 0), m: slot('l', 1), d: slot('l', 2) }] }]);
+    const { after } = fill(document, fields, { d: '2026-12-31' });
+    for (const words of ['월', '일']) expect(Math.abs(spot(after, words).x - spot(document, words).x)).toBeLessThan(near * 2);
+  });
+
+  it('sets a long name smaller before the seal goes to another line', () => {
+    const tall = cell(...Array.from({ length: 5 }, (_, i) => para(`t${i}`, '줄')));
+    const blank = `신청인${' '.repeat(8)}(서명)`;
+    const document = doc(table('t', [[cell(para('p', blank)), tall]], [0.19, 0.81]));
+    const fields = list({ f: line('p', '신청인', gap(' '.repeat(8)), '(서명)') }, [text('f')]);
+    const { after, plan: made } = fill(document, fields, { f: '홍길동' });
+    expect(spot(after, '(서명)').line).toBe(0);
+    expect(made.shrunk.map((s) => s.field)).toEqual(['f']);
+    // No size helps this one: it is written as before, not refused.
+    expect(fill(document, fields, { f: '가나다라마바사 아자차카타파하 거너더러머버서' }).plan.shrunk).toEqual([]);
+  });
+
+  it('does not set a value smaller when that does not bring the words back', () => {
+    const tall = cell(...Array.from({ length: 5 }, (_, i) => para(`t${i}`, '줄')));
+    const document = doc(table('t', [[cell(para('p', `${' '.repeat(8)}까지`)), tall]], [0.19, 0.81]));
+    const fields = list({ f: line('p', gap(' '.repeat(8)), '까지') }, [text('f')]);
+    expect(fill(document, fields, { f: '가나다라마 바사아자차' }).plan.shrunk).toEqual([]);
+  });
+
+  it('leaves alone what the line does not say the place of', () => {
+    const tabs = doc(para('p', '성명\t(인)'));
+    const fields = list({ f: line('p', '성명', gap('\t'), '(인)') }, [text('f')]);
+    expect(textOf(fill(tabs, fields, { f: '홍길동' }).after, 'p')).toMatch(/홍길동\t\(인\)$/);
+  });
+});

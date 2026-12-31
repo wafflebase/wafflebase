@@ -16,7 +16,7 @@ import { MAX_TOTAL, blankCopies, checkValue, valueSize } from './field-values.js
 import type { SlotWrite } from './field-values.js';
 import { applyFillEdits } from './fill-edits.js';
 import { answerWords } from './answer-words.js';
-import { fitUnits, narrowVariants, ownScale, leadOf, textOf, writeVariants } from './fit.js';
+import { fitUnits, narrowVariants, ownScale, textOf, writeVariants } from './fit.js';
 import type { FillMeasure } from './fill-measure.js';
 import type { FitUnit, Overflow } from './fit.js';
 import { isBlank } from './line-reader.js';
@@ -71,10 +71,9 @@ export function planFill(
     for (const edit of merged) if (whole.has(edit.block)) edit.keepWords = true;
     return merged;
   };
-  /** Where the value of a unit starts in its paragraph, as filled now. */
-  const startOf = (unit: FitUnit): number => {
-    const { slot } = unit;
-    let start = slot.gap.start + leadOf(unit);
+  /** Where the gap of a unit starts in its paragraph, as filled now. */
+  const startOf = ({ slot }: FitUnit): number => {
+    let start = slot.gap.start;
     const before = ({ slot: other }: { slot: SlotPlace }): boolean =>
       other.line.block === slot.line.block && other.gap.start < slot.gap.start;
     for (const { span } of fixed.filter(before)) start += span.text.length - (span.end - span.start);

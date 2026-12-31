@@ -93,7 +93,9 @@ describe('RenderJobRunner', () => {
         {},
         engine({
           planFill,
-          measureDocument: jest.fn().mockReturnValue({ pages: 1, rowHeights }),
+          measureDocument: jest
+            .fn()
+            .mockReturnValue({ pages: 1, rowHeights, lines: new Map() }),
         }),
       ).run({ kind: 'fill', doc, list, values: { a: '답' }, options: {} });
     await expect(run([])).resolves.toMatchObject({ ok: true });

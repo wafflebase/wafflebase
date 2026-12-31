@@ -1,5 +1,5 @@
 import type { InlineStyle } from '../model/types.js';
-import type { FillMeasure } from './fill-measure.js';
+import type { FillLine, FillMeasure } from './fill-measure.js';
 import { cutAt } from './answer-words.js';
 import type { AnswerWord, Cut } from './answer-words.js';
 import type { SlotPlace } from './field-states.js';
@@ -75,9 +75,7 @@ export function writeVariants(slot: SlotPlace, value: string, isMark: boolean): 
     };
   } else if (after && blank !== '') {
     // Take the value's width out of the gap, so the text after it stays put.
-    const count = Math.max(tight.lead.length + tight.trail.length, Math.floor((room - width) / space));
-    const lead = before ? Math.floor(count / 2) : count - tight.trail.length;
-    full = { lead: ' '.repeat(lead), trail: ' '.repeat(count - lead) };
+    full = padding(slot, Math.max(tight.lead.length + tight.trail.length, Math.floor((room - width) / space)), tight.trail.length);
   }
 
   const variants: Variant[] = [];
@@ -90,6 +88,12 @@ export function writeVariants(slot: SlotPlace, value: string, isMark: boolean): 
   add(tight, line.fontSize);
   for (const size of smallerSizes(line.fontSize)) add(tight, size);
   return { variants, excess: width - room };
+}
+
+/** `count` spaces around a value: on both sides of it behind a label, else before it. */
+function padding({ gap }: SlotPlace, count: number, trail: number): { lead: string; trail: string } {
+  const lead = gap.start > 0 ? Math.floor(count / 2) : count - trail;
+  return { lead: ' '.repeat(lead), trail: ' '.repeat(count - lead) };
 }
 
 function smallerSizes(fontSize: number): number[] {
@@ -170,7 +174,7 @@ export function textOf({ slot, variants, at }: FitUnit): string {
 }
 
 /** How many characters the text in the gap has before the value. */
-export function leadOf(unit: FitUnit): number {
+function leadOf(unit: FitUnit): number {
   const text = textOf(unit);
   return text.length - text.trimStart().length;
 }
@@ -201,6 +205,7 @@ export function fitUnits(
   const put = (at: number): void => units.forEach((unit) => (unit.at = at));
   put(BLANK);
   const blank = measure();
+  const blankStarts = new Map(units.map((unit) => [unit, startOf(unit)]));
   put(0);
   const full = measure();
   const overflows: Overflow[] = [];
@@ -238,39 +243,154 @@ export function fitUnits(
   if (!(allowOverflow && overflows.length > 0) && morePages(measure(), blank) > 0) {
     run([search(inOrder, blank, morePages, allowOverflow, (unit) => overflows.push({ unit }))], measure);
   }
-  for (const unit of keepWhole(units, measure, startOf)) {
+  for (const unit of keepWhole(units, blank, measure, startOf)) {
     overflows.push({ unit, cut: true });
     unit.at = allowOverflow ? unit.at : BLANK;
   }
+  keepPlaces(units, blank, blankStarts, measure, startOf);
   return { overflows, pages: measure().pages };
+}
+
+/** What a person signs or seals beside; it goes with the name. */
+const SEAL = /서명|날인|\(\s*인\s*\)|[㊞印]/;
+/** Any other line end that only looks bad is worth this much of the size of an answer. */
+const LEAST_FOR_LOOKS = 0.85;
+/** Px by which the form's words may be off their place before their spaces are changed. */
+const VISIBLE_SHIFT = 4;
+
+/** The form's own words behind the gap of a unit, on the same paragraph. */
+function wordsBehind({ slot: { gap, place } }: FitUnit): string {
+  return place.text.slice(gap.end).trim();
+}
+
+/**
+ * Take from the spaces beside each value what it measures, so that the form's
+ * words behind the gap stand where they did. The widths that `writeVariants`
+ * goes by are estimates, and a value wider than its gap can be made up for in
+ * the next gap of the line, unless there the line grows to the left. A paragraph
+ * where no word moved visibly, or where this does not help, is left as it is.
+ */
+function keepPlaces(
+  units: FitUnit[],
+  blank: FillMeasure,
+  blankStarts: Map<FitUnit, number>,
+  measure: Measure,
+  startOf: (unit: FitUnit) => number,
+): void {
+  const before = measure();
+  const starts = new Map(units.map((unit) => [unit, startOf(unit)]));
+  /** How far the words of the form right before and behind the gaps of `members` are from their places. */
+  const shifts = (members: FitUnit[], now: FillMeasure): number[] =>
+    members.flatMap((unit) => {
+      const { slot } = unit;
+      const { block } = slot.line;
+      const [from, start] = [blankStarts.get(unit)!, startOf(unit)];
+      const [was, is] = [blank.lines.get(block) ?? [], now.lines.get(block) ?? []];
+      const moved = (old: number, own: number): number => Math.abs(xOf(is, own) - xOf(was, old));
+      return [
+        ...(slot.gap.start > 0 ? [moved(from, start)] : []),
+        ...(wordsBehind(unit) === '' ? [] : [moved(from + slot.blank.length, start + textOf(unit).length)]),
+      ];
+    });
+  const sum = (values: number[]): number => values.reduce((total, value) => total + value, 0);
+  const shiftBefore = new Map<string, number>();
+  const changed = new Map<FitUnit, Variant[]>();
+  const blocks = new Map<string, FitUnit[]>();
+  for (const unit of units) {
+    const { block } = unit.slot.line;
+    blocks.set(block, [...(blocks.get(block) ?? []), unit]);
+  }
+  for (const [block, members] of blocks) {
+    members.sort((a, b) => a.slot.gap.start - b.slot.gap.start);
+    const was = blank.lines.get(block) ?? [];
+    const now = before.lines.get(block) ?? [];
+    const { alignment = 'left' } = members[0].slot.place.block.style;
+    // Of a line whose start moved too, or one spread to its width, no place is known.
+    if (was.length === 0 || was.length !== now.length || (alignment === 'justify' && was.length > 1)) continue;
+    if (Math.max(...shifts(members, before)) <= VISIBLE_SHIFT) continue;
+    shiftBefore.set(block, sum(shifts(members, before)));
+    const fromLeft = alignment === 'left' || alignment === 'justify';
+    let added = 0;
+    for (const unit of members) {
+      const { slot } = unit;
+      if (unit.at === BLANK || !/^ +$/.test(slot.blank) || wordsBehind(unit) === '') continue;
+      const from = blankStarts.get(unit)!;
+      const text = textOf(unit);
+      const old = placeOf(was, from, from + slot.blank.length);
+      const start = starts.get(unit)!;
+      const own = placeOf(now, start, start + text.length);
+      if (!old || !own || old.line !== own.line || (old.line > 0 && members[0] !== unit)) continue;
+      const space = (old.end - old.start) / slot.blank.length;
+      if (!(space > 0)) continue;
+      const short = (fromLeft ? old.end - own.end - added : old.end - old.start - own.end + own.start) / space;
+      const least = unit.variants[unit.variants.length - 1].text.length - unit.value.length;
+      const count = text.length - unit.value.length;
+      // Rounded down behind the last gap, or the line could get longer than it was.
+      const wanted = Math.max(least, count + (unit === members[members.length - 1] ? Math.floor(short + 0.01) : Math.round(short)));
+      if (wanted === count) continue;
+      const { lead, trail } = padding(slot, wanted, /\s$/.test(text) ? Math.min(1, least) : 0);
+      changed.set(unit, unit.variants);
+      unit.variants = unit.variants.map((variant, i) => (i === unit.at ? { ...variant, text: lead + unit.value + trail } : variant));
+      added += (wanted - count) * space;
+    }
+  }
+  if (changed.size === 0) return;
+
+  const after = measure();
+  for (const members of blocks.values()) {
+    if (!members.some((unit) => changed.has(unit))) continue;
+    const { line: { block }, place: { rows } } = members[0].slot;
+    const grew = rows && after.rowHeights.slice(rows[0], rows[1] + 1).some((height, i) => height - before.rowHeights[rows[0] + i] > TOLERANCE);
+    const better = sum(shifts(members, after)) < shiftBefore.get(block)!;
+    if (better && !grew && after.pages <= before.pages && after.lines.get(block)?.length === before.lines.get(block)?.length) continue;
+    for (const unit of members) unit.variants = changed.get(unit) ?? unit.variants;
+  }
+}
+
+/** Left edge of the character at `at`, in px; another line is a page away. */
+function xOf(lines: FillLine[], at: number): number {
+  const line = Math.max(0, lines.filter(({ start }) => start <= at).length - 1);
+  const { start = 0, edges = [] } = lines[line] ?? {};
+  return line * 1000 + (edges[Math.min(at - start, edges.length - 1)] ?? 0);
+}
+
+/** Where `[from, to)` stands, in px from the start of its line; nothing when it goes on to another. */
+function placeOf(lines: FillLine[], from: number, to: number): { line: number; start: number; end: number } | undefined {
+  const line = lines.findIndex(({ start, edges }) => from >= start && to < start + edges.length - 1);
+  if (line < 0) return undefined;
+  const { start, edges } = lines[line];
+  return { line, start: edges[from - start] - edges[0], end: edges[to - start] - edges[0] };
 }
 
 function remember(units: FitUnit[], layout: Measure): Measure {
   const seen = new Map<string, FillMeasure>();
   return () => {
-    const key = units.map((unit) => `${unit.at}${unit.keepWords ? 'w' : ''}`).join();
+    const key = units.map((unit) => `${unit.at}${unit.keepWords ? 'w' : ''}${textOf(unit).length}`).join();
     let result = seen.get(key);
     if (!result) seen.set(key, (result = layout()));
     return result;
   };
 }
 
-/** A line end that only looks bad is worth this much of the size of an answer. */
-const LEAST_FOR_LOOKS = 0.8;
-
 /**
  * Keep the numbers and Latin words of the values on one line each. First a line
  * may end only between words, which moves a word to the next line where there is
  * one; where that needs a line more than there was, or the word is wider than
- * the line, the value is set smaller, and at last narrower. Returns the units that no size helps;
- * they are left as they were.
+ * the line, the value is set smaller, and at last narrower. A value is also set
+ * smaller where it would put the form's words behind the gap on another line,
+ * "(서명 또는 인)" above all. Returns the units that no size helps; they are left
+ * as they were.
  */
-function keepWhole(units: FitUnit[], measure: Measure, startOf: (unit: FitUnit) => number): FitUnit[] {
+function keepWhole(units: FitUnit[], blank: FillMeasure, measure: Measure, startOf: (unit: FitUnit) => number): FitUnit[] {
   const cutOf = (unit: FitUnit, { lines }: FillMeasure): Cut | undefined => {
-    if (unit.at === BLANK || unit.words.length === 0) return undefined;
-    const from = startOf(unit);
-    const cuts = (lines.get(unit.slot.line.block) ?? []).slice(1).map(({ start }) => cutAt(unit.value, unit.words, start - from));
-    return cuts.find((cut) => cut === 'inside') ?? cuts.find((cut) => cut !== undefined);
+    if (unit.at === BLANK) return undefined;
+    const { block } = unit.slot.line;
+    const own = lines.get(block) ?? [];
+    const from = startOf(unit) + leadOf(unit);
+    const cuts = own.slice(1).map(({ start }) => cutAt(unit.value, unit.words, start - from));
+    const cut = cuts.find((found) => found === 'inside') ?? cuts.find((found) => found !== undefined);
+    if (cut || own.length < 2 || blank.lines.get(block)?.length !== 1) return cut;
+    return wordsBehind(unit) !== '' && !unit.value.includes('\n') ? 'at a space' : undefined;
   };
 
   const fitted = measure();
@@ -304,7 +424,7 @@ function keepWhole(units: FitUnit[], measure: Measure, startOf: (unit: FitUnit) 
       }
       if (cut === 'at a space' && !over) state.second ??= unit.at;
       const next = unit.variants[unit.at + 1];
-      const tooSmall = (): boolean => next.fontSize < unit.slot.line.fontSize * LEAST_FOR_LOOKS;
+      const tooSmall = (): boolean => !SEAL.test(wordsBehind(unit)) && next.fontSize < unit.slot.line.fontSize * LEAST_FOR_LOOKS;
       // Only a word cut in two is worth any size.
       if (next && !(state.second !== undefined && tooSmall())) {
         unit.at++;

@@ -87,7 +87,7 @@ export const textOf = (document: Document, id: string): string => getBlockText(f
 /** Hangul one em wide, everything else half an em, a space a quarter. */
 const measurer: TextMeasurer = {
   measureWidth: (text, font) =>
-    advanceWidth([...text].reduce((sum, c) => sum + (c === ' ' ? 0.25 : c.charCodeAt(0) < 0x1100 ? 0.5 : 1), 0) * font.size, text, font),
+    advanceWidth([...text].reduce((sum, c) => sum + (c === ' ' ? (font.family.endsWith('체') ? 0.5 : 0.25) : c.charCodeAt(0) < 0x1100 ? 0.5 : 1), 0) * font.size, text, font),
 };
 
 /** The real layout, with the number of times it ran. */
