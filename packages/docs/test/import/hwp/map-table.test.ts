@@ -816,6 +816,14 @@ describe('text of a cell in columns', () => {
     expect(texts(blocks[0])).toEqual([[['1', '2', '3'], ['4']]]);
   });
 
+  it('leaves out a column break that Hangul set further down the same column', async () => {
+    // Item 17 of a form starts the second column, and the break is before 18.
+    const { blocks } = await inCell([
+      line('15', 0, { columns: TWO }), line('16', 1600), line('17', 0), line('18', 1600, { breakBefore: 'column' }), line('19', 3200),
+    ]);
+    expect(texts(blocks[0])).toEqual([[['15', '16'], ['17', '18', '19']]]);
+  });
+
   it('shares the paragraphs out when the file does not say where the columns start', async () => {
     const { blocks } = await inCell(['1', '2', '3', '4', '5'].map((t, i) => line(t, undefined, i === 0 ? { columns: TWO } : {})));
     expect(texts(blocks[0])).toEqual([[['1', '2', '3'], ['4', '5']]]);

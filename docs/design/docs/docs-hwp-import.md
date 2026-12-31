@@ -750,7 +750,10 @@ without lines or padding, which edits and exports as any nested table:
 
 - **Which paragraph goes where.** A new column starts at a column break, and
   where the file has a paragraph laid out higher than the one before it: text
-  that is only full in the first column has no break. When that gives more
+  that is only full in the first column has no break. A break before a
+  paragraph laid out further down the same column is left from an earlier
+  edit, and does not count (the item before it starts the column in the
+  official PDF). When that gives more
   columns than there are (the cell went on to another page, where they start
   over), only breaks count. Without either, each column gets an even share of
   the lines.
