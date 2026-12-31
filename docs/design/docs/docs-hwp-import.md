@@ -952,6 +952,10 @@ below is laid out exactly as before.
   style is that of the laid-out run only, never of the document. Digits, and
   small letters that are not bold, nearly fit and are drawn as before, and so is
   a word with Korean in the same run, whose syllables take part of what the letters lack.
+- **So is a tick alone.** `√` has half an em in 돋움 and two thirds in 맑은 고딕,
+  and 1 em or more in the painted face, so the tick of a filled box ran over its
+  `]`. A run of `√` alone gets a `charScale` for the room it has, 자간 included,
+  if that is under 0.84 of its own width. Not under 0.4, which is hard to see.
 - **자간 comes in steps** (`trackingEm`). Hangul rounds what the percent comes to
   for each character, spaces too, to 0.04 pt, halves away from zero: -1 % of
   14 pt is -0.16 pt. The recorded lines of 177 documents tell: 14 of 4,425

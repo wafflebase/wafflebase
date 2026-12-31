@@ -557,6 +557,29 @@ describe('BlockStyle.hangulWidths', () => {
     const runs = (text: string, inline: InlineStyle = {}, room = 1000, style: Partial<BlockStyle> = {}) =>
       lay(text, room, { hangulWidths: true, ...style }, { fontFamily: '굴림체', wordSpacing: 0.001, ...inline }, capitals)[0].runs;
 
+    it('draws a tick in the room its own face has for it', () => {
+      const ticks: TextMeasurer = {
+        measureWidth: (text, font) => advanceWidth([...text].reduce((sum, c) => sum + (/[√가]/.test(c) ? 1 : 0.5), 0) * font.size, text, font),
+      };
+      const tick = (fontFamily: string, inline: InlineStyle = {}) => {
+        const [line] = lay(['[', '√', ']가'], 1000, { hangulWidths: true }, { fontFamily, ...inline }, ticks);
+        const run = line.runs[1];
+        const { charScale = 1, letterSpacing = 0 } = run.inline.style;
+        return { width: run.width, drawn: 10 * charScale, spacing: letterSpacing };
+      };
+      // Half an em in 돋움, and 1 em in the painted face.
+      const narrow = tick('돋움');
+      expect(narrow.width).toBeCloseTo(5);
+      expect(narrow.drawn).toBeCloseTo(5);
+      // The author's spacing takes from its room as well, but not all of it.
+      const tight = tick('돋움', { letterSpacing: -0.6 });
+      expect(tight.drawn).toBeCloseTo(tight.width);
+      expect(tick('돋움', { letterSpacing: -3 }).drawn).toBeCloseTo(4);
+      // Where it has its room nothing changes.
+      expect(tick('돋움체')).toEqual({ width: 10, drawn: 10, spacing: 0 });
+      expect(tick('돋움체', { letterSpacing: -0.6 }).drawn).toBe(10);
+    });
+
     it('has narrower glyphs instead of letters over each other', () => {
       const [first, second] = runs('NGUYEN THAO');
       expect(first.inline.style.charScale).toBeCloseTo(0.5 / 0.7, 3);

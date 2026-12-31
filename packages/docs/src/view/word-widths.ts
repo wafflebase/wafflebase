@@ -187,6 +187,10 @@ const LATIN_WORD = /^[!-~\u00A1-\u024F]+[ \u00A0]*$/;
  * the regular cut (0.87). `NGUYEN` has 0.76.
  */
 const NARROW = 0.84;
+/** A tick alone, as in a box to check: `√` has half an em in 돋움. */
+const TICK = /^√[ \u00A0]*$/;
+/** The least width of a tick, as a share of its own. */
+const NARROWEST_TICK = 0.4;
 /** The same of words in capitals: `THI`, at 0.93, is to look like the rest of a name. */
 const NARROW_CAPITALS = 0.95;
 
@@ -300,11 +304,14 @@ export function withHangulWidth(
       space += (spaced / share + trackingEm(spaced / share, share, style) - spaced) * em;
     }
   }
-  if (letters > 1 && LATIN_WORD.test(text)) {
+  const tick = letters === 1 && TICK.test(text);
+  if (tick || (letters > 1 && LATIN_WORD.test(text))) {
     const ink = advance(text.trimEnd(), painted);
-    if (named < ink * (/[A-Z]{2}/.test(text) ? NARROW_CAPITALS : NARROW)) {
-      const scale = named / ink;
-      const letterSpacing = (tracked * em) / letters;
+    // One character has no other to be spaced from: all it has is its room.
+    const room = tick ? named + tracked : named;
+    if (room < ink * (/[A-Z]{2}/.test(text) ? NARROW_CAPITALS : NARROW)) {
+      const scale = tick ? Math.max(NARROWEST_TICK, room / ink) : room / ink;
+      const letterSpacing = ((named + tracked - ink * scale) * em) / letters;
       // The spaces are not to be narrower.
       const wordSpacing = spaces === 0 ? style.wordSpacing
         : (style.wordSpacing ?? 0) + space + (style.letterSpacing ?? 0) - letterSpacing
