@@ -355,10 +355,31 @@ row heights, also where the row around it has room. Before, such a value was
 neither set smaller nor refused, and pushed down what follows in the cell.
 Inner tables are settled before the rows that hold them.
 
+**Whole numbers and words.** A number, amount, date, phone number, address of
+mail or web, or Latin word of an answer is not cut at the end of a line:
+"120,000,00 / 0" reads as another amount, and imported paragraphs may break
+between any two letters (`breakLatin`). `answer-words.ts` finds these words.
+Only a paragraph where one is cut is changed, by the first of these that helps:
+
+1. Its lines end only between words (`BlockStyle.keepWords`), so the word goes
+   to the next line if the cell has one.
+2. The value is set smaller, within the limits above.
+3. At the smallest size its letters are set narrower (`charScale`), to 70 % of
+   the form's own width. A later answer in that blank is as wide as the form's.
+4. It is refused as `OVERFLOW`, which names the reason. `allow_overflow` writes
+   it as it was, cut.
+
+A line may end after `~` and at a hyphen between letters. A word over 40
+characters may be cut, since few blanks hold one. A date or phone number written
+with spaces is kept on one line at 80 % of the size or more, and never refused
+for it. Short answers of one line that fit alone but not together are all set
+smaller.
+
 **Writing.** `fillDocsFields` joins `docs-tree-edit.ts` and uses the same
 `editByPath` edits as `replaceDocsText`, touching only the gaps. Inside the
 update it checks that each line still reads as it did when the layout was
-computed; if not, it answers `CHANGED_MEANWHILE`.
+computed; if not, it answers `CHANGED_MEANWHILE`. It has to write the same as
+`applyFillEdits`, which the layout was measured on, `keepWords` included.
 
 #### `docs_export_pdf { document_id }`
 

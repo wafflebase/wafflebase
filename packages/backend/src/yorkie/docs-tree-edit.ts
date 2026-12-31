@@ -418,7 +418,7 @@ export function fillDocsFields(root: DocsYorkieRoot, edits: FillEdit[]): void {
     // An id two paragraphs share does not say which one was meant.
     if (block.id) byId.set(block.id, byId.has(block.id) ? null : block);
   }
-  const plan = edits.map(({ block: id, expected, spans }) => {
+  const plan = edits.map(({ block: id, expected, spans, keepWords }) => {
     const block = byId.get(id);
     if (
       !block ||
@@ -429,10 +429,11 @@ export function fillDocsFields(root: DocsYorkieRoot, edits: FillEdit[]): void {
     ) {
       throw new DocsTextChangedError(id);
     }
-    return { block, spans };
+    return { block, spans, keepWords };
   });
 
-  for (const { block, spans } of plan) {
+  for (const { block, spans, keepWords } of plan) {
+    if (keepWords) tree.styleByPath(block.path, { keepWords: '1' });
     // Right to left, so earlier offsets and child indices stay valid.
     const writes = [...spans]
       .reverse()
@@ -602,6 +603,10 @@ function inlineNode(attributes: Attrs, text: string): TreeNode {
 function styledAttrs(attrs: Attrs, span: FillSpan): Attrs {
   const out = { ...attrs };
   if (span.fontSize !== undefined) out.fontSize = String(span.fontSize);
+  if (span.charScale === 1) delete out.charScale;
+  else if (span.charScale !== undefined) {
+    out.charScale = String(span.charScale);
+  }
   if (span.strikethrough === true) out.strikethrough = 'true';
   if (span.strikethrough === false) {
     delete out.strikethrough;

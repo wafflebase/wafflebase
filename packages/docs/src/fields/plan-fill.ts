@@ -15,7 +15,8 @@ import type { SlotPlace } from './field-states.js';
 import { MAX_TOTAL, blankCopies, checkValue, valueSize } from './field-values.js';
 import type { SlotWrite } from './field-values.js';
 import { applyFillEdits } from './fill-edits.js';
-import { fitUnits, writeVariants } from './fit.js';
+import { answerWords } from './answer-words.js';
+import { fitUnits, narrowVariants, ownScale, leadOf, textOf, writeVariants } from './fit.js';
 import type { FillMeasure } from './fill-measure.js';
 import type { FitUnit, Overflow } from './fit.js';
 import { isBlank } from './line-reader.js';
@@ -27,13 +28,14 @@ import { isBlank } from './line-reader.js';
  *
  * The layout is compared with the same document with the given fields blank, so
  * neither a person's edits nor answers already there count as running over.
+ * `measure` is to give the lines of the paragraphs in `blocks`.
  */
 export function planFill(
   doc: Document,
   list: FieldList,
   values: Record<string, FieldValue>,
   options: FillOptions,
-  measure: (doc: Document) => FillMeasure,
+  measure: (doc: Document, blocks: ReadonlySet<string>) => FillMeasure,
 ): FillOutcome {
   const reader = new FieldReader(doc, list);
   const { writes, errors } = collectWrites(list, values, options, reader);
@@ -53,7 +55,7 @@ export function planFill(
       if (span) fixed.push({ slot, span });
     } else {
       const { variants, excess } = writeVariants(slot, write.text, field.type === 'choice');
-      units.push({ field: field.id, part: write.part, slot, variants, excess, at: 0 });
+      units.push({ field: field.id, part: write.part, slot, value: write.text, variants, narrow: narrowVariants(slot, variants), excess, words: field.type === 'choice' ? [] : answerWords(write.text), at: 0 });
     }
   }
 
@@ -61,19 +63,33 @@ export function planFill(
     const spans = [...fixed];
     for (const { slot, variants, at } of units) {
       const variant = variants[at];
-      const span = variant ? gapSpan(slot, variant.text, variant.fontSize) : blankSpan(slot);
+      const span = variant ? gapSpan(slot, variant.text, variant.fontSize, variant.charScale ?? ownScale(slot)) : blankSpan(slot);
       if (span) spans.push({ slot, span });
     }
-    return mergeSpans(spans);
+    const merged = mergeSpans(spans);
+    const whole = new Set(units.filter((unit) => unit.keepWords).map((unit) => unit.slot.line.block));
+    for (const edit of merged) if (whole.has(edit.block)) edit.keepWords = true;
+    return merged;
   };
+  /** Where the value of a unit starts in its paragraph, as filled now. */
+  const startOf = (unit: FitUnit): number => {
+    const { slot } = unit;
+    let start = slot.gap.start + leadOf(unit);
+    const before = ({ slot: other }: { slot: SlotPlace }): boolean =>
+      other.line.block === slot.line.block && other.gap.start < slot.gap.start;
+    for (const { span } of fixed.filter(before)) start += span.text.length - (span.end - span.start);
+    for (const other of units.filter(before)) start += textOf(other).length - other.slot.gap.text.length;
+    return start;
+  };
+  const blocks = new Set(units.map(({ slot }) => slot.line.block));
   const layout = (): FillMeasure => {
-    const result = measure(applyFillEdits(doc, edits()));
+    const result = measure(applyFillEdits(doc, edits()), blocks);
     // Without this a wrong count would hide values that run over.
     if (result.rowHeights.length !== reader.index.rowCount) throw new Error('Layout and document differ in table rows');
     return result;
   };
 
-  const { overflows, pages } = fitUnits(units, options.allowOverflow === true, layout);
+  const { overflows, pages } = fitUnits(units, options.allowOverflow === true, layout, startOf);
   if (overflows.length > 0 && !options.allowOverflow) return { ok: false, errors: overflowErrors(list, overflows) };
 
   return { ok: true, plan: { edits: edits(), ...summary(list, values, options, reader, units), pages } };
@@ -158,7 +174,7 @@ function collectWrites(
  * Replace the gap's text with `target`, leaving the spaces both have at either
  * end, so they keep their own style.
  */
-function gapSpan({ gap }: SlotPlace, target: string, fontSize?: number): FillSpan | undefined {
+function gapSpan({ gap }: SlotPlace, target: string, fontSize?: number, charScale?: number): FillSpan | undefined {
   if (gap.text === target) return undefined;
   const shorter = Math.min(gap.text.length, target.length);
   const isSpace = (char: string): boolean => isBlank(char);
@@ -178,12 +194,13 @@ function gapSpan({ gap }: SlotPlace, target: string, fontSize?: number): FillSpa
     text: target.slice(head, target.length - tail),
   };
   if (fontSize !== undefined) span.fontSize = fontSize;
+  if (charScale !== undefined) span.charScale = charScale;
   return span;
 }
 
 /** Put the blank document's text back, at the size the line's values have. */
 function blankSpan(slot: SlotPlace): FillSpan | undefined {
-  return gapSpan(slot, slot.blank, isBlank(slot.gap.text) ? undefined : slot.line.fontSize);
+  return gapSpan(slot, slot.blank, isBlank(slot.gap.text) ? undefined : slot.line.fontSize, ownScale(slot));
 }
 
 function mergeSpans(spans: { slot: SlotPlace; span: FillSpan }[]): FillEdit[] {
@@ -200,7 +217,7 @@ function mergeSpans(spans: { slot: SlotPlace; span: FillSpan }[]): FillEdit[] {
 
 function overflowErrors(list: FieldList, overflows: Overflow[]): FillError[] {
   const errors: (FillError & { lines: number; part?: string })[] = [];
-  for (const { unit, height } of overflows) {
+  for (const { unit, height, cut } of overflows) {
     const size = unit.variants[unit.variants.length - 1].fontSize;
     // Points to pixels, with the space between lines.
     const lines = height === undefined ? 0 : Math.max(1, Math.round(height / (size * (4 / 3) * 1.3)));
@@ -209,11 +226,12 @@ function overflowErrors(list: FieldList, overflows: Overflow[]): FillError[] {
     if (other && other.lines >= lines) continue;
     if (other) errors.splice(errors.indexOf(other), 1);
     const label = list.fields.find((field) => field.id === unit.field)?.label ?? unit.field;
-    const how = lines === 0 ? 'onto another page' : `by about ${lines} ${lines === 1 ? 'line' : 'lines'}`;
+    const over = lines === 0 ? 'onto another page' : `by about ${lines} ${lines === 1 ? 'line' : 'lines'}`;
+    const how = cut ? 'has a number or word that would be cut in two at the end of a line' : `runs over ${over}`;
     errors.push({
       field: unit.field,
       code: 'OVERFLOW',
-      message: `"${label}"${unit.part ? ` (${unit.part})` : ''} runs over ${how}, even at ${size} pt; shorten it, or allow overflow.`,
+      message: `"${label}"${unit.part ? ` (${unit.part})` : ''} ${how}, even at ${size} pt; shorten it, or allow overflow.`,
       lines,
       part: unit.part,
     });

@@ -54,10 +54,10 @@ export async function prepareMeasurer(doc: Document, fonts: PdfFonts): Promise<T
   return measurerOf(fonts, usage);
 }
 
-/** What `planFill` needs to know of the layout of `doc`. */
-export function measureDocument(doc: Document, measurer: TextMeasurer): FillMeasure {
+/** What `planFill` needs to know of the layout of `doc`, with the lines of the paragraphs in `blocks`. */
+export function measureDocument(doc: Document, measurer: TextMeasurer, blocks?: ReadonlySet<string>): FillMeasure {
   const { layout, pagination } = layoutForPdf(doc, measurer);
-  return fillMeasure(layout, pagination.pages.length);
+  return fillMeasure(layout, pagination.pages.length, blocks);
 }
 
 /**

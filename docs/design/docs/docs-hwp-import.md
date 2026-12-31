@@ -974,6 +974,8 @@ below is laid out exactly as before.
 - **Latin break unit** (`BlockStyle.breakLatin`). With 글자 a line may break
   between and beside Latin letters and digits, also inside a Korean word that
   itself stays whole: `제12조제3|항`.
+  `BlockStyle.keepWords` takes it back where an answer was filled in
+  ([docs-fillable-forms.md](docs-fillable-forms.md)); HWPX export then writes 단어.
 - **The width of the text** is that of the file to a hundredth of a px. The paper
   is in whole px, and what that adds comes off the right margin
   (`mapPageSetup`); HWPX export takes it back.

@@ -448,6 +448,16 @@ describe('planFill: fitting', () => {
     expect(fill(page(full), fields, { f: value.repeat(3) }, { allowOverflow: true }).plan.pages).toBe(2);
   });
 
+  it('sets all short answers of one line smaller when they fit only together', () => {
+    const l = line('p', gap(' '), '동', gap(' '), '호');
+    const document = doc(table('t', [[cell(para('p', ' 동 호')), ...names.slice(0, 5).map((id) => cell(para(id, '')))]]));
+    const fields = list({ l }, ['x', 'y'].map((id, i) => text(id, { slots: [slot('l', i)] } as never)));
+    const { after, plan: made } = fill(document, fields, { x: '가나다라', y: '가나다라' });
+    expect(made.shrunk.map((s) => s.field)).toEqual(['x', 'y']);
+    expect(heights(after)).toEqual(heights(document));
+    expect(errors(document, fields, { x: '가나다', y: '가나다라마바사아자차카' })).toEqual(['y OVERFLOW']);
+  });
+
   it('refills a shrunk value at full size', () => {
     const small = fill(grid(rows), wide(rows), { a: long }).after;
     const { after } = fill(small, wide(rows), { a: '가나' }, { overwrite: true });
@@ -456,6 +466,111 @@ describe('planFill: fitting', () => {
   });
 
   it('does not trust a layout that counts other rows', () => {
-    expect(() => planFill(grid(rows), wide(rows), { a: '가' }, {}, () => ({ pages: 1, rowHeights: [] }))).toThrow(/table rows/);
+    expect(() => planFill(grid(rows), wide(rows), { a: '가' }, {}, () => ({ pages: 1, rowHeights: [], lines: new Map() }))).toThrow(/table rows/);
+  });
+});
+
+describe('planFill: numbers and Latin words stay whole', () => {
+  /** A cell of a Hangul form that breaks lines at any letter, about 90 px wide inside, with room for `room` lines. */
+  const form = (blank: string, room: number, l: FieldLine = line('p', gap(blank))) => {
+    const p = para('p', blank);
+    p.style = { ...p.style, breakCjk: true, breakLatin: true, hangulWidths: true };
+    const tall = cell(...Array.from({ length: room }, (_, i) => para(`t${i}`, '줄')));
+    const others = ['a', 'b', 'c', 'd'].map((id) => cell(para(id, '')));
+    return { document: doc(table('t', [[cell(p), tall, ...others]])), fields: list({ f: l }, [text('f')]) };
+  };
+  /** The lines of paragraph 'p' as laid out. */
+  const linesOf = (d: Document): string[] => {
+    const value = textOf(d, 'p');
+    const starts = counter().measure(d, new Set(['p'])).lines.get('p')!.map(({ start }) => start);
+    return starts.map((start, i) => value.slice(start, starts[i + 1]).trim());
+  };
+  const heights = (d: Document) => counter().measure(d).rowHeights;
+
+  it.each([
+    ['가나다라 120,000,000', ['가나다라', '120,000,000']],
+    ['가나다라 010-1234-5678', ['가나다라', '010-1234-5678']],
+    ['가나다라 2026-12-31', ['가나다라', '2026-12-31']],
+    ['가나다라 1,234.5㎡', ['가나다라', '1,234.5㎡']],
+    ['가나다라마 NGUYEN', ['가나다라마', 'NGUYEN']],
+  ])('moves a word to the next line of %s', (value, wanted) => {
+    const { document, fields } = form('', 3);
+    const { after, plan: made } = fill(document, fields, { f: value });
+    expect(linesOf(after)).toEqual(wanted);
+    expect(made.shrunk).toEqual([]);
+    expect(find(after, 'p').style.keepWords).toBe(true);
+    expect(heights(after)).toEqual(heights(document));
+  });
+
+  it('lets a line end after ~', () => {
+    const { document, fields } = form('', 3);
+    const { after, plan: made } = fill(document, fields, { f: '2025.12.21.~2027.12.20.' });
+    expect(linesOf(after)).toEqual(['2025.12.21.~', '2027.12.20.']);
+    expect(made.shrunk).toEqual([]);
+  });
+
+  it('moves a phone number behind a label', () => {
+    const { document, fields } = form('휴대전화 ', 3, line('p', '휴대전화 ', gap()));
+    expect(linesOf(fill(document, fields, { f: '010-1234-5678' }).after)).toEqual(['휴대전화', '010-1234-5678']);
+  });
+
+  it('sets a word smaller that is wider than the line, or has no next line', () => {
+    const wide = form('', 3);
+    const { after, plan: made } = fill(wide.document, wide.fields, { f: 'hong.gildong@a.com' });
+    expect(linesOf(after)).toEqual(['hong.gildong@a.com']);
+    expect(made.shrunk).toMatchObject([{ field: 'f', from: 10 }]);
+
+    const low = form('', 1);
+    const one = fill(low.document, low.fields, { f: '가나다라 1,200,000' });
+    expect(linesOf(one.after)).toEqual(['가나다라 1,200,000']);
+    expect(heights(one.after)).toEqual(heights(low.document));
+  });
+
+  it('narrows the letters of a word that is too wide at the smallest size, and only of that value', () => {
+    const { document, fields } = form('', 3);
+    const value = 'hong.gildong.north@example.com';
+    const { after, plan: made } = fill(document, fields, { f: value });
+    expect(linesOf(after)).toEqual([value]);
+    expect(made.shrunk).toEqual([{ field: 'f', from: 10, to: 6 }]);
+    const { charScale } = find(after, 'p').inlines[0].style;
+    expect(charScale).toBeGreaterThanOrEqual(0.7);
+    expect(charScale).toBeLessThan(1);
+    const next = fill(after, fields, { f: '홍길동' }, { overwrite: true }).after;
+    const cleared = fill(after, fields, {}, { clear: ['f'] }).after;
+    for (const d of [next, cleared]) expect(find(d, 'p').inlines[0].style.charScale).toBeUndefined();
+    // A long answer that only needs more lines is not squeezed to fit.
+    const low = form('', 1);
+    expect(errors(low.document, low.fields, { f: '가나다라마바사아자차카타파하' })).toEqual(['f OVERFLOW']);
+  });
+
+  it('refuses a word that no size keeps whole, and writes it when it may run over', () => {
+    const { document, fields } = form('', 5);
+    const value = 'hong.gildong.of.the.north@example.com';
+    const { outcome } = plan(document, fields, { f: value });
+    expect(outcome).toMatchObject({ ok: false, errors: [{ field: 'f', code: 'OVERFLOW', message: expect.stringMatching(/cut in two.*even at 6 pt/) }] });
+    const { after } = fill(document, fields, { f: value }, { allowOverflow: true });
+    expect(find(after, 'p').inlines[0].style.fontSize).toBe(10);
+  });
+
+  it('keeps a date with spaces on one line where a smaller size does, and never refuses one', () => {
+    const { document, fields } = form('', 5);
+    expect(linesOf(fill(document, fields, { f: '서기 2026. 12. 31.' }).after)).toEqual(['서기 2026. 12. 31.']);
+    const long = fill(document, fields, { f: '가나다라마바사아자차카타파하 2026. 12. 31.' });
+    expect(long.after).toBeDefined();
+  });
+
+  it('does not set a date much smaller only to keep it on one line', () => {
+    const { document, fields } = form('', 5);
+    const { after, plan: made } = fill(document, fields, { f: '서기년월 2026. 12. 31.' });
+    expect(made.shrunk).toEqual([]);
+    expect(textOf(after, 'p')).toBe('서기년월 2026. 12. 31.');
+  });
+
+  it('leaves a long web address, and an answer that was not cut, as they are', () => {
+    const { document, fields } = form('', 6);
+    const { after, plan: made } = fill(document, fields, { f: 'https://www.example.com/forms/official/2026/one' });
+    expect(made.shrunk).toEqual([]);
+    expect(find(after, 'p').style.keepWords).toBeUndefined();
+    expect(find(fill(document, fields, { f: '가나 123' }).after, 'p').style.keepWords).toBeUndefined();
   });
 });

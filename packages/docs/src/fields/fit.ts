@@ -1,5 +1,7 @@
 import type { InlineStyle } from '../model/types.js';
 import type { FillMeasure } from './fill-measure.js';
+import { cutAt } from './answer-words.js';
+import type { AnswerWord, Cut } from './answer-words.js';
 import type { SlotPlace } from './field-states.js';
 import { isBlank } from './line-reader.js';
 
@@ -7,6 +9,8 @@ import { isBlank } from './line-reader.js';
 export interface Variant {
   text: string;
   fontSize: number;
+  /** Set where the letters are narrower than the form has them. */
+  charScale?: number;
 }
 
 /** A value in one gap, with the ways to write it, best first. */
@@ -14,23 +18,33 @@ export interface FitUnit {
   field: string;
   part?: string;
   slot: SlotPlace;
+  value: string;
+  /** The parts of the value that are to stay on one line. */
+  words: AnswerWord[];
   variants: Variant[];
+  /** Further ways, only for a value whose words are cut at every size. */
+  narrow: Variant[];
   /** How much wider the value is than its gap, in points; an estimate. */
   excess: number;
   /** Index of the variant in use; -1 leaves the gap blank. */
   at: number;
+  /** Numbers and Latin words of its paragraph are kept whole. */
+  keepWords?: boolean;
 }
 
 export interface Overflow {
   unit: FitUnit;
   /** Height in px over its row; absent when it runs onto another page. */
   height?: number;
+  /** It fits, but a number or word of it would be cut in two. */
+  cut?: boolean;
 }
 
 const BLANK = -1;
 const SMALLEST_PT = 6;
 const SMALLEST_PERCENT = 60;
 const STEP_PERCENT = 5;
+const NARROWEST_PERCENT = 70;
 /** Two fonts of one size can differ this much in line height, px. */
 const TOLERANCE = 0.5;
 
@@ -74,13 +88,48 @@ export function writeVariants(slot: SlotPlace, value: string, isMark: boolean): 
   };
   add(full, line.fontSize);
   add(tight, line.fontSize);
+  for (const size of smallerSizes(line.fontSize)) add(tight, size);
+  return { variants, excess: width - room };
+}
+
+function smallerSizes(fontSize: number): number[] {
+  const sizes: number[] = [];
   for (let percent = 100 - STEP_PERCENT; percent >= SMALLEST_PERCENT; percent -= STEP_PERCENT) {
     // Rounded up to 0.1 pt, so it is never under the limit.
-    const size = Math.ceil((line.fontSize * percent) / 10 - 1e-6) / 10;
+    const size = Math.ceil((fontSize * percent) / 10 - 1e-6) / 10;
     if (size < SMALLEST_PT) break;
-    add(tight, size);
+    sizes.push(size);
   }
-  return { variants, excess: width - room };
+  return sizes;
+}
+
+/** The smallest way to write a value with its letters narrower still. */
+export function narrowVariants(slot: SlotPlace, variants: Variant[]): Variant[] {
+  const smallest = variants[variants.length - 1];
+  const scale = ownScale(slot) ?? styleOf(slot).charScale ?? 1;
+  const narrow: Variant[] = [];
+  for (let percent = 100 - STEP_PERCENT; percent >= NARROWEST_PERCENT; percent -= STEP_PERCENT) {
+    narrow.push({ ...smallest, charScale: Math.round(scale * percent) / 100 });
+  }
+  return narrow;
+}
+
+/**
+ * The width of letters to go back to where an earlier value may have been
+ * narrowed: that of the paragraph's other text. Nothing when it was not.
+ */
+export function ownScale(slot: SlotPlace): number | undefined {
+  const { line, gap, place } = slot;
+  const { fontSize, charScale } = styleOf(slot);
+  if (isBlank(gap.text) || charScale === undefined || charScale >= 1) return undefined;
+  if (fontSize === undefined || fontSize > Math.min(line.fontSize, ...smallerSizes(line.fontSize))) return undefined;
+  let pos = 0;
+  for (const { text, style } of place.block.inlines) {
+    const outside = pos + text.length <= gap.start || pos >= gap.end;
+    pos += text.length;
+    if (outside && text !== '') return style.charScale ?? 1;
+  }
+  return 1;
 }
 
 function styleOf({ place, gap }: SlotPlace): InlineStyle {
@@ -115,6 +164,17 @@ function widthOf(text: string, fontSize: number, style: InlineStyle): number {
   return width;
 }
 
+/** What is in the gap of a unit now. */
+export function textOf({ slot, variants, at }: FitUnit): string {
+  return variants[at]?.text ?? slot.blank;
+}
+
+/** How many characters the text in the gap has before the value. */
+export function leadOf(unit: FitUnit): number {
+  const text = textOf(unit);
+  return text.length - text.trimStart().length;
+}
+
 /** Lays out the document with every unit at its `at`. */
 type Measure = () => FillMeasure;
 
@@ -132,6 +192,7 @@ export function fitUnits(
   units: FitUnit[],
   allowOverflow: boolean,
   layout: Measure,
+  startOf: (unit: FitUnit) => number,
 ): { overflows: Overflow[]; pages: number } {
   if (units.length === 0) return { overflows: [], pages: layout().pages };
   // The value that is longest for its gap comes last, and so takes the blame.
@@ -172,11 +233,14 @@ export function fitUnits(
 
   // Outside tables a value may take more lines, but no more pages. Rows that
   // each grew by less than the tolerance can add a page too.
-  if (allowOverflow && overflows.length > 0) return { overflows, pages: measure().pages };
   const inOrder = [...units.filter(({ slot }) => slot.place.rows), ...units.filter(({ slot }) => !slot.place.rows)];
   const morePages = (now: FillMeasure, base: FillMeasure): number => Math.max(0, now.pages - base.pages);
-  if (morePages(measure(), blank) > 0) {
+  if (!(allowOverflow && overflows.length > 0) && morePages(measure(), blank) > 0) {
     run([search(inOrder, blank, morePages, allowOverflow, (unit) => overflows.push({ unit }))], measure);
+  }
+  for (const unit of keepWhole(units, measure, startOf)) {
+    overflows.push({ unit, cut: true });
+    unit.at = allowOverflow ? unit.at : BLANK;
   }
   return { overflows, pages: measure().pages };
 }
@@ -184,11 +248,79 @@ export function fitUnits(
 function remember(units: FitUnit[], layout: Measure): Measure {
   const seen = new Map<string, FillMeasure>();
   return () => {
-    const key = units.map((unit) => unit.at).join();
+    const key = units.map((unit) => `${unit.at}${unit.keepWords ? 'w' : ''}`).join();
     let result = seen.get(key);
     if (!result) seen.set(key, (result = layout()));
     return result;
   };
+}
+
+/** A line end that only looks bad is worth this much of the size of an answer. */
+const LEAST_FOR_LOOKS = 0.8;
+
+/**
+ * Keep the numbers and Latin words of the values on one line each. First a line
+ * may end only between words, which moves a word to the next line where there is
+ * one; where that needs a line more than there was, or the word is wider than
+ * the line, the value is set smaller, and at last narrower. Returns the units that no size helps;
+ * they are left as they were.
+ */
+function keepWhole(units: FitUnit[], measure: Measure, startOf: (unit: FitUnit) => number): FitUnit[] {
+  const cutOf = (unit: FitUnit, { lines }: FillMeasure): Cut | undefined => {
+    if (unit.at === BLANK || unit.words.length === 0) return undefined;
+    const from = startOf(unit);
+    const cuts = (lines.get(unit.slot.line.block) ?? []).slice(1).map(({ start }) => cutAt(unit.value, unit.words, start - from));
+    return cuts.find((cut) => cut === 'inside') ?? cuts.find((cut) => cut !== undefined);
+  };
+
+  const fitted = measure();
+  const grew = ({ slot: { place } }: FitUnit, { rowHeights, pages }: FillMeasure): boolean => {
+    if (pages > fitted.pages) return true;
+    if (!place.rows) return false;
+    for (let row = place.rows[0]; row <= place.rows[1]; row++) if (rowHeights[row] - fitted.rowHeights[row] > TOLERANCE) return true;
+    return false;
+  };
+  /** Of each unit in work: where it began, and the first size at which only spaces are cut. */
+  const open = new Map<FitUnit, { from: number; second?: number; cut: Cut }>();
+  const failed: FitUnit[] = [];
+  const done = new Set<FitUnit>();
+  for (;;) {
+    const now = measure();
+    let moved = false;
+    for (const unit of units) {
+      if (done.has(unit)) continue;
+      const cut = cutOf(unit, now);
+      let state = open.get(unit);
+      const over = state !== undefined && grew(unit, now);
+      if (!cut && !over) continue;
+      moved = true;
+      if (!state) {
+        open.set(unit, (state = { from: unit.at, cut: cut! }));
+        if (cut === 'inside') {
+          unit.variants = [...unit.variants, ...unit.narrow];
+          unit.keepWords = true;
+          continue;
+        }
+      }
+      if (cut === 'at a space' && !over) state.second ??= unit.at;
+      const next = unit.variants[unit.at + 1];
+      const tooSmall = (): boolean => next.fontSize < unit.slot.line.fontSize * LEAST_FOR_LOOKS;
+      // Only a word cut in two is worth any size.
+      if (next && !(state.second !== undefined && tooSmall())) {
+        unit.at++;
+        continue;
+      }
+      done.add(unit);
+      if (state.second !== undefined) {
+        unit.at = state.second;
+      } else {
+        unit.at = state.from;
+        unit.keepWords = false;
+        if (state.cut === 'inside') failed.push(unit);
+      }
+    }
+    if (!moved) return failed;
+  }
 }
 
 /** Units whose rows overlap, as those of a merged cell and of the rows it spans. */
@@ -234,6 +366,31 @@ function* search(
   const settled = units.map((unit) => unit.at);
   const show = (count: number): void => units.forEach((unit, i) => (unit.at = i < count ? settled[i] : BLANK));
 
+  /**
+   * Short answers on one line may each fit alone and not together: set all of
+   * them smaller, up to `last`. Tells whether that was enough.
+   */
+  function* shrinkLine(last: number, count: number): Generator<void, boolean, FillMeasure> {
+    const { block } = units[last].slot.line;
+    const line = units.flatMap((unit, i) => (i <= last && settled[i] !== BLANK && unit.slot.line.block === block ? [i] : []));
+    if (line.length < 2) return false;
+    const at = (i: number, size: number): number => Math.max(settled[i], Math.min(size, units[i].variants.length - 1));
+    let large = -1;
+    let small = Math.max(...line.map((i) => units[i].variants.length));
+    const smallest = small - 1;
+    while (small - large > 1) {
+      const middle = (large + small) >> 1;
+      show(count);
+      for (const i of line) units[i].at = at(i, middle);
+      if (over(yield, base) > 0) large = middle;
+      else small = middle;
+    }
+    if (small <= smallest) for (const i of line) settled[i] = at(i, small);
+    show(count);
+    if (small > smallest) units[last].at = units[last].variants.length - 1;
+    return small <= smallest;
+  }
+
   let done = 0;
   while (done < units.length) {
     let fits = done;
@@ -263,7 +420,7 @@ function* search(
     }
     if (small < unit.variants.length) {
       settled[fits] = small;
-    } else {
+    } else if (!(yield* shrinkLine(fits, tooMany))) {
       if (by === 0) by = over(yield, base);
       settled[fits] = allowOverflow ? 0 : BLANK;
       report(unit, by);

@@ -45,7 +45,8 @@ export function applyFillEdits(doc: Document, edits: FillEdit[]): Document {
       throw new Error(`Paragraph ${block.id} changed after the fill was planned`);
     }
     done.add(block.id);
-    return { ...block, inlines: editInlines(block.inlines, edit.spans, shaded) };
+    const style = edit.keepWords ? { ...block.style, keepWords: true } : block.style;
+    return { ...block, style, inlines: editInlines(block.inlines, edit.spans, shaded) };
   };
 
   const blocks = edited(doc.blocks, false);
@@ -82,9 +83,11 @@ function styleAt(inlines: Inline[], replaced: Inline[], start: number): InlineSt
   return besideStyle(before?.style ?? {});
 }
 
-function restyle(style: InlineStyle, { fontSize, strikethrough }: FillSpan): InlineStyle {
+function restyle(style: InlineStyle, { fontSize, charScale, strikethrough }: FillSpan): InlineStyle {
   const next = { ...style };
   if (fontSize !== undefined) next.fontSize = fontSize;
+  if (charScale === 1) delete next.charScale;
+  else if (charScale !== undefined) next.charScale = charScale;
   if (strikethrough === true) next.strikethrough = true;
   if (strikethrough === false) {
     delete next.strikethrough;

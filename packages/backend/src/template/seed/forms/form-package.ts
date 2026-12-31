@@ -108,8 +108,10 @@ const measurer: TextMeasurer = {
   },
 };
 
-const measure = (doc: DocsDocument): FillMeasure =>
-  measureDocument(doc, measurer);
+const measure = (
+  doc: DocsDocument,
+  blocks?: ReadonlySet<string>,
+): FillMeasure => measureDocument(doc, measurer, blocks);
 
 /** What every card says, so that nobody takes the copy for the agency's own. */
 const DISCLAIMER = '해당 기관이 제공하는 것이 아닙니다';

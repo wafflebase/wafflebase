@@ -955,7 +955,8 @@ function labelsHold({ inlines }: Block, lines: LayoutLine[], labels: LayoutOptio
 function cjkBreaks({ style }: Block, bySyllable: boolean): CjkBreaks {
   if (bySyllable) return style.keepWords ? 'hanja' : true;
   if (!style.breakCjk) return false;
-  return style.hangulWidths ? 'hangul' : 'word';
+  if (!style.hangulWidths) return 'word';
+  return style.keepWords ? 'hangul-numbers' : 'hangul';
 }
 
 /**
@@ -1015,9 +1016,10 @@ export function layoutBlock(
   }
   // Measure all segments (word-level)
   const ruler = tabRuler(block);
+  const breakLatin = block.style.breakLatin && !block.style.keepWords;
   const segments = measureSegments(
     inlines, measurer, cjkBreaks(block, breakCjkBySyllable), vertical, ruler !== undefined, hyphenDigits, fit,
-    block.style.breakLatin, noteLabels,
+    breakLatin, noteLabels,
   );
 
   if (segments.length === 0) {
@@ -1199,7 +1201,7 @@ export function layoutBlock(
         push(start, text.length);
         return;
       }
-      const cut = block.style.breakLatin ? lastOpening(text, start + 1, end) : -1;
+      const cut = breakLatin ? lastOpening(text, start + 1, end) : -1;
       if (cut > 0) end = cut;
       else while (end > start && !canSplitWord(text, end)) end--;
       if (end === start) {
@@ -1410,7 +1412,7 @@ export function layoutBlock(
     const edge = effectiveWidth + (!fit ? 0 : isMalgun(segments[inked].inline.style.fontFamily) ? MALGUN_SLACK : ROUNDING_SLACK);
     // A unit wider than a whole line falls back to breaking anywhere.
     const breakAnywhere = heldWidth > effectiveWidth + slack();
-    if (lineWidth + heldWidth > edge && lineHasContent() && !(fit && breakAnywhere && block.style.breakLatin)) {
+    if (lineWidth + heldWidth > edge && lineHasContent() && !(fit && breakAnywhere && breakLatin)) {
       if (fitsShrunk(heldWidth)) shrunk = true;
       else if (squeezable > 0 && fitsSqueezed(heldWidth)) squeezed = lineWidth + heldWidth - effectiveWidth;
       else flushLine();

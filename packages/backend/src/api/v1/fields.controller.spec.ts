@@ -313,7 +313,11 @@ describe('ApiV1FieldsController', () => {
           o: FillOptions,
         ) =>
           Promise.resolve(
-            planFill(d, l, v, o, () => ({ pages: 1, rowHeights: [] })),
+            planFill(d, l, v, o, () => ({
+              pages: 1,
+              rowHeights: [],
+              lines: new Map(),
+            })),
           ),
       );
       const result = await fill({ values: { name: 'Kim (Lee)' } });

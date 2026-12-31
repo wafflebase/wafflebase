@@ -247,6 +247,9 @@ describe('HWPX package', () => {
     const { document } = await reimport(blocks);
     expect(document.blocks.map((b) => b.style.breakLatin)).toEqual([true, undefined]);
     expect(text(document.blocks[0])).toBe(boxed);
+    // Filling in a form asked for whole words.
+    const filled = await reimport([para('나 120,000', {}, { breakLatin: true, keepWords: true })]);
+    expect(filled.document.blocks[0].style.breakLatin).toBeUndefined();
   });
 
   it('keeps the minimum space and the right margin', async () => {

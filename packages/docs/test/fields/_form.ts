@@ -7,6 +7,7 @@ import { DOCS_LAYOUT_OPTIONS } from '../../src/view/layout.js';
 import { DEFAULT_BLOCK_STYLE, getBlockText, resolvePageSetup } from '../../src/model/types.js';
 import type { Block, Document, Inline, InlineStyle, TableCell } from '../../src/model/types.js';
 import type { Field, FieldLine, FieldList, LinePart } from '../../src/model/fields.js';
+import { advanceWidth } from '../../src/view/measurer.js';
 import type { TextMeasurer } from '../../src/view/measurer.js';
 import { fillMeasure } from '../../src/fields/fill-measure.js';
 import type { FillMeasure } from '../../src/fields/fill-measure.js';
@@ -86,15 +87,15 @@ export const textOf = (document: Document, id: string): string => getBlockText(f
 /** Hangul one em wide, everything else half an em, a space a quarter. */
 const measurer: TextMeasurer = {
   measureWidth: (text, font) =>
-    [...text].reduce((sum, c) => sum + (c === ' ' ? 0.25 : c.charCodeAt(0) < 0x1100 ? 0.5 : 1), 0) * font.size,
+    advanceWidth([...text].reduce((sum, c) => sum + (c === ' ' ? 0.25 : c.charCodeAt(0) < 0x1100 ? 0.5 : 1), 0) * font.size, text, font),
 };
 
 /** The real layout, with the number of times it ran. */
-export function counter(): { measure: (document: Document) => FillMeasure; calls: () => number } {
+export function counter(): { measure: (document: Document, blocks?: ReadonlySet<string>) => FillMeasure; calls: () => number } {
   let calls = 0;
   return {
     calls: () => calls,
-    measure: (document) => {
+    measure: (document, blocks) => {
       calls++;
       const setup = resolvePageSetup(document.pageSetup);
       const { layout } = computeLayout(
@@ -102,7 +103,7 @@ export function counter(): { measure: (document: Document) => FillMeasure; calls
         document.styles, docsLayoutOptions(document),
       );
       const { pages } = paginateLayout(layout, bodyPageSetup(document, setup, measurer, DOCS_LAYOUT_OPTIONS));
-      return fillMeasure(layout, pages.length);
+      return fillMeasure(layout, pages.length, blocks);
     },
   };
 }

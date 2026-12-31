@@ -147,6 +147,8 @@ export interface FillSpan {
   text: string;
   /** Point size of `text`; the replaced text's own style otherwise. */
   fontSize?: number;
+  /** Width of the characters of `text` (`InlineStyle.charScale`); the replaced text's own otherwise. */
+  charScale?: number;
   /** Set or clear strikethrough on `text`. */
   strikethrough?: boolean;
 }
@@ -157,6 +159,8 @@ export interface FillEdit {
   expected: string;
   /** Ascending, not overlapping. */
   spans: FillSpan[];
+  /** Set `BlockStyle.keepWords`: an answer would be cut inside a word without it. */
+  keepWords?: true;
 }
 
 export interface FillOptions {
