@@ -2,7 +2,7 @@ import { normalizeCrop, normalizeRotation, turnedSize, visiblePart, type ImageCr
 import { imagePixelSize, sniffImage } from '../import/hwp/images.js';
 import JSZip from 'jszip';
 import type { Document, Block, BlockStyle, ImageData, Inline, TableData, PageSetup, HeaderFooter, Footnote } from '../model/types.js';
-import { DEFAULT_CELL_STYLE, DEFAULT_HEADER_MARGIN_FROM_EDGE, getEffectiveDimensions, resolvePageSetup } from '../model/types.js';
+import { DEFAULT_BORDER_STYLE, DEFAULT_CELL_STYLE, DEFAULT_HEADER_MARGIN_FROM_EDGE, getEffectiveDimensions, resolvePageSetup } from '../model/types.js';
 import { normalizeCellPadding, normalizeFontSize } from '../model/numeric-attrs.js';
 import { readDefaultTab } from '../model/tab-stops.js';
 import { normalizeRowHeight } from '../model/row-height.js';
@@ -599,7 +599,7 @@ ${bodyXml}
           tcPrParts.push(`<w:shd w:val="clear" w:color="auto" w:fill="${cellFill}"/>`);
         }
         // Above and below because Word has none by default; beside only when it
-        // is not our own default, which leaves Word's in place.
+        // is not our own default, which the table has.
         const beside = cell.style.padding;
         const besideSet = beside !== undefined && beside !== DEFAULT_CELL_STYLE.padding;
         const margin = (px?: number) => Math.round(pxToTwips(normalizeCellPadding(px) ?? 0));
@@ -640,7 +640,7 @@ ${bodyXml}
     const width = widthOf(0, gridTwips.length);
     const indent = pxToTwips(indentPx ?? 0);
     const tblInd = indent ? `<w:tblInd w:w="${indent}" w:type="dxa"/>` : '';
-    return `    <w:tbl><w:tblPr><w:tblW w:w="${width}" w:type="dxa"/>${tblInd}<w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid>${gridCols}</w:tblGrid>${rows}</w:tbl>`;
+    return `    <w:tbl><w:tblPr><w:tblW w:w="${width}" w:type="dxa"/>${tblInd}${tableBordersXml(tableData)}<w:tblLayout w:type="fixed"/>${TABLE_CELL_MARGINS}</w:tblPr><w:tblGrid>${gridCols}</w:tblGrid>${rows}</w:tbl>`;
   }
 
   private static buildSectPrXml(
@@ -795,6 +795,23 @@ function spacerXml(above?: Block, below?: Block, keepNext = false): string {
     + (below?.style.authoredMarginTop ? below.style.marginTop : 0);
   return TABLE_SPACER(Math.max(0, pxToTwips(margins || 0) - TABLE_SPACER_TWIPS), keepNext);
 }
+
+/**
+ * The line of a side no cell says anything about, which is one here and none in
+ * Word. Not for a table whose cells name all of theirs.
+ */
+function tableBordersXml({ rows }: TableData): string {
+  const complete = rows.every(({ cells }) => cells.every(({ colSpan, style }) => colSpan === 0
+    || (style.borderTop && style.borderLeft && style.borderBottom && style.borderRight)));
+  if (complete) return '';
+  const { width } = DEFAULT_BORDER_STYLE;
+  return `<w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV']
+    .map((side) => `<w:${side} w:val="single" w:sz="${width * 8}" w:space="0" w:color="auto"/>`).join('')}</w:tblBorders>`;
+}
+
+/** Our default beside the text of a cell; Word's is 5.4 pt. */
+const TABLE_CELL_MARGINS = `<w:tblCellMar>${['left', 'right']
+  .map((side) => `<w:${side} w:w="${pxToTwips(DEFAULT_CELL_STYLE.padding!)}" w:type="dxa"/>`).join('')}</w:tblCellMar>`;
 
 const isTable = (block: Block | undefined) => block?.type === 'table' && !!block.tableData;
 

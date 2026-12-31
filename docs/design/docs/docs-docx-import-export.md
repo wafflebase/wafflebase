@@ -814,6 +814,9 @@ The same normalizer backs the PPTX exporter's `<a:srgbClr val>` — see
   paragraph 1 pt high (`TABLE_SPACER`), with the margins of the tables above it.
   The importer takes it out again and gives the margins back
   (`withoutTableSpacers`).
+- A table that has a cell without a border of its own gets `w:tblBorders` with
+  our default line, and every table `w:tblCellMar` with our 4 px: Word's
+  defaults are no line and 5.4 pt.
 - A line break inside a paragraph (`\n`) is a `w:br`.
 
 ### 3.4 Image Export Flow

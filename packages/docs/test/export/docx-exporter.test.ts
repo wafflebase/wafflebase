@@ -400,6 +400,20 @@ describe('DocxExporter', () => {
     expect(again.blocks[1].tableData!.rows[0].cells[0].blocks.map(({ type }) => type)).toEqual(['table', 'table']);
   });
 
+  it('writes the lines and margins of a plain table, which Word has other defaults for', async () => {
+    const xmlOf = async (table: Document['blocks'][number]) => {
+      const blob = await DocxExporter.export({ blocks: [table] });
+      return (await JSZip.loadAsync(await blob.arrayBuffer())).file('word/document.xml')!.async('string');
+    };
+    const plain = await xmlOf(createTableBlock(2, 2));
+    expect(plain).toContain('<w:insideV w:val="single" w:sz="8" w:space="0" w:color="auto"/>');
+    expect(plain).toContain('<w:tblCellMar><w:left w:w="60" w:type="dxa"/><w:right w:w="60" w:type="dxa"/></w:tblCellMar>');
+    const lined = createTableBlock(1, 1);
+    const none = { width: 0, color: '#000000', style: 'none' as const };
+    Object.assign(lined.tableData!.rows[0].cells[0].style, { borderTop: none, borderLeft: none, borderBottom: none, borderRight: none });
+    expect(await xmlOf(lined)).not.toContain('<w:tblBorders>');
+  });
+
   it('should round-trip row cantSplit through <w:cantSplit/>', async () => {
     const cell = (text: string) => ({
       blocks: [{ id: generateBlockId(), type: 'paragraph' as const, inlines: [{ text, style: {} }], style: { ...DEFAULT_BLOCK_STYLE } }],
