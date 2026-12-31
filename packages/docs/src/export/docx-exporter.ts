@@ -467,9 +467,10 @@ ${bodyXml}
     totalTwips: number,
     indentPx: number | undefined,
   ): string {
-    const gridCols = tableData.columnWidths
-      .map((w) => `<w:gridCol w:w="${Math.round(w * totalTwips)}"/>`)
-      .join('');
+    // Hangul has columns without a width, which only merged cells cross. A grid
+    // that names 0 has no width at all to Word and to our importer.
+    const gridTwips = tableData.columnWidths.map((w) => Math.max(1, Math.round((w ?? 0) * totalTwips) || 0));
+    const gridCols = gridTwips.map((w) => `<w:gridCol w:w="${w}"/>`).join('');
 
     // Word has no table-level "keep together": it keeps a table on one page
     // when no row may split (`w:cantSplit`) and every paragraph of every row
@@ -489,8 +490,7 @@ ${bodyXml}
         }
       }
     }));
-    const widthOf = (first: number, end: number) => tableData.columnWidths.slice(first, end)
-      .reduce((sum, w) => sum + Math.round((w ?? 0) * totalTwips), 0);
+    const widthOf = (first: number, end: number) => gridTwips.slice(first, end).reduce((sum, w) => sum + w, 0);
     const widthXml = (first: number, end: number) => {
       const twips = widthOf(first, end);
       return twips > 0 ? `<w:tcW w:w="${twips}" w:type="dxa"/>` : '';
@@ -622,10 +622,10 @@ ${bodyXml}
       return `<w:tr>${trPr}${cells.join('')}</w:tr>`;
     }).join('');
 
-    const width = Math.round(tableData.columnWidths.reduce((sum, w) => sum + w, 0) * totalTwips);
+    const width = widthOf(0, gridTwips.length);
     const indent = pxToTwips(indentPx ?? 0);
     const tblInd = indent ? `<w:tblInd w:w="${indent}" w:type="dxa"/>` : '';
-    return `    <w:tbl><w:tblPr><w:tblW w:w="${width}" w:type="dxa"/>${tblInd}</w:tblPr><w:tblGrid>${gridCols}</w:tblGrid>${rows}</w:tbl>`;
+    return `    <w:tbl><w:tblPr><w:tblW w:w="${width}" w:type="dxa"/>${tblInd}<w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid>${gridCols}</w:tblGrid>${rows}</w:tbl>`;
   }
 
   private static buildSectPrXml(

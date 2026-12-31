@@ -365,6 +365,20 @@ describe('DocxExporter', () => {
     expect(back.blocks[1].style.marginLeft).toBe(0);
   });
 
+  it('keeps the widths of a table that has a column of none', async () => {
+    const table = createTableBlock(2, 4);
+    table.tableData!.columnWidths = [0.5, 0.2, 0, 0.3];
+    const blob = await DocxExporter.export({ blocks: [table] });
+    const xml = await (await JSZip.loadAsync(await blob.arrayBuffer())).file('word/document.xml')!.async('string');
+    expect(xml).not.toContain('<w:gridCol w:w="0"/>');
+    // Else Word widens a column for its longest word.
+    expect(xml).toContain('<w:tblLayout w:type="fixed"/>');
+    const again = await DocxImporter.import(await blob.arrayBuffer());
+    again.blocks[0].tableData!.columnWidths.forEach((width, i) => {
+      expect(width).toBeCloseTo([0.5, 0.2, 0, 0.3][i], 3);
+    });
+  });
+
   it('should round-trip row cantSplit through <w:cantSplit/>', async () => {
     const cell = (text: string) => ({
       blocks: [{ id: generateBlockId(), type: 'paragraph' as const, inlines: [{ text, style: {} }], style: { ...DEFAULT_BLOCK_STYLE } }],

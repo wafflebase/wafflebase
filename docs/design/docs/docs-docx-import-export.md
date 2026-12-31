@@ -805,6 +805,13 @@ injection-proof by construction rather than by escaping.
 The same normalizer backs the PPTX exporter's `<a:srgbClr val>` — see
 [slides-pptx-export.md](../slides/slides-pptx-export.md).
 
+#### Tables
+
+- Columns are written in whole twips with `w:tblLayout` `fixed`, else Word
+  widens one for its longest word. A column of none, which Hangul files have
+  under merged cells, is 1 twip wide: a grid with a 0 counts as having no widths.
+- A line break inside a paragraph (`\n`) is a `w:br`.
+
 ### 3.4 Image Export Flow
 
 1. For each inline with `style.image`:
