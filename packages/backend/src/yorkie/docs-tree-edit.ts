@@ -603,7 +603,10 @@ function styledAttrs(attrs: Attrs, span: FillSpan): Attrs {
   const out = { ...attrs };
   if (span.fontSize !== undefined) out.fontSize = String(span.fontSize);
   if (span.strikethrough === true) out.strikethrough = 'true';
-  if (span.strikethrough === false) delete out.strikethrough;
+  if (span.strikethrough === false) {
+    delete out.strikethrough;
+    delete out.strikeStyle;
+  }
   return out;
 }
 

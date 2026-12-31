@@ -126,12 +126,13 @@ function collectWrites(
   for (const [id, value] of Object.entries(values)) {
     if (clear.includes(id)) continue;
     total += valueSize(value);
-    const field = usable(id);
-    if (!field) continue;
     if (total > MAX_TOTAL) {
-      errors.push({ field: id, code: 'BAD_VALUE', message: `The values are over ${MAX_TOTAL} characters together.` });
+      const named = fields.has(id) ? id : '?';
+      errors.push({ field: named, code: 'BAD_VALUE', message: `The values are over ${MAX_TOTAL} characters together.` });
       break;
     }
+    const field = usable(id);
+    if (!field) continue;
     const checked = checkValue(field, value, reader);
     if ('error' in checked) {
       errors.push(checked.error);

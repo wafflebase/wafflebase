@@ -256,13 +256,16 @@ describe('PDF export links', () => {
     expect(left()).toBe(PDF_LINK_USES);
   });
 
-  it('hides every other failure, and keeps token and text out of the log', async () => {
+  it('says only that it failed, and keeps token and text out of the log', async () => {
     const path = await create();
     const token = path.split('/').pop()!;
     render.mockRejectedValueOnce(new Error('홍길동 cannot be drawn'));
-    await expectNotFound(path);
+    const failed = await open(path).expect(500);
+    expect(failed.text).toContain('could not be made');
+    expect(failed.text).not.toContain('홍길동');
+    expect(left()).toBe(PDF_LINK_USES - 1);
     render.mockRejectedValueOnce(new DocsRenderError('RENDER_TIMEOUT', 'slow'));
-    await expectNotFound(path);
+    await open(path).expect(500);
     const all = logged.join('\n');
     expect(all).toContain('document=doc-1 RENDER_TIMEOUT');
     expect(all).not.toContain(token);

@@ -17,13 +17,15 @@
 
 ## Self-review log
 
-- Round 1: `docs` blocked, saying the feature does not exist; disputed, as that
-  lens saw only the documentation hunks. Fixed from the non-blocking findings:
-  page count taken from the export itself, a cap on returned link uses, unknown
-  keys repeated in an error, `seed:templates` skipping field lists, the class
-  of `docs_export_pdf` in `remote-mcp.md`, and missing tests.
+Three rounds, the bound. Every code finding that blocked is fixed.
+
+- Round 1: page count taken from the export itself, a cap on returned link
+  uses, unknown keys no longer repeated in an error, field lists written by
+  `seed:templates`, the class of `docs_export_pdf`, and missing tests.
+- Round 2: a choice half struck by hand kept its line; a row of a value is
+  limited in width as lists are.
+- Round 3: no code blocked. A failed PDF is no longer reported as a dead link,
+  a removed strike takes its style with it, and the size limit counts unknown
+  fields too.
 - UI: only two labels on the audit log page changed (`clarify`): the Korean one
   now says 다운로드, as the rest of the app does.
-- Round 2: the round 1 dispute was upheld. `correctness` blocked on a choice
-  half struck by hand, whose line was never removed; fixed with a test. A row
-  of a value is now limited in width as lists are.

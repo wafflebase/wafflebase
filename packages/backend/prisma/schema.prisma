@@ -245,7 +245,8 @@ model Document {
   shareCardAt  DateTime?
   /// Where the answers of a fillable form go
   /// (docs/design/docs/docs-fillable-forms.md); null for everything else.
-  /// Never an answer. Only `sync:templates` writes it, and a copy carries it.
+  /// Never an answer. Only the template commands (`sync:templates`,
+  /// `seed:templates`) write it, and a copy carries it.
   /// `PrismaService` omits it from every query that does not ask for it, so a
   /// row spread into a response cannot carry it.
   fieldList    Json?

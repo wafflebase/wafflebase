@@ -8,6 +8,7 @@ import {
   rendererBusy,
 } from '../../docs-render/docs-render.errors';
 import { UserThrottlerGuard } from '../../notification/user-throttler.guard';
+import { CombinedAuthGuard } from '../../api-key/combined-auth.guard';
 import { ApiKeyWriteScopeGuard } from './api-key-write-scope.guard';
 import { ApiV1DocsExportController } from './docs-export.controller';
 import { WorkspaceScopeGuard } from './workspace-scope.guard';
@@ -54,7 +55,11 @@ describe('ApiV1DocsExportController', () => {
     expect(
       Reflect.getMetadata('__guards__', ApiV1DocsExportController),
     ).toEqual(
-      expect.arrayContaining([WorkspaceScopeGuard, ApiKeyWriteScopeGuard]),
+      expect.arrayContaining([
+        CombinedAuthGuard,
+        WorkspaceScopeGuard,
+        ApiKeyWriteScopeGuard,
+      ]),
     );
     // eslint-disable-next-line @typescript-eslint/unbound-method
     const handler = ApiV1DocsExportController.prototype.pdf;

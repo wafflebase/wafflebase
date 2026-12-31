@@ -803,7 +803,7 @@ permanent delete. There is **no automatic purge** yet. Design:
 | Method | Path | Description |
 | --- | --- | --- |
 | `POST` | `/api/v1/workspaces/:wid/documents/:did/exports/pdf` | `write` scope, `doc` documents, 20/min per user. Renders the document and answers `{ url, expiresAt, pages, expectedPages, missingRequired, personOnly, problems }`. `503` with `code` (`RENDERER_BUSY` + `Retry-After`, `RENDER_TIMEOUT`, `RENDER_FAILED`, `PDF_FONTS_MISSING`) |
-| `GET` | `/exports/pdf/:token` | No sign-in, 30/min per address. The PDF of the document as it is now, 5 times within 15 minutes, while the link's maker may still read it. Anything else is the same `404`; a busy renderer is `503` and costs no use. `HEAD` renders nothing |
+| `GET` | `/exports/pdf/:token` | No sign-in, 30/min per address. The PDF of the document as it is now, 5 times within 15 minutes, while the link's maker may still read it. A link that does not work is always the same `404`; a busy renderer is `503` and costs no use; a PDF that fails is `500` and costs one. `HEAD` renders nothing |
 
 Only the token's SHA-256 is stored, and no PDF is. See
 [`docs/design/docs/docs-fillable-forms.md`](../../docs/design/docs/docs-fillable-forms.md).
@@ -1615,7 +1615,7 @@ API key is bound to one workspace. `POST .../copy` runs the same
 alone, since a copy never touches the source.
 
 `Document.fieldList` holds what a form's blanks are. Only `sync:templates`
-writes it and a copy carries it. `PrismaService` omits the column from every
+and `seed:templates` write it, and a copy carries it. `PrismaService` omits the column from every
 query that does not ask for it, so no response returns it by accident. Design:
 [`docs/design/docs/docs-fillable-forms.md`](../../docs/design/docs/docs-fillable-forms.md).
 

@@ -210,7 +210,8 @@ Consequences:
   document's own access rules, history and deletion.
 - `DocumentCopyService.copy` copies the column with the content. A plain "Make
   a copy" gets it too.
-- **Only `sync:templates` writes it.** No HTTP route or MCP tool does. A changed
+- **Only the template commands write it** (`sync:templates`, `seed:templates`).
+  No HTTP route or MCP tool does. A changed
   list on a public template could redirect an answer, so it must pass the same
   review as the text. User-made field lists need that review designed first.
 - The gallery needs to say which templates are fillable: `list_templates` and
@@ -362,8 +363,9 @@ tool result is of no use to a chat client. So the answer is a link:
 - The tool is in the Write class because it creates a link that works without
   signing in. Making one is in the [audit log](../audit-log.md) as
   `pdf_link.created`, for the same reason.
-- Whatever is wrong with a link, the answer is the same 404. Only a busy renderer
-  answers 503, and gives the use back. `HEAD` neither renders nor uses one up.
+- Whatever is wrong with a link, the answer is the same 404. Behind a working
+  link, a busy renderer answers 503 and gives the use back, and a PDF that fails
+  answers 500 and costs the use. `HEAD` neither renders nor uses one up.
 - A review account may make one, though it may not make a share link: a share
   link would outlive the account, and this one stops with it.
 

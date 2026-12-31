@@ -15,13 +15,18 @@ const NOT_FOUND =
 const BUSY =
   'The server is busy. Try this link again in a few seconds.\n' +
   '서버가 바쁩니다. 잠시 후 이 링크를 다시 열어 주세요.\n';
+const FAILED =
+  'The PDF could not be made. Open the document, or ask for a new link.\n' +
+  '파일을 만들지 못했습니다. 문서를 직접 열거나 새 링크를 요청해 주세요.\n';
 
 /**
  * `GET /exports/pdf/:token`: the PDF behind a link of `docs_export_pdf`, made
  * when it is opened. No sign-in; `PdfExportLinkService` decides.
  *
  * Whatever is wrong with a link, the answer is the same 404: a stranger learns
- * neither that a document exists nor why it cannot be had.
+ * neither that a document exists nor why it cannot be had. Whoever holds a
+ * working link is told when the PDF fails. That costs a use, so a document that
+ * always fails is not rendered without end.
  */
 @Controller('exports/pdf')
 @Throttle(DOWNLOAD_THROTTLE)
@@ -75,6 +80,10 @@ export class PdfExportController {
           (error as DocsRenderError).retryAfter ?? 5,
         );
         res.status(503).type('text/plain').send(BUSY);
+        return;
+      }
+      if (documentId !== undefined) {
+        res.status(500).type('text/plain').send(FAILED);
         return;
       }
     }

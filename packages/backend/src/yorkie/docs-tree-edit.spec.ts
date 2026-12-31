@@ -374,7 +374,10 @@ describe('docs-tree-edit', () => {
       ],
       [
         'a strike taken off, a size set, and a fill to the right',
-        [t('yes', { strikethrough: true, bold: true }), t('no [  ]')],
+        [
+          t('yes', { strikethrough: true, strikeStyle: 'double', bold: true }),
+          t('no [  ]'),
+        ],
         [
           { start: 0, end: 3, text: 'yes', strikethrough: false, fontSize: 9 },
           { start: 7, end: 9, text: 'V' },
