@@ -65,6 +65,8 @@ const WINGDINGS: Record<number, string> = {
   0xae: '\u2739', // ✹
   0xe7: '\u{1F878}', // wide-headed leftwards arrow
   0xe8: '\u2794', // ➔
+  0xe9: '\u{1F879}', // wide-headed upwards arrow
+  0xea: '\u{1F87B}', // wide-headed downwards arrow
   0xef: '\u21E6', // ⇦
   0xf0: '\u21E8', // ⇨
   0xf1: '\u21E7', // ⇧
@@ -123,6 +125,10 @@ const HANCOM_PLANE15: Record<number, string> = {
   0xf00da: '\u25B8', // ▸
   // "인" in a circle in Hangul's own PDFs (rhwp issue 8201); its nearest is the ideograph.
   0xf012b: '\u329E', // ㊞
+  // The same in a square with round corners.
+  0xf00e1: '\u329E', // ㊞
+  // "우" in a circle, before a postal code.
+  0xf0095: '\u327E', // ㉾
   0xf02ef: '\u00B7', // ·
   0xf080f: '\u2500', // ─
   0xf0811: '\u250C', // ┌

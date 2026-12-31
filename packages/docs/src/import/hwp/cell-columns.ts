@@ -37,9 +37,12 @@ function columnParts(paragraphs: HwpParagraph[], count: number): HwpParagraph[][
   const broken = (p: HwpParagraph) => p.breakBefore === 'column';
   let top = -Infinity;
   const parts = splitBefore(paragraphs, (p) => {
-    const higher = p.laidOut !== undefined && p.laidOut.top < top;
-    top = p.laidOut?.top ?? top;
-    return higher || broken(p);
+    const at = p.laidOut?.top;
+    const higher = at !== undefined && at < top;
+    // A break before a paragraph set further down the same column is an old one.
+    const lower = at !== undefined && at > top && top !== -Infinity;
+    top = at ?? top;
+    return higher || (broken(p) && !lower);
   });
   if (parts.length > 1 && parts.length <= count) return parts;
   // Cut by a page as well, where the columns start over, or never laid out.

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PDFDict, PDFDocument, PDFName, PDFPage } from 'pdf-lib';
+import { PDFDict, PDFDocument, PDFFont, PDFName, PDFPage } from 'pdf-lib';
 import { PdfExporter } from '../../src/export/pdf-exporter.js';
 import { PdfFonts, scanFontsUsed, type PdfFontKey } from '../../src/export/pdf-fonts.js';
 import { splitMixedScript } from '../../src/export/pdf-style-map.js';
@@ -43,6 +43,33 @@ describe('PDF of a document imported from Hangul', () => {
       (await exported([block('가나다', {}, hangul)])).operators.filter((op) => op.endsWith(' TJ')).length;
     expect(await adjusted(true)).toBe(1);
     expect(await adjusted(false)).toBe(0);
+  });
+
+  it('gives the last mark of a line spread between its letters its full width', async () => {
+    const spread = block('가나(다)', { letterSpacing: 0 }, true);
+    spread.style = { ...spread.style, alignment: 'justify', justifyKind: 'distribute' };
+    const { operators } = await exported([spread]);
+    // Both brackets are fitted into what the stub measured, the last no more.
+    const [open, close] = operators.filter((op) => op.endsWith(' Tz')).map(parseFloat).filter((scale) => scale < 100);
+    expect(close).toBeCloseTo(open, 6);
+  });
+
+  it('draws arrowheads at the size of the Korean faces, about their middle', async () => {
+    const own = PDFFont.prototype.getCharacterSet;
+    vi.spyOn(PDFFont.prototype, 'getCharacterSet').mockImplementation(function (this: PDFFont) { return [...own.call(this), 0x25b6]; });
+    const sizes = async (text: string, style: InlineStyle = {}) =>
+      (await exported([block(text, style, true)])).operators.filter((op) => op.endsWith(' Tf')).map((op) => Number(op.split(' ')[1]));
+    expect(await sizes('가\u25B6나')).toEqual([10, 8, 10]);
+    expect(await sizes('\u2023')).toEqual([5.2]);
+    expect(await sizes('\u25B8')).toEqual([10]);
+    const height = async (text: string) =>
+      Number((await exported([block(text, {}, true)])).operators.find((op) => op.endsWith(' Tm'))!.split(' ')[5]);
+    expect(await height('\u25B6') - await height('가')).toBeCloseTo(0.76, 2);
+    // In the middle of its room, which negative spacing adds nothing to; the
+    // stub measures both the same.
+    const left = async (letterSpacing: number) =>
+      parseFloat(/\[(.*)\] TJ/.exec((await exported([block('\u2023', { letterSpacing }, true)])).operators.find((op) => op.endsWith(' TJ'))!)![1]) || 0;
+    expect(await left(-3)).toBe(await left(0));
   });
 
   it('draws the kinds of underline and strike of the canvas', async () => {

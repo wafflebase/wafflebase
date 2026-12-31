@@ -548,6 +548,56 @@ describe('BlockStyle.hangulWidths', () => {
     expect(width('12', { hangulWidths: true }, { ...malgun, bold: true })).toBeCloseTo(11.02);
   });
 
+  describe('Latin text wider than in the face the text names', () => {
+    /** Capitals of 0.7 em, all else 0.5 em; 굴림체 has every one of them 0.5 em wide. */
+    const capitals: TextMeasurer = {
+      measureWidth: (text, font) => advanceWidth(
+        [...text].reduce((sum, c) => sum + (c === ' ' ? 0.25 : /[A-Z]/.test(c) ? 0.7 : /[가-힣]/.test(c) ? 0.9 : 0.5), 0) * font.size, text, font),
+    };
+    const runs = (text: string, inline: InlineStyle = {}, room = 1000, style: Partial<BlockStyle> = {}) =>
+      lay(text, room, { hangulWidths: true, ...style }, { fontFamily: '굴림체', wordSpacing: 0.001, ...inline }, capitals)[0].runs;
+
+    it('has narrower glyphs instead of letters over each other', () => {
+      const [first, second] = runs('NGUYEN THAO');
+      expect(first.inline.style.charScale).toBeCloseTo(0.5 / 0.7, 3);
+      expect(first.inline.style.letterSpacing).toBeCloseTo(0, 6);
+      // Half an em each and the half em of its space, as before.
+      expect(first.width).toBeCloseTo(35, 1);
+      expect(second.x).toBeCloseTo(35, 1);
+      expect(first.charOffsets[2]).toBeCloseTo(15, 1);
+    });
+
+    it('keeps the letter spacing and the glyph scale of the author', () => {
+      // -10 % of half an em at 10 px a character, in steps: 0.36 pt of 0.375.
+      const [spaced] = runs('NGUYEN', { letterSpacing: -0.75 });
+      expect(spaced.inline.style.charScale).toBeCloseTo(0.5 / 0.7, 3);
+      expect(spaced.inline.style.letterSpacing).toBeCloseTo(-0.36, 6);
+      expect(spaced.width).toBeCloseTo(6 * (5 - 0.48), 6);
+      const [scaled] = runs('NGUYEN', { charScale: 0.8 });
+      expect(scaled.inline.style.charScale).toBeCloseTo((0.8 * 0.5) / 0.7, 3);
+      expect(scaled.width).toBeCloseTo(24, 6);
+    });
+
+    it('narrows a short word in capitals like the others of a name', () => {
+      const wide = (text: string) => runs(text)[0].inline.style.charScale;
+      expect(wide('AAiiii')).toBeCloseTo(3 / 3.4, 3);
+      // As much too wide, but not in capitals.
+      expect(wide('AiiAii')).toBeUndefined();
+    });
+
+    it('leaves text alone that nearly fits, or has Korean in it', () => {
+      for (const text of ['2024.12.31', 'nguyen', 'Nguyen', 'N', '가NGUYEN']) {
+        expect(runs(text)[0].inline.style.charScale).toBeUndefined();
+      }
+    });
+
+    it('has the ink of a centred line in its middle', () => {
+      const b = { ...block(['NGUYEN'], { hangulWidths: true, alignment: 'center' }, { fontFamily: '굴림체' }) };
+      const [line] = computeLayout([b], capitals, 100, undefined, undefined, undefined, undefined, DOCS_LAYOUT_OPTIONS).layout.blocks[0].lines;
+      expect(line.runs[0].x).toBeCloseTo(35, 6);
+    });
+  });
+
   describe('InlineStyle.hangulFaces', () => {
     const style = { hangulWidths: true };
     const named = (hangulFaces: string, inline: InlineStyle = {}): InlineStyle =>

@@ -2,12 +2,14 @@ import './dom-polyfill.js';
 import { extname } from 'node:path';
 import type { Document, ImageUploader } from '@wafflebase/docs';
 import {
+  drawingSvg,
   HwpImporter,
   HwpImportError,
   sniffHwpFormat,
   type HwpFormat,
   type HwpNotice,
 } from '@wafflebase/docs/hwp';
+import { createSvgRasterizer } from '../slides/svg-rasterizer.js';
 import { inlineBase64Uploader } from './docx-import.js';
 
 export interface CliHwpImportOptions {
@@ -25,9 +27,9 @@ export interface CliHwpImportResult {
 /**
  * Parse a Hangul `.hwp` / `.hwpx` byte buffer into a `Document` using the
  * editor's `HwpImporter`. Images become inline `data:` URLs exactly like the
- * DOCX path. No `convertImage` is passed: Node has no canvas, so BMP/TIFF
- * and metafile images, and drawing objects (which travel as EMF), are
- * skipped and counted in the notices instead.
+ * DOCX path. Node has no canvas, so of what a browser converts only simple
+ * drawings (lines, arrows, plain shapes) are drawn, through an SVG. BMP, TIFF
+ * and other metafile images are skipped and counted in the notices.
  *
  * Every importer failure is wrapped in `InvalidHwpError` so the command
  * prints the documented `INVALID_HWP` / `ENCRYPTED_HWP` envelope instead of
@@ -38,9 +40,14 @@ export async function importHwp(
   opts: CliHwpImportOptions = {},
 ): Promise<CliHwpImportResult> {
   const arrayBuf = toArrayBuffer(buf);
+  const rasterize = createSvgRasterizer();
   try {
     const { document, report, format } = await HwpImporter.import(arrayBuf, {
       imageUploader: opts.imageUploader ?? inlineBase64Uploader,
+      convertImage: async (bytes, mime) => {
+        const drawing = drawingSvg(bytes, mime);
+        return drawing && rasterize({ ...drawing, svg: new TextEncoder().encode(drawing.svg) }).catch(() => undefined);
+      },
     });
     return { document, format, notices: report.notices() };
   } catch (e) {

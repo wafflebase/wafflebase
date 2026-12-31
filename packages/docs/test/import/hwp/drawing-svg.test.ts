@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest';
+import type { HwpDrawItem } from '../../../src/import/hwp/ir.js';
+import { drawingSvg } from '../../../src/import/hwp/metafile/svg.js';
+import { drawingToEmf } from '../../../src/import/hwp/shape-emf.js';
+
+const LINE: HwpDrawItem = {
+  path: [['M', 0, 0], ['L', 1500, 0]],
+  stroke: { color: '#ff0000', width: 33, lineType: 'solid', endArrow: { style: 'arrow', filled: true, size: 0 } },
+};
+const RECT: HwpDrawItem = { path: [['M', 0, 0], ['L', 1500, 0], ['L', 1500, 750], ['L', 0, 750], ['Z']], fill: '#bbbbbb' };
+const svgOf = (items: HwpDrawItem[], frame = { width: 1500, height: 750 }) =>
+  drawingSvg(drawingToEmf(items, frame)!.bytes, 'image/emf');
+
+describe('drawingSvg', () => {
+  it('draws a filled shape at three pixels for one of the page', () => {
+    // 1500 × 750 HWPUNIT are 20 × 10 px.
+    const { svg, width, height } = svgOf([RECT])!;
+    expect([width, height]).toEqual([60, 30]);
+    expect(svg).toMatch(/^<svg xmlns="http:\/\/www.w3.org\/2000\/svg" width="60" height="30"><path d="M0 0L60[.\d]* 0L[^"]+Z" fill="#bbbbbb" fill-rule="nonzero"\/><\/svg>$/);
+  });
+
+  it('draws a line with its arrowhead, no thinner than a pixel of the page', () => {
+    const { svg } = svgOf([LINE])!;
+    expect(svg.match(/<path /g)).toHaveLength(2);
+    expect(svg).toContain('stroke="#ff0000" stroke-width="3"');
+    expect(svg).toContain('fill="#ff0000"');
+    expect(svgOf([LINE])).toEqual(svgOf([LINE]));
+  });
+
+  it('keeps the dashes of a line', () => {
+    expect(svgOf([{ ...LINE, stroke: { ...LINE.stroke!, endArrow: undefined, lineType: 'dash' } }])!.svg).toContain('stroke-dasharray="');
+  });
+
+  it('draws a big one with fewer pixels', () => {
+    const { width, height } = svgOf([RECT], { width: 300000, height: 300000 })!;
+    expect(width * height).toBeLessThanOrEqual(1024 * 1024 + 2048);
+  });
+
+  it('leaves out what it can not draw in full', () => {
+    const text: HwpDrawItem = { path: RECT.path, text: { text: 'a', x: 0, y: 500, size: 500, color: '#000000', align: 'left' } as HwpDrawItem['text'] };
+    expect(svgOf([RECT, text])).toBeUndefined();
+    const { bytes } = drawingToEmf([RECT], { width: 1500, height: 750 })!;
+    expect(drawingSvg(bytes.slice(0, bytes.length - 40), 'image/emf')).toBeUndefined();
+    expect(drawingSvg(bytes, 'image/bmp')).toBeUndefined();
+    expect(drawingSvg(new Uint8Array(300 * 1024), 'image/emf')).toBeUndefined();
+    const many: HwpDrawItem = { ...RECT, path: Array.from({ length: 6000 }, (_, i) => [i ? 'L' : 'M', i % 1500, i % 700]) };
+    expect(svgOf([many])).toBeUndefined();
+  });
+});

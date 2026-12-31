@@ -454,7 +454,8 @@ Checked by rendering samples side by side with rhwp's SVG export:
   Hancom output; 0x9E → "·"). Hancom's own plane-15 symbols in that table
   (`U+F0854` 『, `U+F080F` ─ …) are decoded for every face. Codes not in a
   table are kept as stored, not guessed, and not reported.
-  U+F012B, the seal mark of forms ("인" in a circle), becomes ㊞.
+  U+F012B, the seal mark of forms ("인" in a circle), becomes ㊞, and so does
+  U+F00E1, the same in a square. U+F0095, before a postal code, is ㉾.
   U+F02B0–U+F02C4 are the numbers 0–20 in a box (rhwp `boxed_pua_number`).
   Unicode has them only as digits with U+20DE, which no font of ours joins, so
   `drawnPieces` marks them and the canvas and PDF painters draw the box and
@@ -546,6 +547,11 @@ were laid out (`HwpParagraph.laidOut`, a hint that may be stale).
 - **Pictures of one paragraph.** The lowest one is the line of a paragraph no
   higher than it, and the others float from there, so they keep their places
   whether they overlap or not.
+- **A picture in a cell placed from the paper.** A float counts its x from the
+  text of its cell, and Hangul from the paper. Where the cell is, only the
+  layout knows (centred and nested tables, shares of a width), so the paragraph
+  is laid out once and the x corrected (`fromTheirCells`). The emblem in the
+  corner of two petition forms was printed 21 mm too far right.
 - **Kept on the page.** An object that would end below the text area moves up
   until it does not.
 - **A text box at the end of a page.** One that need not stay in the text area,
@@ -639,9 +645,19 @@ logical unit = HWPUNIT, frame = displayed size plus stroke and arrowhead
 overhang, arrowheads added as paths) and sends it through the same
 `convertImage` → upload pipeline as embedded metafile charts, so the
 browser rasterizes it with the metafile player into a PNG and no second
-canvas path or converter contract exists. The CLI passes no converter
-(Node has no canvas), so there, as for charts, the shape is dropped and
-counted.
+canvas path or converter contract exists.
+
+Node has no canvas. There `drawingSvg` (`metafile/svg.ts`) turns a simple
+metafile into an SVG, which resvg draws: in the importer of official forms
+(`import-form.ts`, in its own process) and in the CLI (a process for each, as
+for the SVGs of a deck). It takes only filled and stroked paths, at 3 px for
+one of the page. Text, bitmaps, clips, hatches, unknown records, a truncated
+stream, more than 256 KB or 5000 points, or a point far outside the picture
+make it leave the picture out, which is counted as before. The raster is at
+most 1 MP, and at most 64 KB in a form. The same drawing gives the same bytes,
+so a form lists all its arrows in `provenance.json` as one asset; the importer
+writes and prints what to list. The SVG has only numbers and colours in it, so
+it can name no file.
 
 In a group that mixes text boxes or pictures with shapes, each drawable
 member, and the frame of each text box, is a picture cropped to its own
@@ -734,7 +750,10 @@ without lines or padding, which edits and exports as any nested table:
 
 - **Which paragraph goes where.** A new column starts at a column break, and
   where the file has a paragraph laid out higher than the one before it: text
-  that is only full in the first column has no break. When that gives more
+  that is only full in the first column has no break. A break before a
+  paragraph laid out further down the same column is left from an earlier
+  edit, and does not count (the item before it starts the column in the
+  official PDF). When that gives more
   columns than there are (the cell went on to another page, where they start
   over), only breaks count. Without either, each column gets an even share of
   the lines.
@@ -911,6 +930,20 @@ below is laid out exactly as before.
   space comes out at the width the import solved, also where the reader's own
   face has another one. All of it is zero where the reader has the font and the
   text has no 자간.
+- **Wide Latin words are drawn narrower.** 굴림체 and its like have every letter
+  half an em wide, and the capitals of the painted face have 0.7 em. Made up
+  for with letter spacing, `NGUYEN THI PHUONG THAO` in a filled form was printed
+  letter over letter. A word of two or more Latin letters, digits and marks alone that has
+  less than 0.84 of its own width (0.95 with two capitals in a row, so that the
+  words of a name look alike) gets a `charScale` for that share, times the
+  author's 장평, and only the author's 자간. The word is exactly as wide as with
+  spacing, so lines and pages stay; inside it the letters are where they are
+  drawn, for the caret as well. In a centred or right-aligned line that ends in
+  such a word the text moves by half or all of the spacing that is gone: that
+  was counted as 자간 after the last letter, which hangs past the edge. The
+  style is that of the laid-out run only, never of the document. Digits, and
+  small letters that are not bold, nearly fit and are drawn as before, and so is
+  a word with Korean in the same run, whose syllables take part of what the letters lack.
 - **자간 comes in steps** (`trackingEm`). Hangul rounds what the percent comes to
   for each character, spaces too, to 0.04 pt, halves away from zero: -1 % of
   14 pt is -0.16 pt. The recorded lines of 177 documents tell: 14 of 4,425
