@@ -221,7 +221,38 @@ describe("TemplateGallery language facet", () => {
     vi.mocked(browseTemplates).mockResolvedValue({ items: [], nextCursor: null });
   });
 
-  it("browses every locale by default", async () => {
+  function renderPublic() {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <TemplateGallery scope="public" selectLabel="Use" onSelect={() => {}} />
+      </QueryClientProvider>,
+    );
+  }
+
+  // The public gallery holds Korean-only official forms, which an English
+  // reader cannot use.
+  it("opens the public gallery on English for an English reader", async () => {
+    renderPublic();
+    await waitFor(() => expect(browseTemplates).toHaveBeenCalled());
+    expect(vi.mocked(browseTemplates).mock.calls[0][0]).toMatchObject({ locale: "en" });
+    expect(screen.getByRole("combobox", { name: "Language" })).toHaveTextContent(
+      "English",
+    );
+  });
+
+  it("opens the public gallery on every language for a Korean reader", async () => {
+    const languages = vi
+      .spyOn(navigator, "languages", "get")
+      .mockReturnValue(["ko-KR"]);
+    renderPublic();
+    await waitFor(() => expect(browseTemplates).toHaveBeenCalled());
+    expect(vi.mocked(browseTemplates).mock.calls[0][0]).not.toHaveProperty("locale");
+    languages.mockRestore();
+  });
+
+  // A workspace's own templates are its members' work; none may go missing.
+  it("browses every locale of a workspace by default", async () => {
     renderGallery();
     await waitFor(() => expect(browseTemplates).toHaveBeenCalled());
     expect(vi.mocked(browseTemplates).mock.calls[0][0]).not.toHaveProperty("locale");

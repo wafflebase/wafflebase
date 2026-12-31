@@ -1,5 +1,6 @@
 import { browseTemplates, type TemplateCard } from "@/api/templates";
 import type { OnboardingUseCase } from "@/api/onboarding-state";
+import { defaultTemplateLocale } from "@/app/templates/default-template-locale";
 
 /** At most this many cards in the "Featured templates" row. */
 export const FEATURED_LIMIT = 6;
@@ -32,20 +33,24 @@ export function featuredCategory(
 /**
  * The public templates featured in the documents empty state: the most
  * popular in the use case's category, or overall when the category is thin.
+ * Filtered by language as the gallery is by default (`defaultTemplateLocale`).
  */
 export async function fetchFeaturedTemplates(
   useCase: OnboardingUseCase | null | undefined,
 ): Promise<TemplateCard[]> {
   const category = featuredCategory(useCase);
+  const locale = defaultTemplateLocale();
   const page = await browseTemplates({
     scope: "public",
     category,
+    locale,
     sort: "popular",
     limit: FEATURED_LIMIT,
   });
   if (category && page.items.length < FEATURED_MIN) {
     const overall = await browseTemplates({
       scope: "public",
+      locale,
       sort: "popular",
       limit: FEATURED_LIMIT,
     });

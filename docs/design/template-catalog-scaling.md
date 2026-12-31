@@ -145,6 +145,13 @@ gradebook, kanban, personal budget, lean canvas, postmortem.
   like tags it is applied even while a listing is pending, without review.
 - Sync's card drift covers both fields (the listing's own columns, not
   `seedCardHash`, which sync does not use).
+- **The default filter follows the reader** (`default-template-locale.ts`). The
+  public gallery and the featured row start on English, unless the UI is
+  Korean or the browser lists Korean; then they start on every language, not on
+  Korean, because most templates exist only in English. It is a default, not
+  access control: the filter still offers every language, a link to a listing
+  works for everyone, and the API and MCP filter only when asked. A
+  workspace's own gallery is never filtered by default.
 - `GET /templates?locale=en|ko` and a gallery language filter shipped. Not
   yet: the ko→en `familyKey` fallback in browse (one row per family does not
   fit keyset paging on `useCount`/`publishedAt` + `id`; needs
@@ -887,9 +894,8 @@ database.
   `/templates/category/:category` is a path route so it can be prerendered.
 - Filter chips replace the Selects; all state in `useSearchParams` (linkable,
   back button).
-- Locale defaults from `navigator.language`'s primary subtag (`ko-KR` → `ko`),
-  falling back to `en`, with a visible language chip; an explicit choice is
-  remembered in `localStorage` (try/catch).
+- The language filter's default is described in "Locale: as implemented"
+  (§1.2). Remembering an explicit choice in `localStorage` is not done.
 - `/t/:id` gains a `previewImageIds` strip above the live preview
   (`template-landing.tsx:162-176`).
 - **393 px:** two columns; chips on one scrolling line with the rest behind a

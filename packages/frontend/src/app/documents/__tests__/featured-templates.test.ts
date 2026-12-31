@@ -4,12 +4,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/api/templates", () => ({
   browseTemplates: vi.fn(),
 }));
+// Node reports the machine's own language, which would decide these tests.
+vi.mock("@/lib/i18n/locale-preference", () => ({
+  browserLanguages: vi.fn(() => ["en-US"]),
+}));
 
 import { browseTemplates, type TemplateCard } from "@/api/templates";
 import {
   featuredCategory,
   fetchFeaturedTemplates,
 } from "@/app/documents/featured-templates";
+import { browserLanguages } from "@/lib/i18n/locale-preference";
 
 const browse = vi.mocked(browseTemplates);
 
@@ -45,6 +50,7 @@ describe("fetchFeaturedTemplates", () => {
     expect(browse).toHaveBeenCalledWith({
       scope: "public",
       category: "work",
+      locale: "en",
       sort: "popular",
       limit: 6,
     });
@@ -59,12 +65,20 @@ describe("fetchFeaturedTemplates", () => {
     expect(browse).toHaveBeenCalledTimes(2);
     expect(browse.mock.calls[1][0]).toEqual({
       scope: "public",
+      locale: "en",
       sort: "popular",
       limit: 6,
     });
     expect(result.map((c) => c.id)).toEqual(
       cards(6, "all").map((c) => c.id),
     );
+  });
+
+  it("asks for every language for a Korean reader", async () => {
+    vi.mocked(browserLanguages).mockReturnValueOnce(["ko-KR"]);
+    browse.mockResolvedValueOnce({ items: cards(6), nextCursor: null });
+    await fetchFeaturedTemplates(null);
+    expect(browse.mock.calls[0][0].locale).toBeUndefined();
   });
 
   it("does not refetch when there was no category to drop", async () => {
