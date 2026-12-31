@@ -34,3 +34,5 @@
   formula looked at the ranges, and `TRANSPOSE` inside `MMULT` got around it; the
   style of an unnamed point was looked up by row names only, and also for named
   ones. Test a limit against a nested form, and a fallback against both axes.
+  The size limit then missed `MUNIT` in `MMULT`: it now estimates the work, refuses
+  what it cannot estimate, and spends one budget per sheet.

@@ -56,6 +56,9 @@ expr: FUNCNAME '(' args? ')'                      # Function
 arrayRow: expr (',' expr)* ;
 args: expr (',' expr)* ;
 
+// Before REFERENCE, which matches the same text.
+CELL_NAMED_FUNC: [Ll] [Oo] [Gg] '10' {this.isCall()}? -> type(FUNCNAME) ;
+
 REFERENCE: QUOTED_SHEET_NAME '!' REFRANGE
          | QUOTED_SHEET_NAME '!' REF
          | SHEET_NAME '!' REFRANGE
@@ -83,7 +86,8 @@ expression call → `^` (right-associative) → `* /` → `+ -` → `&` →
 
 **Cell references** support up to 3 letters and arbitrary row numbers
 (e.g., `ZZZ729443`). Optional `$` prefixes enable absolute references
-(`$A$1`, `A$1`, `$A1`).
+(`$A$1`, `A$1`, `$A1`). `LOG10` is a cell too, and a function only when a `(`
+follows.
 
 **Cross-sheet references** use the `SheetName!Ref` syntax. A name needs no
 quotes when it starts with a letter of any script or `_`, and goes on with

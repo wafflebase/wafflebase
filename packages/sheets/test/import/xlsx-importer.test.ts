@@ -266,11 +266,20 @@ describe('array formulas', () => {
     expect(cellAt(worksheet, 'D2')).toEqual({ v: '', spillAnchor: 'D1' });
   });
 
+  it('computes the matrix functions of usual sizes', async () => {
+    const { worksheet } = await importRows(rows('MMULT(TRANSPOSE(A1:B1),A1:A1)'));
+    expect(cellAt(worksheet, 'D1')).toMatchObject({ spillRows: 2, spillCols: 1 });
+  });
+
   it('does not compute a result that could be huge', async () => {
     for (const formula of [
       'MMULT(A1:A10000,A1:NTP1)',
       'MMULT(A1:A10000,TRANSPOSE(A1:A10000))',
       'MUNIT(100000)',
+      'MUNIT(A1*100000)',
+      'MMULT(MUNIT(999),MUNIT(999))',
+      'MINVERSE(MUNIT(999))',
+      'TRANSPOSE(A1:A20000*TRANSPOSE(A1:A20000))',
     ]) {
       const { worksheet } = await importRows(rows(formula));
       expect(cellAt(worksheet, 'D1')).toEqual({ f: `=${formula}`, v: '1' });

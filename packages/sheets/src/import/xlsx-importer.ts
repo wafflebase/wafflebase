@@ -109,8 +109,10 @@ const MAX_SHARED_FORMULA_CHARS = 200_000_000;
 
 /** Cells read and marked for the array formulas of one sheet. */
 const MAX_ARRAY_FORMULA_CELLS = 1_000_000;
-/** Products one `MMULT` of an array formula may add up. */
-const MAX_MATRIX_PRODUCTS = 100_000_000;
+/** Cells and products the array formulas of one sheet may take to compute. */
+const MAX_ARRAY_FORMULA_WORK = 100_000_000;
+/** Functions whose work grows with the third power of the size. */
+const MatrixFunctions = new Set(['MMULT', 'MINVERSE', 'MDETERM']);
 
 /**
  * Everything a drawing-object parser needs to turn one anchored
@@ -455,14 +457,14 @@ function applyFrozenPane(worksheet: Worksheet, doc: Document): void {
 }
 
 /**
- * Whether a formula is known to be small before it is computed: every array in
- * it, and for `MMULT` also the work. That one gives as many rows as one matrix
- * has and as many columns as the other, and `TRANSPOSE` can turn either around.
+ * At most how many cells and products it takes to compute an array formula, by
+ * the longest side of any array in it: `TRANSPOSE` can turn one around, and a
+ * column with a row makes a rectangle. `Infinity` when that is not known.
  */
-function hasBoundedResult(
+function arrayFormulaWork(
   formula: string,
   references: ReadonlySet<string>,
-): boolean {
+): number {
   let [rows, columns] = [1, 1];
   for (const reference of references) {
     if (!isSrng(reference)) continue;
@@ -470,13 +472,30 @@ function hasBoundedResult(
     rows = Math.max(rows, Math.abs(to.r - from.r) + 1);
     columns = Math.max(columns, Math.abs(to.c - from.c) + 1);
   }
-  const longest = Math.max(rows, columns);
-  return (
-    rows * columns <= MAX_ARRAY_FORMULA_CELLS &&
-    (longest ** 3 <= MAX_MATRIX_PRODUCTS || !/\bMMULT\s*\(/i.test(formula)) &&
-    // Its size is an argument.
-    !/\bMUNIT\s*\((?!\s*\d{1,3}\s*\))/i.test(formula)
+  const calls = Array.from(formula.matchAll(/([A-Z][\w.]*)\s*\(/gi), ([, name]) =>
+    name.toUpperCase(),
   );
+  // One that is not nested has no array but the ranges.
+  if (calls.length === 1 && calls[0] !== 'MUNIT' && !MatrixFunctions.has(calls[0])) {
+    return rows * columns;
+  }
+  // The items of an array in the text, at most.
+  let longest = Math.max(rows, columns, formula.split(/[,;]/).length);
+  const sizes = formula.match(/\bMUNIT\s*\(\s*\d+\s*\)/gi) ?? [];
+  if (sizes.length < calls.filter((name) => name === 'MUNIT').length) {
+    return Infinity;
+  }
+  for (const size of sizes) {
+    longest = Math.max(longest, Number(/\d+/.exec(size)![0]));
+  }
+  const products = calls.filter((name) => MatrixFunctions.has(name)).length;
+  if (products === 0) return calls.length * longest ** 2;
+  // Another function could make an array longer than all of these.
+  return calls.every(
+    (name) => MatrixFunctions.has(name) || name === 'MUNIT' || name === 'TRANSPOSE',
+  )
+    ? calls.length * longest ** 3
+    : Infinity;
 }
 
 /**
@@ -492,6 +511,7 @@ function markArrayBlocks(
   axes: WorksheetAxes | undefined,
 ): void {
   let budget = MAX_ARRAY_FORMULA_CELLS;
+  let work = MAX_ARRAY_FORMULA_WORK;
   for (const { formula: text, block } of arrays) {
     const formula = expandUnboundedRanges(text, bounds);
     const references = extractReferences(formula);
@@ -512,9 +532,11 @@ function markArrayBlocks(
       }
     }
 
-    if (!hasBoundedResult(formula, references)) {
+    const needed = arrayFormulaWork(formula, references);
+    if (needed > work) {
       continue;
     }
+    work -= needed;
 
     const result = evaluateWithSpill(formula, grid);
     const [from, to] = block;
