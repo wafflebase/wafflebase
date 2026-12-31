@@ -136,6 +136,12 @@ export interface ImportedProvenance {
     law: string;
     /** Revision date printed on it. */
     revised: string;
+    /**
+     * The form prints no date, as one unchanged since its rule was enacted,
+     * or last rewritten in full, does not. `revised` is then that date, and
+     * `currency.note` says how we know.
+     */
+    undated?: true;
   };
   attribution?: string;
   /** Everything changed after the conversion. The form's words never are. */

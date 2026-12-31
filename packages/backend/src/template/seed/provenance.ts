@@ -235,6 +235,9 @@ export function validateImported(p: ImportedProvenance): string[] {
   for (const [key, value] of Object.entries(dates)) {
     if (!ISO_DATE.test(value ?? '')) problems.push(`${key} must be YYYY-MM-DD`);
   }
+  if (p.form?.undated !== undefined && p.form.undated !== true) {
+    problems.push('form.undated must be true or left out');
+  }
   if (!['confirmed', 'unconfirmed'].includes(p.currency?.status)) {
     problems.push('currency.status must be confirmed or unconfirmed');
   }
