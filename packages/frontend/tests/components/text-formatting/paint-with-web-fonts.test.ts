@@ -43,3 +43,36 @@ test('the last paint follows the bootstrap fonts and those the text asked for', 
   await painted;
   expect(log.lastIndexOf('paint')).toBeGreaterThan(log.indexOf('stylesheet'));
 });
+
+test('the last paint follows a face that is still loading', async () => {
+  let land = () => {};
+  const fonts = Object.assign(new EventTarget(), {
+    status: 'loaded',
+    ready: Promise.resolve() as Promise<void>,
+  });
+  Object.defineProperty(document, 'fonts', { value: fonts, configurable: true });
+
+  let paints = 0;
+  let paintsAtLanding = 0;
+  const done = vi.fn();
+  const painted = paintWithWebFonts(() => {
+    // The first paint is what asks for the face.
+    if (paints++ > 0) return;
+    fonts.status = 'loading';
+    fonts.ready = new Promise((resolve) => {
+      land = () => {
+        fonts.status = 'loaded';
+        paintsAtLanding = paints;
+        resolve();
+      };
+    });
+  }).then(done);
+  for (const link of links()) link.dispatchEvent(new Event('load'));
+
+  await turn();
+  expect(paints).toBeGreaterThan(0);
+  expect(done).not.toHaveBeenCalled();
+  land();
+  await painted;
+  expect(paints).toBeGreaterThan(paintsAtLanding);
+});

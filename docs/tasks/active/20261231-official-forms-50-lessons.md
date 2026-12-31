@@ -8,7 +8,7 @@
   2027-01-01. The rule search lists pending versions next to the one in force;
   compare the form's text in each, since most amendments leave it alone.
 - **A form without a date is not a defect.** It has not changed since its rule
-  was enacted. Four of the fifty are like that.
+  was enacted or rewritten in full. Four of the fifty are like that.
 - **A merged cell can inflate its last row.** The importer gives the last row
   under a merged cell the height that is left over, so a taller row above it
   pushes the page over. Worth fixing in the importer.

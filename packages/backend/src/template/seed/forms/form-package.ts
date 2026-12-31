@@ -124,13 +124,16 @@ const PERSON_ONLY = /주민|외국인등록|여권|계좌번호|카드번호|서
 const NOT_A_NUMBER = /^(주민등록지|여권상\s*(영문\s*)?성명)$/;
 
 /**
- * A revision date however it is set: `<개정 2014. 5. 28.>`, `[2014. 5. 28. 개정]`,
- * `〈개정 2014년 5월 28일〉`. Matched with the spaces taken out.
+ * A revision date in brackets: `<개정 2014. 5. 28.>`, `[2014. 5. 28. 일부개정]`,
+ * `〈개정 2014년 5월 28일〉`. After 」 it is the date of a rule the text cites.
+ * Matched with the spaces taken out.
  */
 const DATE = String.raw`\d{4}[.년]\d{1,2}[.월]\d{1,2}[.일]?`;
-const REVISION = String.raw`(일부|전부)?(개정|신설|제정)`;
+const WORD = '(?:개정|신설|제정)';
+const INSIDE = String.raw`[^<>〈〉＜＞()[\]]*`;
 const PRINTED_REVISION = new RegExp(
-  `${REVISION},?${DATE}|${DATE},?${REVISION}|<[^<>]*${DATE}>`,
+  String.raw`(?<!」)[<〈＜([]` +
+    `(?:${INSIDE}${WORD}${INSIDE}${DATE}|${INSIDE}${DATE}${INSIDE}${WORD}|${DATE}>)`,
 );
 
 /**

@@ -283,8 +283,18 @@ describe('a form that prints no date', () => {
     '〈개정 2020. 1. 1.〉',
     '[2020. 1. 1. 일부개정]',
     '<신설 2020년 1월 1일>',
+    '<2020. 1. 1.>',
+    '[시행 2020. 1. 1. 타법개정]',
   ])('is refused when it prints one after all: %s', (date) => {
     expect(undated(`시험 규칙 ${date}`).join()).toMatch(/not undated/);
+  });
+
+  it.each([
+    '「상가건물 임대차보호법」(2015. 5. 13. 개정)에 따라',
+    '2009년 12월 31일 제정된 규칙',
+    '<작성예시: 2020. 1. 1.>',
+  ])('may print another date: %s', (line) => {
+    expect(undated(line)).toEqual([]);
   });
 
   it('has a record that says so with true and nothing else', () => {

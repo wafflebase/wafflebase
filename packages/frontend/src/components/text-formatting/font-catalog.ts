@@ -163,6 +163,7 @@ export async function paintWithWebFonts(paint: () => void): Promise<void> {
     paint();
     await document.fonts.ready;
   }
+  paint();
 }
 
 const derivedLoads = new Map<string, Promise<void>>();

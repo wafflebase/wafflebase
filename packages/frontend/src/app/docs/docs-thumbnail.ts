@@ -87,7 +87,8 @@ const DOC_THUMBNAIL_VIEWPORT = {
  *
  * No `DocsView` is mounted to bring the bootstrap web fonts, and the others
  * load as the editor paints, so the capture waits for all of them. Without
- * them a Korean form had its brackets away from the words they open. Inline images are not awaited (no seed has one today).
+ * them a Korean form had its brackets away from the words they open. Inline
+ * images are not awaited (no seed has one today).
  */
 export async function renderDocThumbnail(
   document: Document,
