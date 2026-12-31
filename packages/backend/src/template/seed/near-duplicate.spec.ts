@@ -155,6 +155,47 @@ describe.each(
   });
 });
 
+describe('a doc made of tables', () => {
+  const table = (cells: string[]): TemplateSeed => ({
+    ...note('form', 'Form', [], []),
+    content: {
+      kind: 'doc',
+      document: {
+        blocks: [
+          {
+            id: 't',
+            type: 'table',
+            inlines: [],
+            style: {},
+            tableData: {
+              columnWidths: [],
+              rows: [
+                {
+                  cells: cells.map((text, i) => ({
+                    blocks: [{ id: `c${i}`, inlines: [{ text, style: {} }] }],
+                    style: {},
+                  })),
+                },
+              ],
+            },
+          },
+        ],
+      } as unknown as Extract<
+        TemplateSeed['content'],
+        { kind: 'doc' }
+      >['document'],
+    },
+  });
+
+  it('is compared on its cell labels, not on its notices', () => {
+    const notice = 'A sentence that the forms of one office all end with.';
+    expect(fingerprint(table(['성명', '', '주소', notice])).sequence).toEqual([
+      'cell:성명',
+      'cell:주소',
+    ]);
+  });
+});
+
 describe('seed templates have no unlisted near-duplicates', () => {
   const found = nearDuplicates(TEMPLATE_CATALOG);
   const allowed = new Set(NEAR_DUPLICATE_ALLOW.map((e) => pairKey(e.a, e.b)));

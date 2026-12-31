@@ -185,6 +185,23 @@ function blocksText(
     .join(' ');
 }
 
+/**
+ * The labels of a form made of tables, which has no headings: the text of
+ * every short cell. Sentences are left out, since the notices of official
+ * forms repeat from one to the next.
+ */
+function cellLabels(blocks: Content<'doc'>['document']['blocks']): string[] {
+  return blocks.flatMap((block) =>
+    (block.tableData?.rows ?? []).flatMap((row) =>
+      row.cells.flatMap((cell) => {
+        const text = normalizeLabel(blocksText(cell.blocks));
+        const own = text !== '' && text.length <= 20 ? [`cell:${text}`] : [];
+        return [...own, ...cellLabels(cell.blocks)];
+      }),
+    ),
+  );
+}
+
 /** A board section's title, or undefined for any other element. */
 function sectionTitle(el: BoardElement): string | undefined {
   if (el.type !== 'shape') return undefined;
@@ -252,19 +269,22 @@ export function fingerprint(seed: TemplateSeed): Fingerprint {
       };
     case 'board':
       return boardFingerprint(content.root);
-    case 'doc':
+    case 'doc': {
+      // The title block's text is the template's title, which the text
+      // score already covers; only its position counts here.
+      const headings = content.document.blocks
+        .filter((b) => b.type === 'title' || b.type === 'heading')
+        .map((b) =>
+          b.type === 'title'
+            ? 'title'
+            : `h${(b as { headingLevel?: number }).headingLevel ?? 1}:${normalizeLabel(blocksText([b]))}`,
+        );
       return {
-        // The title block's text is the template's title, which the text
-        // score already covers; only its position counts here.
-        sequence: content.document.blocks
-          .filter((b) => b.type === 'title' || b.type === 'heading')
-          .map((b) =>
-            b.type === 'title'
-              ? 'title'
-              : `h${(b as { headingLevel?: number }).headingLevel ?? 1}:${normalizeLabel(blocksText([b]))}`,
-          ),
+        sequence:
+          headings.length > 0 ? headings : cellLabels(content.document.blocks),
         set: [],
       };
+    }
     case 'note':
       return {
         sequence: content.document.content

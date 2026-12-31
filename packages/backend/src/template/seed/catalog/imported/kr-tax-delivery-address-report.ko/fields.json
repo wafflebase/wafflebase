@@ -1,0 +1,191 @@
+{
+  "version": 1,
+  "source": {
+    "name": "송달장소(변경)신고서",
+    "law": "국세기본법 시행규칙 별지 제3호서식",
+    "revised": "2020-03-13",
+    "url": "https://www.law.go.kr/LSW/lsBylInfoPLinkR.do?lsNm=%EA%B5%AD%EC%84%B8%EA%B8%B0%EB%B3%B8%EB%B2%95+%EC%8B%9C%ED%96%89%EA%B7%9C%EC%B9%99&bylNo=0003&bylBrNo=00&bylCls=BF&bylEfYd=&bylEfYdYn=Y",
+    "checkedAt": "2026-12-31"
+  },
+  "pages": 1,
+  "lines": {
+    "name": {"block":"b0053","parts":[" 성  명  ",{"gap":""}],"fontSize":10},
+    "rrn": {"block":"b0058","parts":[" 주민등록번호  ",{"gap":""}],"fontSize":10},
+    "business_name": {"block":"b0063","parts":[" 상  호  ",{"gap":""}],"fontSize":10},
+    "business_number": {"block":"b0068","parts":[" 사업자등록번호  ",{"gap":""}],"fontSize":10},
+    "address": {"block":"b0073","parts":[" 주소 또는 영업소  ",{"gap":""}],"fontSize":10},
+    "phone": {"block":"b0083","parts":[" 전화번호  ",{"gap":""}],"fontSize":10},
+    "email": {"block":"b0088","parts":[" 전자우편주소  ",{"gap":""}],"fontSize":10},
+    "scope": {
+      "block": "b0095",
+      "parts": [
+        "  ◯ 적용할 우편물 선택 : ",
+        {"gap":"□"},
+        " 1. 모든 우편물           ",
+        {"gap":"□"},
+        " 2. 해당 사업장 관련 우편물(사업자등록번호를 반드시 기재)"
+      ],
+      "fontSize": 10
+    },
+    "reason": {"block":"b0124","parts":[" ◯  신고(변경)사유  ",{"gap":""}],"fontSize":10},
+    "before": {"block":"b0135","parts":[" ",{"gap":""}],"fontSize":10},
+    "after": {"block":"b0146","parts":[" ",{"gap":""}],"fontSize":10},
+    "place": {
+      "block": "b0156",
+      "parts": [
+        " - 구분 : ",
+        {"gap":"□"},
+        " 1.주민등록상 주소            ",
+        {"gap":"□"},
+        " 2.기타   (전화번호 :",
+        {"gap":"              "},
+        ") "
+      ],
+      "fontSize": 10
+    },
+    "consent": {
+      "block": "b0158",
+      "parts": ["          ",{"gap":"□"}," 동의함                       ",{"gap":"□"}," 동의하지 않음 "],
+      "fontSize": 10
+    },
+    "date": {"block":"b0178","parts":[{"gap":""},"년",{"gap":"     "},"월",{"gap":"     "},"일"],"fontSize":9},
+    "signer": {"block":"b0188","parts":["신고인  ",{"gap":"             "}],"fontSize":10},
+    "office": {"block":"b0198","parts":[{"gap":""},"세무서장 "],"fontSize":13}
+  },
+  "fields": [
+    {
+      "id": "name",
+      "label": "성명",
+      "group": "신고인",
+      "required": true,
+      "help": "아래 \"신고인\" 서명란의 이름에도 같이 적힙니다.",
+      "type": "text",
+      "slots": [{"line":"name","gap":0},{"line":"signer","gap":0}]
+    },
+    {
+      "id": "resident_number",
+      "label": "주민등록번호",
+      "group": "신고인",
+      "personOnly": true,
+      "help": "\"모든 우편물\"을 고르면 주민등록번호로 신고됩니다.",
+      "type": "text",
+      "slots": [{"line":"rrn","gap":0}]
+    },
+    {"id":"business_name","label":"상호","group":"신고인","type":"text","slots":[{"line":"business_name","gap":0}]},
+    {
+      "id": "business_number",
+      "label": "사업자등록번호",
+      "group": "신고인",
+      "help": "\"해당 사업장 관련 우편물\"을 고르면 반드시 적습니다.",
+      "type": "text",
+      "slots": [{"line":"business_number","gap":0}]
+    },
+    {
+      "id": "address",
+      "label": "주소 또는 영업소",
+      "group": "신고인",
+      "required": true,
+      "type": "text",
+      "slots": [{"line":"address","gap":0}]
+    },
+    {
+      "id": "phone",
+      "label": "전화번호",
+      "group": "신고인",
+      "required": true,
+      "type": "text",
+      "slots": [{"line":"phone","gap":0}]
+    },
+    {"id":"email","label":"전자우편주소","group":"신고인","type":"text","slots":[{"line":"email","gap":0}]},
+    {
+      "id": "mail_scope",
+      "label": "적용할 우편물",
+      "required": true,
+      "help": "모든 우편물: 개인 관련 우편물(또는 개인과 그가 대표인 사업장의 우편물)을 한 곳에서 받을 때. 해당 사업장 관련 우편물: 사업장 우편물을 별도 장소에서 받을 때, 또는 단체나 법인의 우편물.",
+      "type": "choice",
+      "mark": "check",
+      "options": [
+        {"value":"모든 우편물","slots":[{"line":"scope","gap":0}]},
+        {"value":"해당 사업장 관련 우편물","slots":[{"line":"scope","gap":1}]}
+      ]
+    },
+    {
+      "id": "reason",
+      "label": "신고(변경)사유",
+      "group": "신고 내용",
+      "required": true,
+      "type": "text",
+      "slots": [{"line":"reason","gap":0}]
+    },
+    {
+      "id": "address_before",
+      "label": "신고(변경) 전 장소",
+      "group": "신고 내용",
+      "type": "text",
+      "slots": [{"line":"before","gap":0}]
+    },
+    {
+      "id": "address_after",
+      "label": "신고(변경) 후 장소",
+      "group": "신고 내용",
+      "required": true,
+      "type": "text",
+      "slots": [{"line":"after","gap":0}]
+    },
+    {
+      "id": "address_type",
+      "label": "신고(변경) 후 장소의 구분",
+      "group": "신고 내용",
+      "required": true,
+      "type": "choice",
+      "mark": "check",
+      "options": [
+        {"value":"주민등록상 주소","slots":[{"line":"place","gap":0}]},
+        {"value":"기타","slots":[{"line":"place","gap":1}]}
+      ]
+    },
+    {
+      "id": "other_phone",
+      "label": "기타 장소의 전화번호",
+      "group": "신고 내용",
+      "help": "구분에서 \"기타\"를 고른 경우에 적습니다.",
+      "type": "text",
+      "slots": [{"line":"place","gap":2}]
+    },
+    {
+      "id": "follow_consent",
+      "label": "주소 이전 시 송달장소도 변경되는 것에 동의",
+      "group": "신고 내용",
+      "help": "\"주민등록상 주소\"를 고르고 동의하면, 주민등록상 주소를 이전할 때 송달장소가 자동으로 바뀝니다.",
+      "type": "choice",
+      "mark": "check",
+      "options": [
+        {"value":"동의함","slots":[{"line":"consent","gap":0}]},
+        {"value":"동의하지 않음","slots":[{"line":"consent","gap":1}]}
+      ]
+    },
+    {
+      "id": "date",
+      "label": "신고일",
+      "required": true,
+      "type": "date",
+      "slots": [{"y":{"line":"date","gap":0},"m":{"line":"date","gap":1},"d":{"line":"date","gap":2}}]
+    },
+    {
+      "id": "tax_office",
+      "label": "세무서",
+      "required": true,
+      "help": "\"세무서장\" 앞에 들어갈 이름만 적습니다. 예: \"가나\"",
+      "type": "text",
+      "slots": [{"line":"office","gap":0}]
+    },
+    {
+      "id": "signature",
+      "label": "신고인 서명 또는 인",
+      "personOnly": true,
+      "help": "출력한 뒤 직접 서명하거나 도장을 찍습니다.",
+      "type": "text",
+      "slots": []
+    }
+  ]
+}

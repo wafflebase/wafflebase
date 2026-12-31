@@ -1,0 +1,29 @@
+{
+  "license": "LicenseRef-KR-Copyright-Act-Art7",
+  "source": {
+    "url": "https://www.law.go.kr/LSW/lsBylInfoPLinkR.do?lsNm=%EC%86%8C%EB%93%9D%EC%84%B8%EB%B2%95+%EC%8B%9C%ED%96%89%EA%B7%9C%EC%B9%99&bylNo=0024&bylBrNo=02&bylCls=BF&bylEfYd=&bylEfYdYn=Y",
+    "sha256": "366be4305e49aea845da22ad45e2d175f0e554d77ae79de6f03b5d2147e02e86",
+    "author": "재정경제부",
+    "retrievedAt": "2026-12-30"
+  },
+  "form": {
+    "name": "소득세 원천징수세액 조정신청서",
+    "law": "소득세법 시행규칙 별지 제24호의2서식",
+    "revised": "2015-06-30"
+  },
+  "modifications": [
+    "Added an empty paragraph under \"성명\" for the answer.",
+    "Added an empty paragraph under \"주민등록번호\" for the answer.",
+    "Added an empty paragraph under \"주소\" for the answer.",
+    "Aligned the blank for \"①신청일 현재 원천징수방식\" center.",
+    "Centred the blanks for \"①신청일 현재 원천징수방식\" vertically, like those for ②."
+  ],
+  "currency": {
+    "status": "confirmed",
+    "checkedAt": "2026-12-31",
+    "note": "The form shown at source.url, which is the one in force, has the same revision date and the same characters as the official PDF this was compared with."
+  },
+  "assets": [],
+  "checkedBy": "Claude (agent); a maintainer confirms in review",
+  "checkedAt": "2026-12-31"
+}

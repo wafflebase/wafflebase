@@ -1,0 +1,1916 @@
+{
+ "blocks": [
+  {
+   "id": "b0001",
+   "type": "table",
+   "inlines": [],
+   "style": {"alignment":"left","lineHeight":1.5,"marginTop":1.88,"marginBottom":9.88,"textIndent":0,"marginLeft":3,"authoredMarginTop":true,"authoredMarginBottom":true},
+   "tableData": {
+    "rows": [
+     {
+      "cells": [
+       {
+        "blocks": [
+         {
+          "id": "b0002",
+          "type": "paragraph",
+          "inlines": [
+           {"text":"■ ","style":{"fontSize":8,"fontFamily":"돋움체","color":"#000000"}},
+           {"text":"국세기본법 시행규칙 [별지 제3호서식] ","style":{"fontSize":8,"fontFamily":"돋움","color":"#000000","wordSpacing":1.34}},
+           {"text":"<개정 2020. 3. 13.>","style":{"fontSize":9,"fontFamily":"돋움","color":"#0000ff","wordSpacing":1.5}}
+          ],
+          "style": {
+           "alignment": "justify",
+           "lineHeight": 1.3914,
+           "marginTop": 0,
+           "marginBottom": 0,
+           "textIndent": 0,
+           "marginLeft": 0,
+           "breakCjk": true,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         }
+        ],
+        "style": {
+         "padding": 3.77,
+         "borderTop": {"width":0,"color":"#000000","style":"none"},
+         "borderBottom": {"width":0,"color":"#000000","style":"none"},
+         "borderLeft": {"width":0,"color":"#000000","style":"none"},
+         "borderRight": {"width":0,"color":"#000000","style":"none"},
+         "verticalAlign": "top",
+         "paddingY": 3.77
+        },
+        "colSpan": 8
+       },
+       "b0003",
+       "b0004",
+       "b0005",
+       "b0006",
+       "b0007",
+       "b0008",
+       "b0009",
+       {
+        "blocks": [
+         {
+          "id": "b0010",
+          "type": "paragraph",
+          "inlines": [{"text":"","style":{"fontSize":12,"fontFamily":"Noto Serif KR","color":"#000000","hangulFaces":"Noto Serif KR|한컴바탕|한컴바탕|한컴바탕","wordSpacing":2.93}}],
+          "style": {
+           "alignment": "right",
+           "lineHeight": 0.8565,
+           "marginTop": 0,
+           "marginBottom": 0,
+           "textIndent": 0,
+           "marginLeft": 0,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "marginRight": 6.67,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         }
+        ],
+        "style": {
+         "padding": 3.77,
+         "borderTop": {"width":0,"color":"#000000","style":"none"},
+         "borderBottom": {"width":0,"color":"#000000","style":"none"},
+         "borderLeft": {"width":0,"color":"#000000","style":"none"},
+         "borderRight": {"width":0,"color":"#000000","style":"none"},
+         "verticalAlign": "middle",
+         "paddingY": 3.77
+        },
+        "colSpan": 2
+       },
+       "b0011"
+      ]
+     },
+     {
+      "cells": [
+       {
+        "blocks": [
+         {
+          "id": "b0012",
+          "type": "paragraph",
+          "inlines": [
+           {
+            "text": "송달장소(변경)신고서",
+            "style": {
+             "fontSize": 16,
+             "fontFamily": "Gothic A1",
+             "bold": true,
+             "color": "#000000",
+             "hangulFaces": "Gothic A1|한양견고딕|한양견고딕|한양중고딕|+",
+             "letterSpacing": 0.8,
+             "wordSpacing": 3.3
+            }
+           }
+          ],
+          "style": {
+           "alignment": "center",
+           "lineHeight": 0.9846,
+           "marginTop": 0,
+           "marginBottom": 0,
+           "textIndent": 0,
+           "marginLeft": 0,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         }
+        ],
+        "style": {
+         "padding": 3.77,
+         "borderTop": {"width":0,"color":"#000000","style":"none"},
+         "borderBottom": {"width":0,"color":"#000000","style":"none"},
+         "borderLeft": {"width":0,"color":"#000000","style":"none"},
+         "borderRight": {"width":0,"color":"#000000","style":"none"},
+         "verticalAlign": "middle",
+         "paddingY": 3.77
+        },
+        "colSpan": 10
+       },
+       "b0013",
+       "b0014",
+       "b0015",
+       "b0016",
+       "b0017",
+       "b0018",
+       "b0019",
+       "b0020",
+       "b0021"
+      ]
+     },
+     {
+      "cells": [
+       {
+        "blocks": [
+         {
+          "id": "b0022",
+          "type": "paragraph",
+          "inlines": [{"text":"","style":{"fontSize":8,"fontFamily":"Noto Serif KR","color":"#000000","hangulFaces":"Noto Serif KR|한컴바탕|한컴바탕|한컴바탕","wordSpacing":1.95}}],
+          "style": {
+           "alignment": "justify",
+           "lineHeight": 0.8565,
+           "marginTop": 0,
+           "marginBottom": 0,
+           "textIndent": 0,
+           "marginLeft": 0,
+           "breakCjk": true,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         }
+        ],
+        "style": {
+         "padding": 3.77,
+         "borderTop": {"width":0,"color":"#000000","style":"none"},
+         "borderBottom": {"width":0.45,"color":"#7f7f7f","style":"solid"},
+         "borderLeft": {"width":0,"color":"#000000","style":"none"},
+         "borderRight": {"width":0,"color":"#000000","style":"none"},
+         "verticalAlign": "middle",
+         "paddingY": 3.77
+        },
+        "colSpan": 8
+       },
+       "b0023",
+       "b0024",
+       "b0025",
+       "b0026",
+       "b0027",
+       "b0028",
+       "b0029",
+       {
+        "blocks": [
+         {
+          "id": "b0030",
+          "type": "paragraph",
+          "inlines": [{"text":"","style":{"fontSize":8,"fontFamily":"돋움","color":"#000000","wordSpacing":1.34}}],
+          "style": {
+           "alignment": "right",
+           "lineHeight": 1.3914,
+           "marginTop": 0,
+           "marginBottom": 0,
+           "textIndent": 0,
+           "marginLeft": 0,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "marginRight": 6.67,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         }
+        ],
+        "style": {
+         "padding": 3.77,
+         "borderTop": {"width":0,"color":"#000000","style":"none"},
+         "borderBottom": {"width":0.45,"color":"#7f7f7f","style":"solid"},
+         "borderLeft": {"width":0,"color":"#000000","style":"none"},
+         "borderRight": {"width":0,"color":"#000000","style":"none"},
+         "verticalAlign": "bottom",
+         "paddingY": 3.77
+        },
+        "colSpan": 2
+       },
+       "b0031"
+      ]
+     },
+     {
+      "cells": [
+       {
+        "blocks": [
+         {
+          "id": "b0032",
+          "type": "paragraph",
+          "inlines": [{"text":"접수번호","style":{"fontSize":9,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":-0.63,"wordSpacing":1.77}}],
+          "style": {
+           "alignment": "justify",
+           "lineHeight": 1.3914,
+           "marginTop": 0,
+           "marginBottom": 0,
+           "textIndent": 0,
+           "marginLeft": 0,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         }
+        ],
+        "style": {
+         "padding": 3.77,
+         "borderTop": {"width":0.45,"color":"#7f7f7f","style":"solid"},
+         "borderBottom": {"width":0.45,"color":"#7f7f7f","style":"solid"},
+         "borderLeft": {"width":0,"color":"#000000","style":"none"},
+         "borderRight": {"width":0.45,"color":"#7f7f7f","style":"solid"},
+         "backgroundColor": "#b2b2b2",
+         "verticalAlign": "top",
+         "paddingY": 3.77
+        },
+        "colSpan": 4
+       },
+       "b0033",
+       "b0034",
+       "b0035",
+       {
+        "blocks": [
+         {
+          "id": "b0036",
+          "type": "paragraph",
+          "inlines": [{"text":"접수일","style":{"fontSize":9,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":-0.63,"wordSpacing":1.77}}],
+          "style": {
+           "alignment": "justify",
+           "lineHeight": 1.3914,
+           "marginTop": 0,
+           "marginBottom": 0,
+           "textIndent": 0,
+           "marginLeft": 0,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         }
+        ],
+        "style": {
+         "padding": 3.77,
+         "borderTop": {"width":0.45,"color":"#7f7f7f","style":"solid"},
+         "borderBottom": {"width":0.45,"color":"#7f7f7f","style":"solid"},
+         "borderLeft": {"width":0.45,"color":"#7f7f7f","style":"solid"},
+         "borderRight": {"width":0.45,"color":"#7f7f7f","style":"solid"},
+         "backgroundColor": "#b2b2b2",
+         "verticalAlign": "top",
+         "paddingY": 3.77
+        },
+        "colSpan": 3
+       },
+       "b0037",
+       "b0038",
+       {
+        "blocks": [
+         {
+          "id": "b0039",
+          "type": "paragraph",
+          "inlines": [{"text":"처리기간   즉시","style":{"fontSize":9,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":-0.63,"wordSpacing":1.77}}],
+          "style": {
+           "alignment": "justify",
+           "lineHeight": 1.3914,
+           "marginTop": 0,
+           "marginBottom": 0,
+           "textIndent": 0,
+           "marginLeft": 0,
+           "breakCjk": true,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         }
+        ],
+        "style": {
+         "padding": 3.77,
+         "borderTop": {"width":0.45,"color":"#7f7f7f","style":"solid"},
+         "borderBottom": {"width":0.45,"color":"#7f7f7f","style":"solid"},
+         "borderLeft": {"width":0.45,"color":"#7f7f7f","style":"solid"},
+         "borderRight": {"width":0,"color":"#000000","style":"none"},
+         "backgroundColor": "#b2b2b2",
+         "verticalAlign": "top",
+         "paddingY": 3.77
+        },
+        "colSpan": 3
+       },
+       "b0040",
+       "b0041"
+      ]
+     },
+     {
+      "cells": [
+       {
+        "blocks": [
+         {
+          "id": "b0042",
+          "type": "paragraph",
+          "inlines": [{"text":"","style":{"fontSize":1,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":-0.07,"wordSpacing":0.2}}],
+          "style": {
+           "alignment": "center",
+           "lineHeight": 1.3914,
+           "marginTop": 0,
+           "marginBottom": 0,
+           "textIndent": 0,
+           "marginLeft": 0,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         }
+        ],
+        "style": {
+         "padding": 3.77,
+         "borderTop": {"width":0.45,"color":"#7f7f7f","style":"solid"},
+         "borderBottom": {"width":1.13,"color":"#000000","style":"solid"},
+         "borderLeft": {"width":0,"color":"#000000","style":"none"},
+         "borderRight": {"width":0,"color":"#000000","style":"none"},
+         "verticalAlign": "middle",
+         "paddingY": 3.77
+        },
+        "colSpan": 10
+       },
+       "b0043",
+       "b0044",
+       "b0045",
+       "b0046",
+       "b0047",
+       "b0048",
+       "b0049",
+       "b0050",
+       "b0051"
+      ]
+     },
+     {
+      "cells": [
+       {
+        "blocks": [
+         {
+          "id": "b0052",
+          "type": "paragraph",
+          "inlines": [{"text":"신고인","style":{"fontSize":11,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":0.44,"wordSpacing":1.56}}],
+          "style": {
+           "alignment": "center",
+           "lineHeight": 1.3914,
+           "marginTop": 0,
+           "marginBottom": 0,
+           "textIndent": 0,
+           "marginLeft": 0,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         }
+        ],
+        "style": {
+         "padding": 3.77,
+         "borderTop": {"width":1.13,"color":"#000000","style":"solid"},
+         "borderBottom": {"width":1.13,"color":"#000000","style":"solid"},
+         "borderLeft": {"width":0,"color":"#000000","style":"none"},
+         "borderRight": {"width":0.45,"color":"#5d5d5d","style":"solid"},
+         "verticalAlign": "middle",
+         "paddingY": 3.77
+        },
+        "rowSpan": 4
+       },
+       {
+        "blocks": [
+         {
+          "id": "b0053",
+          "type": "paragraph",
+          "inlines": [{"text":" 성  명  ","style":{"fontSize":10,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":-0.7,"wordSpacing":1.97}}],
+          "style": {
+           "alignment": "justify",
+           "lineHeight": 1.3914,
+           "marginTop": 4,
+           "marginBottom": 0,
+           "textIndent": 0,
+           "marginLeft": 0,
+           "breakCjk": true,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         }
+        ],
+        "style": {
+         "padding": 3.77,
+         "borderTop": {"width":1.13,"color":"#000000","style":"solid"},
+         "borderBottom": {"width":0.45,"color":"#7f7f7f","style":"solid"},
+         "borderLeft": {"width":0.45,"color":"#5d5d5d","style":"solid"},
+         "borderRight": {"width":0.45,"color":"#7f7f7f","style":"solid"},
+         "verticalAlign": "top",
+         "paddingY": 3.77
+        },
+        "colSpan": 5
+       },
+       "b0054",
+       "b0055",
+       "b0056",
+       "b0057",
+       {
+        "blocks": [
+         {
+          "id": "b0058",
+          "type": "paragraph",
+          "inlines": [{"text":" 주민등록번호  ","style":{"fontSize":10,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":-0.7,"wordSpacing":1.97}}],
+          "style": {
+           "alignment": "justify",
+           "lineHeight": 1.3914,
+           "marginTop": 4,
+           "marginBottom": 0,
+           "textIndent": 0,
+           "marginLeft": 0,
+           "breakCjk": true,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         }
+        ],
+        "style": {
+         "padding": 3.77,
+         "borderTop": {"width":1.13,"color":"#000000","style":"solid"},
+         "borderBottom": {"width":0.45,"color":"#7f7f7f","style":"solid"},
+         "borderLeft": {"width":0.45,"color":"#7f7f7f","style":"solid"},
+         "borderRight": {"width":0,"color":"#000000","style":"none"},
+         "verticalAlign": "top",
+         "paddingY": 3.77
+        },
+        "colSpan": 4
+       },
+       "b0059",
+       "b0060",
+       "b0061"
+      ]
+     },
+     {
+      "cells": [
+       "b0062",
+       {
+        "blocks": [
+         {
+          "id": "b0063",
+          "type": "paragraph",
+          "inlines": [{"text":" 상  호  ","style":{"fontSize":10,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":-0.7,"wordSpacing":1.97}}],
+          "style": {
+           "alignment": "justify",
+           "lineHeight": 1.3914,
+           "marginTop": 4,
+           "marginBottom": 0,
+           "textIndent": 0,
+           "marginLeft": 0,
+           "breakCjk": true,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         }
+        ],
+        "style": {
+         "padding": 3.77,
+         "borderTop": {"width":0.45,"color":"#7f7f7f","style":"solid"},
+         "borderBottom": {"width":0.45,"color":"#000000","style":"solid"},
+         "borderLeft": {"width":0.45,"color":"#5d5d5d","style":"solid"},
+         "borderRight": {"width":0.45,"color":"#7f7f7f","style":"solid"},
+         "verticalAlign": "top",
+         "paddingY": 3.77
+        },
+        "colSpan": 5
+       },
+       "b0064",
+       "b0065",
+       "b0066",
+       "b0067",
+       {
+        "blocks": [
+         {
+          "id": "b0068",
+          "type": "paragraph",
+          "inlines": [{"text":" 사업자등록번호  ","style":{"fontSize":10,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":-0.7,"wordSpacing":1.97}}],
+          "style": {
+           "alignment": "justify",
+           "lineHeight": 1.3914,
+           "marginTop": 4,
+           "marginBottom": 0,
+           "textIndent": 0,
+           "marginLeft": 0,
+           "breakCjk": true,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         }
+        ],
+        "style": {
+         "padding": 3.77,
+         "borderTop": {"width":0.45,"color":"#7f7f7f","style":"solid"},
+         "borderBottom": {"width":0.45,"color":"#7f7f7f","style":"solid"},
+         "borderLeft": {"width":0.45,"color":"#7f7f7f","style":"solid"},
+         "borderRight": {"width":0,"color":"#000000","style":"none"},
+         "verticalAlign": "top",
+         "paddingY": 3.77
+        },
+        "colSpan": 4
+       },
+       "b0069",
+       "b0070",
+       "b0071"
+      ]
+     },
+     {
+      "cells": [
+       "b0072",
+       {
+        "blocks": [
+         {
+          "id": "b0073",
+          "type": "paragraph",
+          "inlines": [{"text":" 주소 또는 영업소  ","style":{"fontSize":10,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":-0.7,"wordSpacing":1.97}}],
+          "style": {
+           "alignment": "justify",
+           "lineHeight": 1.3914,
+           "marginTop": 4,
+           "marginBottom": 0,
+           "textIndent": 0,
+           "marginLeft": 0,
+           "breakCjk": true,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         }
+        ],
+        "style": {
+         "padding": 3.77,
+         "borderTop": {"width":0.45,"color":"#7f7f7f","style":"solid"},
+         "borderBottom": {"width":0.45,"color":"#7f7f7f","style":"solid"},
+         "borderLeft": {"width":0.45,"color":"#5d5d5d","style":"solid"},
+         "borderRight": {"width":0,"color":"#000000","style":"none"},
+         "verticalAlign": "top",
+         "paddingY": 3.77
+        },
+        "colSpan": 9
+       },
+       "b0074",
+       "b0075",
+       "b0076",
+       "b0077",
+       "b0078",
+       "b0079",
+       "b0080",
+       "b0081"
+      ]
+     },
+     {
+      "cells": [
+       "b0082",
+       {
+        "blocks": [
+         {
+          "id": "b0083",
+          "type": "paragraph",
+          "inlines": [{"text":" 전화번호  ","style":{"fontSize":10,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":-0.7,"wordSpacing":1.97}}],
+          "style": {
+           "alignment": "justify",
+           "lineHeight": 1.3914,
+           "marginTop": 4,
+           "marginBottom": 0,
+           "textIndent": 0,
+           "marginLeft": 0,
+           "breakCjk": true,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         }
+        ],
+        "style": {
+         "padding": 3.77,
+         "borderTop": {"width":0.45,"color":"#7f7f7f","style":"solid"},
+         "borderBottom": {"width":1.13,"color":"#000000","style":"solid"},
+         "borderLeft": {"width":0.45,"color":"#5d5d5d","style":"solid"},
+         "borderRight": {"width":0.45,"color":"#7f7f7f","style":"solid"},
+         "verticalAlign": "top",
+         "paddingY": 3.77
+        },
+        "colSpan": 5
+       },
+       "b0084",
+       "b0085",
+       "b0086",
+       "b0087",
+       {
+        "blocks": [
+         {
+          "id": "b0088",
+          "type": "paragraph",
+          "inlines": [{"text":" 전자우편주소  ","style":{"fontSize":10,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":-0.7,"wordSpacing":1.97}}],
+          "style": {
+           "alignment": "justify",
+           "lineHeight": 1.3914,
+           "marginTop": 4,
+           "marginBottom": 0,
+           "textIndent": 0,
+           "marginLeft": 0,
+           "breakCjk": true,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         }
+        ],
+        "style": {
+         "padding": 3.77,
+         "borderTop": {"width":0.45,"color":"#7f7f7f","style":"solid"},
+         "borderBottom": {"width":1.13,"color":"#000000","style":"solid"},
+         "borderLeft": {"width":0.45,"color":"#7f7f7f","style":"solid"},
+         "borderRight": {"width":0,"color":"#000000","style":"none"},
+         "verticalAlign": "top",
+         "paddingY": 3.77
+        },
+        "colSpan": 4
+       },
+       "b0089",
+       "b0090",
+       "b0091"
+      ]
+     },
+     {
+      "cells": [
+       {
+        "blocks": [
+         {
+          "id": "b0092",
+          "type": "paragraph",
+          "inlines": [{"text":"","style":{"fontSize":1,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":-0.07,"wordSpacing":0.2}}],
+          "style": {
+           "alignment": "center",
+           "lineHeight": 1.3914,
+           "marginTop": 0,
+           "marginBottom": 0,
+           "textIndent": 0,
+           "marginLeft": 0,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         },
+         {
+          "id": "b0093",
+          "type": "paragraph",
+          "inlines": [{"text":"","style":{"fontSize":1,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":-0.07,"wordSpacing":0.2}}],
+          "style": {
+           "alignment": "center",
+           "lineHeight": 1.3914,
+           "marginTop": 0,
+           "marginBottom": 0,
+           "textIndent": 0,
+           "marginLeft": 0,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         },
+         {
+          "id": "b0094",
+          "type": "paragraph",
+          "inlines": [{"text":"","style":{"fontSize":1,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":-0.07,"wordSpacing":0.2}}],
+          "style": {
+           "alignment": "center",
+           "lineHeight": 1.3914,
+           "marginTop": 0,
+           "marginBottom": 0,
+           "textIndent": 0,
+           "marginLeft": 0,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         },
+         {
+          "id": "b0095",
+          "type": "paragraph",
+          "inlines": [
+           {"text":"  ◯","style":{"fontSize":7,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":-0.49,"wordSpacing":1.38}},
+           {"text":" ","style":{"fontSize":10,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":-0.7,"wordSpacing":1.97}},
+           {
+            "text": "적용할 우편물 선택 : ",
+            "style": {"fontSize":10,"fontFamily":"돋움","bold":true,"color":"#000000","charScale":0.97,"letterSpacing":-1.3,"wordSpacing":2.27}
+           },
+           {"text":"□","style":{"fontSize":10,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":-1.2,"wordSpacing":2.22}},
+           {
+            "text": " 1. 모든 우편물           ",
+            "style": {"fontSize":10,"fontFamily":"돋움","bold":true,"color":"#000000","charScale":0.97,"letterSpacing":-1.3,"wordSpacing":2.27}
+           },
+           {"text":"□","style":{"fontSize":10,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":-1.2,"wordSpacing":2.22}},
+           {
+            "text": " 2. 해당 사업장 관련 우편물(사업자등록번호를 반드시 기재)",
+            "style": {"fontSize":10,"fontFamily":"돋움","bold":true,"color":"#000000","charScale":0.97,"letterSpacing":-1.3,"wordSpacing":2.27}
+           }
+          ],
+          "style": {
+           "alignment": "justify",
+           "lineHeight": 1.3045,
+           "marginTop": 4,
+           "marginBottom": 0,
+           "textIndent": 0,
+           "marginLeft": 0,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         },
+         {
+          "id": "b0096",
+          "type": "paragraph",
+          "inlines": [
+           {"text":"※ ","style":{"fontSize":10,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":-0.7,"wordSpacing":1.97}},
+           {
+            "text": "다음의 구분에 따라 적용할 우편물을 선택하여 체크해 주시기 바랍니다. 이 경우 1. 모든 우편물을 선택한 경우에는",
+            "style": {"fontSize":10,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":-0.9,"wordSpacing":2.07}
+           },
+           {
+            "text": " 주민등록번호로, 2. 해당 사업장 관련 우편물을 선택한 경우에는 사업자등록번호로 신고됩니다.",
+            "style": {"fontSize":10,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":-0.7,"wordSpacing":1.97}
+           }
+          ],
+          "style": {
+           "alignment": "justify",
+           "lineHeight": 1.3045,
+           "marginTop": 13.33,
+           "marginBottom": 0,
+           "textIndent": -16.67,
+           "marginLeft": 16.67,
+           "breakCjk": true,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         },
+         {
+          "id": "b0097",
+          "type": "paragraph",
+          "inlines": [{"text":"","style":{"fontSize":2,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":-0.14,"wordSpacing":0.39}}],
+          "style": {
+           "alignment": "justify",
+           "lineHeight": 1.3045,
+           "marginTop": 13.33,
+           "marginBottom": 0,
+           "textIndent": -16.67,
+           "marginLeft": 16.67,
+           "breakCjk": true,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         },
+         {
+          "id": "b0098",
+          "type": "paragraph",
+          "inlines": [
+           {"text":"   가. ","style":{"fontSize":10,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":-0.3,"wordSpacing":1.77}},
+           {"text":"모든 우편물","style":{"fontSize":10,"fontFamily":"돋움","bold":true,"color":"#000000","charScale":0.97,"letterSpacing":-0.3,"wordSpacing":1.77}},
+           {"text":" : ","style":{"fontSize":10,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":-0.3,"wordSpacing":1.77}},
+           {"text":"① ","style":{"fontSize":10,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":-1.2,"wordSpacing":2.22}},
+           {
+            "text": "개인 관련 우편물, ② 개인 관련 우편물 및 개인이 대표자인 사업장(사단ㆍ재단, 그 밖의",
+            "style": {"fontSize":10,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":-0.6,"wordSpacing":1.92}
+           },
+           {
+            "text": " 단체나 법인 제외) 관련 우편물을 하나의 장소에서 받고자 하는 경우",
+            "style": {"fontSize":10,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":-0.3,"wordSpacing":1.77}
+           }
+          ],
+          "style": {
+           "alignment": "justify",
+           "lineHeight": 1.3045,
+           "marginTop": 0,
+           "marginBottom": 0,
+           "textIndent": -127.68,
+           "marginLeft": 127.68,
+           "breakCjk": true,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         },
+         {
+          "id": "b0099",
+          "type": "paragraph",
+          "inlines": [{"text":"","style":{"fontSize":3,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":-0.09,"wordSpacing":0.53}}],
+          "style": {
+           "alignment": "justify",
+           "lineHeight": 1.3103,
+           "marginTop": 0,
+           "marginBottom": 0,
+           "textIndent": -35.8,
+           "marginLeft": 35.8,
+           "breakCjk": true,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         },
+         {
+          "id": "b0100",
+          "type": "paragraph",
+          "inlines": [
+           {"text":"   나.","style":{"fontSize":10,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":-0.3,"wordSpacing":1.77}},
+           {
+            "text": " 해당 사업장 관련 우편물",
+            "style": {"fontSize":10,"fontFamily":"돋움","bold":true,"color":"#000000","charScale":0.97,"letterSpacing":-0.3,"wordSpacing":1.77}
+           },
+           {"text":" : ","style":{"fontSize":10,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":-0.3,"wordSpacing":1.77}},
+           {
+            "text": "① 개인 관련 우편물과 달리 개인이 대표자인 사업장 관련 우편물을 별도 장소에서",
+            "style": {"fontSize":10,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":-0.9,"wordSpacing":2.07}
+           },
+           {"text":" 받으려는","style":{"fontSize":10,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":-0.4,"wordSpacing":1.82}},
+           {
+            "text": " 경우 또는 ② 사단ㆍ재단, 그 밖의 단체나 법인 관련 우편물 등",
+            "style": {"fontSize":10,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":-0.3,"wordSpacing":1.77}
+           }
+          ],
+          "style": {
+           "alignment": "justify",
+           "lineHeight": 1.3045,
+           "marginTop": 0,
+           "marginBottom": 0,
+           "textIndent": -193.96,
+           "marginLeft": 193.96,
+           "breakCjk": true,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         },
+         {
+          "id": "b0101",
+          "type": "paragraph",
+          "inlines": [{"text":"","style":{"fontSize":1,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":-0.07,"wordSpacing":0.2}}],
+          "style": {
+           "alignment": "center",
+           "lineHeight": 1.3219,
+           "marginTop": 0,
+           "marginBottom": 0,
+           "textIndent": 0,
+           "marginLeft": 0,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         },
+         {
+          "id": "b0102",
+          "type": "paragraph",
+          "inlines": [{"text":"","style":{"fontSize":1,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":-0.07,"wordSpacing":0.2}}],
+          "style": {
+           "alignment": "center",
+           "lineHeight": 1.3219,
+           "marginTop": 0,
+           "marginBottom": 0,
+           "textIndent": 0,
+           "marginLeft": 0,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         }
+        ],
+        "style": {
+         "padding": 3.77,
+         "borderTop": {"width":0.45,"color":"#000000","style":"solid"},
+         "borderBottom": {"width":1.13,"color":"#000000","style":"solid"},
+         "borderLeft": {"width":0,"color":"#000000","style":"none"},
+         "borderRight": {"width":0,"color":"#000000","style":"none"},
+         "verticalAlign": "middle",
+         "paddingY": 3.77
+        },
+        "colSpan": 10
+       },
+       "b0103",
+       "b0104",
+       "b0105",
+       "b0106",
+       "b0107",
+       "b0108",
+       "b0109",
+       "b0110",
+       "b0111"
+      ]
+     },
+     {
+      "cells": [
+       {
+        "blocks": [
+         {
+          "id": "b0112",
+          "type": "paragraph",
+          "inlines": [{"text":"k","style":{"fontSize":1,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":-0.07,"wordSpacing":0.2}}],
+          "style": {
+           "alignment": "center",
+           "lineHeight": 1.3914,
+           "marginTop": 0,
+           "marginBottom": 0,
+           "textIndent": 0,
+           "marginLeft": 0,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         }
+        ],
+        "style": {
+         "padding": 3.77,
+         "borderTop": {"width":1.13,"color":"#000000","style":"solid"},
+         "borderBottom": {"width":1.13,"color":"#000000","style":"solid"},
+         "borderLeft": {"width":0,"color":"#000000","style":"none"},
+         "borderRight": {"width":0,"color":"#000000","style":"none"},
+         "verticalAlign": "middle",
+         "paddingY": 3.77
+        },
+        "colSpan": 10
+       },
+       "b0113",
+       "b0114",
+       "b0115",
+       "b0116",
+       "b0117",
+       "b0118",
+       "b0119",
+       "b0120",
+       "b0121"
+      ]
+     },
+     {
+      "cells": [
+       {
+        "blocks": [
+         {
+          "id": "b0122",
+          "type": "paragraph",
+          "inlines": [{"text":"신고","style":{"fontSize":11,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":1.98,"wordSpacing":0.79}}],
+          "style": {
+           "alignment": "center",
+           "lineHeight": 1.3914,
+           "marginTop": 0,
+           "marginBottom": 0,
+           "textIndent": 0,
+           "marginLeft": 0,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         },
+         {
+          "id": "b0123",
+          "type": "paragraph",
+          "inlines": [{"text":"내용","style":{"fontSize":11,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":1.98,"wordSpacing":0.79}}],
+          "style": {
+           "alignment": "center",
+           "lineHeight": 1.3914,
+           "marginTop": 0,
+           "marginBottom": 0,
+           "textIndent": 0,
+           "marginLeft": 0,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         }
+        ],
+        "style": {
+         "padding": 3.77,
+         "borderTop": {"width":1.13,"color":"#000000","style":"solid"},
+         "borderBottom": {"width":1.13,"color":"#000000","style":"solid"},
+         "borderLeft": {"width":0,"color":"#000000","style":"none"},
+         "borderRight": {"width":0.45,"color":"#000000","style":"solid"},
+         "verticalAlign": "middle",
+         "paddingY": 3.77
+        },
+        "rowSpan": 4
+       },
+       {
+        "blocks": [
+         {
+          "id": "b0124",
+          "type": "paragraph",
+          "inlines": [
+           {"text":" ","style":{"fontSize":10,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":-0.7,"wordSpacing":1.97}},
+           {"text":"◯  ","style":{"fontSize":7,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":-0.49,"wordSpacing":1.38}},
+           {"text":"신고(변경)사유  ","style":{"fontSize":10,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":-0.7,"wordSpacing":1.97}}
+          ],
+          "style": {
+           "alignment": "justify",
+           "lineHeight": 1.3914,
+           "marginTop": 4,
+           "marginBottom": 0,
+           "textIndent": 0,
+           "marginLeft": 0,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         }
+        ],
+        "style": {
+         "padding": 3.77,
+         "borderTop": {"width":1.13,"color":"#000000","style":"solid"},
+         "borderBottom": {"width":0.45,"color":"#7f7f7f","style":"solid"},
+         "borderLeft": {"width":0.45,"color":"#000000","style":"solid"},
+         "borderRight": {"width":0,"color":"#000000","style":"none"},
+         "verticalAlign": "top",
+         "paddingY": 3.77
+        },
+        "colSpan": 9
+       },
+       "b0125",
+       "b0126",
+       "b0127",
+       "b0128",
+       "b0129",
+       "b0130",
+       "b0131",
+       "b0132"
+      ]
+     },
+     {
+      "cells": [
+       "b0133",
+       {
+        "blocks": [
+         {
+          "id": "b0134",
+          "type": "paragraph",
+          "inlines": [
+           {"text":" ","style":{"fontSize":10,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":-0.7,"wordSpacing":1.97}},
+           {"text":"◯","style":{"fontSize":7,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":-0.49,"wordSpacing":1.38}},
+           {"text":" 신고(변경) 전 장소","style":{"fontSize":10,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":-0.7,"wordSpacing":1.97}}
+          ],
+          "style": {
+           "alignment": "justify",
+           "lineHeight": 1.3914,
+           "marginTop": 4,
+           "marginBottom": 0,
+           "textIndent": 0,
+           "marginLeft": 0,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         },
+         {
+          "id": "b0135",
+          "type": "paragraph",
+          "inlines": [{"text":" ","style":{"fontSize":10,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":-0.7,"wordSpacing":1.97}}],
+          "style": {
+           "alignment": "left",
+           "lineHeight": 1.3914,
+           "marginTop": 4,
+           "marginBottom": 0,
+           "textIndent": 0,
+           "marginLeft": 0,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         }
+        ],
+        "style": {
+         "padding": 3.77,
+         "borderTop": {"width":0.45,"color":"#7f7f7f","style":"solid"},
+         "borderBottom": {"width":0.45,"color":"#7f7f7f","style":"solid"},
+         "borderLeft": {"width":0.45,"color":"#000000","style":"solid"},
+         "borderRight": {"width":0,"color":"#000000","style":"none"},
+         "verticalAlign": "top",
+         "paddingY": 3.77
+        },
+        "colSpan": 9
+       },
+       "b0136",
+       "b0137",
+       "b0138",
+       "b0139",
+       "b0140",
+       "b0141",
+       "b0142",
+       "b0143"
+      ]
+     },
+     {
+      "cells": [
+       "b0144",
+       {
+        "blocks": [
+         {
+          "id": "b0145",
+          "type": "paragraph",
+          "inlines": [
+           {"text":" ","style":{"fontSize":10,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":-0.7,"wordSpacing":1.97}},
+           {"text":"◯","style":{"fontSize":7,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":-0.49,"wordSpacing":1.38}},
+           {"text":" 신고(변경) 후 장소","style":{"fontSize":10,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":-0.7,"wordSpacing":1.97}}
+          ],
+          "style": {
+           "alignment": "justify",
+           "lineHeight": 1.3914,
+           "marginTop": 4,
+           "marginBottom": 0,
+           "textIndent": 0,
+           "marginLeft": 0,
+           "breakCjk": true,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         },
+         {
+          "id": "b0146",
+          "type": "paragraph",
+          "inlines": [{"text":" ","style":{"fontSize":10,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":-0.7,"wordSpacing":1.97}}],
+          "style": {
+           "alignment": "justify",
+           "lineHeight": 1.3914,
+           "marginTop": 4,
+           "marginBottom": 0,
+           "textIndent": 0,
+           "marginLeft": 0,
+           "breakCjk": true,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         }
+        ],
+        "style": {
+         "padding": 3.77,
+         "borderTop": {"width":0.45,"color":"#7f7f7f","style":"solid"},
+         "borderBottom": {"width":0.45,"color":"#7f7f7f","style":"solid"},
+         "borderLeft": {"width":0.45,"color":"#000000","style":"solid"},
+         "borderRight": {"width":0,"color":"#000000","style":"none"},
+         "verticalAlign": "top",
+         "paddingY": 3.77
+        },
+        "colSpan": 9
+       },
+       "b0147",
+       "b0148",
+       "b0149",
+       "b0150",
+       "b0151",
+       "b0152",
+       "b0153",
+       "b0154"
+      ]
+     },
+     {
+      "cells": [
+       "b0155",
+       {
+        "blocks": [
+         {
+          "id": "b0156",
+          "type": "paragraph",
+          "inlines": [
+           {"text":" ","style":{"fontSize":10,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":-0.7,"wordSpacing":1.97}},
+           {"text":"- 구분 : ","style":{"fontSize":10,"fontFamily":"돋움","bold":true,"color":"#000000","charScale":0.97,"letterSpacing":-0.7,"wordSpacing":1.97}},
+           {"text":"□","style":{"fontSize":10,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":-1.2,"wordSpacing":2.22}},
+           {
+            "text": " 1.주민등록상 주소            ",
+            "style": {"fontSize":10,"fontFamily":"돋움","bold":true,"color":"#000000","charScale":0.97,"letterSpacing":-0.7,"wordSpacing":1.97}
+           },
+           {"text":"□","style":{"fontSize":10,"fontFamily":"돋움","color":"#000000","charScale":0.97,"letterSpacing":-1.2,"wordSpacing":2.22}},
+           {
+            "text": " 2.기타   (전화번호 :              ) ",
+            "style": {"fontSize":10,"fontFamily":"돋움","bold":true,"color":"#000000","charScale":0.97,"letterSpacing":-0.7,"wordSpacing":1.97}
+           }
+          ],
+          "style": {
+           "alignment": "justify",
+           "lineHeight": 1.3914,
+           "marginTop": 4,
+           "marginBottom": 0,
+           "textIndent": 0,
+           "marginLeft": 0,
+           "breakCjk": true,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         },
+         {
+          "id": "b0157",
+          "type": "paragraph",
+          "inlines": [
+           {
+            "text": " -「주민등록법」 제16조에 따라 주소가 이전하는 때에 송달장소도 변경되는 것에 동의 여부",
+            "style": {"fontSize":10,"fontFamily":"돋움","bold":true,"color":"#000000","charScale":0.97,"letterSpacing":-0.7,"wordSpacing":1.97}
+           }
+          ],
+          "style": {
+           "alignment": "justify",
+           "lineHeight": 1.3914,
+           "marginTop": 13.33,
+           "marginBottom": 0,
+           "textIndent": -24.8,
+           "marginLeft": 24.8,
+           "breakCjk": true,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "marginRight": 4,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         },
+         {
+          "id": "b0158",
+          "type": "paragraph",
+          "inlines": [
+           {
+            "text": "          □ 동의함                       □ 동의하지 않음 ",
+            "style": {"fontSize":10,"fontFamily":"돋움","bold":true,"color":"#000000","charScale":0.97,"letterSpacing":-0.7,"wordSpacing":1.97}
+           }
+          ],
+          "style": {
+           "alignment": "justify",
+           "lineHeight": 1.3914,
+           "marginTop": 0,
+           "marginBottom": 0,
+           "textIndent": -128.8,
+           "marginLeft": 128.8,
+           "breakCjk": true,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         },
+         {
+          "id": "b0159",
+          "type": "paragraph",
+          "inlines": [
+           {"text":"  ※ ","style":{"fontSize":10,"fontFamily":"돋움","color":"#000000","wordSpacing":1.67}},
+           {
+            "text": "“주민등록상 주소”를 선택하고, 위의 동의함에 체크한 경우 주민등록상 주소지를 이전하는",
+            "style": {"fontSize":10,"fontFamily":"돋움","color":"#000000","letterSpacing":-0.2,"wordSpacing":1.77}
+           },
+           {"text":" 때에 자동으로 송달장소가 변경됩니다(「국세기본법 시행령」 제5조제2항).","style":{"fontSize":10,"fontFamily":"돋움","color":"#000000","wordSpacing":1.67}}
+          ],
+          "style": {
+           "alignment": "justify",
+           "lineHeight": 1.3914,
+           "marginTop": 13.33,
+           "marginBottom": 0,
+           "textIndent": -32.61,
+           "marginLeft": 32.61,
+           "breakCjk": true,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         }
+        ],
+        "style": {
+         "padding": 3.77,
+         "borderTop": {"width":0.45,"color":"#7f7f7f","style":"solid"},
+         "borderBottom": {"width":1.13,"color":"#000000","style":"solid"},
+         "borderLeft": {"width":0.45,"color":"#000000","style":"solid"},
+         "borderRight": {"width":0,"color":"#000000","style":"none"},
+         "verticalAlign": "middle",
+         "paddingY": 3.77
+        },
+        "colSpan": 9
+       },
+       "b0160",
+       "b0161",
+       "b0162",
+       "b0163",
+       "b0164",
+       "b0165",
+       "b0166",
+       "b0167"
+      ]
+     },
+     {
+      "cells": [
+       {
+        "blocks": [
+         {
+          "id": "b0168",
+          "type": "paragraph",
+          "inlines": [
+           {"text":" ","style":{"fontSize":10,"fontFamily":"돋움체","color":"#000000"}},
+           {"text":"「국세기본법」 제9조 및 같은 법 시행령 제5조에 따라 위와 같이 신고합니다.","style":{"fontSize":10,"fontFamily":"돋움","color":"#000000","wordSpacing":1.67}}
+          ],
+          "style": {
+           "alignment": "justify",
+           "lineHeight": 1.3914,
+           "marginTop": 0,
+           "marginBottom": 0,
+           "textIndent": 0,
+           "marginLeft": 0,
+           "breakCjk": true,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         }
+        ],
+        "style": {
+         "padding": 3.77,
+         "borderTop": {"width":0.38,"color":"#000000","style":"solid"},
+         "borderBottom": {"width":0,"color":"#000000","style":"none"},
+         "borderLeft": {"width":0,"color":"#000000","style":"none"},
+         "borderRight": {"width":0,"color":"#000000","style":"none"},
+         "verticalAlign": "middle",
+         "paddingY": 3.77
+        },
+        "colSpan": 10
+       },
+       "b0169",
+       "b0170",
+       "b0171",
+       "b0172",
+       "b0173",
+       "b0174",
+       "b0175",
+       "b0176",
+       "b0177"
+      ]
+     },
+     {
+      "cells": [
+       {
+        "blocks": [
+         {
+          "id": "b0178",
+          "type": "paragraph",
+          "inlines": [{"text":"년     월     일","style":{"fontSize":9,"fontFamily":"돋움체","color":"#000000"}}],
+          "style": {
+           "alignment": "right",
+           "lineHeight": 1.1325,
+           "marginTop": 0,
+           "marginBottom": 0,
+           "textIndent": 0,
+           "marginLeft": 10,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "marginRight": 10,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         }
+        ],
+        "style": {
+         "padding": 3.77,
+         "borderTop": {"width":0,"color":"#000000","style":"none"},
+         "borderBottom": {"width":0,"color":"#000000","style":"none"},
+         "borderLeft": {"width":0,"color":"#000000","style":"none"},
+         "borderRight": {"width":0,"color":"#000000","style":"none"},
+         "verticalAlign": "middle",
+         "paddingY": 3.77
+        },
+        "colSpan": 10
+       },
+       "b0179",
+       "b0180",
+       "b0181",
+       "b0182",
+       "b0183",
+       "b0184",
+       "b0185",
+       "b0186",
+       "b0187"
+      ]
+     },
+     {
+      "cells": [
+       {
+        "blocks": [
+         {
+          "id": "b0188",
+          "type": "paragraph",
+          "inlines": [{"text":"신고인               ","style":{"fontSize":10,"fontFamily":"돋움체","color":"#000000"}}],
+          "style": {
+           "alignment": "right",
+           "lineHeight": 1.1305,
+           "marginTop": 0,
+           "marginBottom": 0,
+           "textIndent": 0,
+           "marginLeft": 10,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         }
+        ],
+        "style": {
+         "padding": 3.77,
+         "borderTop": {"width":0,"color":"#000000","style":"none"},
+         "borderBottom": {"width":0,"color":"#000000","style":"none"},
+         "borderLeft": {"width":0,"color":"#000000","style":"none"},
+         "borderRight": {"width":0,"color":"#000000","style":"none"},
+         "verticalAlign": "middle",
+         "paddingY": 3.77
+        },
+        "colSpan": 5
+       },
+       "b0189",
+       "b0190",
+       "b0191",
+       "b0192",
+       {
+        "blocks": [
+         {
+          "id": "b0193",
+          "type": "paragraph",
+          "inlines": [{"text":" (서명 또는 인)","style":{"fontSize":8,"fontFamily":"돋움체","color":"#7f7f7f"}}],
+          "style": {
+           "alignment": "right",
+           "lineHeight": 1.1305,
+           "marginTop": 0,
+           "marginBottom": 0,
+           "textIndent": 0,
+           "marginLeft": 10,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "marginRight": 10,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         }
+        ],
+        "style": {
+         "padding": 3.77,
+         "borderTop": {"width":0,"color":"#000000","style":"none"},
+         "borderBottom": {"width":0,"color":"#000000","style":"none"},
+         "borderLeft": {"width":0,"color":"#000000","style":"none"},
+         "borderRight": {"width":0,"color":"#000000","style":"none"},
+         "verticalAlign": "bottom",
+         "paddingY": 3.77
+        },
+        "colSpan": 5
+       },
+       "b0194",
+       "b0195",
+       "b0196",
+       "b0197"
+      ]
+     },
+     {
+      "cells": [
+       {
+        "blocks": [
+         {
+          "id": "b0198",
+          "type": "paragraph",
+          "inlines": [
+           {"text":"세무서장","style":{"fontSize":13,"fontFamily":"돋움체","bold":true,"color":"#000000"}},
+           {"text":" ","style":{"fontSize":10,"fontFamily":"돋움체","bold":true,"color":"#000000"}}
+          ],
+          "style": {
+           "alignment": "right",
+           "lineHeight": 1.1319,
+           "marginTop": 0,
+           "marginBottom": 0,
+           "textIndent": 0,
+           "marginLeft": 10,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "marginRight": 10,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         }
+        ],
+        "style": {
+         "padding": 3.77,
+         "borderTop": {"width":0,"color":"#000000","style":"none"},
+         "borderBottom": {"width":2.65,"color":"#7f7f7f","style":"solid"},
+         "borderLeft": {"width":0,"color":"#000000","style":"none"},
+         "borderRight": {"width":0,"color":"#000000","style":"none"},
+         "verticalAlign": "middle",
+         "paddingY": 3.77
+        },
+        "colSpan": 3
+       },
+       "b0199",
+       "b0200",
+       {
+        "blocks": [
+         {
+          "id": "b0201",
+          "type": "paragraph",
+          "inlines": [{"text":"귀하","style":{"fontSize":10,"fontFamily":"돋움체","color":"#000000"}}],
+          "style": {
+           "alignment": "justify",
+           "lineHeight": 1.1305,
+           "marginTop": 0,
+           "marginBottom": 0,
+           "textIndent": -10,
+           "marginLeft": 10,
+           "breakCjk": true,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "marginRight": 10,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         }
+        ],
+        "style": {
+         "padding": 3.77,
+         "borderTop": {"width":0,"color":"#000000","style":"none"},
+         "borderBottom": {"width":2.65,"color":"#7f7f7f","style":"solid"},
+         "borderLeft": {"width":0,"color":"#000000","style":"none"},
+         "borderRight": {"width":0,"color":"#000000","style":"none"},
+         "verticalAlign": "middle",
+         "paddingY": 3.77
+        },
+        "colSpan": 7
+       },
+       "b0202",
+       "b0203",
+       "b0204",
+       "b0205",
+       "b0206",
+       "b0207"
+      ]
+     },
+     {
+      "cells": [
+       {
+        "blocks": [
+         {
+          "id": "b0208",
+          "type": "paragraph",
+          "inlines": [{"text":"","style":{"fontSize":10,"fontFamily":"돋움","color":"#000000","wordSpacing":1.67}}],
+          "style": {
+           "alignment": "center",
+           "lineHeight": 1.3914,
+           "marginTop": 0,
+           "marginBottom": 0,
+           "textIndent": 0,
+           "marginLeft": 0,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         }
+        ],
+        "style": {
+         "padding": 0,
+         "borderTop": {"width":2.65,"color":"#7f7f7f","style":"solid"},
+         "borderBottom": {"width":0.45,"color":"#7f7f7f","style":"solid"},
+         "borderLeft": {"width":0,"color":"#000000","style":"none"},
+         "borderRight": {"width":0,"color":"#000000","style":"none"},
+         "verticalAlign": "middle",
+         "paddingY": 0
+        },
+        "colSpan": 10
+       },
+       "b0209",
+       "b0210",
+       "b0211",
+       "b0212",
+       "b0213",
+       "b0214",
+       "b0215",
+       "b0216",
+       "b0217"
+      ]
+     },
+     {
+      "cells": [
+       {
+        "blocks": [
+         {
+          "id": "b0218",
+          "type": "paragraph",
+          "inlines": [{"text":"첨부서류","style":{"fontSize":9,"fontFamily":"돋움체","color":"#000000"}}],
+          "style": {
+           "alignment": "center",
+           "lineHeight": 1.3914,
+           "marginTop": 0,
+           "marginBottom": 0,
+           "textIndent": 0,
+           "marginLeft": 0,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         }
+        ],
+        "style": {
+         "padding": 3.77,
+         "borderTop": {"width":0.45,"color":"#7f7f7f","style":"solid"},
+         "borderBottom": {"width":0.45,"color":"#7f7f7f","style":"solid"},
+         "borderLeft": {"width":0,"color":"#000000","style":"none"},
+         "borderRight": {"width":0.45,"color":"#7f7f7f","style":"solid"},
+         "verticalAlign": "middle",
+         "paddingY": 3.77
+        },
+        "colSpan": 2
+       },
+       "b0219",
+       {
+        "blocks": [
+         {
+          "id": "b0220",
+          "type": "paragraph",
+          "inlines": [{"text":"없 음","style":{"fontSize":9,"fontFamily":"돋움체","color":"#000000"}}],
+          "style": {
+           "alignment": "justify",
+           "lineHeight": 1.3914,
+           "marginTop": 0,
+           "marginBottom": 0,
+           "textIndent": 12.95,
+           "marginLeft": 0,
+           "breakCjk": true,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         }
+        ],
+        "style": {
+         "padding": 3.77,
+         "borderTop": {"width":0.45,"color":"#7f7f7f","style":"solid"},
+         "borderBottom": {"width":0.45,"color":"#7f7f7f","style":"solid"},
+         "borderLeft": {"width":0.45,"color":"#7f7f7f","style":"solid"},
+         "borderRight": {"width":0.45,"color":"#7f7f7f","style":"solid"},
+         "verticalAlign": "middle",
+         "paddingY": 3.77
+        },
+        "colSpan": 7
+       },
+       "b0221",
+       "b0222",
+       "b0223",
+       "b0224",
+       "b0225",
+       "b0226",
+       {
+        "blocks": [
+         {
+          "id": "b0227",
+          "type": "paragraph",
+          "inlines": [{"text":"수수료 ","style":{"fontSize":9,"fontFamily":"돋움체","color":"#000000"}}],
+          "style": {
+           "alignment": "center",
+           "lineHeight": 1.3914,
+           "marginTop": 0,
+           "marginBottom": 0,
+           "textIndent": 0,
+           "marginLeft": 0,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         },
+         {
+          "id": "b0228",
+          "type": "paragraph",
+          "inlines": [{"text":"없 음","style":{"fontSize":9,"fontFamily":"돋움체","color":"#000000"}}],
+          "style": {
+           "alignment": "center",
+           "lineHeight": 1.3914,
+           "marginTop": 0,
+           "marginBottom": 0,
+           "textIndent": 0,
+           "marginLeft": 0,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         }
+        ],
+        "style": {
+         "padding": 3.77,
+         "borderTop": {"width":0.45,"color":"#7f7f7f","style":"solid"},
+         "borderBottom": {"width":0.45,"color":"#7f7f7f","style":"solid"},
+         "borderLeft": {"width":0.45,"color":"#7f7f7f","style":"solid"},
+         "borderRight": {"width":0,"color":"#000000","style":"none"},
+         "verticalAlign": "middle",
+         "paddingY": 3.77
+        }
+       }
+      ]
+     },
+     {
+      "cells": [
+       {
+        "blocks": [
+         {
+          "id": "b0229",
+          "type": "paragraph",
+          "inlines": [{"text":"210mm×297mm[백상지(80g/㎡) 또는 중질지(80g/㎡)]","style":{"fontSize":8,"fontFamily":"돋움체","color":"#000000"}}],
+          "style": {
+           "alignment": "right",
+           "lineHeight": 1.3914,
+           "marginTop": 0,
+           "marginBottom": 0,
+           "textIndent": 0,
+           "marginLeft": 0,
+           "hangulWidths": true,
+           "spacingOverflow": true,
+           "authoredMarginTop": true,
+           "authoredMarginBottom": true,
+           "authoredLineHeight": true
+          }
+         }
+        ],
+        "style": {
+         "padding": 3.77,
+         "borderTop": {"width":0,"color":"#7f7f7f","style":"none"},
+         "borderBottom": {"width":0,"color":"#7f7f7f","style":"none"},
+         "borderLeft": {"width":0,"color":"#000000","style":"none"},
+         "borderRight": {"width":0,"color":"#000000","style":"none"},
+         "verticalAlign": "bottom",
+         "paddingY": 3.77
+        },
+        "colSpan": 10
+       },
+       "b0230",
+       "b0231",
+       "b0232",
+       "b0233",
+       "b0234",
+       "b0235",
+       "b0236",
+       "b0237",
+       "b0238"
+      ]
+     }
+    ],
+    "columnWidths": [
+     0.10867456253663901,
+     0.013820366364216456,
+     0.1791044776119403,
+     0.008964561965978243,
+     0.18211341623478022,
+     0.13276682282020552,
+     0.17146799890018105,
+     0.03847291177065663,
+     0.045590607961236575,
+     0.10969137627815044
+    ],
+    "cellLayout": "hwp",
+    "rowHeights": [40.44,40.44,18.43,31.51,8.99,37.97,37.97,37.97,37.97,184.04,8.99,43.53,51.08,59.55,139.51,37.13,29.63,33.4,27.27,13.33,47.72,31.83],
+    "keepTogether": true
+   }
+  },
+  {
+   "id": "b0239",
+   "type": "paragraph",
+   "inlines": [
+    {
+     "text": "",
+     "style": {
+      "fontSize": 14,
+      "fontFamily": "Noto Serif KR",
+      "bold": true,
+      "color": "#fd1c02",
+      "hangulFaces": "Noto Serif KR|한양신명조|한양신명조|한양신명조|+",
+      "letterSpacing": 0.7,
+      "wordSpacing": 2.8
+     }
+    }
+   ],
+   "style": {
+    "alignment": "left",
+    "lineHeight": 1.2312,
+    "marginTop": 0,
+    "marginBottom": 0,
+    "textIndent": -13.33,
+    "marginLeft": 13.33,
+    "breakCjk": true,
+    "hangulWidths": true,
+    "spacingOverflow": true,
+    "spaceSqueeze": 25,
+    "authoredMarginTop": true,
+    "authoredMarginBottom": true,
+    "authoredLineHeight": true
+   }
+  }
+ ],
+ "pageSetup": {"paperSize":{"name":"A4","width":794,"height":1123},"orientation":"portrait","margins":{"top":75.59,"bottom":37.8,"left":75.59,"right":75.88}}
+}

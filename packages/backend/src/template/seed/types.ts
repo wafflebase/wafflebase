@@ -1,5 +1,6 @@
 import type { Locale } from '@wafflebase/core/i18n';
 import type { FormDefinition } from '@wafflebase/core/forms';
+import type { FieldList } from '@wafflebase/docs';
 import type {
   Cell,
   ConditionalFormatRule,
@@ -107,6 +108,48 @@ export interface TemplateSeed {
    * entry that matches nothing fails as stale. See `provenance.ts`.
    */
   assets?: SeedAsset[];
+  /**
+   * Where the answers of a fillable `doc` go
+   * (docs/design/docs/docs-fillable-forms.md). It refers to block ids of
+   * `content`, so the two change together.
+   */
+  fieldList?: FieldList;
+  /** Set for a template under `catalog/imported/`: where the whole of it is from. */
+  provenance?: ImportedProvenance;
+}
+
+/** `catalog/imported/<slug>/provenance.json`. */
+export interface ImportedProvenance {
+  license: string;
+  /** The file that was converted. It is not in the repository. */
+  source: {
+    /** A page a person can open to see the official file. */
+    url: string;
+    sha256: string;
+    /** Who issued it. */
+    author: string;
+    retrievedAt: string;
+  };
+  form: {
+    name: string;
+    /** The rule it belongs to, with its number. */
+    law: string;
+    /** Revision date printed on it. */
+    revised: string;
+  };
+  attribution?: string;
+  /** Everything changed after the conversion. The form's words never are. */
+  modifications: string[];
+  /** Whether `revised` was the form in force on `checkedAt`, and how we know. */
+  currency: {
+    status: 'confirmed' | 'unconfirmed';
+    checkedAt: string;
+    note: string;
+  };
+  assets: SeedAsset[];
+  /** Who compared the page with the official one. Say so when it was an agent. */
+  checkedBy: string;
+  checkedAt: string;
 }
 
 /**

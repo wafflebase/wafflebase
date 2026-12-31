@@ -1,0 +1,35 @@
+{
+  "license": "LicenseRef-KR-Copyright-Act-Art7",
+  "source": {
+    "url": "https://www.law.go.kr/LSW/lsBylInfoPLinkR.do?lsNm=%EC%A3%BC%ED%83%9D%EC%9E%84%EB%8C%80%EC%B0%A8%EA%B3%84%EC%95%BD%EC%A6%9D%EC%84%9C%EC%83%81%EC%9D%98+%ED%99%95%EC%A0%95%EC%9D%BC%EC%9E%90+%EB%B6%80%EC%97%AC+%EB%B0%8F+%EC%9E%84%EB%8C%80%EC%B0%A8+%EC%A0%95%EB%B3%B4%EC%A0%9C%EA%B3%B5%EC%97%90+%EA%B4%80%ED%95%9C+%EA%B7%9C%EC%B9%99&bylNo=0003&bylBrNo=00&bylCls=BF&bylEfYd=&bylEfYdYn=Y",
+    "sha256": "1d71965335c95371db981207bcda2eb31fb417bedb79d197993e2a8b78a051c0",
+    "author": "법무부",
+    "retrievedAt": "2026-12-30"
+  },
+  "form": {
+    "name": "임대차 정보제공 요청서",
+    "law": "주택임대차계약증서상의 확정일자 부여 및 임대차 정보제공에 관한 규칙 별지 제3호서식",
+    "revised": "2020-09-29"
+  },
+  "modifications": [
+    "Added an empty paragraph under \"성명(법인명)\" for the answer.",
+    "Added an empty paragraph under \"주민등록번호(법인등록번호)\" for the answer.",
+    "Aligned the blank for \"주소(본점 소재지)\" left.",
+    "Added 1 space after \"주소지 전화번호:\", so the answer does not touch it.",
+    "Added 1 space after \"신청인 성명:\", so the answer does not touch it.",
+    "Added 1 space after \"주민등록번호:\", so the answer does not touch it.",
+    "Added 2 spaces after \"위임자\", so the answer does not touch it.",
+    "Added an empty paragraph under \"성명\" for the answer.",
+    "Added an empty paragraph under \"주민등록번호\" for the answer.",
+    "Added an empty paragraph under \"신청인과의 관계\" for the answer.",
+    "Added an empty paragraph under \"전화번호\" for the answer."
+  ],
+  "currency": {
+    "status": "confirmed",
+    "checkedAt": "2026-12-31",
+    "note": "The form shown at source.url, which is the one in force, has the same revision date and the same characters as the official PDF this was compared with."
+  },
+  "assets": [],
+  "checkedBy": "Claude (agent); a maintainer confirms in review",
+  "checkedAt": "2026-12-31"
+}

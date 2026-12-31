@@ -7,9 +7,15 @@ import {
   collectExternalRefs,
   refKey,
   renderAttribution,
+  validateImported,
   validateSeedProvenance,
 } from './provenance';
-import type { SeedAsset, SeedContent, TemplateSeed } from './types';
+import type {
+  ImportedProvenance,
+  SeedAsset,
+  SeedContent,
+  TemplateSeed,
+} from './types';
 
 const PHOTO = 'https://images.example.com/photo-123.webp';
 
@@ -235,6 +241,54 @@ describe('validateSeedProvenance', () => {
         seedWithImage(data, [asset({ ref: refKey(data) })]),
       ),
     ).toEqual([]);
+  });
+});
+
+describe('the record of an imported template', () => {
+  const imported = (): ImportedProvenance => ({
+    license: 'LicenseRef-KR-Copyright-Act-Art7',
+    source: {
+      url: 'https://law.example.com/form',
+      sha256: 'a'.repeat(64),
+      author: 'Ministry',
+      retrievedAt: '2026-12-01',
+    },
+    form: { name: 'Form', law: 'Rule No. 1', revised: '2024-01-02' },
+    modifications: [],
+    currency: { status: 'confirmed', checkedAt: '2026-12-02', note: 'Same' },
+    assets: [],
+    checkedBy: 'someone',
+    checkedAt: '2026-12-02',
+  });
+
+  it('passes when complete', () => {
+    expect(validateImported(imported())).toEqual([]);
+  });
+
+  it('fails the skeleton the import command writes', () => {
+    const blank = {
+      ...imported(),
+      license: '',
+      source: { url: '', sha256: '', author: '', retrievedAt: '' },
+      form: { name: '', law: '', revised: '' },
+      currency: { status: 'unconfirmed' as const, checkedAt: '', note: '' },
+      checkedBy: '',
+      checkedAt: '',
+    };
+    expect(validateImported(blank).length).toBeGreaterThan(8);
+  });
+
+  it('is part of what a seed is checked for, and is credited', () => {
+    const seed: TemplateSeed = {
+      ...seedWithImage('#x'),
+      provenance: { ...imported(), license: 'CC-BY-NC-4.0' },
+    };
+    expect(validateSeedProvenance(seed)).toEqual([
+      expect.stringContaining('CC-BY-NC-4.0'),
+    ]);
+    expect(renderAttribution([{ ...seed, provenance: imported() }])).toBe(
+      '- `synthetic`: Form, Rule No. 1 (Ministry), LicenseRef-KR-Copyright-Act-Art7 (https://law.example.com/form).',
+    );
   });
 });
 

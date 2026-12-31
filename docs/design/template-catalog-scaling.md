@@ -1021,11 +1021,22 @@ element kind is covered without a field list. Each reference needs exactly
 one entry with an allowed license; an entry that matches nothing is stale.
 A `data:` URI is keyed by digest (`data:sha256-<hex>`). The README's
 Attribution section must equal `renderAttribution(TEMPLATE_CATALOG)`
-(pasted, spec-enforced; no generator). Today no seed references anything
-external. The future `imported/` loader reuses `validateAsset`,
+(pasted, spec-enforced; no generator). Only the forms under
+`imported/` reference anything external. Their loader reuses `validateAsset`,
 `classifyLicense` and `renderAttribution`. Fonts are not gated here: the
 license data is the frontend's `FONT_CATALOG_DATA`, so the font check stays
 the frontend-side test described under *Fonts* above (follow-up).
+
+#### As implemented: official forms
+
+`imported/<slug>/` exists for Korean statutory forms
+([docs-fillable-forms.md](docs/docs-fillable-forms.md)), with a `fields.json`
+beside the two files above. Differences from the plan: `provenance.json` adds
+`form` (name, rule, revision) and `currency` (whether that revision was in
+force when checked), and leaves out `slug` and `fontMap`; `modifications` is a
+list; a picture stays in `content.json` as a `data:` URI with an `assets` entry,
+since the only one so far is a 346-byte QR code. `LicenseRef-KR-Copyright-Act-Art7`
+joins the allowlist.
 
 #### Listing attribution
 
