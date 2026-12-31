@@ -127,9 +127,13 @@ function parseField(value: unknown, at: string): void {
       });
       break;
     case 'choice': {
-      field = shape(['mark', 'options'], ['multiple']);
+      field = shape(['mark', 'options'], ['multiple', 'symbol']);
       flags(field, ['multiple'], at);
       if (field.mark !== 'check' && field.mark !== 'strike-others') fail(`${at}.mark`, 'must be check or strike-others');
+      if (field.symbol !== undefined) {
+        if (field.mark !== 'check') fail(`${at}.symbol`, 'is only for check');
+        if ([...text(field.symbol, `${at}.symbol`)].length !== 1) fail(`${at}.symbol`, 'must be one character');
+      }
       const copies = new Set<number>();
       const names = list(field.options, `${at}.options`).map((entry, i) => {
         const here = `${at}.options[${i}]`;

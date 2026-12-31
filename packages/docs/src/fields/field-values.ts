@@ -127,7 +127,7 @@ function copiesOf(field: Field, value: unknown, reader: FieldReader): Copy[] {
           blank: now === null,
           writes: field.options.map(({ value: option, slots }) =>
             field.mark === 'check'
-              ? { slot: slots[copy], text: chosen.has(option) ? CHECK_MARK : null }
+              ? { slot: slots[copy], text: chosen.has(option) ? (field.symbol ?? CHECK_MARK) : null }
               : { slot: slots[copy], text: null, strike: !chosen.has(option) },
           ),
         };

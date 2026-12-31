@@ -50,58 +50,34 @@
       "slots": [{"line":"address","gap":0}]
     },
     {
-      "id": "current_120",
-      "label": "신청일 현재 원천징수방식: 120%",
+      "id": "current_rate",
+      "label": "신청일 현재 원천징수방식",
       "group": "기본사항",
-      "help": "신청일 현재 적용하고 있는 원천징수방식 하나에만 \"○\"를 적습니다.",
-      "type": "text",
-      "slots": [{"line":"current_120","gap":0}],
-      "pattern": "^○$"
+      "required": true,
+      "help": "신청일 현재 적용하고 있는 원천징수방식에 \"○\"가 표시됩니다.",
+      "type": "choice",
+      "mark": "check",
+      "symbol": "○",
+      "options": [
+        {"value":"120%","slots":[{"line":"current_120","gap":0}]},
+        {"value":"100%","slots":[{"line":"current_100","gap":0}]},
+        {"value":"80%","slots":[{"line":"current_80","gap":0}]}
+      ]
     },
     {
-      "id": "current_100",
-      "label": "신청일 현재 원천징수방식: 100%",
-      "group": "기본사항",
-      "help": "신청일 현재 적용하고 있는 원천징수방식 하나에만 \"○\"를 적습니다.",
-      "type": "text",
-      "slots": [{"line":"current_100","gap":0}],
-      "pattern": "^○$"
-    },
-    {
-      "id": "current_80",
-      "label": "신청일 현재 원천징수방식: 80%",
-      "group": "기본사항",
-      "help": "신청일 현재 적용하고 있는 원천징수방식 하나에만 \"○\"를 적습니다.",
-      "type": "text",
-      "slots": [{"line":"current_80","gap":0}],
-      "pattern": "^○$"
-    },
-    {
-      "id": "requested_120",
-      "label": "조정하고자 하는 원천징수방식: 120%",
+      "id": "requested_rate",
+      "label": "조정하고자 하는 원천징수방식",
       "group": "조정신청 내용",
-      "help": "신청일 이후 조정하고자 하는 원천징수방식 하나에만 \"○\"를 적습니다.",
-      "type": "text",
-      "slots": [{"line":"requested_120","gap":0}],
-      "pattern": "^○$"
-    },
-    {
-      "id": "requested_100",
-      "label": "조정하고자 하는 원천징수방식: 100%",
-      "group": "조정신청 내용",
-      "help": "신청일 이후 조정하고자 하는 원천징수방식 하나에만 \"○\"를 적습니다.",
-      "type": "text",
-      "slots": [{"line":"requested_100","gap":0}],
-      "pattern": "^○$"
-    },
-    {
-      "id": "requested_80",
-      "label": "조정하고자 하는 원천징수방식: 80%",
-      "group": "조정신청 내용",
-      "help": "신청일 이후 조정하고자 하는 원천징수방식 하나에만 \"○\"를 적습니다.",
-      "type": "text",
-      "slots": [{"line":"requested_80","gap":0}],
-      "pattern": "^○$"
+      "required": true,
+      "help": "신청일 이후 조정하고자 하는 원천징수방식에 \"○\"가 표시됩니다.",
+      "type": "choice",
+      "mark": "check",
+      "symbol": "○",
+      "options": [
+        {"value":"120%","slots":[{"line":"requested_120","gap":0}]},
+        {"value":"100%","slots":[{"line":"requested_100","gap":0}]},
+        {"value":"80%","slots":[{"line":"requested_80","gap":0}]}
+      ]
     },
     {
       "id": "start_year",

@@ -199,8 +199,8 @@ export const SAMPLES: Record<string, Record<string, FieldValue>> = {
   'kr-income-tax-withholding-adjustment.ko': {
     name: '홍길동',
     address: '가나시 다라구 예시로 1, 101동 1001호',
-    current_100: '○',
-    requested_80: '○',
+    current_rate: '100%',
+    requested_rate: '80%',
     start_year: '2027',
     start_month: '1',
     date: '2026-12-31',

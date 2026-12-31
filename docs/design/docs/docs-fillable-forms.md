@@ -161,7 +161,7 @@ interface FieldBase {
 type Field = FieldBase & (
   | { type: 'text';   slots: Slot[]; multiline?: boolean; pattern?: string }
   | { type: 'date';   slots: { y: Slot; m: Slot; d: Slot }[] }
-  | { type: 'choice'; multiple?: boolean; mark: 'check' | 'strike-others';
+  | { type: 'choice'; multiple?: boolean; mark: 'check' | 'strike-others'; symbol?: string;
       options: { value: string; slots: Slot[] }[] }
   | { type: 'digits'; slots: Slot[][]; align: 'left' | 'right'; exact?: boolean }
   | { type: 'rows';   columns: { id: string; label: string }[];
@@ -170,7 +170,8 @@ type Field = FieldBase & (
 ```
 
 - `slots` is always a list of *copies*: every entry gets the same answer.
-- `choice` with `check` writes `√` into the option's gap. `strike-others`
+- `choice` with `check` writes `√`, or the list's `symbol` where the form asks
+  for another sign, into the option's gap. `strike-others`
   strikes through the options not chosen ("영수 / 청구"); its slots point at the
   option's own words, and the answer is read back from the strikethrough.
 - `digits` puts one character in each cell. `exact` is for numbers of fixed

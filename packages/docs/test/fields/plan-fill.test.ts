@@ -147,6 +147,13 @@ describe('planFill: choices', () => {
     expect(textOf(fill(blank, boxes(true), { c: ['다', '가'] }).after, 'p')).toBe('[√] 가 [  ] 나 [√] 다');
   });
 
+  it('writes the sign the form asks for', () => {
+    const circled = list({ l }, [{ id: 'c', label: 'c', type: 'choice', mark: 'check', symbol: '○', options }]);
+    const { after } = fill(blank, circled, { c: '나' });
+    expect(textOf(after, 'p')).toBe('[  ] 가 [○] 나 [  ] 다');
+    expect(readFieldStates(after, circled).fields[0].value).toBe('나');
+  });
+
   it('refuses what is not on offer, naming what is', () => {
     const { outcome } = plan(blank, boxes(false), { c: '라마' });
     expect(outcome).toMatchObject({ ok: false, errors: [{ code: 'UNKNOWN_OPTION', message: expect.stringContaining('가, 나, 다') }] });

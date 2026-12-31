@@ -63,6 +63,8 @@ export type Field = FieldBase &
         type: 'choice';
         multiple?: boolean;
         mark: 'check' | 'strike-others';
+        /** What `check` writes; √ unless the form asks for another sign. */
+        symbol?: string;
         options: { value: string; slots: FieldSlot[] }[];
       }
     | {

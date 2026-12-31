@@ -2,14 +2,10 @@ import { readdirSync } from 'node:fs';
 import {
   applyFillEdits,
   checkFieldList,
-  computeLayout,
-  contentWidths,
-  docsLayoutOptions,
-  paginateLayout,
+  measureDocument,
   parseFieldList,
   planFill,
   readFieldStates,
-  resolvePageSetup,
   type FieldSlot,
   type FieldValue,
   type FillMeasure,
@@ -98,14 +94,10 @@ describe.each(forms)('$slug', ({ slug, seed, doc, list, provenance }) => {
     ).toEqual([]);
   });
 
-  // One of the three rates is marked, so the other two have no answer.
   it('has a sample answer for every field the fill may write', () => {
     expect(Object.keys(SAMPLES[slug]).sort()).toEqual(
       list.fields
         .filter((f) => !f.personOnly)
-        .filter(
-          (f) => !/^(current|requested)_/.test(f.id) || f.id in SAMPLES[slug],
-        )
         .map((f) => f.id)
         .sort(),
     );
@@ -124,24 +116,8 @@ const measurer: TextMeasurer = {
   },
 };
 
-/** Stands in for `measureDocument`; the forms have no headers or footers. */
-function measure(doc: DocsDocument): FillMeasure {
-  const setup = resolvePageSetup(doc.pageSetup);
-  const { layout } = computeLayout(
-    doc.blocks,
-    measurer,
-    contentWidths(doc.blocks, setup),
-    undefined,
-    undefined,
-    undefined,
-    doc.styles,
-    docsLayoutOptions(doc),
-  );
-  return {
-    pages: paginateLayout(layout, setup).pages.length,
-    rowHeights: layout.blocks.flatMap((b) => b.layoutTable?.rowHeights ?? []),
-  };
-}
+const measure = (doc: DocsDocument): FillMeasure =>
+  measureDocument(doc, measurer);
 
 describe.each(forms)('filling $slug', ({ slug, doc, list }) => {
   it('has a valid field list', () => {

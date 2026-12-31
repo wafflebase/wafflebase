@@ -5,13 +5,15 @@ import {
   PdfFonts,
   applyFillEdits,
   checkFieldList,
+  exportPdf,
+  measureDocument,
   parseFieldList,
+  prepareMeasurer,
   type FieldList,
 } from '@wafflebase/docs';
 import { importedDir } from './catalog/imported/load';
 import { parseContent } from './content-json';
 import { draftFields, markFields } from './field-draft';
-import { pdfEngine } from './field-engine';
 import type { ImportedProvenance } from './types';
 
 /**
@@ -64,8 +66,7 @@ async function main(): Promise<void> {
     const { form, source } = JSON.parse(
       await read('provenance.json'),
     ) as ImportedProvenance;
-    const engine = pdfEngine();
-    const measurer = await engine.prepareMeasurer(doc, new PdfFonts());
+    const measurer = await prepareMeasurer(doc, new PdfFonts());
     list = {
       version: 1,
       source: {
@@ -75,7 +76,7 @@ async function main(): Promise<void> {
         url: source.url,
         checkedAt: '',
       },
-      pages: engine.measureDocument(doc, measurer).pages,
+      pages: measureDocument(doc, measurer).pages,
       ...draft,
     };
     await writeFile(file, `${JSON.stringify(list, null, 2)}\n`);
@@ -83,7 +84,7 @@ async function main(): Promise<void> {
   }
 
   const marked = applyFillEdits(doc, markFields(list));
-  const pdf = await pdfEngine().exportPdf(marked, {
+  const pdf = await exportPdf(marked, {
     imageFetcher: (url) => Promise.resolve(dataUrlBlob(url)),
   });
   const target = path.resolve(
