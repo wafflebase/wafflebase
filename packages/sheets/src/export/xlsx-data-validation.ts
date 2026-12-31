@@ -237,12 +237,15 @@ function ruleXml(rule: DataValidationRule, ranges: Range[]): string[] | undefine
 export function dataValidationsXml({ ws, report }: SheetPartContext): string {
   const written: string[][] = [];
   const taken: Range[] = [];
+  let full = false;
   // The last rule on a cell wins here, and Excel allows a cell only one. The
   // cells of a rule that is left out are taken too: no other applies to them.
   for (const source of [...(ws.dataValidations ?? [])].reverse()) {
     const rule = normalizeDataValidationRule(source);
     const own = rule ? clip(rule.ranges) : [];
-    if (!rule || own.length === 0 || taken.length + own.length > MaxRanges) {
+    // No rule under one that did not fit may show through on its cells.
+    full ||= taken.length + own.length > MaxRanges;
+    if (!rule || own.length === 0 || full) {
       report.dataValidations += 1;
       continue;
     }

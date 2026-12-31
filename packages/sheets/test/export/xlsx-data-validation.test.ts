@@ -183,4 +183,15 @@ describe('XLSX data validation export', () => {
     expect(leftOut).toBe(9);
     expect(dom.querySelector('dataValidations')).toBeNull();
   });
+
+  it('lets no rule show through one that has too many ranges', async () => {
+    const many = Array.from({ length: 5001 }, (_, i) => range(`A${2 * i + 1}`));
+    const { items, leftOut } = await exported([
+      rule({ operator: 'numberValid', ranges: [range('A1')] }),
+      rule({ operator: 'numberValid', ranges: many }),
+      rule({ operator: 'numberValid', ranges: [range('C1')] }),
+    ]);
+    expect(items.map(({ sqref }) => sqref)).toEqual(['C1']);
+    expect(leftOut).toBe(2);
+  });
 });

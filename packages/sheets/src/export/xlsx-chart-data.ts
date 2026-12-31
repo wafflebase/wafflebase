@@ -292,6 +292,10 @@ export function readChartData(
     );
   }
   const places = new Map(seriesAt.map((index, place) => [index, place]));
+  // Hidden rows are no reason to lose the chart.
+  if (inRows && seriesAt.length > MaxSeries) {
+    seriesAt = seriesAt.filter((r) => !hiddenRows.has(r));
+  }
   if (isPie) {
     const first = seriesAt.find((index) => !hiddenSeries.has(index));
     seriesAt = first === undefined ? [] : [first];

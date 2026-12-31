@@ -377,6 +377,20 @@ describe('XLSX chart export: data', () => {
     expect(texts(apart, 'val/numRef/f')[0]).toBe("('Data'!$B$2,'Data'!$D$2)");
   });
 
+  it('keeps a chart whose series are mostly hidden rows', () => {
+    const rows: Row[] = [['', 'a', 'b']];
+    const hiddenRows: number[] = [];
+    for (let r = 2; r <= 300; r++) {
+      rows.push([`s${r}`, r, r + 1]);
+      if (r < 299) hiddenRows.push(r);
+    }
+    const root = written(
+      { seriesInRows: true, headerRow: true, excludeHidden: true, sourceRange: 'A1:C300' },
+      { worksheet: sheet(rows, { hiddenRows }) },
+    );
+    expect(texts(root, 'ser/tx/strRef/f')).toEqual(["'Data'!$A$299", "'Data'!$A$300"]);
+  });
+
   it('caches only what is shown when hidden cells are left out', () => {
     const worksheet = sheet(DATA, { hiddenRows: [3], hiddenColumns: [3] });
     const root = written({ excludeHidden: true }, { worksheet });

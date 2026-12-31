@@ -17,3 +17,7 @@
   on spilled cells (added; it fails without the guard). Also fixed: addresses
   inside a longer user name, uncounted single comments, and image types taken
   from the response header instead of the bytes.
+- Self-review round 2: one lens blocked, on the round 1 docs finding carried
+  over for the Korean page. Disputed: the code and the todo both show the
+  features as done. Fixed two of the notes: a validation rule showing through one
+  that did not fit, and a chart lost to its hidden rows.
