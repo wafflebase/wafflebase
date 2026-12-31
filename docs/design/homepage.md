@@ -46,10 +46,10 @@ ruled ledger layouts instead of icon-tile card grids.
   comparison pages; deeper content lives under `/docs`.
 - No root-relative `/docs/...` links. The docs are a separate VitePress
   site that only wafflebase.io serves beside the app, so every link into
-  them is built by `docsUrl(page)` from `DOCUMENTATION_URL`
-  (`site-pages.ts`); pages more than one section links to are constants in
-  `docs-links.ts`. Paths below are docs pages, written short.
-  `__tests__/docs-links.test.ts` checks each `docsUrl("...")` page exists
+  them is built by `docsUrl(page)` (`site-pages.ts`), which picks the English
+  or Korean edition from the UI language when the link renders; pages more
+  than one section links to are functions in `docs-links.ts`. Paths below are docs pages, written short.
+  `__tests__/docs-links.test.ts` checks each `docsUrl("...")` page exists in both languages
   and fails on any quoted root-relative `/docs` link.
 
 ## Design
@@ -637,10 +637,19 @@ removed with its device mockup.)
 
 ### Routing
 
-Unchanged. `/` resolves through `<HomeOrRedirect>`:
+`/` resolves through `<HomeOrRedirect>`:
 
-- Authenticated → redirect to default workspace.
 - Unauthenticated → render `<HomePage>`.
+- Authenticated at `/` → redirect to default workspace.
+- Authenticated at `/#<section>` → render `<HomePage>` with "Go to
+  workspace". The nav and footer link sections from `/templates` and
+  `/compare`, and someone following one is reading the site, not opening
+  the app.
+
+Two things used to move the page off the section it had scrolled to. The
+demo's sheet takes focus as it loads, so the grid focuses its cell input with
+`preventScroll`; and on a server without the demo documents the demo section
+collapses, after which `DemoSection` scrolls to the section again.
 
 `/login` route is unchanged.
 

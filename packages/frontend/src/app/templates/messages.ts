@@ -79,6 +79,7 @@ export const templatesMessages = defineMessages({
       publicEmpty: "No templates have been published to the public gallery yet.",
     },
     public: {
+      pageTitle: "Templates — Wafflebase",
       title: "Start from something someone already built.",
       sub: "Documents people have published for anyone to start from. Using one gives you your own copy; the original never changes.",
       view: "View",
@@ -206,6 +207,7 @@ export const templatesMessages = defineMessages({
       publicEmpty: "아직 공개 갤러리에 게시된 템플릿이 없습니다.",
     },
     public: {
+      pageTitle: "템플릿 — Wafflebase",
       title: "이미 만들어진 문서로 시작하세요.",
       sub: "누구나 쓸 수 있게 공개된 문서입니다. 사용하면 내 사본이 생기고, 원본은 그대로입니다.",
       view: "보기",

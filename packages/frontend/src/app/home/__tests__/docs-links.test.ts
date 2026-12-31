@@ -16,14 +16,14 @@ const docsRoot = path.resolve(here, "../../../../../documentation");
  * flashes a "This page moved" page. Pin every `docsUrl("...")` page to a real
  * page that is not one of those stubs.
  */
-function docsPageFor(page: string): string | null {
+function docsPageFor(page: string, edition = ""): string | null {
   const route = page.replace(/#.*$/, "");
   if (/\.\w+$/.test(route)) return null; // a file such as llms.txt, not a page
   const candidates = route.endsWith("/") || route === ""
     ? [`${route}index.md`]
     : [`${route}.md`, `${route}/index.md`];
-  const hit = candidates.find((c) => existsSync(path.join(docsRoot, c)));
-  return hit ? path.join(docsRoot, hit) : null;
+  const hit = candidates.find((c) => existsSync(path.join(docsRoot, edition, c)));
+  return hit ? path.join(docsRoot, edition, hit) : null;
 }
 
 /** Every `.ts`/`.tsx` source under the marketing pages, tests aside. */
@@ -54,6 +54,8 @@ describe("homepage docs links", () => {
     const md = docsPageFor(page);
     expect(md, `no docs page for ${page}`).not.toBeNull();
     expect(readFileSync(md!, "utf8")).not.toMatch(/http-equiv: refresh/);
+    // A reader in Korean is sent to the twin under `ko/`.
+    expect(docsPageFor(page, "ko"), `no Korean docs page for ${page}`).not.toBeNull();
   });
 
   // `/docs` is served only beside wafflebase.io, so a root-relative link

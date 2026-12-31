@@ -124,7 +124,7 @@ for existing ones too (the migration adds the column `false` everywhere).
 
 | Path | Before | After |
 | --- | --- | --- |
-| `/` (signed in) | → `/w/<first>` (documents) | → `/w/<first>` (home) |
+| `/` (signed in, no `#section`) | → `/w/<first>` (documents) | → `/w/<first>` (home) |
 | `/w/:ws` | Documents list | **Home**: redirects to Chat or Documents |
 | `/w/:ws?folder=<id>` | Documents list in a folder | → `/w/:ws/documents?folder=<id>` |
 | `/w/:ws/documents` | — | **Documents list** (`?folder=` as today) |

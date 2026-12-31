@@ -1,8 +1,10 @@
+import { useEffect } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { MarketingPage } from "@/app/home/marketing-page";
 import { SectionHead } from "@/app/home/primitives/section-head";
 import { RulerBackdrop } from "@/app/home/primitives/ruler-backdrop";
 import { TemplateGallery } from "@/app/templates/template-gallery";
+import { setPageTitle } from "@/lib/page-title";
 import { templatesMessages } from "./messages";
 
 /**
@@ -28,6 +30,9 @@ export function PublicTemplates() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const t = templatesMessages().public;
+  useEffect(() => {
+    setPageTitle(templatesMessages().public.pageTitle);
+  }, []);
 
   return (
     // The nav's signed-out CTA carries `returnTo` so a visitor who signs in

@@ -260,7 +260,10 @@ export class CellInput {
     this.adjustSize();
     this.applyPrimedAppearance();
     if (!preventFocus) {
-      this.input.focus();
+      // The grid scrolls the selection into view itself. The browser's
+      // scroll would also move the page around an embedded sheet, as when
+      // the homepage demo loads.
+      this.input.focus({ preventScroll: true });
     }
   }
 

@@ -11,20 +11,20 @@ type JobId = keyof ReturnType<typeof homeSectionsMessages>["jobs"]["rows"];
  * every language.
  */
 const JOBS: { id: JobId; href: string; replaces: string }[] = [
-  { id: "model", href: docsUrl("sheets/"), replaces: "Excel, Google Sheets" },
-  { id: "write", href: docsUrl("docs-editor/"), replaces: "Word, Google Docs" },
+  { id: "model", get href() { return docsUrl("sheets/"); }, replaces: "Excel, Google Sheets" },
+  { id: "write", get href() { return docsUrl("docs-editor/"); }, replaces: "Word, Google Docs" },
   {
     id: "present",
-    href: docsUrl("slides/"),
+    get href() { return docsUrl("slides/"); },
     replaces: "PowerPoint, Google Slides",
   },
-  { id: "collect", href: docsUrl("forms/"), replaces: "Google Forms, Typeform" },
+  { id: "collect", get href() { return docsUrl("forms/"); }, replaces: "Google Forms, Typeform" },
   {
     id: "discuss",
-    href: docsUrl("collaborate/chat-and-documents"),
+    get href() { return docsUrl("collaborate/chat-and-documents"); },
     replaces: "Slack",
   },
-  { id: "sketch", href: docsUrl("board/"), replaces: "Miro" },
+  { id: "sketch", get href() { return docsUrl("board/"); }, replaces: "Miro" },
 ];
 
 /**

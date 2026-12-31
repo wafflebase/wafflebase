@@ -1,8 +1,8 @@
 import {
-  AGENTS_URL,
-  DEVELOPERS_URL,
-  GETTING_STARTED_URL,
-  SELF_HOST_URL,
+  agentsUrl,
+  developersUrl,
+  gettingStartedUrl,
+  selfHostUrl,
 } from "./docs-links";
 import { SectionHead } from "./primitives/section-head";
 import { homeSectionsMessages } from "./sections.messages";
@@ -11,10 +11,10 @@ type RouteId = keyof ReturnType<typeof homeSectionsMessages>["routes"]["rows"];
 
 /** One way into the docs per audience. Plain anchors: the docs are their own site. */
 const ROUTES: { id: RouteId; href: string }[] = [
-  { id: "team", href: GETTING_STARTED_URL },
-  { id: "agent", href: AGENTS_URL },
-  { id: "build", href: DEVELOPERS_URL },
-  { id: "host", href: SELF_HOST_URL },
+  { id: "team", get href() { return gettingStartedUrl(); } },
+  { id: "agent", get href() { return agentsUrl(); } },
+  { id: "build", get href() { return developersUrl(); } },
+  { id: "host", get href() { return selfHostUrl(); } },
 ];
 
 /**

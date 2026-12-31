@@ -62,6 +62,12 @@ function renderPage() {
 }
 
 describe("PublicTemplates", () => {
+  it("names itself in the browser tab, not the page before it", () => {
+    document.title = "Wafflebase or Notion?";
+    renderPage();
+    expect(document.title).toBe("Templates — Wafflebase");
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     // `ThemeProvider` reads it at first render, and jsdom has no

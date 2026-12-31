@@ -57,6 +57,27 @@ describe("DemoSection", () => {
     expect(screen.queryByText("Try it live")).toBeNull();
   });
 
+  // The page has already scrolled to `/#features` by then, and the collapse
+  // moves that section up from under it.
+  it("goes back to the section the URL names once it hides", async () => {
+    resolveShareLink.mockRejectedValue(new HttpError("Share link not found", 404));
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    window.history.replaceState(null, "", "/#features");
+    try {
+      render(
+        <>
+          <DemoSection />
+          <section id="features" />
+        </>,
+      );
+      await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1));
+      expect(scrollIntoView.mock.contexts[0]).toHaveAttribute("id", "features");
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
   it("offers no copy while the demo documents are being checked", () => {
     resolveShareLink.mockReturnValue(new Promise(() => {}));
     render(<DemoSection />);
