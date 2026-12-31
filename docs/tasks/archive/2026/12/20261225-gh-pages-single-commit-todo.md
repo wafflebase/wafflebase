@@ -16,7 +16,9 @@ with every merge. PR screenshots (`assets/pr-*`) are about 14 MB in total.
       throwaway repositories
 - [x] Run the step against a local copy of the real branch
 - [x] Update `docs/design/docs-site.md` and `MAINTAINING.md`
-- [ ] After merge: check the first deploy left one commit and the site serves
+- [x] After merge: check the deploy leaves one commit and the site serves.
+      Checked 2026-12-31: `gh-pages` is `4bc30c7ae` (deploy of `da69f4193`)
+      with no parent, and `/` and `/docs/` answer 200.
 
 ## Decisions
 

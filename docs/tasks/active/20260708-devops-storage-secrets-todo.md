@@ -30,6 +30,11 @@ inline or move to a `ConfigMap`.
 
 ## Approach (single devops PR)
 
+> **2026-12-31:** partly done. devops#472 moved the four `*_STORAGE_*_KEY`
+> values into the `wafflebase-s3` Secret and set out the steps to replace the
+> exposed key. `GITHUB_CLIENT_SECRET`, `JWT_SECRET`,
+> `DATASOURCE_ENCRYPTION_KEY` and `YORKIE_SECRET_KEY` are still inline.
+
 - [ ] Create a `Secret` (e.g. `wafflebase-secrets`, namespace `wafflebase`)
       holding: `IMAGE_STORAGE_ACCESS_KEY`, `IMAGE_STORAGE_SECRET_KEY`,
       `FILE_STORAGE_ACCESS_KEY`, `FILE_STORAGE_SECRET_KEY`,

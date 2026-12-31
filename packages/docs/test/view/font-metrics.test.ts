@@ -13,7 +13,7 @@ import { stubMeasurer } from './_stub-measurer.js';
 /**
  * Pitches read off Google Docs itself (2026-11-21, Chrome, 72 pt, Single,
  * baseline-to-baseline over 4–5 lines at DPR 2 — see
- * `docs/tasks/active/20261121-font-relative-leading-lessons.md`). These are
+ * `docs/tasks/archive/2026/11/20261121-font-relative-leading-lessons.md`). These are
  * measurements, not derivations: the table is generated from font files, and
  * this is what says the generator's rule is Google's rule.
  */

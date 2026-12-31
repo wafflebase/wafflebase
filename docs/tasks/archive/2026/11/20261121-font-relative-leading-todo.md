@@ -1,8 +1,8 @@
 # Line spacing is a multiple of the single line, in Docs and Slides
 
 Design docs:
-[docs-named-styles.md — Leading is font-relative](../../design/docs/docs-named-styles.md#leading-is-font-relative),
-[slides.md — Line spacing is a multiple of PowerPoint's single line](../../design/slides/slides.md#line-spacing-is-a-multiple-of-powerpoints-single-line)
+[docs-named-styles.md — Leading is font-relative](../../../../design/docs/docs-named-styles.md#leading-is-font-relative),
+[slides.md — Line spacing is a multiple of PowerPoint's single line](../../../../design/slides/slides.md#line-spacing-is-a-multiple-of-powerpoints-single-line)
 Measurements: [lessons file](20261121-font-relative-leading-lessons.md#step-0-measurements-2026-11-21-chrome-100-zoom-dpr-2)
 
 Text in Docs reads cramped next to the same document in Google Docs or Word,
@@ -108,16 +108,16 @@ export and lays out exact spacing.
       spacing, and a stored value under 1) are byte-identical to `main`.
 - [x] Before and after renders of a deck PowerPoint shrank to fit, in the PR.
 
-Not done, and not needed for the pitch:
+Not done, and not needed for the pitch (left as known limitations of #1369):
 
-- [ ] Measure where PowerPoint puts the baseline inside a percentage-spaced line.
-      We centre the glyphs in the line box.
-- [ ] A line-spacing control in Slides. There is none; it has to show and store
-      multiples of 1.2 em.
-- [ ] By-word and by-letter animations clip each word at its line box
-      (`anim-units.ts`), so tight or exact-pitch lines lose descenders while the
-      effect plays. Needs the lines painted apart.
-- [ ] Decks imported before this keep their old spacing until re-imported.
+- Measure where PowerPoint puts the baseline inside a percentage-spaced line.
+  We centre the glyphs in the line box.
+- A line-spacing control in Slides. There is none; it has to show and store
+  multiples of 1.2 em.
+- By-word and by-letter animations clip each word at its line box
+  (`anim-units.ts`), so tight or exact-pitch lines lose descenders while the
+  effect plays. Needs the lines painted apart.
+- Decks imported before this keep their old spacing until re-imported.
 
 ### Every PR
 
@@ -134,12 +134,18 @@ measured.
 
 - [x] Regenerate the visual goldens (`pnpm verify:browser:docker`) and review
       each changed image by eye. (PR 1)
-- [ ] Before → After at 393×659 for every editor the PR touches, plus a
-      desktop pair beside the Google Docs/Slides measurement shot.
-- [ ] `pnpm verify:fast`; manual smoke in `pnpm dev`: typing, caret,
-      selection, lists, tables, headers/footers, page breaks, autofit, PDF,
-      DOCX and PPTX export opened in Word/PowerPoint.
-- [ ] `/self-review` per the project workflow.
+- [x] `pnpm verify:fast` (#1182, #1369).
+- [x] Before → After: #1182 has the 393×659 Docs pair. #1369 changes no UI
+      chrome and compares renders of a deck in a table instead.
+- Not run, by either PR's own account: the manual smoke in `pnpm dev`, and
+  opening the DOCX and PPTX exports in Word or PowerPoint.
+- `/self-review` ran in part. #1182: rounds 1–2, with round 3 stopped by a
+  usage limit. #1369: the local panel could not run; the cloud panel and a
+  separate code review did.
+
+## Review
+
+Shipped in #1182 (Docs) and #1369 (Slides), on top of #1361.
 
 ## Risks
 
