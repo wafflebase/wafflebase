@@ -75,18 +75,16 @@ export class RenderJobRunner {
   ): Promise<DocsPdf> {
     const { doc, images } = job;
     const problems: string[] = [];
-    const measurer = await this.engine.prepareMeasurer(doc, this.fonts);
-    let pages: number;
-    try {
-      ({ pages } = this.engine.measureDocument(doc, measurer));
-    } finally {
-      // The layout would keep the widths as long as the thread lives.
-      this.engine.disposeMeasureCache(measurer);
-    }
+    let pages = 0;
     let unreadable = 0;
     const bytes = await this.engine.exportPdf(doc, {
       fonts: this.fonts,
       metadata: { title: job.title },
+      // Counted by the export itself: a layout of our own could load other
+      // faces, and so break lines and pages elsewhere.
+      onProgress: (_done, total, phase) => {
+        if (phase === 'pages') pages = total;
+      },
       imageFetcher: (src) => {
         const image = images.get(src);
         return image

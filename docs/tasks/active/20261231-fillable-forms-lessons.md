@@ -14,3 +14,13 @@
 - **A default `omit` turns a missing read into a silent no.** With `fieldList`
   omitted globally, code that read it off the row saw "no list" and no error.
   Give such a column one accessor and use only that.
+
+## Self-review log
+
+- Round 1: `docs` blocked, saying the feature does not exist; disputed, as that
+  lens saw only the documentation hunks. Fixed from the non-blocking findings:
+  page count taken from the export itself, a cap on returned link uses, unknown
+  keys repeated in an error, `seed:templates` skipping field lists, the class
+  of `docs_export_pdf` in `remote-mcp.md`, and missing tests.
+- UI: only two labels on the audit log page changed (`clarify`): the Korean one
+  now says 다운로드, as the rest of the app does.

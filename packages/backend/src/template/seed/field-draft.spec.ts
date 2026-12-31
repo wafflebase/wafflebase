@@ -1,4 +1,5 @@
 import type { DocsDocument } from '../../yorkie/yorkie.types';
+import { eachBlock } from '../../docs-render/doc-blocks';
 import { seeds } from './catalog/imported';
 import { parseContent, renumberBlocks, stringifyContent } from './content-json';
 import { draftFields, markFields } from './field-draft';
@@ -140,6 +141,15 @@ describe('content.json', () => {
   it('numbers blocks the same way every time', () => {
     expect(renumberBlocks(renumberBlocks(doc.document))).toEqual(
       renumberBlocks(doc.document),
+    );
+  });
+
+  it('gives every block an id of its own, table cells included', () => {
+    const ids: string[] = [];
+    eachBlock(renumberBlocks(doc.document), (block) => ids.push(block.id));
+    expect(ids.length).toBeGreaterThan(doc.document.blocks.length);
+    expect(ids).toEqual(
+      ids.map((_, i) => `b${String(i + 1).padStart(4, '0')}`),
     );
   });
 });

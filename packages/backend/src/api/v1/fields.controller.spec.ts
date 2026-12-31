@@ -30,7 +30,12 @@ import {
 import { YorkieService } from '../../yorkie/yorkie.service';
 import { ApiKeyWriteScopeGuard } from './api-key-write-scope.guard';
 import { ApiV1FieldsController } from './fields.controller';
-import { ApiV1FillFieldsDto, MAX_FIELD_VALUE_LENGTH } from './fields.dto';
+import {
+  ApiV1FillFieldsDto,
+  MAX_FIELD_VALUE_ITEMS,
+  MAX_FIELD_VALUE_LENGTH,
+  MAX_FILL_FIELDS,
+} from './fields.dto';
 import { WorkspaceScopeGuard } from './workspace-scope.guard';
 
 const LIST: FieldList = {
@@ -376,6 +381,7 @@ describe('ApiV1FieldsController', () => {
       ['a row with a number', [{ name: SECRET, qty: 2 }]],
       ['a nested list', [[SECRET]]],
       ['a long text', SECRET.repeat(MAX_FIELD_VALUE_LENGTH)],
+      ['a long list', Array(MAX_FIELD_VALUE_ITEMS + 1).fill(SECRET)],
     ])('names the field of %s, not the value', async (_name, value) => {
       const body = await failure(fill({ values: { name: value } }));
       expect(body).toMatchObject({
@@ -384,6 +390,20 @@ describe('ApiV1FieldsController', () => {
         errors: [{ field: 'name', code: 'BAD_VALUE' }],
       });
       expect(JSON.stringify(body)).not.toContain(SECRET);
+      expect(renderer.planFill).not.toHaveBeenCalled();
+    });
+
+    it('does not repeat a key that is no field id', async () => {
+      const body = await failure(fill({ values: { [`${SECRET} !`]: 7 } }));
+      expect(body).toMatchObject({ errors: [{ field: '?' }] });
+      expect(JSON.stringify(body)).not.toContain(SECRET);
+    });
+
+    it('takes a limited number of fields', async () => {
+      const values = Object.fromEntries(
+        Array.from({ length: MAX_FILL_FIELDS + 1 }, (_, i) => [`f${i}`, 'x']),
+      );
+      await expect(fill({ values })).rejects.toThrow(BadRequestException);
       expect(renderer.planFill).not.toHaveBeenCalled();
     });
 

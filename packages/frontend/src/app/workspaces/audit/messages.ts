@@ -173,7 +173,7 @@ export const auditMessages = defineMessages({
     },
     groups: {
       share_link: "공유 링크",
-      pdf_link: "PDF 내려받기 링크",
+      pdf_link: "PDF 다운로드 링크",
       api_key: "API 키",
       invite: "초대",
       member: "멤버",
@@ -186,7 +186,7 @@ export const auditMessages = defineMessages({
       "share_link.created": "공유 링크 생성",
       "share_link.changed": "공유 링크 변경",
       "share_link.revoked": "공유 링크 취소",
-      "pdf_link.created": "PDF 내려받기 링크 생성",
+      "pdf_link.created": "PDF 다운로드 링크 생성",
       "api_key.created": "API 키 생성",
       "api_key.revoked": "API 키 폐기",
       "invite.created": "초대 링크 생성",

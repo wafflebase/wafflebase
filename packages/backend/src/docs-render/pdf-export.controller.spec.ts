@@ -56,11 +56,12 @@ function database() {
       where,
       data,
     }: {
-      where: { tokenHash: string; usesLeft?: unknown };
+      where: { tokenHash: string; usesLeft?: { gt?: number; lt?: number } };
       data: { usesLeft: { decrement?: number; increment?: number } };
     }) => {
       const link = links.get(where.tokenHash);
-      if (!link || (where.usesLeft && link.usesLeft <= 0)) {
+      const { gt = -Infinity, lt = Infinity } = where.usesLeft ?? {};
+      if (!link || link.usesLeft <= gt || link.usesLeft >= lt) {
         return Promise.resolve({ count: 0 });
       }
       link.usesLeft +=
@@ -200,6 +201,18 @@ describe('PDF export links', () => {
     expect(render).toHaveBeenCalledTimes(PDF_LINK_USES);
   });
 
+  it('never gives back more uses than a link starts with', async () => {
+    const token = (await create()).split('/').pop()!;
+    await links.giveBack(token);
+    expect(left()).toBe(PDF_LINK_USES);
+  });
+
+  it('looks nothing up for what is not a token', async () => {
+    const lookup = jest.spyOn(db.prisma.pdfExportLink, 'findUnique');
+    await open('/exports/pdf/short').expect(404);
+    expect(lookup).not.toHaveBeenCalled();
+  });
+
   it('answers HEAD without rendering or spending a use', async () => {
     const path = await create();
     const res = await request(app.getHttpServer()).head(path).expect(200);
@@ -225,6 +238,7 @@ describe('PDF export links', () => {
       (s) => (s.user.authProvider = 'review'),
     ],
     ['a document in the trash', (s) => (s.document.deletedAt = new Date())],
+    ['a document of another type', (s) => (s.document.type = 'sheet')],
   ])('gives the same 404 for %s', async (_label, change) => {
     const path = await create();
     change(db.state);

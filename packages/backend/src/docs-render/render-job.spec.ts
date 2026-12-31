@@ -111,6 +111,8 @@ describe('RenderJobRunner', () => {
         options.onImageError!('https://example.com/x.png', new Error());
         options.onImageError!('bad', new Error());
         expect(options.metadata).toEqual({ title: '제목' });
+        options.onProgress!(0, 4, 'images');
+        options.onProgress!(0, 2, 'pages');
         return new Uint8Array([9]);
       }),
       missingGlyphs: jest.fn().mockReturnValue(['𠀋', '☃']),
@@ -134,9 +136,9 @@ describe('RenderJobRunner', () => {
   it('never fetches a font it has no file for', async () => {
     const fetchSpy = jest.spyOn(globalThis, 'fetch');
     const fake = engine({
-      prepareMeasurer: jest.fn(async (_doc, fonts: PdfFonts) => {
-        await expect(fonts.load('sc-sans')).rejects.toThrow();
-        return measurer;
+      exportPdf: jest.fn(async (_doc, options = {}) => {
+        await expect(options.fonts!.load('sc-sans')).rejects.toThrow();
+        return new Uint8Array();
       }),
     });
     await new RenderJobRunner({}, fake).run({
@@ -150,7 +152,6 @@ describe('RenderJobRunner', () => {
       expect.anything(),
       expect.objectContaining({ fonts: expect.any(PdfFonts) as PdfFonts }),
     );
-    expect(fake.disposeMeasureCache).toHaveBeenCalledWith(measurer);
     fetchSpy.mockRestore();
   });
 });

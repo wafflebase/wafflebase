@@ -1,4 +1,5 @@
 import { createBlock, createTableBlock, type Document } from '@wafflebase/docs';
+import { MAX_IMAGE_UPLOAD_BYTES } from '../image/image.constants';
 import { MAX_PDF_IMAGES, PdfImagesService } from './pdf-images.service';
 
 const WS = 'ws-1';
@@ -93,6 +94,22 @@ describe('PdfImagesService', () => {
     );
     expect(found.size).toBe(0);
     expect(problems).toEqual([expect.stringContaining('1 image(s)')]);
+  });
+
+  it('caps the size of one image and of all together', async () => {
+    const big = Buffer.concat([png(), Buffer.alloc(9 * 1024 * 1024)]);
+    const four = Array.from({ length: 4 }, (_, i) => `/images/${ID}?${i}`);
+    const total = await service(new Uint8Array(big)).images.load(
+      docOf(...four),
+      WS,
+    );
+    expect(total.images.size).toBe(3);
+    expect(total.problems).toEqual([expect.stringContaining('1 image(s)')]);
+
+    const huge = new Uint8Array(MAX_IMAGE_UPLOAD_BYTES + 1);
+    huge.set(png());
+    const one = await service(huge).images.load(docOf(`/images/${ID}`), WS);
+    expect(one.images.size).toBe(0);
   });
 
   it('caps the count and the decoded size', async () => {

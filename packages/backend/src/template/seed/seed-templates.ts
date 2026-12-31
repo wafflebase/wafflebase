@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import yorkieSdk from '@yorkie-js/sdk';
 import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import { Prisma } from '@prisma/client';
 import type { FormDefinition } from '@wafflebase/core/forms';
 import {
   cloneConditionalFormatRule,
@@ -474,6 +475,7 @@ async function seedOne(
         type: documentType(seed.content),
         workspaceId: ctx.workspaceId,
         authorID: ctx.authorId,
+        fieldList: seedFieldList(seed),
       },
     });
     try {
@@ -490,9 +492,17 @@ async function seedOne(
 
   if (ctx.forceContent) {
     await writeContent(ctx.yorkie, documentId, seed.content);
+    await ctx.prisma.document.update({
+      where: { id: documentId },
+      data: { fieldList: seedFieldList(seed) ?? Prisma.DbNull },
+    });
     return 'rewritten';
   }
   return 'exists';
+}
+
+function seedFieldList(seed: TemplateSeed): Prisma.InputJsonObject | undefined {
+  return seed.fieldList as unknown as Prisma.InputJsonObject | undefined;
 }
 
 // --------------------------------------------------------------------------

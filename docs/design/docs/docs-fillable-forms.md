@@ -427,6 +427,10 @@ tool refuses them even when the person asks, because the value would pass
 through the agent's provider. The person writes them in the editor, or by hand
 on the printed PDF, which the tool text recommends.
 
+This holds for the fill tool only. `docs_replace_text` and
+`docs_insert_markdown` can still write anything anywhere in a form, as in any
+document; the guide tells the agent not to.
+
 The server also refuses a value in any other field that reads as a resident
 registration number: six digits that are a date, then seven starting with 1–8.
 Corporate registration numbers have the same 6-7 shape, so a field that takes

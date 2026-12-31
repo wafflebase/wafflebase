@@ -38,7 +38,8 @@ and layout stay as they are.
 
 ## When a fill is refused
 
-Nothing was written. The message names each field and why.
+Nothing was written. The message names each field and why. After a server
+error (5xx) that is not certain: list the fields before you retry.
 
 - BAD_VALUE, UNKNOWN_OPTION, WRONG_LENGTH: correct the value. Dates are
   YYYY-MM-DD; a choice takes one of its options word for word.

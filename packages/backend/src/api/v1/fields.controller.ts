@@ -82,7 +82,7 @@ export type FillResponse = Pick<
  *
  * - `GET fields` → `{ source, fields, problems }`.
  * - `POST fields/fill` → 200 `{ filled, shrunk, missingRequired, personOnly,
- *   pages, problems? }`. All or nothing: any error means nothing was written,
+ *   pages, problems? }`. All or nothing: any 4xx means nothing was written,
  *   and the body is `{ code, message, errors: [{ field, code, message }] }`
  *   with 409 when the document is in the way and 422 when an answer is.
  */
@@ -273,7 +273,8 @@ function fieldValues(raw: Record<string, unknown>): Record<string, FieldValue> {
     .filter(([, value]) => !isFieldValue(value))
     .map(
       ([field]): FillError => ({
-        field,
+        // The caller chose this text, so only an id's shape is repeated.
+        field: /^[A-Za-z0-9_-]{1,64}$/.test(field) ? field : '?',
         code: 'BAD_VALUE',
         message:
           'must be a string, a list of strings, or a list of rows whose ' +

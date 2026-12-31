@@ -128,7 +128,10 @@ export class PdfExportLinkService
   /** For a use that got no PDF because the server was busy. */
   async giveBack(token: string): Promise<void> {
     await this.prisma.pdfExportLink.updateMany({
-      where: { tokenHash: sha256Hex(token) },
+      where: {
+        tokenHash: sha256Hex(token),
+        usesLeft: { lt: PDF_LINK_USES },
+      },
       data: { usesLeft: { increment: 1 } },
     });
   }

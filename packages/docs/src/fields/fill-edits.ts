@@ -29,7 +29,7 @@ export function applyFillEdits(doc: Document, edits: FillEdit[]): Document {
       const rows = block.tableData.rows.map((row) => {
         let rowChanged = false;
         const cells = row.cells.map((cell) => {
-          const inner = edited(cell.blocks, cell.style?.backgroundColor !== undefined);
+          const inner = edited(cell.blocks, !!cell.style?.backgroundColor);
           if (inner === cell.blocks) return cell;
           rowChanged = true;
           return { ...cell, blocks: inner };
