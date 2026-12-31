@@ -16,26 +16,35 @@ beyond the JSZip the importer already uses.
 
 - Every sheet tab in order, with typed values, formulas and their cached
   values, all `CellStyle` fields, number formats, conditional formats, links,
-  merges, sizes, hidden rows and columns, and frozen panes.
+  merges, sizes, hidden rows and columns, frozen panes, charts, images, shapes,
+  comments, validation rules and filters.
 - A file Excel opens without a repair prompt or a `#NAME?`.
 - Say what the file leaves out rather than dropping it silently.
 - Stay responsive on large sheets, and never walk an empty grid.
 
 ### Non-Goals
 
-- Charts, images, shapes, comments, validation rules, filter criteria and pivot definitions. They are counted in the report.
+- Pivot definitions. A pivot table is saved as the values it shows and counted.
 - Data source and lakehouse tabs, which hold no cells.
 
 ## Proposal Details
 
 ```ts
-exportXlsxWorkbook(doc, { locale, onProgress }): Promise<{ bytes, report }>;
+exportXlsxWorkbook(doc, {
+  locale, onProgress, fetchImage, serializeShape,
+}): Promise<{ bytes, report }>;
 exportWorksheetCsv(worksheet, { locale, onProgress }): Promise<string>;
 ```
 
 Both yield while they run ([export-progress.md](../export-progress.md)), so the
 caller passes a detached copy. The frontend loads them on first use
-(`sheet-export-actions.ts`), and the success toast lists the report.
+(`sheet-export-actions.ts`), and the success toast lists the report. `sheets`
+cannot depend on `slides` or on the app's image route, so the caller passes both
+as `serializeShape` and `fetchImage`.
+
+`xlsx-package.ts` owns the zip: every writer adds its parts to one `XlsxPackage`
+and its links to the `PartRelationships` of the part that refers to them, so
+that no two writers hand out the same `rId` and no part misses a content type.
 
 ### Values
 
@@ -109,6 +118,61 @@ over 255 characters would not fit in an Excel formula either. Other
 written. Excel allows one link per cell and 65,530 per sheet; past that an
 address stays text and is counted.
 
+### Charts
+
+`xlsx-chart.ts` writes a native chart whose series refer to the cells, with their
+values cached for readers that do not recalculate. `xlsx-chart-data.ts` answers
+which cells a chart plots by the rules of the editor's dataset builder. References
+end at the last point with a number. Past 200,000 cells the cache is left to
+Excel. Automatic colors are written as those of the light theme. A series without
+a header has no name in the file, since the importer refuses a typed one. A chart
+Excel cannot refer to (no numbers, over 255 series, cells past its grid) is
+counted as left out. Elements follow the schema order, which the tests check.
+
+Excel reads some data differently: text in a value column is 0 there and nothing
+here, a pie draws a negative value as a positive one, and a line may not start at
+zero. A subtitle becomes a second line of the title.
+
+### Images, shapes and the drawing part
+
+`xlsx-drawing.ts` writes one drawing part per sheet: images, then shapes, then
+charts, the order the grid stacks them in. Objects are anchored to one cell with
+an exact size; an offset past its cell moves to the cell it falls in, because
+Excel cuts it there. A shape turned 45°–135° is anchored between two cells by the
+box it then covers, as Excel does. The `xfrm` repeats the place on the sheet,
+since Quick Look ignores the anchor. Each image is fetched once per workbook and
+typed by its bytes; the frontend turns WebP into PNG, which Excel can show. For
+shapes see [sheet-shape.md](sheet-shape.md).
+
+### Comments
+
+Comments are written as threaded comments, with the legacy note and VML shape
+Excel puts beside each. Excel has one thread for a cell, so several become one in
+time order, open while any of them is. A thread under a merge moves to the
+merge's first cell. The file holds display names only, never user ids or photos.
+An address in a name is cut to the part before the `@`. Comments on deleted rows or off the grid, and those that are empty or
+shortened, are counted.
+
+### Validation rules
+
+`xlsx-data-validation.ts` writes one `<dataValidation>` per rule, or one per
+range when its formula has no common first cell. The last rule on a cell wins in
+the grid, so each rule is written without the cells of later ones.
+
+- A checkbox is the list `TRUE,FALSE`. A dropdown of the same two words is written
+  with a space after the comma, which Excel trims, so that the importer can tell
+  them apart.
+- A day limit is written as the end of that day, because a cell can hold an hour.
+- Left out: a list with a comma or line break in an item or over 255 characters,
+  and `textIsUrl`, which no Excel formula expresses.
+
+### Filters
+
+`xlsx-auto-filter.ts` writes a condition only if Excel's comparison (shown text,
+any case, text search in text only) picks the same cells. The others are counted,
+and the rows they hide stay hidden. The range is repeated in the hidden name
+`_xlnm._FilterDatabase`, as Excel expects.
+
 ### CSV
 
 Displayed values from A1 to the last non-empty cell, RFC 4180 quoting, CRLF, and
@@ -120,8 +184,11 @@ are included.
 
 - **Different results in Excel.** Excel recalculates on load, so a function
   whose semantics differ can show another value than the cached one.
-- **Round trip.** The importer reads spilled cells as plain values, ignores
-  frozen panes, and folds time, scientific and accounting formats into its
+- **Not opened in Excel.** The parts are checked against the ISO 29500 schemas
+  and read by macOS Quick Look. The threaded comment parts follow MS-XLSX, for
+  which there was no schema to check with.
+- **Round trip.** The importer restores a spilled block only when the formula
+  refers to its own sheet, and folds time, scientific and accounting formats into its
   nearest one. Tests therefore also assert on the raw XML.
 - **Greater than, on text and blanks.** Excel ranks text above every number and
   reads a blank as 0, so `cellIs` can color cells there that the grid does not.

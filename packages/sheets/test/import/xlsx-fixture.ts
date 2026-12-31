@@ -14,6 +14,8 @@ export async function xlsxFixture(parts: {
   dxfs?: string;
   /** `<Relationship>` elements of the sheet. */
   rels?: string;
+  /** Other parts, by path. */
+  parts?: Record<string, string>;
   date1904?: boolean;
 }): Promise<Uint8Array> {
   const zip = new JSZip();
@@ -25,10 +27,10 @@ export async function xlsxFixture(parts: {
     'xl/_rels/workbook.xml.rels',
     `<Relationships xmlns="${PKG}"><Relationship Id="rId1" Type="${REL}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
   );
-  // Style 1 is a date.
+  // Style 1 is a date, and style 2 a percent.
   zip.file(
     'xl/styles.xml',
-    `<styleSheet xmlns="${MAIN}"><cellXfs count="2"><xf numFmtId="0"/><xf numFmtId="14"/></cellXfs><dxfs>${parts.dxfs ?? ''}</dxfs></styleSheet>`,
+    `<styleSheet xmlns="${MAIN}"><cellXfs count="3"><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="9"/></cellXfs><dxfs>${parts.dxfs ?? ''}</dxfs></styleSheet>`,
   );
   if (parts.rels) {
     zip.file(
@@ -36,6 +38,7 @@ export async function xlsxFixture(parts: {
       `<Relationships xmlns="${PKG}">${parts.rels}</Relationships>`,
     );
   }
+  for (const [path, xml] of Object.entries(parts.parts ?? {})) zip.file(path, xml);
   const rows = Object.entries(parts.rows ?? {})
     .map(([r, cells]) => `<row r="${r}">${cells}</row>`)
     .join('');

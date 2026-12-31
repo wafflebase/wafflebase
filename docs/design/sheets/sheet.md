@@ -564,8 +564,10 @@ adjusted:
 - **`shiftRef`** — Adjusts a `Ref` coordinate. On insert (count > 0), refs at
   or after the index shift forward. On delete (count < 0), refs in the deleted
   zone become `null`; refs after shift backward.
-- **`shiftFormula`** — Tokenizes a formula, shifts each `REFERENCE` token
-  using `shiftRef`, and replaces deleted refs with `#REF!`.
+- **`shiftFormula`** — Tokenizes a formula, shifts the row and column
+  numbers each `REFERENCE` token has (`A:A` has only columns), and replaces
+  deleted refs with `#REF!`. `moveFormula` and `relocateFormula` share this
+  rewriter.
 - **`shiftGrid`** — Shifts all cells and their formulas in a `Grid`.
 - **`shiftDimensionMap`** — Shifts keys in the row-height or column-width map.
 

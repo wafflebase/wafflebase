@@ -2088,7 +2088,7 @@ export function log10Func(
   const exprs = ctx.args()?.expr() ?? [];
   const n = NumberArgs.map(visit(exprs[0]), grid);
   if (n.t === 'err') return n;
-  if (n.v <= 0) return ErrNode.VALUE;
+  if (n.v <= 0) return ErrNode.NUM;
   return numNode(Math.log10(n.v));
 }
 
@@ -2110,6 +2110,7 @@ export const mathEntries: [string, (...args: any[]) => EvalNode][] = [
   ['EXP', expFunc],
   ['LN', lnFunc],
   ['LOG', logFunc],
+  ['LOG10', log10Func],
   ['SIN', sinFunc],
   ['COS', cosFunc],
   ['TAN', tanFunc],

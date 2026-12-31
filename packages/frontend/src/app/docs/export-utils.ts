@@ -42,6 +42,25 @@ export const docsImageUploader: ImageUploader = async (
   return resolveImageUrl(url);
 };
 
+const IMAGE_TIMEOUT_MS = 30_000;
+
+/**
+ * Whether cookies go with a request. Another host has no use for them, and a
+ * public image (`Access-Control-Allow-Origin: *`) cannot be read with them.
+ */
+function isOwnOrigin(url: string): boolean {
+  // Not `window`: some callers are tested without a DOM.
+  const page = globalThis.location?.href;
+  try {
+    const { origin } = new URL(url, page);
+    return [page, BACKEND_BASE].some(
+      (own) => own && origin === new URL(own, page).origin,
+    );
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Downloads an image blob referenced by a docs image inline. Sends
  * cookies so backend-hosted (per-workspace) images are reachable.
@@ -50,8 +69,11 @@ export const docsImageFetcher: ImageFetcher = async (
   url: string,
 ): Promise<Blob> => {
   const resolved = resolveImageUrl(url);
-  // Use credentials so JWT cookies are sent for backend-hosted images.
-  const res = await fetch(resolved, { credentials: "include" });
+  const res = await fetch(resolved, {
+    credentials: isOwnOrigin(resolved) ? "include" : "omit",
+    // Also ends the read of a body that never does, and with it the export.
+    signal: AbortSignal.timeout(IMAGE_TIMEOUT_MS),
+  });
   if (!res.ok) {
     throw new Error(`Image fetch failed: ${res.status} ${res.statusText}`);
   }

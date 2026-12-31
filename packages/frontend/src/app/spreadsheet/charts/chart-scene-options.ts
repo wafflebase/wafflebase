@@ -5,6 +5,7 @@ import {
   type ChartOptions,
   type ChartTextOptions,
 } from '@wafflebase/sheets';
+export { mixColors, readableOn } from '@wafflebase/sheets';
 import type { ChartFormat } from '@wafflebase/slides';
 import type { SheetChart } from '@/types/worksheet';
 
@@ -121,29 +122,3 @@ function fromZero(values: readonly (number | null)[]): {
   if (low >= 0 && low !== Infinity) return { min: 0 };
   return high <= 0 && high !== -Infinity ? { max: 0 } : {};
 }
-
-/** Black or white, whichever is easier to read on `hex`. */
-export function readableOn(hex: string): string {
-  const [r, g, b] = channels(hex).map((c) => {
-    const share = c / 255;
-    return share <= 0.04045 ? share / 12.92 : ((share + 0.055) / 1.055) ** 2.4;
-  });
-  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  // Where the contrast with black and with white is the same.
-  return luminance > 0.179 ? '#000000' : '#ffffff';
-}
-
-/** `share` of `over`, the rest `under`. */
-export function mixColors(under: string, over: string, share: number): string {
-  const [a, b] = [channels(under), channels(over)];
-  return `#${a
-    .map((c, i) =>
-      Math.round(c + (b[i] - c) * share)
-        .toString(16)
-        .padStart(2, '0'),
-    )
-    .join('')}`;
-}
-
-const channels = (hex: string) =>
-  [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16));

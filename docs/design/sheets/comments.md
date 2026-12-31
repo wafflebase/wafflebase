@@ -44,6 +44,10 @@ still live in `packages/sheets/src/comment/` and are re-exported.
 - Plain-text body with newlines.
 - Real-time sync via the existing Yorkie pipeline.
 - Read-only access for unauthenticated viewers.
+- Threads travel to and from `.xlsx` ([xlsx-export.md](xlsx-export.md)). A comment
+  read from a file has the author id `import:<name>`, which matches no account:
+  nobody can edit or delete it as its author, nobody is notified through it, and
+  mentions in it are plain text.
 
 ### Non-Goals
 

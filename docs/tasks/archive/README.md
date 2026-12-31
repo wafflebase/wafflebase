@@ -6,9 +6,9 @@ Completed task records, grouped by year/month.
 - Move completed tasks from root/active into archive: `pnpm tasks:archive`
 - Back to tasks index: [../README.md](../README.md)
 
-Total archived tasks: 845
+Total archived tasks: 847
 
-## 2026/12 (133 tasks)
+## 2026/12 (135 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
@@ -16,7 +16,9 @@ Total archived tasks: 845
 | fillable forms (2026-12-31) | [20261231-fillable-forms-todo.md](./2026/12/20261231-fillable-forms-todo.md) | [20261231-fillable-forms-lessons.md](./2026/12/20261231-fillable-forms-lessons.md) |
 | gallery language default (2026-12-31) | [20261231-gallery-language-default-todo.md](./2026/12/20261231-gallery-language-default-todo.md) | [20261231-gallery-language-default-lessons.md](./2026/12/20261231-gallery-language-default-lessons.md) |
 | homepage nav locale (2026-12-31) | [20261231-homepage-nav-locale-todo.md](./2026/12/20261231-homepage-nav-locale-todo.md) | [20261231-homepage-nav-locale-lessons.md](./2026/12/20261231-homepage-nav-locale-lessons.md) |
+| log10 reference (2026-12-31) | [20261231-log10-reference-todo.md](./2026/12/20261231-log10-reference-todo.md) | [20261231-log10-reference-lessons.md](./2026/12/20261231-log10-reference-lessons.md) |
 | release v0.7.5 (2026-12-31) | [20261231-release-v0.7.5-todo.md](./2026/12/20261231-release-v0.7.5-todo.md) | [20261231-release-v0.7.5-lessons.md](./2026/12/20261231-release-v0.7.5-lessons.md) |
+| xlsx fidelity (2026-12-31) | [20261231-xlsx-fidelity-todo.md](./2026/12/20261231-xlsx-fidelity-todo.md) | [20261231-xlsx-fidelity-lessons.md](./2026/12/20261231-xlsx-fidelity-lessons.md) |
 | footnotes sections (2026-12-30) | [20261230-footnotes-sections-todo.md](./2026/12/20261230-footnotes-sections-todo.md) | [20261230-footnotes-sections-lessons.md](./2026/12/20261230-footnotes-sections-lessons.md) |
 | hwp form fidelity 2 (2026-12-30) | [20261230-hwp-form-fidelity-2-todo.md](./2026/12/20261230-hwp-form-fidelity-2-todo.md) | [20261230-hwp-form-fidelity-2-lessons.md](./2026/12/20261230-hwp-form-fidelity-2-lessons.md) |
 | hwp form fidelity 3 (2026-12-30) | [20261230-hwp-form-fidelity-3-todo.md](./2026/12/20261230-hwp-form-fidelity-3-todo.md) | [20261230-hwp-form-fidelity-3-lessons.md](./2026/12/20261230-hwp-form-fidelity-3-lessons.md) |

@@ -1,19 +1,38 @@
 import JSZip from 'jszip';
-import { stripXlsxFunctionPrefixes } from '../formula/xlsx-function-names';
-import { parseRef, toSref } from '../model/core/coordinates';
 import {
+  evaluateWithSpill,
+  expandUnboundedRanges,
+  extractReferences,
+} from '../formula/formula';
+import { stripXlsxFunctionPrefixes } from '../formula/xlsx-function-names';
+import {
+  isCrossSheetRef,
+  isSrng,
+  parseRange,
+  parseRef,
+  toRefs,
+  toSref,
+  toSrefs,
+} from '../model/core/coordinates';
+import {
+  MaxSnappedFreeze,
   mergeBudgetAdmits,
   mergeBudgetOf,
+  snapFreezePastMerges,
 } from '../model/worksheet/merging';
-import type { Cell, CellStyle, Ref } from '../model/core/types';
+import type { Cell, CellStyle, Grid, Range, Ref } from '../model/core/types';
 import {
   createWorksheet,
   type SheetShape,
   type Worksheet,
 } from '../model/workbook/worksheet-document';
 import { sparseAxes, type WorksheetAxes } from '../model/workbook/axis-index';
-import { writeWorksheetCell } from '../model/workbook/worksheet-grid';
-import type { ImportedSheet } from './imported-sheet';
+import {
+  ensureWorksheetExtent,
+  getWorksheetCell,
+  writeWorksheetCell,
+} from '../model/workbook/worksheet-grid';
+import { importedSheetTabId, type ImportedSheet } from './imported-sheet';
 import {
   coalesceRangeStylePatchesMaximal,
   type RangeStylePatch,
@@ -39,8 +58,12 @@ import {
   importWorksheetDrawing,
   type DrawingChart,
 } from './xlsx-drawings';
+import { importAutoFilter } from './xlsx-auto-filter';
+import { importWorksheetComments } from './xlsx-comments';
 import { importConditionalFormats } from './xlsx-conditional-format';
+import { importDataValidations } from './xlsx-data-validation';
 import { importWorksheetHyperlinks } from './xlsx-hyperlinks';
+import { SharedFormulas } from './xlsx-shared-formula';
 import { sheetsImportMessages } from './messages';
 
 type WorkbookSheetRef = {
@@ -59,8 +82,19 @@ export type ImportedXlsxSheet = ImportedSheet & {
   skippedCharts?: SkippedChart[];
   /** Conditional formatting rules sheets cannot express. Absent for none. */
   skippedConditionalFormats?: number;
+  /**
+   * Formulas kept as their last value: cells that name a shared formula the
+   * file does not have, and what-if data tables. Absent for none.
+   */
+  skippedFormulas?: number;
   /** Hyperlinks no cell could keep. Absent for none. */
   skippedHyperlinks?: number;
+  /** Data validation rules sheets cannot express. Absent for none. */
+  skippedDataValidations?: number;
+  /** Column criteria of a filter sheets cannot express. Absent for none. */
+  skippedFilters?: number;
+  /** Comments that could not be read. Absent for none. */
+  skippedComments?: number;
 };
 
 /**
@@ -69,6 +103,16 @@ export type ImportedXlsxSheet = ImportedSheet & {
  */
 const MAX_CHARTS = 500;
 const MAX_CHART_CHARS = 50_000_000;
+
+/** Characters the shared formulas of one workbook may expand to. */
+const MAX_SHARED_FORMULA_CHARS = 200_000_000;
+
+/** Cells read and marked for the array formulas of one sheet. */
+const MAX_ARRAY_FORMULA_CELLS = 1_000_000;
+/** Cells and products the array formulas of one sheet may take to compute. */
+const MAX_ARRAY_FORMULA_WORK = 100_000_000;
+/** Functions whose work grows with the third power of the size. */
+const MatrixFunctions = new Set(['MMULT', 'MINVERSE', 'MDETERM']);
 
 /**
  * Everything a drawing-object parser needs to turn one anchored
@@ -258,20 +302,31 @@ function resolveCellValue(cell: Element, sharedStrings: string[]): string {
   return rawValue;
 }
 
-function parseCell(cell: Element, sharedStrings: string[]): Cell | undefined {
-  const formulaText = cellText(cell, 'f');
+function parseCell(
+  cell: Element,
+  sharedStrings: string[],
+  formula: string | undefined,
+): Cell | undefined {
   const value = resolveCellValue(cell, sharedStrings);
   const parsed: Cell = {};
 
-  if (formulaText) {
-    const formula = stripXlsxFunctionPrefixes(formulaText);
-    parsed.f = formula.startsWith('=') ? formula : `=${formula}`;
+  if (formula) {
+    parsed.f = formula;
   }
   if (value) {
     parsed.v = value;
   }
 
   return parsed.f || parsed.v ? parsed : undefined;
+}
+
+function parseFormulaText(formula: Element | null): string | undefined {
+  const text = readText(formula).trim();
+  if (!text) {
+    return undefined;
+  }
+  const stripped = stripXlsxFunctionPrefixes(text);
+  return stripped.startsWith('=') ? stripped : `=${stripped}`;
 }
 
 // Cell types that carry a literal (non-numeric) value and must not be treated
@@ -377,6 +432,153 @@ function applyColumns(
   }
 }
 
+function applyFrozenPane(worksheet: Worksheet, doc: Document): void {
+  const view = firstChildByLocalName(doc, 'sheetView');
+  const pane = view && firstChildByLocalName(view, 'pane');
+  // The sizes of a pane that is only split are lengths, not counts.
+  if (!pane || !/^frozen(Split)?$/.test(pane.getAttribute('state') ?? '')) {
+    return;
+  }
+  // Every frozen row and column is painted, so a pane past the limit would
+  // leave a tab that cannot be drawn, or unfrozen.
+  const count = (name: string): number => {
+    const value = Number(pane.getAttribute(name));
+    return Number.isInteger(value) && value > 0 && value <= MaxSnappedFreeze
+      ? value
+      : 0;
+  };
+  const { frozenRows, frozenCols } = snapFreezePastMerges(
+    Object.entries(worksheet.merges ?? {}),
+    count('ySplit'),
+    count('xSplit'),
+  );
+  worksheet.frozenRows = frozenRows;
+  worksheet.frozenCols = frozenCols;
+}
+
+/**
+ * At most how many cells and products it takes to compute an array formula, by
+ * the longest side of any array in it: `TRANSPOSE` can turn one around, and a
+ * column with a row makes a rectangle. `Infinity` when that is not known.
+ */
+function arrayFormulaWork(
+  formula: string,
+  references: ReadonlySet<string>,
+): number {
+  let [rows, columns] = [1, 1];
+  for (const reference of references) {
+    if (!isSrng(reference)) continue;
+    const [from, to] = parseRange(reference);
+    rows = Math.max(rows, Math.abs(to.r - from.r) + 1);
+    columns = Math.max(columns, Math.abs(to.c - from.c) + 1);
+  }
+  const calls = Array.from(formula.matchAll(/([A-Z][\w.]*)\s*\(/gi), ([, name]) =>
+    name.toUpperCase(),
+  );
+  // One that is not nested has no array but the ranges.
+  if (calls.length === 1 && calls[0] !== 'MUNIT' && !MatrixFunctions.has(calls[0])) {
+    return rows * columns;
+  }
+  // The items of an array in the text, at most.
+  let longest = Math.max(rows, columns, formula.split(/[,;]/).length);
+  const sizes = formula.match(/\bMUNIT\s*\(\s*\d+\s*\)/gi) ?? [];
+  if (sizes.length < calls.filter((name) => name === 'MUNIT').length) {
+    return Infinity;
+  }
+  for (const size of sizes) {
+    longest = Math.max(longest, Number(/\d+/.exec(size)![0]));
+  }
+  const products = calls.filter((name) => MatrixFunctions.has(name)).length;
+  if (products === 0) return calls.length * longest ** 2;
+  // Another function could make an array longer than all of these.
+  return calls.every(
+    (name) => MatrixFunctions.has(name) || name === 'MUNIT' || name === 'TRANSPOSE',
+  )
+    ? calls.length * longest ** 3
+    : Infinity;
+}
+
+/**
+ * Marks the block of an array formula as its spilled cells. Left as constants
+ * they would block the formula, which turns into `#REF!` when it recalculates.
+ * Only for a formula our engine spills into the same block: it would clear the
+ * cells of any other, and lose their values.
+ */
+function markArrayBlocks(
+  worksheet: Worksheet,
+  arrays: Array<{ formula: string; block: Range }>,
+  bounds: Range,
+  axes: WorksheetAxes | undefined,
+): void {
+  let budget = MAX_ARRAY_FORMULA_CELLS;
+  let work = MAX_ARRAY_FORMULA_WORK;
+  for (const { formula: text, block } of arrays) {
+    const formula = expandUnboundedRanges(text, bounds);
+    const references = extractReferences(formula);
+    // Other sheets are not all read yet.
+    if ([...references].some(isCrossSheetRef)) {
+      continue;
+    }
+    const grid: Grid = new Map();
+    for (const sref of toSrefs(references)) {
+      budget -= 1;
+      if (budget < 0) {
+        return;
+      }
+      const ref = safeParseRef(sref);
+      const cell = ref && getWorksheetCell(worksheet, ref, axes);
+      if (cell) {
+        grid.set(sref, cell);
+      }
+    }
+
+    const needed = arrayFormulaWork(formula, references);
+    if (needed > work) {
+      continue;
+    }
+    work -= needed;
+
+    const result = evaluateWithSpill(formula, grid);
+    const [from, to] = block;
+    const spillRows = to.r - from.r + 1;
+    const spillCols = to.c - from.c + 1;
+    if (
+      typeof result === 'string' ||
+      result.rows !== spillRows ||
+      result.cols !== spillCols
+    ) {
+      continue;
+    }
+    budget -= spillRows * spillCols;
+    if (budget < 0) {
+      return;
+    }
+
+    const anchor = getWorksheetCell(worksheet, from, axes);
+    const rest = Array.from(toRefs(block))
+      .slice(1)
+      .map((ref) => ({ ref, cell: getWorksheetCell(worksheet, ref, axes) }));
+    if (!anchor || rest.some(({ cell }) => cell?.f || cell?.spillAnchor)) {
+      continue;
+    }
+    writeWorksheetCell(
+      worksheet,
+      from,
+      { ...anchor, spillRows, spillCols },
+      axes,
+    );
+    for (const { ref, cell } of rest) {
+      // Also an empty one, which could be edited otherwise.
+      writeWorksheetCell(
+        worksheet,
+        ref,
+        { ...(cell ?? { v: '' }), spillAnchor: toSref(from) },
+        axes,
+      );
+    }
+  }
+}
+
 function applyRowStyles(
   worksheet: Worksheet,
   rowNumber: number,
@@ -400,14 +602,39 @@ function parseWorksheet(
   sharedStrings: string[],
   styleTable: StyleTable,
   date1904: boolean,
+  sharedFormulas: SharedFormulas,
 ): ImportedXlsxSheet {
   const worksheet = createWorksheet();
-  let axes: WorksheetAxes | undefined;
+  const cells: Array<{ ref: Ref; cell: Cell }> = [];
   const stylePatches: RangeStylePatch[] = [];
   const hiddenRows: number[] = [];
-  let cellCount = 0;
   let maxRow = 0;
   let maxColumn = 0;
+  let skippedFormulas = 0;
+  /** Cells whose shared formula was not seen before them. */
+  const waiting: Array<{
+    cell: Element;
+    ref: Ref;
+    style: CellStyle | undefined;
+    si: string | null;
+  }> = [];
+  const arrays: Array<{ formula: string; block: Range }> = [];
+
+  const addCell = (
+    cell: Element,
+    ref: Ref,
+    style: CellStyle | undefined,
+    formula: string | undefined,
+  ): void => {
+    const parsedCell = parseCell(cell, sharedStrings, formula);
+    if (!parsedCell) {
+      return;
+    }
+    convertDateSerial(cell, parsedCell, style, date1904);
+    cells.push({ ref, cell: parsedCell });
+    maxRow = Math.max(maxRow, ref.r);
+    maxColumn = Math.max(maxColumn, ref.c);
+  };
 
   childrenByLocalName(doc, 'row').forEach((row, rowIndex) => {
     const rowNumber = Number(row.getAttribute('r')) || rowIndex + 1;
@@ -436,22 +663,62 @@ function parseWorksheet(
         });
       }
 
-      const parsedCell = parseCell(cell, sharedStrings);
-      if (parsedCell) {
-        convertDateSerial(cell, parsedCell, style, date1904);
-        writeWorksheetCell(worksheet, ref, parsedCell, axes);
-        // A cell far below the others makes the worksheet sparse.
-        axes ??= sparseAxes(worksheet);
-        cellCount += 1;
-        maxRow = Math.max(maxRow, ref.r);
-        maxColumn = Math.max(maxColumn, ref.c);
-      }
       nextColumn = ref.c + 1;
+
+      const f = firstChildByLocalName(cell, 'f');
+      const type = f?.getAttribute('t');
+      let formula = parseFormulaText(f);
+      if (f && type === 'shared') {
+        const si = f.getAttribute('si');
+        if (!formula) {
+          formula = sharedFormulas.expand(si, ref);
+          if (!formula) {
+            waiting.push({ cell, ref, style, si });
+            continue;
+          }
+        } else if (si !== null) {
+          sharedFormulas.define(si, ref, formula, f.hasAttribute('ref'));
+        }
+      } else if (f && type === 'array' && formula) {
+        const [from, to] = (f.getAttribute('ref') ?? '')
+          .split(':')
+          .map(safeParseRef);
+        if (from && to && toSref(from) === toSref(ref)) {
+          arrays.push({ formula, block: [from, to] });
+        }
+      } else if (type === 'dataTable') {
+        skippedFormulas += 1;
+      }
+      addCell(cell, ref, style, formula);
     }
   });
 
+  for (const { cell, ref, style, si } of waiting) {
+    const formula = sharedFormulas.expandFirst(si, ref);
+    if (!formula) {
+      skippedFormulas += 1;
+    }
+    addCell(cell, ref, style, formula);
+  }
+  // Grown once, before the writes: growing it row by row reads it every time.
+  if (cells.length > 0) {
+    ensureWorksheetExtent(worksheet, { r: maxRow, c: maxColumn });
+  }
+  const axes = sparseAxes(worksheet);
+  for (const { ref, cell } of cells) {
+    writeWorksheetCell(worksheet, ref, cell, axes);
+  }
+  if (arrays.length > 0) {
+    const bounds: Range = [
+      { r: 1, c: 1 },
+      { r: maxRow, c: maxColumn },
+    ];
+    markArrayBlocks(worksheet, arrays, bounds, axes);
+  }
+
   applyColumns(worksheet, doc, maxColumn);
   applyMergeRanges(worksheet, doc);
+  applyFrozenPane(worksheet, doc);
 
   if (hiddenRows.length > 0) {
     worksheet.hiddenRows = hiddenRows;
@@ -468,9 +735,10 @@ function parseWorksheet(
   return {
     name: sheetName,
     worksheet,
-    cellCount,
+    cellCount: cells.length,
     rowCount: maxRow,
     columnCount: maxColumn,
+    ...(skippedFormulas > 0 && { skippedFormulas }),
   };
 }
 
@@ -551,6 +819,7 @@ export async function importXlsxWorkbook(
   };
 
   const importedSheets: ImportedXlsxSheet[] = [];
+  const sharedFormulaBudget = { chars: MAX_SHARED_FORMULA_CHARS };
   const chartsOf = new Map<ImportedXlsxSheet, DrawingChart[]>();
   const hasWorkbookRelationships = relationships.size > 0;
   for (const [index, sheet] of workbookSheets.entries()) {
@@ -587,6 +856,7 @@ export async function importXlsxWorkbook(
       sharedStrings,
       styleTable,
       date1904,
+      new SharedFormulas(sharedFormulaBudget),
     );
     const charts = await importWorksheetDrawing({
       zip,
@@ -612,6 +882,28 @@ export async function importXlsxWorkbook(
       worksheet,
     });
     if (skippedLinks > 0) imported.skippedHyperlinks = skippedLinks;
+    const skippedValidations = importDataValidations({
+      worksheetDoc,
+      worksheet,
+      date1904,
+    });
+    if (skippedValidations > 0) {
+      imported.skippedDataValidations = skippedValidations;
+    }
+    const skippedFilters = await importAutoFilter({
+      zip,
+      worksheetPath,
+      worksheetDoc,
+      worksheet,
+    });
+    if (skippedFilters > 0) imported.skippedFilters = skippedFilters;
+    const skippedComments = await importWorksheetComments({
+      zip,
+      worksheetPath,
+      worksheet,
+      tabId: importedSheetTabId(index),
+    });
+    if (skippedComments > 0) imported.skippedComments = skippedComments;
     importedSheets.push(imported);
   }
   await addCharts(zip, importedSheets, chartsOf, loadThemeXml);

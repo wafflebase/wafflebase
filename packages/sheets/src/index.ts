@@ -282,6 +282,7 @@ export {
   setCellFontResolver,
   type CellFontResolver,
 } from './view/cell-font';
+export * from './model/workbook/chart-colors';
 export * from './model/workbook/chart-options';
 export * from './model/workbook/chart-variants';
 export { toPlainValue } from './model/workbook/plain-value';
@@ -327,6 +328,7 @@ import {
   planCommentNotifications,
   toNotifiableUserId,
 } from './comment/notify-plan';
+import { sniffImageMime } from './import/xlsx-drawings';
 import { importXlsxFile, importXlsxWorkbook } from './import/xlsx-importer';
 import type {
   ImportedXlsxSheet,
@@ -342,6 +344,7 @@ import {
   type XlsxExportOptions,
   type XlsxExportReport,
   type XlsxExportResult,
+  type XlsxShapeSerializer,
 } from './export/xlsx-exporter';
 import { importJsonText } from './import/json-importer';
 import type {
@@ -539,6 +542,7 @@ export {
   toNotifiableUserId,
   importXlsxFile,
   importXlsxWorkbook,
+  sniffImageMime,
   exportXlsxWorkbook,
   exportWorksheetCsv,
   XLSX_MIME_TYPE,
@@ -647,6 +651,7 @@ export type {
   XlsxExportOptions,
   XlsxExportReport,
   XlsxExportResult,
+  XlsxShapeSerializer,
   CsvExportOptions,
   JsonImportMode,
   JsonImportOptions,

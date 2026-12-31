@@ -462,6 +462,10 @@ async function runItem(item: UploadItem): Promise<void> {
             skippedCharts,
             skippedConditionalFormats,
             skippedHyperlinks,
+            skippedFormulas,
+            skippedDataValidations,
+            skippedFilters,
+            skippedComments,
           } = await d.importSheetFile(file, { workspaceId: item.workspaceId });
           const title = sheetImportBaseName(item.fileName);
           const created = await getOrCreateDoc(item, { title, type: "sheet" });
@@ -483,6 +487,11 @@ async function runItem(item: UploadItem): Promise<void> {
             skippedConditionalFormats &&
               t.skippedConditionalFormats(skippedConditionalFormats),
             skippedHyperlinks && t.skippedHyperlinks(skippedHyperlinks),
+            skippedFormulas && t.skippedFormulas(skippedFormulas),
+            skippedDataValidations &&
+              t.skippedDataValidations(skippedDataValidations),
+            skippedFilters && t.skippedFilters(skippedFilters),
+            skippedComments && t.skippedComments(skippedComments),
           ].filter(Boolean);
           const warnings = [
             truncated &&

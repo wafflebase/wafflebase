@@ -277,6 +277,7 @@ audience: editor
 | `EXP` | `EXP(exponent)` | 자연상수 e를 거듭제곱한 값을 반환합니다 |
 | `LN` | `LN(number)` | 숫자의 자연로그를 반환합니다 |
 | `LOG` | `LOG(number, [base])` | 지정한 밑에 대한 숫자의 로그를 반환합니다 |
+| `LOG10` | `LOG10(number)` | 밑이 10인 숫자의 로그를 반환합니다 |
 | `SIN` | `SIN(angle)` | 라디안 단위 각도의 사인 값을 반환합니다 |
 | `COS` | `COS(angle)` | 라디안 단위 각도의 코사인 값을 반환합니다 |
 | `TAN` | `TAN(angle)` | 라디안 단위 각도의 탄젠트 값을 반환합니다 |
