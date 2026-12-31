@@ -819,6 +819,37 @@ The same normalizer backs the PPTX exporter's `<a:srgbClr val>` — see
   defaults are no line and 5.4 pt.
 - A line break inside a paragraph (`\n`) is a `w:br`.
 
+#### Documents that came from Hangul
+
+`export/docx-hangul.ts` puts a document of the Hangul importer into what Word
+knows before anything is written. Only paragraphs marked `hangulWidths`, those
+in `cellLayout: 'hwp'` tables and the tables themselves are changed; every
+other document is written as it is. A form fills its page to the last
+millimetre, so a row that is a little too high is a page more.
+
+- **Line pitch**: `w:line` `exact`, since Hangul's pitch goes by the size of the
+  text and Word's by the face it finds. A line with a picture in it gets
+  `atLeast`, which does not cut it off. If a reader makes the text larger in
+  Word, the pitch has to be changed too.
+- **Cells**: Hangul leaves out the space under the last line, Word counts it and
+  takes the line above the row from its height as well. Where the row has no
+  room for that, the lines of the last paragraph give it up, down to 0.95 of the
+  text size, then the margins of the cell. The number of lines is an estimate.
+- **Table margins** go to the paragraph beside the table: Word's tables have none.
+- **Indents** wider than the cell are cut to what the editor shows
+  (`fitIndents`), and `oneLine` text gets letter spacing that makes it fit.
+- **Page end**: Hangul lets the last line, and a table that is one character of
+  its line, run into the bottom margin. The margin is smaller by that much
+  (`makeRoomUnderPages`). Only tables as high as a page are looked at: a low one
+  that hangs over the end where it happens to land still moves to the next page.
+- **Headers and footers** higher than their margin push the text in Word and not
+  in Hangul. They start nearer to the edge of the page, as the editor has them.
+- An empty paragraph under a table that ends a page is 1 pt high, and so is the
+  paragraph of a page break, in every document.
+- Not carried over: Hangul's width of spaces and `spaceSqueeze`, `breakLatin`,
+  and the names of its own faces (`hangulFaces`), for which Word takes the
+  substitute's name.
+
 ### 3.4 Image Export Flow
 
 1. For each inline with `style.image`:

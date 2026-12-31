@@ -20,6 +20,7 @@ import { cellPaddingY } from '../view/table-geometry.js';
 import { CONTENT_TYPES, ROOT_RELS, STYLES, SETTINGS, DOC_RELS, LOW_LINE, TABLE_SPACER, TABLE_SPACER_TWIPS } from './docx-templates.js';
 import { externalHref } from '../import/docx-links.js';
 import { blockTextIndents, listMarkerX } from '../model/list-geometry.js';
+import { hangulForWord } from './docx-hangul.js';
 import { DocxLists } from './docx-lists.js';
 import { stripIllegalXml } from './hwpx/xml.js';
 import { hasEvenPageRegions, regionReferencesXml } from './docx-regions.js';
@@ -141,7 +142,7 @@ export class DocxExporter {
     onProgress?: (done: number, total: number, phase: string) => void,
     onImageError?: ImageErrorReporter,
   ): Promise<Blob> {
-    doc = { ...doc, blocks: withReferencesApart(doc.blocks) };
+    doc = hangulForWord({ ...doc, blocks: withReferencesApart(doc.blocks) });
     const zip = new JSZip();
     // rIds are scoped per .rels file in OOXML, so give each part its own
     // counter and entry list. Header and footer images live in separate
@@ -358,8 +359,8 @@ ${bodyXml}
     // keep with the next, so one bare paragraph would break the pattern.
     const keep = keepNext ? '<w:keepNext/>' : '';
     if (block.type === 'page-break') {
-      const pPr = keep ? `<w:pPr>${keep}</w:pPr>` : '';
-      return `    <w:p>${pPr}<w:r><w:br w:type="page"/></w:r></w:p>`;
+      // As low as it can be: on a full page it would go to the next one, and leave that empty.
+      return `    <w:p><w:pPr>${keep}${LOW_LINE}</w:pPr><w:r><w:br w:type="page"/></w:r></w:p>`;
     }
     if (block.type === 'horizontal-rule') {
       return `    <w:p><w:pPr>${keep}<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="auto"/></w:pBdr></w:pPr></w:p>`;
