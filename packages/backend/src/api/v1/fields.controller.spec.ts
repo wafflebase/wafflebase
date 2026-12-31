@@ -381,6 +381,17 @@ describe('ApiV1FieldsController', () => {
       ['a row with a number', [{ name: SECRET, qty: 2 }]],
       ['a nested list', [[SECRET]]],
       ['a long text', SECRET.repeat(MAX_FIELD_VALUE_LENGTH)],
+      [
+        'a wide row',
+        [
+          Object.fromEntries(
+            Array.from({ length: MAX_FIELD_VALUE_ITEMS + 1 }, (_, i) => [
+              `c${i}`,
+              SECRET,
+            ]),
+          ),
+        ],
+      ],
       ['a long list', Array(MAX_FIELD_VALUE_ITEMS + 1).fill(SECRET)],
     ])('names the field of %s, not the value', async (_name, value) => {
       const body = await failure(fill({ values: { name: value } }));

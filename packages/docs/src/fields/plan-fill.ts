@@ -43,7 +43,7 @@ export function planFill(
   for (const { field, write } of writes) {
     const slot = reader.slot(write.slot);
     if (write.strike !== undefined) {
-      if (reader.struck(write.slot) !== write.strike) {
+      if (!reader.struck(write.slot, write.strike)) {
         const { start, end, text } = slot.gap;
         fixed.push({ slot, span: { start, end, text, strikethrough: write.strike } });
       }

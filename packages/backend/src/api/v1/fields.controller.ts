@@ -303,6 +303,7 @@ function isRow(value: unknown): value is Record<string, string> {
     typeof value === 'object' &&
     value !== null &&
     !Array.isArray(value) &&
+    Object.keys(value).length <= MAX_FIELD_VALUE_ITEMS &&
     Object.values(value).every(isText)
   );
 }

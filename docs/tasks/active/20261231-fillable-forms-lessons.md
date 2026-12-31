@@ -24,3 +24,6 @@
   of `docs_export_pdf` in `remote-mcp.md`, and missing tests.
 - UI: only two labels on the audit log page changed (`clarify`): the Korean one
   now says 다운로드, as the rest of the app does.
+- Round 2: the round 1 dispute was upheld. `correctness` blocked on a choice
+  half struck by hand, whose line was never removed; fixed with a test. A row
+  of a value is now limited in width as lists are.

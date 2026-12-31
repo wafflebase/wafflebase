@@ -177,6 +177,12 @@ describe('planFill: choices', () => {
     const other = fill(after, fields, { c: '영수' }, { overwrite: true }).after;
     expect(struck(other, 'q')).toEqual(['청구']);
     expect(struck(fill(other, fields, {}, { clear: ['c'] }).after, 'p')).toEqual([]);
+
+    // Half struck by hand: neither chosen nor free of the line.
+    const half = structuredClone(document);
+    find(half, 'p').inlines = [{ text: '영', style: { strikethrough: true } }, { text: '수 / 청구', style: {} }];
+    expect(struck(fill(half, fields, { c: '영수' }, { overwrite: true }).after, 'p')).toEqual(['청구']);
+    expect(struck(fill(half, fields, {}, { clear: ['c'] }).after, 'p')).toEqual([]);
   });
 });
 

@@ -81,9 +81,10 @@ export class FieldReader {
     return text === blank.trim() ? '' : text;
   }
 
-  struck(slot: FieldSlot): boolean {
+  /** Whether all of the slot's text is struck, or with `wanted` false, none of it. */
+  struck(slot: FieldSlot, wanted = true): boolean {
     const { gap, place } = this.slot(slot);
-    return isStruck(place.block, gap.start, gap.end);
+    return isStruck(place.block, gap.start, gap.end, wanted);
   }
 
   date(copy: OneOf<'date'>['slots'][number]): string {
@@ -167,12 +168,12 @@ function first<T>(copies: T[], read: (copy: T) => string): string | null {
   return null;
 }
 
-function isStruck(block: Block, start: number, end: number): boolean {
+function isStruck(block: Block, start: number, end: number, wanted: boolean): boolean {
   let pos = 0;
   for (const { text, style } of block.inlines) {
     const from = Math.max(pos, start);
     const to = Math.min(pos + text.length, end);
-    if (from < to && !isBlank(text.slice(from - pos, to - pos)) && !style.strikethrough) return false;
+    if (from < to && !isBlank(text.slice(from - pos, to - pos)) && !!style.strikethrough !== wanted) return false;
     pos += text.length;
   }
   return end > start;
