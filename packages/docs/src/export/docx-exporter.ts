@@ -2,7 +2,7 @@ import { normalizeCrop, normalizeRotation, turnedSize, visiblePart, type ImageCr
 import { imagePixelSize, sniffImage } from '../import/hwp/images.js';
 import JSZip from 'jszip';
 import type { Document, Block, BlockStyle, ImageData, Inline, TableData, PageSetup, HeaderFooter, Footnote } from '../model/types.js';
-import { DEFAULT_CELL_STYLE, DEFAULT_HEADER_MARGIN_FROM_EDGE, getEffectiveDimensions, resolvePageSetup } from '../model/types.js';
+import { DEFAULT_BORDER_STYLE, DEFAULT_CELL_STYLE, DEFAULT_HEADER_MARGIN_FROM_EDGE, getEffectiveDimensions, resolvePageSetup } from '../model/types.js';
 import { normalizeCellPadding, normalizeFontSize } from '../model/numeric-attrs.js';
 import { readDefaultTab } from '../model/tab-stops.js';
 import { normalizeRowHeight } from '../model/row-height.js';
@@ -17,9 +17,10 @@ import { blockListsOf, shownFootnotes, withReferencesApart } from '../model/foot
 import { normalizeFloat } from '../model/image-float.js';
 import { pxToTwips, pxToEmus } from '../import/units.js';
 import { cellPaddingY } from '../view/table-geometry.js';
-import { CONTENT_TYPES, ROOT_RELS, STYLES, SETTINGS, DOC_RELS } from './docx-templates.js';
+import { CONTENT_TYPES, ROOT_RELS, STYLES, SETTINGS, DOC_RELS, LOW_LINE, TABLE_SPACER, TABLE_SPACER_TWIPS } from './docx-templates.js';
 import { externalHref } from '../import/docx-links.js';
 import { blockTextIndents, listMarkerX } from '../model/list-geometry.js';
+import { hangulForWord } from './docx-hangul.js';
 import { DocxLists } from './docx-lists.js';
 import { stripIllegalXml } from './hwpx/xml.js';
 import { hasEvenPageRegions, regionReferencesXml } from './docx-regions.js';
@@ -141,7 +142,7 @@ export class DocxExporter {
     onProgress?: (done: number, total: number, phase: string) => void,
     onImageError?: ImageErrorReporter,
   ): Promise<Blob> {
-    doc = { ...doc, blocks: withReferencesApart(doc.blocks) };
+    doc = hangulForWord({ ...doc, blocks: withReferencesApart(doc.blocks) });
     const zip = new JSZip();
     // rIds are scoped per .rels file in OOXML, so give each part its own
     // counter and entry list. Header and footer images live in separate
@@ -278,13 +279,16 @@ export class DocxExporter {
       const afterBreak = doc.blocks[i - 1]?.type === 'page-break';
       // A section begins on a new page, so it stands for the break before it.
       if (turns || ((i === 0 || afterBreak) && (next.margins.top !== top || next.margins.bottom !== bottom))) {
-        if (afterBreak) body[body.length - 1] = `    <w:p><w:pPr>${endSection()}</w:pPr></w:p>`;
+        if (afterBreak) body[body.length - 1] = `    <w:p><w:pPr>${LOW_LINE}${endSection()}</w:pPr></w:p>`;
         // Without a break it needs a paragraph to hang on, which is to take no room.
-        else if (i > 0) body.push(`    <w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/>${endSection()}</w:pPr></w:p>`);
+        else if (i > 0) body.push(`    <w:p><w:pPr>${LOW_LINE}${endSection()}</w:pPr></w:p>`);
         section = next;
       }
+      else if (followsTable(doc.blocks, i)) body.push(`    ${spacerXml(doc.blocks[i - 1], block)}`);
       body.push(DocxExporter.blockToXml(block, docPart, pxToTwips(textWidth(section))));
     }
+    // Word would add a paragraph of its own, which may be one page more.
+    if (isTable(doc.blocks[doc.blocks.length - 1])) body.push(`    ${spacerXml()}`);
     const bodyXml = body.join('\n');
     const sectPr = endSection();
     const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -322,6 +326,22 @@ ${bodyXml}
     });
   }
 
+  /**
+   * Blocks that have no page break among them: those of a cell, a header, a
+   * footer or a note. Word calls a file broken where one ends in a table.
+   */
+  private static blocksToXml(
+    blocks: readonly Block[], part: Part, textTwips: number, separator: string, keepNext = false, lead = '',
+  ): string {
+    const xml = blocks.flatMap((block, i) => [
+      ...(followsTable(blocks, i) ? [`    ${spacerXml(blocks[i - 1], block, keepNext)}`] : []),
+      DocxExporter.blockToXml(block, part, textTwips, keepNext, i === 0 ? lead : ''),
+    ]);
+    const last = blocks[blocks.length - 1];
+    if (isTable(last)) xml.push(`    ${spacerXml(last, undefined, keepNext)}`);
+    return xml.join(separator);
+  }
+
   private static blockToXml(
     block: Block,
     part: Part,
@@ -339,8 +359,8 @@ ${bodyXml}
     // keep with the next, so one bare paragraph would break the pattern.
     const keep = keepNext ? '<w:keepNext/>' : '';
     if (block.type === 'page-break') {
-      const pPr = keep ? `<w:pPr>${keep}</w:pPr>` : '';
-      return `    <w:p>${pPr}<w:r><w:br w:type="page"/></w:r></w:p>`;
+      // As low as it can be: on a full page it would go to the next one, and leave that empty.
+      return `    <w:p><w:pPr>${keep}${LOW_LINE}</w:pPr><w:r><w:br w:type="page"/></w:r></w:p>`;
     }
     if (block.type === 'horizontal-rule') {
       return `    <w:p><w:pPr>${keep}<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="auto"/></w:pBdr></w:pPr></w:p>`;
@@ -455,7 +475,9 @@ ${bodyXml}
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
-      .replace(/\t/g, '</w:t><w:tab/><w:t xml:space="preserve">');
+      .replace(/\t/g, '</w:t><w:tab/><w:t xml:space="preserve">')
+      // A line feed in the text would show as a space.
+      .replace(/\r\n?|\n/g, '</w:t><w:br/><w:t xml:space="preserve">');
     return `<w:r>${rPr}<w:t xml:space="preserve">${escapedText}</w:t></w:r>`;
   }
 
@@ -465,9 +487,10 @@ ${bodyXml}
     totalTwips: number,
     indentPx: number | undefined,
   ): string {
-    const gridCols = tableData.columnWidths
-      .map((w) => `<w:gridCol w:w="${Math.round(w * totalTwips)}"/>`)
-      .join('');
+    // Hangul has columns without a width, which only merged cells cross. A grid
+    // that names 0 has no width at all to Word and to our importer.
+    const gridTwips = tableData.columnWidths.map((w) => Math.max(1, Math.round((w ?? 0) * totalTwips) || 0));
+    const gridCols = gridTwips.map((w) => `<w:gridCol w:w="${w}"/>`).join('');
 
     // Word has no table-level "keep together": it keeps a table on one page
     // when no row may split (`w:cantSplit`) and every paragraph of every row
@@ -487,8 +510,7 @@ ${bodyXml}
         }
       }
     }));
-    const widthOf = (first: number, end: number) => tableData.columnWidths.slice(first, end)
-      .reduce((sum, w) => sum + Math.round((w ?? 0) * totalTwips), 0);
+    const widthOf = (first: number, end: number) => gridTwips.slice(first, end).reduce((sum, w) => sum + w, 0);
     const widthXml = (first: number, end: number) => {
       const twips = widthOf(first, end);
       return twips > 0 ? `<w:tcW w:w="${twips}" w:type="dxa"/>` : '';
@@ -578,7 +600,7 @@ ${bodyXml}
           tcPrParts.push(`<w:shd w:val="clear" w:color="auto" w:fill="${cellFill}"/>`);
         }
         // Above and below because Word has none by default; beside only when it
-        // is not our own default, which leaves Word's in place.
+        // is not our own default, which the table has.
         const beside = cell.style.padding;
         const besideSet = beside !== undefined && beside !== DEFAULT_CELL_STYLE.padding;
         const margin = (px?: number) => Math.round(pxToTwips(normalizeCellPadding(px) ?? 0));
@@ -598,12 +620,8 @@ ${bodyXml}
 
         const cellTextTwips = Math.max(0, cellTwips - 2 * margin(beside)) || cellTwips || totalTwips;
         part.lists.add(cell.blocks, true);
-        const cellContent = cell.blocks
-          .map((b) => DocxExporter.blockToXml(b, part, cellTextTwips, keepNext))
-          .join('');
-        // Word calls a file broken where a cell ends in a table.
-        const closing = !cellContent || cell.blocks[cell.blocks.length - 1].type === 'table' ? emptyPara : '';
-        cells.push(`<w:tc>${tcPr}${cellContent}${closing}</w:tc>`);
+        const cellContent = DocxExporter.blocksToXml(cell.blocks, part, cellTextTwips, '', keepNext);
+        cells.push(`<w:tc>${tcPr}${cellContent || emptyPara}</w:tc>`);
       }
 
       const trPrParts: string[] = [];
@@ -620,10 +638,10 @@ ${bodyXml}
       return `<w:tr>${trPr}${cells.join('')}</w:tr>`;
     }).join('');
 
-    const width = Math.round(tableData.columnWidths.reduce((sum, w) => sum + w, 0) * totalTwips);
+    const width = widthOf(0, gridTwips.length);
     const indent = pxToTwips(indentPx ?? 0);
     const tblInd = indent ? `<w:tblInd w:w="${indent}" w:type="dxa"/>` : '';
-    return `    <w:tbl><w:tblPr><w:tblW w:w="${width}" w:type="dxa"/>${tblInd}</w:tblPr><w:tblGrid>${gridCols}</w:tblGrid>${rows}</w:tbl>`;
+    return `    <w:tbl><w:tblPr><w:tblW w:w="${width}" w:type="dxa"/>${tblInd}${tableBordersXml(tableData)}<w:tblLayout w:type="fixed"/>${TABLE_CELL_MARGINS}</w:tblPr><w:tblGrid>${gridCols}</w:tblGrid>${rows}</w:tbl>`;
   }
 
   private static buildSectPrXml(
@@ -653,13 +671,7 @@ ${bodyXml}
   ): string {
     const tag = type === 'header' ? 'hdr' : 'ftr';
     part.lists.add(hf.blocks);
-    let blocks = hf.blocks.map((b) => DocxExporter.blockToXml(b, part, textTwips)).join('\n');
-    // OOXML requires that a header/footer part not end with a table — Word
-    // repairs the file otherwise. Append a trailing empty paragraph when the
-    // last block is a table, mirroring Word's own output.
-    if (hf.blocks[hf.blocks.length - 1]?.type === 'table') {
-      blocks += '\n    <w:p/>';
-    }
+    const blocks = DocxExporter.blocksToXml(hf.blocks, part, textTwips, '\n');
     return DocxExporter.partXml(tag, blocks);
   }
 
@@ -673,10 +685,8 @@ ${bodyXml}
       const own = blocks.filter(({ type }) => type !== 'page-break');
       part.lists.add(own);
       const holds = own.length > 0 && own[0].type !== 'table' && own[0].type !== 'horizontal-rule';
-      const xml = own.map((block, b) => DocxExporter.blockToXml(block, part, textTwips, false, b === 0 && holds ? number : ''));
-      if (!holds) xml.unshift(`    <w:p>${number}</w:p>`);
-      if (own[own.length - 1]?.type === 'table') xml.push('    <w:p/>');
-      return `  <w:footnote w:id="${i + 1}">\n${xml.join('\n')}\n  </w:footnote>`;
+      const xml = DocxExporter.blocksToXml(own, part, textTwips, '\n', false, holds ? number : '');
+      return `  <w:footnote w:id="${i + 1}">\n${holds ? '' : `    <w:p>${number}</w:p>\n`}${xml}\n  </w:footnote>`;
     });
     return DocxExporter.partXml('footnotes', [
       line('separator', -1, 'separator'), line('continuationSeparator', 0, 'continuationSeparator'), ...notes,
@@ -779,6 +789,35 @@ ${partRels(part).join('\n')}
     }
   }
 }
+
+/** The paragraph below `above`, as high as the margins it and `below` were imported with. */
+function spacerXml(above?: Block, below?: Block, keepNext = false): string {
+  const margins = (above?.style.authoredMarginBottom ? above.style.marginBottom : 0)
+    + (below?.style.authoredMarginTop ? below.style.marginTop : 0);
+  return TABLE_SPACER(Math.max(0, pxToTwips(margins || 0) - TABLE_SPACER_TWIPS), keepNext);
+}
+
+/**
+ * The line of a side no cell says anything about, which is one here and none in
+ * Word. Not for a table whose cells name all of theirs.
+ */
+function tableBordersXml({ rows }: TableData): string {
+  const complete = rows.every(({ cells }) => cells.every(({ colSpan, style }) => colSpan === 0
+    || (style.borderTop && style.borderLeft && style.borderBottom && style.borderRight)));
+  if (complete) return '';
+  const { width } = DEFAULT_BORDER_STYLE;
+  return `<w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV']
+    .map((side) => `<w:${side} w:val="single" w:sz="${width * 8}" w:space="0" w:color="auto"/>`).join('')}</w:tblBorders>`;
+}
+
+/** Our default beside the text of a cell; Word's is 5.4 pt. */
+const TABLE_CELL_MARGINS = `<w:tblCellMar>${['left', 'right']
+  .map((side) => `<w:${side} w:w="${pxToTwips(DEFAULT_CELL_STYLE.padding!)}" w:type="dxa"/>`).join('')}</w:tblCellMar>`;
+
+const isTable = (block: Block | undefined) => block?.type === 'table' && !!block.tableData;
+
+/** Whether block `i` is a table right under another one. */
+const followsTable = (blocks: readonly Block[], i: number) => isTable(blocks[i]) && isTable(blocks[i - 1]);
 
 /** The first that `read` finds in the styles of `blocks`, for what Word has once for the whole file. */
 function firstStyle<T>(blocks: readonly Block[], read: (style: BlockStyle) => T | undefined): T | undefined {
