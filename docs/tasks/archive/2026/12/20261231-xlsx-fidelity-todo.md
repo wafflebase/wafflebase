@@ -47,3 +47,7 @@ comments, validation rules and filters. This closes all of it in one PR.
   after it with a test each and not reviewed again: links on shapes now pass the
   rule of cell links, and a test checks the order of worksheet elements.
 - 389 JS chunks against 383 on main; the cap went from 388 to 394.
+- After the PR opened: filters by year or month, filters of Excel tables, and the
+  colors of points in charts too large to cache. These came after the three
+  review rounds.
+- CodeRabbit's findings on the PR are fixed, apart from one; see the lessons.

@@ -391,6 +391,16 @@ describe('XLSX chart export: data', () => {
     expect(texts(root, 'ser/tx/strRef/f')).toEqual(["'Data'!$A$299", "'Data'!$A$300"]);
   });
 
+  it('keeps a chart whose series are mostly hidden columns', () => {
+    const wide = [['', ...Array.from({ length: 299 }, (_, i) => `s${i}`)], ['a', ...Array(299).fill(1)]];
+    const hiddenColumns = Array.from({ length: 297 }, (_, i) => i + 2);
+    const root = written(
+      { excludeHidden: true, sourceRange: 'A1:KN2' },
+      { worksheet: sheet(wide, { hiddenColumns }) },
+    );
+    expect(texts(root, 'ser/tx/strRef/f')).toEqual(["'Data'!$KM$1", "'Data'!$KN$1"]);
+  });
+
   it('caches only what is shown when hidden cells are left out', () => {
     const worksheet = sheet(DATA, { hiddenRows: [3], hiddenColumns: [3] });
     const root = written({ excludeHidden: true }, { worksheet });
@@ -536,6 +546,44 @@ describe('XLSX chart export: look', () => {
     const root = written({ type: 'pie', sourceRange: 'A1:B4' }, { worksheet });
     expect(vals(root, 'dPt/idx')).toEqual(['0', '2']);
     expect(vals(root, 'dPt/spPr/solidFill/srgbClr')).toEqual(['B8651A', '2266A4']);
+  });
+
+  it('keeps the colors of points in a chart too large to cache', () => {
+    const worksheet = sheet([['', 'v'], ['a', 1], ['b', 2]]);
+    ensureWorksheetExtent(worksheet, { r: 210_000, c: 2 });
+    writeWorksheetCell(worksheet, { r: 210_000, c: 2 }, { v: '3' });
+    const root = written({ type: 'pie', sourceRange: 'A1:B210000' }, { worksheet });
+    expect(vals(root, 'dPt/idx')).toEqual(['0', '1']);
+    expect(all(root, 'numCache')).toHaveLength(0);
+  });
+
+  it('finds the styles of points without a name', () => {
+    const worksheet = sheet([['', 'v'], [null, 1], ['b', 2]]);
+    const seriesStyles = { B: { points: { [chartPointKey('1행')]: { color: '#112233' } } } };
+    const own = { type: 'pie' as const, sourceRange: 'A1:B3', seriesStyles };
+    // The next slice keeps its place in the palette.
+    const colors = (root: Element) => vals(root, 'dPt/spPr/solidFill/srgbClr');
+    expect(colors(written(own, { worksheet }))).toEqual(['112233', '2266A4']);
+    seriesStyles.B.points = { [chartPointKey('Row 1')]: { color: '#445566' } };
+    expect(colors(written(own, { worksheet }))[0]).toBe('445566');
+  });
+
+  it('gives a value that no line leads to a dot', () => {
+    const worksheet = sheet([['', 'v'], ['a', 1], ['b', null], ['c', 2], ['d', 3]]);
+    const own = { type: 'line' as const, sourceRange: 'A1:B5' };
+    expect(vals(written(own, { worksheet }), 'dPt/idx')).toEqual(['0']);
+    const spanned = written({ ...own, blanks: 'span' }, { worksheet });
+    expect(all(spanned, 'dPt')).toHaveLength(0);
+  });
+
+  it('has no logarithm of a value past the cache', () => {
+    const worksheet = sheet([['', 'v'], ['a', 1]]);
+    ensureWorksheetExtent(worksheet, { r: 210_000, c: 2 });
+    const own = { sourceRange: 'A1:B210000', valueAxis: { log: true } };
+    writeWorksheetCell(worksheet, { r: 210_000, c: 2 }, { v: '3' });
+    expect(vals(written(own, { worksheet }), 'valAx/scaling/logBase')).toEqual(['10']);
+    writeWorksheetCell(worksheet, { r: 210_000, c: 2 }, { v: '-3' });
+    expect(all(written(own, { worksheet }), 'logBase')).toHaveLength(0);
   });
 
   it('draws lines without markers and straight unless told to', () => {

@@ -41,8 +41,10 @@ export type ChartDataSeries = {
   place: number;
   name?: ChartCells;
   formula: string;
-  /** By point; empty when there are too many, or the series is hidden. */
+  /** By point; only the first ones when not cached, none of a hidden series. */
   values: Array<number | null>;
+  /** Whether every value shown is above zero, also past those in `values`. */
+  isPositive(): boolean;
   isHidden: boolean;
   /** Format of its first number. */
   style: CellStyle;
@@ -54,6 +56,8 @@ export type ChartData = {
   categories?: ChartCells;
   /** The category of each point as the chart shows it; '' when it has none. */
   names: string[];
+  /** The place of each point in its range, from 1. */
+  positions: number[];
   isCached: boolean;
 };
 
@@ -63,6 +67,8 @@ const MaxRowSeries = 50;
 const MaxSeries = 255;
 /** Excel fills the values in itself, so past this they are left to it. */
 const MaxCachedCells = 200_000;
+/** Points of such a chart that still get a color of their own. */
+const MaxStyledPoints = 5000;
 const MaxFormulaLength = 8192;
 const CellRef = /^[A-Z]{1,3}[1-9]\d{0,6}$/;
 
@@ -292,9 +298,9 @@ export function readChartData(
     );
   }
   const places = new Map(seriesAt.map((index, place) => [index, place]));
-  // Hidden rows are no reason to lose the chart.
-  if (inRows && seriesAt.length > MaxSeries) {
-    seriesAt = seriesAt.filter((r) => !hiddenRows.has(r));
+  // Hidden series are no reason to lose the chart.
+  if (seriesAt.length > MaxSeries) {
+    seriesAt = seriesAt.filter((index) => !hiddenSeries.has(index));
   }
   if (isPie) {
     const first = seriesAt.find((index) => !hiddenSeries.has(index));
@@ -333,13 +339,24 @@ export function readChartData(
     });
     return parts.length === 1 ? parts[0] : `(${parts.join(',')})`;
   };
-  if (pointsFormula(seriesAt[0]).length > MaxFormulaLength) return undefined;
+  const categoriesAt = inRows
+    ? headerRow
+      ? from.r
+      : undefined
+    : columns.label;
+  // A later row or column can have a longer name.
+  if (
+    [...seriesAt, categoriesAt ?? seriesAt[0]].some(
+      (index) => pointsFormula(index).length > MaxFormulaLength,
+    )
+  ) {
+    return undefined;
+  }
 
   const isCached = pointsAt.length * (seriesAt.length + 1) <= MaxCachedCells;
   // Excel's own cache holds what is visible, too.
-  const shownPoints = isCached
-    ? pointsAt.filter((point) => !hiddenPoints.has(point))
-    : [];
+  const shownPoints = pointsAt.filter((point) => !hiddenPoints.has(point));
+  if (!isCached) shownPoints.length = Math.min(shownPoints.length, MaxStyledPoints);
   const cellsOf = (series: number, isHeader: boolean): ChartCells => {
     const formula = pointsFormula(series);
     if (!isCached) return { formula, isNumeric: false };
@@ -359,11 +376,6 @@ export function readChartData(
     };
   };
 
-  const categoriesAt = inRows
-    ? headerRow
-      ? from.r
-      : undefined
-    : columns.label;
   const position = new Map(pointsAt.map((point, i) => [point, i + 1]));
   return {
     series: seriesAt.map((index) => {
@@ -381,6 +393,11 @@ export function readChartData(
         name: nameOf(index),
         formula: pointsFormula(index),
         values: isHidden ? [] : shownPoints.map(numberAt),
+        isPositive: () =>
+          isHidden ||
+          pointsAt.every(
+            (point) => hiddenPoints.has(point) || (numberAt(point) ?? 1) > 0,
+          ),
         isHidden,
         style,
         code: reader.numberCode(style),
@@ -388,6 +405,7 @@ export function readChartData(
     }),
     categories:
       categoriesAt === undefined ? undefined : cellsOf(categoriesAt, inRows),
+    positions: shownPoints.map((point) => position.get(point)!),
     names: shownPoints.map((point) => {
       if (inRows) return headerRow ? reader.raw(from.r, point) : '';
       return columns.label === undefined

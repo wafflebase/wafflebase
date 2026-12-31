@@ -65,10 +65,24 @@ describe("exportXlsxAndDownload", () => {
     expect(await zip.file("xl/media/image1.png")!.async("uint8array")).toEqual(
       PNG,
     );
-    expect(fetch).toHaveBeenCalledWith("https://a.test/i?token=t", {
-      credentials: "include",
-    });
+    // A public image cannot be read with cookies.
+    expect(fetch).toHaveBeenCalledWith(
+      "https://a.test/i?token=t",
+      expect.objectContaining({
+        credentials: "omit",
+        signal: expect.any(AbortSignal),
+      }),
+    );
     expect(decode).not.toHaveBeenCalled();
+  });
+
+  it("sends cookies for an image of our own", async () => {
+    const fetch = serve("image/png", PNG);
+    await exportSheet(withImage(`${window.location.origin}/images/i`));
+    expect(fetch).toHaveBeenCalledWith(
+      expect.stringContaining("/images/i"),
+      expect.objectContaining({ credentials: "include" }),
+    );
   });
 
   it("goes by the bytes of an image, not by the type it is sent with", async () => {

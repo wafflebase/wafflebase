@@ -184,6 +184,32 @@ describe('XLSX data validation export', () => {
     expect(dom.querySelector('dataValidations')).toBeNull();
   });
 
+  it('leaves spaces around a text out of account, as the sheet does', async () => {
+    const long = 'x'.repeat(120);
+    const { items } = await exported([
+      rule({ kind: 'text', operator: 'textEquals', values: ['a'] }),
+      rule({ kind: 'text', operator: 'textEquals', values: [long], ranges: [range('C1')] }),
+      rule({ kind: 'text', operator: 'textIsEmail', ranges: [range('D1')] }),
+    ]);
+    expect(items[0].formulas[0]).toContain('EXACT(TRIM(B2)');
+    expect(items[1].formulas).toEqual([`EXACT(C1,"${long}")`]);
+    expect(items[2].formulas[0]).toContain('FIND(CHAR(9),D1)');
+    const back = await roundTrip([rule({ kind: 'text', operator: 'textEquals', values: [long] })]);
+    expect(back.rules).toMatchObject([{ operator: 'textEquals', values: [long] }]);
+  });
+
+  it('stops cutting ranges that split each other into too many pieces', async () => {
+    const rows = Array.from({ length: 700 }, (_, i) => range(`A${2 * i + 1}`, `ZZ${2 * i + 1}`));
+    const columns = Array.from({ length: 700 }, (_, i): Range => [{ r: 1, c: 2 * i + 1 }, { r: 1400, c: 2 * i + 1 }]);
+    const out = await exported([
+      rule({ ranges: [range('A1', 'ZZ1500')], operator: 'numberValid' }),
+      rule({ ranges: columns, operator: 'numberValid' }),
+      rule({ ranges: rows, operator: 'numberValid' }),
+    ]);
+    // Nothing under the one left out shows through on its cells.
+    expect(out.leftOut).toBe(2);
+  });
+
   it('lets no rule show through one that has too many ranges', async () => {
     const many = Array.from({ length: 5001 }, (_, i) => range(`A${2 * i + 1}`));
     const { items, leftOut } = await exported([

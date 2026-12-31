@@ -11,11 +11,24 @@ async function read(
   cells: string[],
   hidden: number[] = [],
   extra: Record<number, string> = {},
+  tables: string[] = [],
 ) {
   const rows: Record<number, string> = { 1: text('A1', 'Head') + text('B1', 'Other') };
   cells.forEach((cell, i) => (rows[i + 2] = cell));
   const zip = await JSZip.loadAsync(
-    await xlsxFixture({ rows: { ...rows, ...extra }, tail: filter }),
+    await xlsxFixture({
+      rows: { ...rows, ...extra },
+      tail: filter,
+      rels: tables
+        .map((_, i) => `<Relationship Id="t${i}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/table" Target="../tables/table${i}.xml"/>`)
+        .join(''),
+      parts: Object.fromEntries(
+        tables.map((xml, i) => [
+          `xl/tables/table${i}.xml`,
+          `<table xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" id="${i + 1}">${xml}</table>`,
+        ]),
+      ),
+    }),
   );
   const path = 'xl/worksheets/sheet1.xml';
   let xml = await zip.file(path)!.async('string');
@@ -68,6 +81,44 @@ describe('XLSX filter import', () => {
     );
     expect(filter?.columns['1'].values?.sort()).toEqual(['1,234', '2024-01-01 12:00:00']);
     expect(filter?.hiddenRows).toEqual([3]);
+  });
+
+  it.each([
+    ['year="2024" dateTimeGrouping="year"', ['2024-01-01 12:00:00', '2024-02-01'], [4]],
+    ['year="2024" month="1" dateTimeGrouping="month"', ['2024-01-01 12:00:00'], [3, 4]],
+    ['year="2024" month="1" day="1" hour="12" dateTimeGrouping="hour"', ['2024-01-01 12:00:00'], [3, 4]],
+    ['year="2024" month="2" day="1" hour="0" minute="0" dateTimeGrouping="minute"', ['2024-02-01'], [2, 4]],
+  ])('lists the dates in the period %s', async (attrs, values, hidden) => {
+    const { filter, skipped } = await read(
+      auto(column(`<filters><dateGroupItem ${attrs}/></filters>`)),
+      ['<c r="A2" s="1"><v>45292.5</v></c>', '<c r="A3" s="1"><v>45323</v></c>', '<c r="A4" s="1"><v>45658</v></c>'],
+      hidden,
+    );
+    expect(skipped).toBe(0);
+    expect([...filter!.columns['1'].values!].sort()).toEqual(values);
+    expect(filter!.hiddenRows).toEqual(hidden);
+  });
+
+  it('tells apart one value shown in two ways', async () => {
+    const list = (...values: string[]) =>
+      auto(column(`<filters>${values.map((v) => `<filter val="${v}"/>`).join('')}</filters>`));
+    const cells = ['<c r="A2"><v>0.5</v></c>', '<c r="A3" s="2"><v>0.5</v></c>', text('A4', 'x')];
+    const both = await read(list('0.5', '50%'), cells, [4]);
+    expect(both).toMatchObject({ skipped: 0, filter: { columns: { '1': { values: ['0.5'] } } } });
+    // The list here would show both rows, or neither.
+    const one = await read(list('0.5'), cells, [3, 4]);
+    expect(one).toMatchObject({ skipped: 1, filter: { columns: {} }, hiddenRows: [3, 4] });
+  });
+
+  it('takes the filter of a table, one with a condition first', async () => {
+    const apple = column('<filters><filter val="Apple"/></filters>');
+    const { filter, skipped } = await read('', Cells, [3, 4], {}, [auto('', 'B1:B4'), auto(apple)]);
+    expect(filter).toMatchObject({ endCol: 2, hiddenRows: [3, 4], columns: { '1': { values: ['Apple'] } } });
+    expect(skipped).toBe(0);
+    expect((await read('', Cells, [], {}, [auto()])).filter).toMatchObject({ columns: {} });
+    // The sheet's own comes first, and the conditions of the others are counted.
+    const both = await read(auto(), Cells, [], {}, [auto(apple), auto(apple)]);
+    expect(both).toMatchObject({ skipped: 2, filter: { columns: {} } });
   });
 
   it('counts conditions without an equivalent and keeps their rows hidden', async () => {

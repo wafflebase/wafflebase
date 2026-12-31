@@ -20,6 +20,8 @@ const FirstSerial = 61;
 const EndOfDay = 0.999995;
 /** Ranges compared with each other to find which rule a cell follows. */
 const MaxRanges = 5000;
+/** Pieces of ranges cut out of each other, for all rules of a sheet. */
+const MaxCuts = 200_000;
 
 type Criterion = {
   attributes: string;
@@ -122,7 +124,8 @@ function textCriterion(rule: DataValidationRule): Criterion | undefined {
   if (rule.operator === 'textIsEmail') {
     return custom(
       (cell) =>
-        `AND(ISERROR(FIND(" ",${cell})),LEN(${cell})-LEN(SUBSTITUTE(${cell},"@",""))=1,ISNUMBER(SEARCH("?@?*.?",${cell})))`,
+        // The sheet leaves spaces around a value out of account, as `TRIM` does.
+        `AND(ISERROR(FIND(" ",TRIM(${cell}))),ISERROR(FIND(CHAR(9),${cell})),ISERROR(FIND(CHAR(10),${cell})),ISERROR(FIND(CHAR(13),${cell})),LEN(${cell})-LEN(SUBSTITUTE(${cell},"@",""))=1,ISNUMBER(SEARCH("?@?*.?",TRIM(${cell}))))`,
     );
   }
   const text = rule.values?.[0];
@@ -136,7 +139,14 @@ function textCriterion(rule: DataValidationRule): Criterion | undefined {
     case 'textNotContains':
       return custom((cell) => `ISERROR(SEARCH(${search},${cell}))`);
     case 'textEquals':
-      return custom((cell) => `EXACT(${cell},${quote(text)})`);
+      // `TRIM` also makes one space of several inside, hence the second half.
+      return custom((cell) => {
+        const formula = `AND(EXACT(TRIM(${cell}),TRIM(${quote(text)})),ISNUMBER(FIND(${quote(text)},${cell})))`;
+        // A long text fits only once. Spaces around a value then count.
+        return formula.length > MaxFormula
+          ? `EXACT(${cell},${quote(text)})`
+          : formula;
+      });
     default:
       // Excel cannot tell a web address.
       return undefined;
@@ -180,11 +190,17 @@ function clip(ranges: Range[]): Range[] {
     ]);
 }
 
-/** What `taken` leaves of a range. */
-function uncovered(range: Range, taken: Range[]): Range[] {
+/** What `taken` leaves of a range, or undefined once the budget is spent. */
+function uncovered(
+  range: Range,
+  taken: Range[],
+  budget: { cuts: number },
+): Range[] | undefined {
   let rest = [range];
   for (const hole of taken) {
     if (!isIntersect(range, hole)) continue;
+    budget.cuts -= rest.length;
+    if (budget.cuts < 0) return undefined;
     rest = rest.flatMap((piece) =>
       subtractRange({ range: piece, style: {} }, hole).map((each) => each.range),
     );
@@ -238,6 +254,7 @@ export function dataValidationsXml({ ws, report }: SheetPartContext): string {
   const written: string[][] = [];
   const taken: Range[] = [];
   let full = false;
+  const budget = { cuts: MaxCuts };
   // The last rule on a cell wins here, and Excel allows a cell only one. The
   // cells of a rule that is left out are taken too: no other applies to them.
   for (const source of [...(ws.dataValidations ?? [])].reverse()) {
@@ -251,8 +268,17 @@ export function dataValidationsXml({ ws, report }: SheetPartContext): string {
     }
     const ranges: Range[] = [];
     for (const range of own) {
-      ranges.push(...uncovered(range, taken));
+      const pieces = uncovered(range, taken, budget);
+      if (!pieces) {
+        full = true;
+        break;
+      }
+      ranges.push(...pieces);
       taken.push(range);
+    }
+    if (full) {
+      report.dataValidations += 1;
+      continue;
     }
     // Later rules cover all of it, so it does nothing in the sheet either.
     if (ranges.length === 0) continue;

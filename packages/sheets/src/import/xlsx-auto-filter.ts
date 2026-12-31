@@ -3,9 +3,11 @@ import {
   readFilterCells,
   type FilterCell,
 } from '../export/xlsx-auto-filter';
+import type JSZip from 'jszip';
 import type { FilterCondition } from '../model/core/types';
 import { matchesFilterCondition } from '../model/worksheet/filter';
 import type { Worksheet } from '../model/workbook/worksheet-document';
+import { readXml, relatedParts } from './xlsx-parts';
 import { parseSqref } from './xlsx-sqref';
 import { directChildren, firstDirectChild } from './xlsx-xml';
 
@@ -25,22 +27,23 @@ function literal(pattern: string): string | undefined {
   return pattern.replace(/~([*?~])/g, '$1');
 }
 
-/** The day or the second a date item names. Sheets list no longer periods. */
-function dateOf(item: Element): string | undefined {
-  const part = (name: string, length = 2) => {
+const DateParts = ['year', 'month', 'day', 'hour', 'minute', 'second'];
+
+/** How a stored date in the period of a date item starts: `2024-01` for a month. */
+function periodOf(item: Element): string | undefined {
+  const last = DateParts.indexOf(item.getAttribute('dateTimeGrouping') ?? '');
+  if (last < 0) return undefined;
+  let period = '';
+  for (const [i, name] of DateParts.slice(0, last + 1).entries()) {
     const value = item.getAttribute(name) ?? '';
-    return /^\d{1,4}$/.test(value) ? value.padStart(length, '0') : '?';
-  };
-  const day = `${part('year', 4)}-${part('month')}-${part('day')}`;
-  const grouping = item.getAttribute('dateTimeGrouping');
-  const date =
-    grouping === 'day'
-      ? day
-      : grouping === 'second'
-        ? `${day} ${part('hour')}:${part('minute')}:${part('second')}`
-        : '?';
-  return date.includes('?') ? undefined : date;
+    if (!/^\d{1,4}$/.test(value)) return undefined;
+    period += ['', '-', '-', ' ', ':', ':'][i] + value.padStart(i ? 2 : 4, '0');
+  }
+  return period;
 }
+
+/** Lengths of `2024`, `2024-01`, … in a stored date and time. */
+const PeriodLengths = [4, 7, 10, 13, 16, 19];
 
 /** The stored values behind the texts and dates a `<filters>` lists. */
 function toValueList(el: Element, column: Column): FilterCondition | undefined {
@@ -48,7 +51,7 @@ function toValueList(el: Element, column: Column): FilterCondition | undefined {
   const texts = directChildren(el, 'filter').map(
     (item) => item.getAttribute('val')?.trim() ?? '',
   );
-  const dates = directChildren(el, 'dateGroupItem').map(dateOf);
+  const dates = directChildren(el, 'dateGroupItem').map(periodOf);
   if (texts.length + dates.length === 0) {
     return blank ? { op: 'isEmpty' } : undefined;
   }
@@ -62,22 +65,37 @@ function toValueList(el: Element, column: Column): FilterCondition | undefined {
   };
   for (const { text, shown, kind } of column.cells.values()) {
     if (kind === 'date') {
-      add(`date ${text}`, text);
-      if (text.length > 10) add(`date ${text.slice(0, 10)}`, text);
+      // A date without a time is at midnight.
+      const full = text.length > 10 ? text : `${text} 00:00:00`;
+      for (const length of PeriodLengths) add(`date ${full.slice(0, length)}`, text);
     }
-    add(`text ${text.toLowerCase()}`, text);
+    // Excel lists what a cell shows. The stored text stands in when that is not
+    // known here, and for writers that list it instead.
+    add(`${shown ? 'raw' : 'text'} ${text.toLowerCase()}`, text);
     if (shown) add(`text ${shown.toLowerCase()}`, text);
   }
   const values = new Set<string>(blank ? [''] : []);
   let unknown = false;
-  for (const text of texts) {
-    const found = stored.get(`text ${text.toLowerCase()}`);
+  const listed = new Map(texts.map((text) => [text.toLowerCase(), text]));
+  for (const [key, text] of listed) {
+    const found = stored.get(`text ${key}`) ?? stored.get(`raw ${key}`);
     if (!found && text) unknown = true;
     for (const value of found ?? [text]) values.add(value);
   }
-  for (const date of dates) {
+  for (const date of new Set(dates)) {
     if (!date) return undefined;
-    for (const value of stored.get(`date ${date}`) ?? [date]) values.add(value);
+    // Sheets list dates one by one, so a period becomes the dates in it.
+    const isDate = date.length === 10 || date.length === 19;
+    for (const value of stored.get(`date ${date}`) ?? (isDate ? [date] : [])) {
+      values.add(value);
+    }
+  }
+  if (values.size === 0) return undefined;
+  // One stored value can be shown in two ways, of which only one is listed. The
+  // list here holds stored values, so it cannot tell the two apart.
+  for (const [row, { text, shown, kind }] of column.cells) {
+    if (kind === 'date' || !shown || column.isShown(row)) continue;
+    if (values.has(text) && !listed.has(shown.toLowerCase())) return undefined;
   }
   // A text no cell has can be a leftover, or be in a format unknown here. In
   // the latter case the next edit would hide rows that Excel shows.
@@ -133,18 +151,45 @@ function matcher(condition: FilterCondition): (text: string) => boolean {
   return (text) => values.has(text);
 }
 
+/** Tables of one sheet that are looked at for a filter. */
+const MaxTables = 1000;
+
 /**
- * Reads `<autoFilter>` into the sheet, whose cells and hidden rows are there
- * already. Returns how many of its column criteria were left out, or 1 for a
- * filter without a usable range.
+ * Reads the filter of a sheet into it, whose cells and hidden rows are there
+ * already. A table has a filter of its own, but a sheet here has room for one:
+ * its own, else that of the first table with a criterion, else of the first
+ * table. Returns how many criteria were left out, or 1 for a filter of the sheet
+ * without a usable range.
  */
-export function importAutoFilter(params: {
+export async function importAutoFilter(params: {
+  zip: JSZip;
+  worksheetPath: string;
   worksheetDoc: Document;
   worksheet: Worksheet;
-}): number {
-  const { worksheetDoc, worksheet } = params;
-  const el = firstDirectChild(worksheetDoc.documentElement, 'autoFilter');
-  if (!el) return 0;
+}): Promise<number> {
+  const { zip, worksheetPath, worksheetDoc, worksheet } = params;
+  const own = firstDirectChild(worksheetDoc.documentElement, 'autoFilter');
+  const tables: Element[] = [];
+  const [paths] = await relatedParts(zip, worksheetPath, ['/table']);
+  for (const path of paths.slice(0, MaxTables)) {
+    const root = (await readXml(zip, path))?.documentElement;
+    const filter = root && firstDirectChild(root, 'autoFilter');
+    if (filter) tables.push(filter);
+  }
+  const chosen =
+    own ?? tables.find((el) => countCriteria(el) > 0) ?? tables[0];
+  if (!chosen) return 0;
+  const others = tables.filter((el) => el !== chosen);
+  return others.reduce(
+    (sum, el) => sum + countCriteria(el),
+    readFilter(chosen, worksheet),
+  );
+}
+
+const countCriteria = (el: Element): number =>
+  directChildren(el, 'filterColumn').filter((c) => c.firstElementChild).length;
+
+function readFilter(el: Element, worksheet: Worksheet): number {
   // A column without a criterion only hides its button.
   const criteria = directChildren(el, 'filterColumn').flatMap((column) => {
     const criterion = column.firstElementChild;

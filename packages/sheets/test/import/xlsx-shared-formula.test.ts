@@ -39,6 +39,8 @@ describe('SharedFormulas', () => {
   it.each([
     ['="A1 ""B2"" "&A1', '="A1 ""B2"" "&B3'],
     ['=LOG10(A1)', '=LOG10(B3)'],
+    ['=log10 (A1)', '=log10 (B3)'],
+    ['=SUM(A1 (A1:B2))', '=SUM(B3 (B3:C4))'],
     ['=SUM(A1:INDEX(A:A,5))', '=SUM(B3:INDEX(B:B,5))'],
     ['=Rate_A1*A1+합계A1+_A1', '=Rate_A1*B3+합계A1+_A1'],
     ['=ZZZ1+A1', '=ZZZ1+B3'],

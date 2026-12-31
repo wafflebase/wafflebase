@@ -7,6 +7,8 @@ import {
 import { stripXlsxFunctionPrefixes } from '../formula/xlsx-function-names';
 import {
   isCrossSheetRef,
+  isSrng,
+  parseRange,
   parseRef,
   toRefs,
   toSref,
@@ -451,6 +453,29 @@ function applyFrozenPane(worksheet: Worksheet, doc: Document): void {
 }
 
 /**
+ * Whether the result of a formula is known to be small before it is computed.
+ * `MMULT` and an operator on a column and a row give as many rows as the one
+ * has and as many columns as the other.
+ */
+function hasBoundedResult(
+  formula: string,
+  references: ReadonlySet<string>,
+): boolean {
+  let [rows, columns] = [1, 1];
+  for (const reference of references) {
+    if (!isSrng(reference)) continue;
+    const [from, to] = parseRange(reference);
+    rows = Math.max(rows, Math.abs(to.r - from.r) + 1);
+    columns = Math.max(columns, Math.abs(to.c - from.c) + 1);
+  }
+  return (
+    rows * columns <= MAX_ARRAY_FORMULA_CELLS &&
+    // Its size is an argument.
+    !/\bMUNIT\s*\((?!\s*\d{1,3}\s*\))/i.test(formula)
+  );
+}
+
+/**
  * Marks the block of an array formula as its spilled cells. Left as constants
  * they would block the formula, which turns into `#REF!` when it recalculates.
  * Only for a formula our engine spills into the same block: it would clear the
@@ -483,6 +508,10 @@ function markArrayBlocks(
       }
     }
 
+    if (!hasBoundedResult(formula, references)) {
+      continue;
+    }
+
     const result = evaluateWithSpill(formula, grid);
     const [from, to] = block;
     const spillRows = to.r - from.r + 1;
@@ -513,14 +542,13 @@ function markArrayBlocks(
       axes,
     );
     for (const { ref, cell } of rest) {
-      if (cell) {
-        writeWorksheetCell(
-          worksheet,
-          ref,
-          { ...cell, spillAnchor: toSref(from) },
-          axes,
-        );
-      }
+      // Also an empty one, which could be edited otherwise.
+      writeWorksheetCell(
+        worksheet,
+        ref,
+        { ...(cell ?? { v: '' }), spillAnchor: toSref(from) },
+        axes,
+      );
     }
   }
 }
@@ -836,7 +864,12 @@ export async function importXlsxWorkbook(
     if (skippedValidations > 0) {
       imported.skippedDataValidations = skippedValidations;
     }
-    const skippedFilters = importAutoFilter({ worksheetDoc, worksheet });
+    const skippedFilters = await importAutoFilter({
+      zip,
+      worksheetPath,
+      worksheetDoc,
+      worksheet,
+    });
     if (skippedFilters > 0) imported.skippedFilters = skippedFilters;
     const skippedComments = await importWorksheetComments({
       zip,

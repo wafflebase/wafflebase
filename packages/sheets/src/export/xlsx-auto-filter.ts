@@ -213,7 +213,8 @@ function valueList(
   // Excel compares in any case and by the shown text, and a day covers its
   // hours, so it can pick a cell the sheet hides.
   const collides = others.some(({ shown, kind }) => {
-    if (shown === undefined) return false;
+    // What Excel shows for it is not known, so it might be picked.
+    if (shown === undefined) return true;
     if (shown === '') return selected.has('');
     return kind === 'date'
       ? dates.has(shown) || dates.has(shown.slice(0, 10))

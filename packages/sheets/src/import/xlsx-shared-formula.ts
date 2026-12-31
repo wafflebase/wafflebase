@@ -43,7 +43,15 @@ function parseParts(formula: string): Part[] {
   const pieces = formula.match(Pieces) ?? [];
   const parts: Part[] = [];
   // Before these a word is the name of a function or of a sheet.
-  const isName = (i: number) => pieces[i + 1] === '(' || pieces[i + 1] === '!';
+  const isName = (i: number) => {
+    let next = i + 1;
+    // The one function named like a cell. After a cell, a space before `(` is
+    // the operator for what two ranges have in common.
+    if (/^log10$/i.test(pieces[i] ?? '')) {
+      while (/^\s$/.test(pieces[next] ?? '')) next += 1;
+    }
+    return pieces[next] === '(' || pieces[next] === '!';
+  };
   for (let i = 0; i < pieces.length; i++) {
     const from = isName(i) ? undefined : parseEndpoint(pieces[i]);
     if (from) {

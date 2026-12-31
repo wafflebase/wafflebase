@@ -11,17 +11,12 @@ import type { Worksheet } from '../model/workbook/worksheet-document';
 import { ensureWorksheetExtent } from '../model/workbook/worksheet-grid';
 import { safeWorksheetRecordEntries } from '../model/workbook/worksheet-record';
 import { buildMergeCoverMap } from '../model/worksheet/merging';
-import {
-  parsePartRelationships,
-  relationshipsPathFor,
-  resolvePartTarget,
-} from './xlsx-drawings';
+import { readXml, relatedParts } from './xlsx-parts';
 import { parseSqref } from './xlsx-sqref';
 import {
   firstChildByLocalName,
   firstDirectChild,
   readText,
-  tryParseXml,
 } from './xlsx-xml';
 
 /** Bounds for a workbook, far past what people write. */
@@ -59,45 +54,6 @@ function childrenNamed(parent: Element, name: string): Element[] {
     if (el.localName === name) found.push(el);
   }
   return found;
-}
-
-async function readXml(
-  zip: JSZip,
-  path: string,
-): Promise<Document | undefined> {
-  try {
-    const xml = await zip.file(path)?.async('string');
-    return xml ? tryParseXml(xml) : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * Paths of the parts `partPath` refers to by a type that ends in `suffix`. The
- * start of a type differs between the transitional and strict formats.
- */
-async function relatedParts(
-  zip: JSZip,
-  partPath: string,
-  suffixes: string[],
-): Promise<string[][]> {
-  let xml: string | undefined;
-  try {
-    xml = await zip.file(relationshipsPathFor(partPath))?.async('string');
-  } catch {
-    xml = undefined;
-  }
-  const rels = [...parsePartRelationships(xml).values()].filter(
-    (rel) => !rel.external,
-  );
-  return suffixes.map((suffix) => [
-    ...new Set(
-      rels
-        .filter((rel) => rel.type.endsWith(suffix))
-        .map((rel) => resolvePartTarget(partPath, rel.target)),
-    ),
-  ]);
 }
 
 /** An `xsd:dateTime` in ms. Office leaves the zone out and means UTC. */

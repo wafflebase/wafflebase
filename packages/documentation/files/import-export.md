@@ -78,7 +78,7 @@ A link to a web or email address is kept. If the cell shows other text or a numb
 
 Comments keep their replies, dates, and resolved state. They show the author's name from the file and are marked as imported. Old-style notes become comments.
 
-A dropdown that takes its options from cells is skipped, as are validation rules and filter conditions Wafflebase doesn't have, such as a filter by color, by month, or by top 10. Rows such a filter hid stay hidden. Prompt and error messages of validation rules, and the filters of Excel tables, aren't imported. The upload shows how many rules, conditions, and comments were left out, and how many formulas were kept as values.
+A dropdown that takes its options from cells is skipped, as are validation rules and filter conditions Wafflebase doesn't have, such as a filter by color or by top 10. A filter by year or month becomes a list of the dates in it. A sheet keeps one filter: its own, or that of an Excel table when it has none. Rows hidden by a filter that was left out stay hidden. Prompt and error messages of validation rules aren't imported. The upload shows how many rules, conditions, and comments were left out, and how many formulas were kept as values.
 
 An Excel chart is skipped when Wafflebase can't draw its type, such as radar or waterfall, or when its data isn't one block of cells in one worksheet. The upload then shows how many were left out, for example `2 chart(s) that sheets can't show skipped`.
 

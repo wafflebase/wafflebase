@@ -97,6 +97,17 @@ describe('XLSX data validation import', () => {
     ]);
   });
 
+  it('knows the first day of the 1904 system', async () => {
+    const { rules } = await read('', {
+      date1904: true,
+      tail: `<dataValidations>${['0', '1'].map((n) => dv('type="date" operator="greaterThanOrEqual"', n)).join('')}</dataValidations>`,
+    });
+    expect(rules).toMatchObject([
+      { operator: 'dateValid' },
+      { operator: 'dateOnOrAfter', values: ['1904-01-02'] },
+    ]);
+  });
+
   it('leaves out a day limit over cells with a time', async () => {
     // Excel refuses the afternoon of the last day, and sheets would not.
     const { rules, skipped } = await read('', {

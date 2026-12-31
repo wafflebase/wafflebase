@@ -161,6 +161,16 @@ describe('XLSX filter export', () => {
       [{ v: '2024-02-01', s: { nf: 'date' } }, { v: '2024-02-01 10:00:00', s: { nf: 'date' } }],
       { op: 'in', values: ['2024-02-01'] },
     ],
+    [
+      'a list beside a value whose text in Excel is unknown',
+      [{ v: '5' }, { v: '7', s: { nf: 'currency', cu: 'ZZZ' } }],
+      { op: 'in', values: ['5'] },
+    ],
+    [
+      'one of two looks of a value',
+      [{ v: '0.5' }, { v: '0.5', s: { nf: 'percent', dp: 0 } }, { v: '7', s: { nf: 'currency', cu: 'ZZZ' } }],
+      { op: 'in', values: ['0.5'] },
+    ],
     ['an empty list', ['a'], { op: 'in', values: [] }],
     ['a long text', ['a'], { op: 'contains', value: 'x'.repeat(300) }],
   ])('leaves out %s', async (_, cells, condition) => {

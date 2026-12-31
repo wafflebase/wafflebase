@@ -197,14 +197,25 @@ class ChartWriter {
     let slices = 0;
     own.values.forEach((value, index) => {
       if (value === null || (this.isPie && value <= 0)) return;
-      const name = this.data.names[index];
-      const point = name ? look.points?.[chartPointKey(name)] : undefined;
+      const point = this.pointStyle(look, index);
+      const slice = slices++;
       const color =
-        point?.color ?? (this.isPie ? this.automaticColor(slices++) : undefined);
+        point?.color ?? (this.isPie ? this.automaticColor(slice) : undefined);
       const explode = this.isPie ? point?.explode : undefined;
       if (color || explode) looks.push({ index, color, explode });
     });
     return looks;
+  }
+
+  /** The style of a point, which the editor keeps by the name it shows. */
+  private pointStyle(look: ChartSeriesStyle, index: number) {
+    const at = this.data.positions[index];
+    // Without a name, that is one of these, in the language of the editor.
+    for (const name of [this.data.names[index], `Row ${at}`, `${at}행`]) {
+      const style = name ? look.points?.[chartPointKey(name)] : undefined;
+      if (style) return style;
+    }
+    return undefined;
   }
 
   // ----------------------------------------------------------- title, legend
@@ -401,12 +412,29 @@ class ChartWriter {
 
   /** Points of a line or a scatter chart in a color of their own. */
   private dots(s: Series): string {
-    return s.points
+    const points = new Map(s.points.map((point) => [point.index, point]));
+    if (s.kind === 'line' && (s.look.marker ?? 'none') === 'none') {
+      for (const index of this.loneValues(s)) {
+        if (!points.has(index)) points.set(index, { index, color: s.color });
+      }
+    }
+    return [...points.values()]
+      .sort((a, b) => a.index - b.index)
       .map(
         ({ index, color }) =>
           `<c:dPt>${v('idx', index)}${this.marker(s, false, color)}${v('bubble3D', false)}</c:dPt>`,
       )
       .join('');
+  }
+
+  /** Values no line leads to, which would not be seen without a dot. */
+  private loneValues({ values }: Series): number[] {
+    if (!this.data.isCached) return [];
+    const { blanks } = this.options;
+    const known = values.flatMap((value, i) => (value !== null ? [i] : []));
+    if (blanks === 'span') return known.length === 1 ? known : [];
+    if (blanks === 'zero') return values.length === 1 ? known : [];
+    return known.filter((i) => values[i - 1] == null && values[i + 1] == null);
   }
 
   private isStacked(s: Series): boolean {
@@ -600,7 +628,7 @@ class ChartWriter {
       stacking === 'percent' && series.some((s) => s.kind !== 'line');
     const scale = numericScale(
       own,
-      series.flatMap((s) => s.values),
+      own.log === true && !series.every((s) => s.isPositive()) ? [0] : [],
       // A stack of areas starts at zero, which has no logarithm.
       { isShares, canLog: !(type === 'area' && stacking !== 'none') },
     );

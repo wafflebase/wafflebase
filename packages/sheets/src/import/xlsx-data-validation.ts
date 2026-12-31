@@ -144,7 +144,9 @@ function toDate(
 ): Criterion | undefined {
   const operands = toOperands(operator, formulas);
   if (!operands) return undefined;
-  if (operator === 'greaterThanOrEqual' && operands[0] >= 0 && operands[0] <= 1) {
+  // The first day is 1, or 0 in the 1904 system.
+  const first = date1904 ? 0 : 1;
+  if (operator === 'greaterThanOrEqual' && operands[0] >= 0 && operands[0] <= first) {
     return { kind: 'date', operator: 'dateValid' };
   }
   const days: string[] = [];
@@ -190,7 +192,7 @@ function toDate(
 }
 
 const EmailFormula =
-  'AND(ISERROR(FIND(" ",@)),LEN(@)-LEN(SUBSTITUTE(@,"@",""))=1,ISNUMBER(SEARCH("?@?*.?",@)))';
+  'AND(ISERROR(FIND(" ",TRIM(@))),ISERROR(FIND(CHAR(9),@)),ISERROR(FIND(CHAR(10),@)),ISERROR(FIND(CHAR(13),@)),LEN(@)-LEN(SUBSTITUTE(@,"@",""))=1,ISNUMBER(SEARCH("?@?*.?",TRIM(@))))';
 
 /** The formulas the exporter writes for rules Excel has no type for. */
 function toFormulaRule(formula: string, cell: string): Criterion | undefined {
@@ -212,6 +214,14 @@ function toFormulaRule(formula: string, cell: string): Criterion | undefined {
       ? TextLiteral.exec(formula.slice(start.length, -end.length))?.[1].replace(/""/g, '"')
       : undefined;
 
+  const trimmed = /^AND\(EXACT\(TRIM\([A-Z]+\d+\),TRIM\(("(?:[^"]|"")*")\)\),/.exec(formula)?.[1];
+  if (
+    trimmed &&
+    formula ===
+      `AND(EXACT(TRIM(${cell}),TRIM(${trimmed})),ISNUMBER(FIND(${trimmed},${cell})))`
+  ) {
+    return text('textEquals', trimmed.slice(1, -1).replace(/""/g, '"'));
+  }
   const exact = between(`EXACT(${cell},`, ')');
   if (exact !== undefined) return text('textEquals', exact);
   const found = between('ISNUMBER(SEARCH(', `,${cell}))`);

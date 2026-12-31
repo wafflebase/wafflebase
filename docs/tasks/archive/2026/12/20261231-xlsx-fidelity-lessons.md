@@ -24,3 +24,9 @@
 - Self-review round 3: blocked on links of shapes, which kept `user@host`
   addresses that cell links refuse, and on no test for the order of worksheet
   elements. Both fixed. One writer with two link gates needs both compared.
+- CodeRabbit on the PR: 18 findings, 17 fixed with tests. Declined: leaving out a
+  turned shape whose box crosses the edge of the sheet. Excel has no place left of
+  column A, and every other object is moved to the edge there, not dropped.
+- Most of those were one mistake: the exporter decided by a part of the data (the
+  first series, the cached points, the first name) what holds for all of it. When
+  data is cut to a limit, name what still has to look at the rest.

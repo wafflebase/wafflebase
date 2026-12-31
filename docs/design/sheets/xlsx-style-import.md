@@ -252,8 +252,9 @@ cut.
   is skipped: a copy of its values would refuse the ones added later.
 - **Filters**: Excel stores a filtered row as an ordinary hidden row. One inside
   the range that fails a kept condition goes to the filter; the others stay hidden
-  by hand. Conditions without an equivalent are counted. Filters of Excel tables
-  are not read.
+  by hand. Conditions without an equivalent are counted. A year or a month becomes the
+  dates in it. A sheet has one filter, so that of an Excel table is read when the
+  sheet has none of its own; the conditions of other tables are counted.
 
 ## Current Limitations
 

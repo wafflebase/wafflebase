@@ -261,6 +261,18 @@ describe('array formulas', () => {
     expect(grid.get('D2')?.v).toBe('2');
   });
 
+  it('marks the empty cells of a block too', async () => {
+    const { worksheet } = await importRows({ ...rows('TRANSPOSE(A1:B1)'), 2: '' });
+    expect(cellAt(worksheet, 'D2')).toEqual({ v: '', spillAnchor: 'D1' });
+  });
+
+  it('does not compute a result that could be huge', async () => {
+    for (const formula of ['MMULT(A1:A10000,A1:NTP1)', 'MUNIT(100000)']) {
+      const { worksheet } = await importRows(rows(formula));
+      expect(cellAt(worksheet, 'D1')).toEqual({ f: `=${formula}`, v: '1' });
+    }
+  });
+
   it('keeps the values of a block the engine would not fill', async () => {
     for (const formula of ['TRANSPOSE(A1:B1)*2', 'TRANSPOSE(Other!A1:B1)']) {
       const { worksheet } = await importRows(rows(formula));
