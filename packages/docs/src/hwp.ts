@@ -30,6 +30,9 @@ export type {
 export { rasterizeMetafile } from './import/hwp/metafile/index.js';
 export type { RasterizeOptions as MetafileRasterizeOptions } from './import/hwp/metafile/index.js';
 
+// The simple ones as SVG, for a host without a canvas (the CLI).
+export { drawingSvg, type DrawingSvg } from './import/hwp/metafile/svg.js';
+
 // Document → .hwpx.
 export { HwpxExporter, HwpxExportReport } from './export/hwpx/index.js';
 export type { HwpxExportResult, HwpxNotice, HwpxNoticeKind } from './export/hwpx/index.js';

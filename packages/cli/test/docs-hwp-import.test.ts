@@ -81,7 +81,7 @@ describe('importHwp', () => {
     hwp.fail = undefined;
   });
 
-  it('passes an inline data-URL uploader and no image converter', async () => {
+  it('passes an inline data-URL uploader, and a converter that leaves out what is no simple drawing', async () => {
     hwp.import.mockResolvedValue({
       document: { blocks: [] },
       report: fakeReport([{ kind: 'equations', count: 2 }]),
@@ -95,7 +95,8 @@ describe('importHwp', () => {
     });
     const options = hwp.import.mock.calls[0][1];
     expect(typeof options.imageUploader).toBe('function');
-    expect(options.convertImage).toBeUndefined();
+    expect(await options.convertImage(new Uint8Array(40), 'image/bmp')).toBeUndefined();
+    expect(await options.convertImage(new Uint8Array(40), 'image/emf')).toBeUndefined();
   });
 
   it('maps an encrypted file to ENCRYPTED_HWP', async () => {

@@ -639,9 +639,19 @@ logical unit = HWPUNIT, frame = displayed size plus stroke and arrowhead
 overhang, arrowheads added as paths) and sends it through the same
 `convertImage` → upload pipeline as embedded metafile charts, so the
 browser rasterizes it with the metafile player into a PNG and no second
-canvas path or converter contract exists. The CLI passes no converter
-(Node has no canvas), so there, as for charts, the shape is dropped and
-counted.
+canvas path or converter contract exists.
+
+Node has no canvas. There `drawingSvg` (`metafile/svg.ts`) turns a simple
+metafile into an SVG, which resvg draws: in the importer of official forms
+(`import-form.ts`, in its own process) and in the CLI (a process for each, as
+for the SVGs of a deck). It takes only filled and stroked paths, at 3 px for
+one of the page. Text, bitmaps, clips, hatches, unknown records, a truncated
+stream, more than 256 KB or 5000 points, or a point far outside the picture
+make it leave the picture out, which is counted as before. The raster is at
+most 1 MP, and at most 64 KB in a form. The same drawing gives the same bytes,
+so a form lists all its arrows in `provenance.json` as one asset; the importer
+writes and prints what to list. The SVG has only numbers and colours in it, so
+it can name no file.
 
 In a group that mixes text boxes or pictures with shapes, each drawable
 member, and the frame of each text box, is a picture cropped to its own
