@@ -259,6 +259,22 @@ export interface PaintContext {
   fills?: ReadonlyArray<string | undefined>;
 }
 
+/**
+ * Whether Latin text is drawn in the Korean face too: in a document from
+ * Hangul, unless its own face is a Latin one, whose blanks do not show.
+ */
+function drawnInKorean({ fontFamily }: InlineStyle, fonts: EmbeddedFonts, ctx: PaintContext, text = 'x'): boolean {
+  if (fonts['kr-sans-regular'] === fonts['sans-regular']) return false; // There is none.
+  return ctx.hangul === true && (!fontFamily || hasHangul(fontFamily) || text.trim() === '');
+}
+
+/** The font of a list marker: a bullet is in none of the standard ones. */
+function markerFont(block: Block, fonts: EmbeddedFonts, ctx: PaintContext): PDFFont {
+  const fontFamily = block.marker?.fontFamily ?? block.inlines[0]?.style.fontFamily;
+  if (block.listKind === 'unordered') return fonts['kr-sans-regular'];
+  return fonts[drawnInKorean({ fontFamily }, fonts, ctx) ? resolveFontKey({ fontFamily }, true) : 'sans-regular'];
+}
+
 export class PdfPainter {
   /**
    * Embed every PDF font we might need for this document. Subsequent
@@ -319,8 +335,14 @@ export class PdfPainter {
         ? await embedKr('kr-serif-bold', 'WAFKRD', 'NotoSerifKR-Bold')
         : reg;
     } else {
-      out['kr-serif-regular'] = out['serif-regular']!;
-      out['kr-serif-bold']    = out['serif-bold']!;
+      // Latin text of a Korean serif run lands here: rather a font that is in
+      // the file than Times, which is not.
+      out['kr-serif-regular'] = needSans ? out['kr-sans-regular'] : out['serif-regular']!;
+      out['kr-serif-bold']    = needSans ? out['kr-sans-bold'] : out['serif-bold']!;
+    }
+    if (needSerif && !needSans) {
+      out['kr-sans-regular'] = out['kr-serif-regular'];
+      out['kr-sans-bold'] = out['kr-serif-bold'];
     }
 
     const korean = [...new Set([
@@ -653,7 +675,8 @@ export class PdfPainter {
    * `listLevel`; ordered markers come from `ctx.listCounters` (computed
    * once in `PdfExporter`). The marker uses `sans-regular` regardless
    * of the body run's style — this matches the typical Word/Docs
-   * convention and keeps the gutter visually neutral.
+   * convention and keeps the gutter visually neutral; only a document from
+   * Hangul numbers in the Korean face of its text (`markerFont`).
    *
    * Header/footer pseudo-PageLines pass `blockIndex: 0` and a region
    * relative `x`/`y`, but their lines don't index into `ctx.doc.blocks`
@@ -696,9 +719,7 @@ export class PdfPainter {
     // `needsKR=true` whenever an unordered list-item appears, so
     // `kr-sans-regular` is guaranteed to be embedded by the time we
     // get here. Both sites must change together.
-    const font = block.listKind === 'unordered'
-      ? fonts['kr-sans-regular']
-      : fonts['sans-regular'];
+    const font = markerFont(block, fonts, ctx);
     const marker = drawableMarker(block, font, ctx.listCounters?.get(block.id));
     drawMarkerText(page, marker, fonts, font, {
       x: px2pt(markerXpx),
@@ -928,9 +949,7 @@ export class PdfPainter {
         // Mirror the body painter at line ~330: unordered markers (●○■) live
         // in U+25xx and aren't in Helvetica's WinAnsi coverage, so route them
         // through the embedded Korean font.
-        const font = cellBlock.listKind === 'unordered'
-          ? fonts['kr-sans-regular']
-          : fonts['sans-regular'];
+        const font = markerFont(cellBlock, fonts, ctx);
         const marker = drawableMarker(cellBlock, font, `${count}.`);
         const carried = markerLayout.ownerRow < pageStartRow;
         if (carried) PdfPainter.clipAbove(page, contentTopPx, pageHeightPt);
@@ -1078,9 +1097,9 @@ export class PdfPainter {
     // The faces of the PDF are its own; this one only names the dot to draw.
     const dotFace = style.eaFontFamily === HANGUL_DOT_FACE ? HANGUL_DOT_FACE : undefined;
     // A tab has no glyph, but what is drawn along it spans all of its width.
-    const inKorean = ctx.hangul === true && hasHangul(style.fontFamily ?? '');
+    const inKorean = drawnInKorean(style, fonts, ctx, runText);
     const segments: DrawnSegment[] = run.tab
-      ? [{ text: ' ', needsCustomFont: false, scale: 1, start: 0, font: fontOf(false) }]
+      ? [{ text: ' ', needsCustomFont: false, scale: 1, start: 0, font: fontOf(inKorean) }]
       : (drawnPieces(runText, { caps: style.caps, eaFontFamily: dotFace }) ?? [{ text: runText, scale: 1, start: 0, boxed: undefined, circled: undefined }]).flatMap((piece) => {
         let { start } = piece;
         const parts = splitMixedScript(piece.boxed ?? piece.text, ctx.hangul);

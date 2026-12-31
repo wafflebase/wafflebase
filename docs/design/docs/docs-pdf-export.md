@@ -281,7 +281,12 @@ documents do not go through any of this.
 - Every character is drawn at its `LayoutRun.charOffsets` place
   (`drawPlacedText`, one `TJ` a run). A character is centred in its room. A
   Latin word is narrowed when it is too wide, else spread.
-- Latin text in a run of a Korean face uses the Noto KR face too.
+- Latin text in a run of a Korean face, or of none, uses the Noto KR face too,
+  and so do blanks in any face and the number of a list item whose text has
+  such a face. A Korean serif that no Korean text needs is not fetched: the
+  Noto KR face that is there stands in. So the built-in Helvetica and Times,
+  which are not in the file, are left for text in a named Latin face (Arial,
+  Times New Roman), whose widths they have.
 - A character Noto KR lacks comes from a fallback font, fetched only then; if
   the fetch fails the character is a box. Characters with no glyph are left
   out, and a few are drawn as ones that look the same (`drawableHangul`).

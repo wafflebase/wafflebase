@@ -158,14 +158,16 @@ describe('missingGlyphs', () => {
     const table = createTableBlock(1, 1);
     table.tableData!.rows[0].cells[0].blocks = [block('한\u{1F600}☎')];
     const doc: Document = {
-      blocks: [block('한 Kim\u200B ☎☎'), table],
+      blocks: [block('한 Kim\u200B ☎☎', { fontFamily: 'Arial' }), table],
       header: { blocks: [block('\u0E01')], marginFromEdge: 10 },
     };
     expect((await missingGlyphs(doc, fonts())).sort()).toEqual(['\u0E01', '☎', '\u{1F600}'].sort());
   });
 
   it('is empty for text the fonts have', async () => {
-    expect(await missingGlyphs({ blocks: [block('한 Kim é 1∼2')] }, fonts())).toEqual([]);
+    expect(await missingGlyphs({ blocks: [block('한 Kim é 1∼2', { fontFamily: 'Arial' })] }, fonts())).toEqual([]);
+    // Without a Latin face it is drawn in the Korean one, and this one has no "K".
+    expect(await missingGlyphs({ blocks: [block('한 K')] }, fonts())).toEqual(['K']);
     expect(await missingGlyphs({ blocks: [block('Kim é — “q”', {}, false)] }, fonts())).toEqual([]);
   });
 });
