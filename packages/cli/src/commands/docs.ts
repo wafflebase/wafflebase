@@ -345,10 +345,6 @@ export function registerDocsCommand(program: Command) {
 
         let bytes: Uint8Array;
         if (format === 'pdf') {
-          // Pagination uses the FontkitMeasurer's coarse Latin estimate
-          // when no Korean fonts are needed; we still pre-page to know
-          // the document's page count for `parsePageRange`. PdfExporter
-          // does the authoritative paint-time pagination internally.
           let pageRange = undefined;
           if (local.pages) {
             // Resolve pages against the rendered PDF's page count
