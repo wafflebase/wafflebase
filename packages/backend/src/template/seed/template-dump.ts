@@ -6,13 +6,16 @@ import { TEMPLATE_CATALOG } from './catalog';
 import { loadCatalog } from './forms/form-catalog';
 import { createFormStore } from './forms/form-store';
 import { seedContentHash } from './seed-hash';
+import { selectSeeds } from './sync-run';
 import type { SeedContent, TemplateSeed } from './types';
 
 /**
  * Write the seed catalogue as JSON, for the offline thumbnail renderer
  * (docs/design/template-catalog-scaling.md §3).
  *
- *   pnpm backend template:dump [slug...] --out <file>
+ *   pnpm backend template:dump [slug...] --out <file> [--no-forms]
+ *
+ * `--no-forms` leaves the official forms out and needs no storage.
  *
  * No Nest context and no database: the templates are plain TypeScript and the
  * official forms are read from object storage (`FILE_STORAGE_*`), and the
@@ -38,14 +41,9 @@ export interface TemplateDump {
 export function dumpCatalog(
   catalog: readonly TemplateSeed[],
   slugs: readonly string[] = [],
+  failed: readonly string[] = [],
 ): TemplateDump {
-  const bySlug = new Map(catalog.map((seed) => [seed.slug, seed]));
-  const unknown = slugs.filter((slug) => !bySlug.has(slug));
-  if (unknown.length > 0) {
-    throw new Error(`Unknown seed slug(s): ${unknown.join(', ')}`);
-  }
-  const picked =
-    slugs.length > 0 ? slugs.map((slug) => bySlug.get(slug)!) : catalog;
+  const picked = selectSeeds(catalog, slugs, failed);
   return {
     version: 1,
     seeds: picked.map((seed) => ({
@@ -57,36 +55,47 @@ export function dumpCatalog(
   };
 }
 
-function parseArgs(argv: string[]): { out: string; slugs: string[] } {
+function parseArgs(argv: string[]): {
+  out: string;
+  slugs: string[];
+  forms: boolean;
+} {
   let out: string | undefined;
+  let forms = true;
   const slugs: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--out') out = argv[++i];
+    else if (a === '--no-forms') forms = false;
     else if (!a.startsWith('--')) slugs.push(a);
     else throw new Error(`Unknown option: ${a}`);
   }
   if (!out) {
-    throw new Error('Usage: pnpm backend template:dump [slug...] --out <file>');
+    throw new Error(
+      'Usage: pnpm backend template:dump [slug...] --out <file> [--no-forms]',
+    );
   }
-  return { out, slugs };
+  return { out, slugs, forms };
 }
 
 async function main(): Promise<void> {
-  const { out, slugs } = parseArgs(process.argv.slice(2));
-  const { catalog, failures } = await loadCatalog(
-    TEMPLATE_CATALOG,
-    () => {
-      if (existsSync('.env')) process.loadEnvFile('.env');
-      return createFormStore(fileConfig());
-    },
-    slugs,
-  );
+  const { out, slugs, forms } = parseArgs(process.argv.slice(2));
+  const openStore = () => {
+    if (existsSync('.env')) process.loadEnvFile('.env');
+    return createFormStore(fileConfig());
+  };
+  const { catalog, failures } = forms
+    ? await loadCatalog(TEMPLATE_CATALOG, openStore, slugs)
+    : { catalog: TEMPLATE_CATALOG, failures: [] };
   for (const { slug, problems } of failures) {
     console.error(`${slug}: left out: ${problems.join('; ')}`);
     process.exitCode = 1;
   }
-  const dump = dumpCatalog(catalog, slugs);
+  const dump = dumpCatalog(
+    catalog,
+    slugs,
+    failures.map((failure) => failure.slug),
+  );
   // `pnpm --filter` runs this from the package directory; resolve against
   // where the operator actually typed the command.
   const file = path.resolve(process.env.INIT_CWD ?? process.cwd(), out);

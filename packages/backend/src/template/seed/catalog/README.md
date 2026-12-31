@@ -162,7 +162,7 @@ You write a form as a directory of small files, outside the repository:
    numbers and signatures. Leave out what the office fills. Run it again to
    check the list and get a PDF with each id in its blanks.
 5. Complete `card.json` and `samples.json`. The description names the rule and
-   the revision date, and says that the agency does not provide this copy.
+   the revision date, and says `해당 기관이 제공하는 것이 아닙니다`.
 6. `pnpm backend forms:push <dir> --check` runs every check, filling the form
    with the samples among them. Without `--check` it then stores the forms.
    Publishing them is `sync:templates`, as for any template.
@@ -170,6 +170,10 @@ You write a form as a directory of small files, outside the repository:
 `currency` records whether the revision was confirmed and how; `checkedBy`
 says who compared the page, and says so when it was an agent. A new revision
 is a new import: block ids change, so `fields.json` is written again.
+
+A form keeps its slug across revisions, and one rule's form has one slug. To
+withdraw a form, delete `form-templates/current/<slug>.json` and unpublish its
+listing; the packages stay.
 
 No pull request reviews a stored form. Whoever can write to the bucket decides
 what the next `sync:templates` publishes, so the same checks run again there

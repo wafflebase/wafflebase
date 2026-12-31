@@ -988,7 +988,9 @@ deployment that stored none has none. In the image, which has no sources, run
 `node dist/template/seed/forms/push-forms.js <dir>`. The storage key needs
 `s3:ListBucket` for this, besides reading and writing objects. A form that
 fails its checks is reported, left as it was, and makes the run exit non-zero.
-Naming only templates of the code (`[slug...]`) does not touch the storage.
+Naming only templates of the code (`[slug...]`), or `template:dump --no-forms`,
+does not touch the storage; otherwise storage that does not answer stops the
+run.
 
 **`seed:templates` only creates the documents** and writes their content
 through the same writers the v1 content endpoints use. It does not publish

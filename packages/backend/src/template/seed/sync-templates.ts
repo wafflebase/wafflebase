@@ -69,7 +69,11 @@ async function main(): Promise<void> {
       logger.error(`${slug}: failed — ${problems.join('; ')}`);
       process.exitCode = 1;
     }
-    const seeds = selectSeeds(catalog, args.slugs);
+    const seeds = selectSeeds(
+      catalog,
+      args.slugs,
+      failures.map((failure) => failure.slug),
+    );
 
     // Constructed before the lock: `TemplateSync` refuses an `--author`
     // outside the admin allowlist, or a deployment whose Yorkie auth

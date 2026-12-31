@@ -42,26 +42,54 @@ async function currentHash(
   return sha256;
 }
 
-/** Store a checked package and point its slug at it. */
-export async function pushForm(
+/**
+ * Store each form and point its slug at it. Nothing is stored unless all of
+ * them pass and none is a form the store has under another slug.
+ */
+export async function pushForms(
+  store: FormStore,
+  forms: readonly FormPackage[],
+  report: (slug: string, result: 'stored' | 'unchanged') => void = () => {},
+): Promise<void> {
+  const problems = forms.flatMap((form) =>
+    packageProblems(form).map((problem) => `${form.slug}: ${problem}`),
+  );
+  if (problems.length > 0) throw new Error(problems.join('\n'));
+
+  const pushed = new Set(forms.map((form) => form.slug));
+  const { seeds } = await loadForms(store);
+  const byLaw = new Map<string, string>();
+  for (const { slug, provenance } of [
+    ...seeds.filter((seed) => !pushed.has(seed.slug)),
+    ...forms,
+  ]) {
+    const law = provenance!.form.law;
+    const other = byLaw.get(law);
+    if (other) throw new Error(`${slug}: ${other} is the same form (${law})`);
+    byLaw.set(law, slug);
+  }
+  for (const form of forms) report(form.slug, await storeForm(store, form));
+}
+
+/** Compared by bytes, so that pushing again repairs a damaged object. */
+async function storeForm(
   store: FormStore,
   form: FormPackage,
 ): Promise<'stored' | 'unchanged'> {
-  const problems = packageProblems(form);
-  if (problems.length > 0) throw new Error(problems.join('\n'));
   const { bytes, sha256 } = encodePackage(form);
-  // Compared by its bytes, so that pushing again repairs a damaged package.
-  const stored = await store.get(`${PACKAGES}${sha256}.json`);
-  const intact = stored !== null && packageHash(stored) === sha256;
-  if (intact && (await currentHash(store, form.slug)) === sha256) {
-    return 'unchanged';
+  // The pointer goes last: it must never name a package that is not there.
+  const objects: [string, Buffer][] = [
+    [`${PACKAGES}${sha256}.json`, bytes],
+    [`${CURRENT}${form.slug}.json`, Buffer.from(JSON.stringify({ sha256 }))],
+  ];
+  let result: 'stored' | 'unchanged' = 'unchanged';
+  for (const [key, wanted] of objects) {
+    const stored = await store.get(key);
+    if (stored && wanted.equals(stored)) continue;
+    await store.put(key, wanted);
+    result = 'stored';
   }
-  if (!intact) await store.put(`${PACKAGES}${sha256}.json`, bytes);
-  await store.put(
-    `${CURRENT}${form.slug}.json`,
-    Buffer.from(JSON.stringify({ sha256 })),
-  );
-  return 'stored';
+  return result;
 }
 
 async function readForm(store: FormStore, slug: string): Promise<FormPackage> {

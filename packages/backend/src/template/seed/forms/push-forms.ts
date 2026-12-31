@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import * as path from 'node:path';
 import { fileConfig } from '../../../file/file.config';
-import { pushForm } from './form-catalog';
+import { pushForms } from './form-catalog';
 import { packageProblems, readFormDirectory } from './form-package';
 import { createFormStore } from './form-store';
 
@@ -45,9 +45,9 @@ async function main(): Promise<void> {
 
   if (existsSync('.env')) process.loadEnvFile('.env');
   const store = createFormStore(fileConfig());
-  for (const form of forms) {
-    console.log(`${form.slug}: ${await pushForm(store, form)}`);
-  }
+  await pushForms(store, forms, (slug, result) => {
+    console.log(`${slug}: ${result}`);
+  });
 }
 
 if (require.main === module) {

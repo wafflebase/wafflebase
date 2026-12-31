@@ -20,7 +20,7 @@ import type { DocsDocument } from '../../../yorkie/yorkie.types';
 import { ALL_CATEGORY_SLUGS } from '../../template-taxonomy';
 import { parseContent, walkBlocks } from '../content-json';
 import { fieldSlots } from '../field-draft';
-import { validateSeedProvenance } from '../provenance';
+import { ATTRIBUTION_REQUIRED, validateSeedProvenance } from '../provenance';
 import type { ImportedProvenance, TemplateSeed } from '../types';
 
 /**
@@ -64,9 +64,14 @@ export function packageHash(bytes: Uint8Array): string {
 }
 
 export function formSeed(form: FormPackage): TemplateSeed {
+  // Named one by one: a stored card must not bring a slug or family of its own.
+  const { title, description, category, tags } = form.card;
   return {
     slug: form.slug,
-    ...form.card,
+    title,
+    description,
+    category,
+    tags,
     content: { kind: 'doc', document: form.content },
     fieldList: form.fieldList,
     assets: form.provenance.assets,
@@ -105,6 +110,10 @@ const measurer: TextMeasurer = {
 const measure = (doc: DocsDocument): FillMeasure =>
   measureDocument(doc, measurer);
 
+/** What every card says, so that nobody takes the copy for the agency's own. */
+const DISCLAIMER = '해당 기관이 제공하는 것이 아닙니다';
+const CARD_KEYS = ['title', 'description', 'category', 'tags'];
+
 /** What only the person may write. Matched against a field's label. */
 const PERSON_ONLY = /주민|외국인등록|여권|계좌번호|카드번호|서명 또는/;
 
@@ -141,10 +150,18 @@ function cardProblems({ slug, card }: FormPackage): string[] {
       `slug must be lower kebab case ending in .ko, at most ${MAX_SLUG_LENGTH} characters`,
     );
   }
+  const extra = Object.keys(card).filter((key) => !CARD_KEYS.includes(key));
+  if (extra.length > 0) problems.push(`card has unknown ${extra.join(', ')}`);
   if (!card.title.trim()) problems.push('card.title is empty');
-  if (!card.description.trim()) problems.push('card.description is empty');
-  if (!ALL_CATEGORY_SLUGS.includes(card.category)) {
-    problems.push(`unknown category ${card.category}`);
+  if (!card.description.includes(DISCLAIMER)) {
+    problems.push(`card.description must say "${DISCLAIMER}"`);
+  }
+  // A leaf, as for the templates in the code: a bare top is only a fallback.
+  if (
+    !ALL_CATEGORY_SLUGS.includes(card.category) ||
+    !card.category.includes('/')
+  ) {
+    problems.push(`${card.category} is not a leaf category`);
   }
   if (card.tags.length === 0 || card.tags.some((tag) => !tag.trim())) {
     problems.push('card.tags must name at least one tag, none of them empty');
@@ -173,8 +190,14 @@ function sourceProblems(form: FormPackage): string[] {
   ) {
     problems.push('card.description must name the rule and its revision date');
   }
+  if (ATTRIBUTION_REQUIRED.has(provenance.license)) {
+    problems.push(`${provenance.license} needs a credit no page shows yet`);
+  }
   let page = '';
+  const ids = new Set<string>();
   walkBlocks(content.blocks, (block) => {
+    if (ids.has(block.id)) problems.push(`two blocks have the id ${block.id}`);
+    ids.add(block.id);
     page += block.inlines.map((inline) => inline.text).join('');
   });
   // Printed as `<개정 2014. 5. 28.>`, with or without the last dot.

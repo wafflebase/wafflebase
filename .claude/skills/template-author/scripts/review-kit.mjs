@@ -75,7 +75,7 @@ function prepare({ dir, slugs }) {
   fs.mkdirSync(dir, { recursive: true });
   const catalog = path.join(dir, "catalog.json");
   const thumbs = path.join(dir, "thumbs");
-  run("pnpm", ["backend", "template:dump", "--out", catalog]);
+  run("pnpm", ["backend", "template:dump", "--no-forms", "--out", catalog]);
   const dump = readJson(catalog);
   const bySlug = new Map(dump.seeds.map((s) => [s.slug, s]));
   const unknown = slugs.filter((s) => !bySlug.has(s));

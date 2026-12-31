@@ -1,18 +1,20 @@
 import { mkdtemp, rm, mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
+import { S3Client } from '@aws-sdk/client-s3';
 import { DEFAULT_BLOCK_STYLE } from '@wafflebase/docs';
 import type { DocsBlock } from '../../../yorkie/yorkie.types';
 import { TEMPLATE_CATALOG } from '../catalog';
 import { stringifyContent } from '../content-json';
-import { loadCatalog, loadForms, pushForm } from './form-catalog';
+import { selectSeeds } from '../sync-run';
+import { loadCatalog, loadForms, pushForms } from './form-catalog';
 import {
   encodePackage,
   packageProblems,
   readFormDirectory,
   type FormPackage,
 } from './form-package';
-import type { FormStore } from './form-store';
+import { createFormStore, type FormStore } from './form-store';
 
 const para = (id: string, text: string): DocsBlock => ({
   id,
@@ -29,7 +31,7 @@ function testForm(slug = 'kr-test-form.ko', law = '시험 규칙 별지 제1호�
     slug,
     card: {
       title: '시험 신청서',
-      description: `시험할 때 씁니다. ${law}(2024. 9. 13. 개정).`,
+      description: `시험할 때 씁니다. ${law}(2024. 9. 13. 개정). 해당 기관이 제공하는 것이 아닙니다.`,
       category: 'operations/requests',
       tags: ['공공서식'],
     },
@@ -114,6 +116,12 @@ function memoryStore(): FormStore & { objects: Map<string, Uint8Array> } {
   };
 }
 
+async function push(store: FormStore, ...forms: FormPackage[]) {
+  const results: string[] = [];
+  await pushForms(store, forms, (_, result) => results.push(result));
+  return results;
+}
+
 describe('packageProblems', () => {
   it('passes a complete form', () => {
     expect(packageProblems(testForm())).toEqual([]);
@@ -171,8 +179,38 @@ describe('packageProblems', () => {
     ],
     [
       'content the write path refuses',
-      /blocks/,
+      /Invalid docs content/,
       (f) => void (f.content = {} as never),
+    ],
+    [
+      'a card with a slug of its own',
+      /card has unknown slug/,
+      (f) => void Object.assign(f.card, { slug: '../other' }),
+    ],
+    [
+      'a card that does not say whose copy it is',
+      /제공하는 것이 아닙니다/,
+      (f) =>
+        void (f.card.description = f.card.description.replace(/해당.*/, '')),
+    ],
+    [
+      'a category that is not a leaf',
+      /not a leaf/,
+      (f) => void (f.card.category = 'operations'),
+    ],
+    [
+      'two blocks with one id',
+      /two blocks have the id b0003/,
+      (f) => void f.content.blocks.push(para('b0003', '')),
+    ],
+    [
+      'a licence that needs a credit',
+      /needs a credit/,
+      (f) =>
+        void Object.assign(f.provenance, {
+          license: 'CC-BY-4.0',
+          attribution: 'x',
+        }),
     ],
   ];
   it.each(broken)('refuses %s', (_, message, change) => {
@@ -211,8 +249,8 @@ describe('the stored forms', () => {
   it('come back as seeds with their field list', async () => {
     const store = memoryStore();
     const form = testForm();
-    expect(await pushForm(store, form)).toBe('stored');
-    expect(await pushForm(store, form)).toBe('unchanged');
+    expect(await push(store, form)).toEqual(['stored']);
+    expect(await push(store, form)).toEqual(['unchanged']);
     const { seeds, failures } = await loadForms(store);
     expect(failures).toEqual([]);
     expect(seeds).toEqual([
@@ -228,10 +266,10 @@ describe('the stored forms', () => {
   it('keep the package a revision replaces', async () => {
     const store = memoryStore();
     const old = testForm();
-    await pushForm(store, old);
+    await push(store, old);
     const revised = testForm();
     revised.card.tags = ['공공서식', '시험'];
-    await pushForm(store, revised);
+    await push(store, revised);
     expect((await loadForms(store)).seeds[0].tags).toEqual(revised.card.tags);
     const { sha256 } = encodePackage(old);
     expect(store.objects.has(`form-templates/packages/${sha256}.json`)).toBe(
@@ -241,46 +279,60 @@ describe('the stored forms', () => {
 
   it('are not written when a check fails', async () => {
     const store = memoryStore();
+    const good = testForm('kr-a.ko', '시험 규칙 별지 제2호서식');
     await expect(
-      pushForm(store, { ...testForm(), samples: {} }),
+      push(store, good, { ...testForm(), samples: {} }),
     ).rejects.toThrow('no sample');
     expect(store.objects.size).toBe(0);
   });
 
-  it('fail one by one: a changed package, a lost one, a second copy', async () => {
+  it('fail one by one, and a push repairs them', async () => {
     const store = memoryStore();
-    const good = testForm('kr-a.ko', '시험 규칙 별지 제1호서식');
-    const changed = testForm('kr-b.ko', '시험 규칙 별지 제2호서식');
-    const lost = testForm('kr-c.ko', '시험 규칙 별지 제3호서식');
-    const copy = testForm('kr-d.ko', '시험 규칙 별지 제1호서식');
-    for (const form of [good, changed, lost, copy]) await pushForm(store, form);
+    const [good, changed, lost, unnamed] = ['a', 'b', 'c', 'd'].map((x) =>
+      testForm(`kr-${x}.ko`, `시험 규칙 별지 제${x}호서식`),
+    );
+    await push(store, good, changed, lost, unnamed);
     const key = (form: FormPackage) =>
       `form-templates/packages/${encodePackage(form).sha256}.json`;
     store.objects.set(key(changed), Buffer.from('{}'));
     store.objects.delete(key(lost));
+    store.objects.set('form-templates/current/kr-d.ko.json', Buffer.from('{}'));
 
     const { seeds, failures } = await loadForms(store);
     expect(seeds.map((s) => s.slug)).toEqual(['kr-a.ko']);
     expect(failures).toEqual([
       { slug: 'kr-b.ko', problems: ['its package does not match its hash'] },
       { slug: 'kr-c.ko', problems: ['its package is missing'] },
-      {
-        slug: 'kr-d.ko',
-        problems: ['kr-a.ko is the same form (시험 규칙 별지 제1호서식)'],
-      },
+      { slug: 'kr-d.ko', problems: ['its pointer names no package'] },
     ]);
 
-    // Pushing the same form again repairs what is stored.
-    expect(await pushForm(store, changed)).toBe('stored');
-    expect(await pushForm(store, lost)).toBe('stored');
-    expect((await loadForms(store)).seeds).toHaveLength(3);
+    expect(await push(store, good, changed, lost, unnamed)).toEqual([
+      'unchanged',
+      'stored',
+      'stored',
+      'stored',
+    ]);
+    expect((await loadForms(store)).seeds).toHaveLength(4);
+  });
+
+  it('are never the same form under two slugs', async () => {
+    const store = memoryStore();
+    await push(store, testForm('kr-a.ko'));
+    const before = store.objects.size;
+    await expect(push(store, testForm('kr-b.ko'))).rejects.toThrow(
+      'kr-b.ko: kr-a.ko is the same form',
+    );
+    expect(store.objects.size).toBe(before);
+    await expect(
+      push(memoryStore(), testForm('kr-a.ko'), testForm('kr-b.ko')),
+    ).rejects.toThrow('is the same form');
   });
 });
 
 describe('loadCatalog', () => {
   it('adds the stored forms after the templates in the code', async () => {
     const store = memoryStore();
-    await pushForm(store, testForm());
+    await push(store, testForm());
     const { catalog } = await loadCatalog(TEMPLATE_CATALOG, () => store);
     expect(catalog.slice(0, -1)).toEqual(TEMPLATE_CATALOG);
     expect(catalog.at(-1)?.slug).toBe('kr-test-form.ko');
@@ -296,10 +348,69 @@ describe('loadCatalog', () => {
   it('does not let a stored form take the slug of one in the code', async () => {
     const store = memoryStore();
     const form = testForm();
-    await pushForm(store, form);
+    await push(store, form);
     const own = { ...TEMPLATE_CATALOG[0], slug: form.slug };
     const { catalog, failures } = await loadCatalog([own], () => store);
     expect(catalog).toEqual([own]);
     expect(failures.map((f) => f.slug)).toEqual([form.slug]);
+  });
+
+  it('leaves a named form that failed out, and keeps the others', async () => {
+    const store = memoryStore();
+    const code = TEMPLATE_CATALOG[0].slug;
+    store.objects.set('form-templates/current/kr-a.ko.json', Buffer.from('{}'));
+    const names = [code, 'kr-a.ko'];
+    const { catalog, failures } = await loadCatalog(
+      TEMPLATE_CATALOG,
+      () => store,
+      names,
+    );
+    const failed = failures.map((f) => f.slug);
+    const picked = (slugs: string[]) =>
+      selectSeeds(catalog, slugs, failed).map((s) => s.slug);
+    expect(picked(names)).toEqual([code]);
+    // Not "no slugs", which would mean the whole catalogue.
+    expect(picked(['kr-a.ko'])).toEqual([]);
+    expect(() => picked(['kr-z.ko'])).toThrow('Unknown seed slug(s): kr-z.ko');
+  });
+});
+
+describe('createFormStore', () => {
+  const send = jest.spyOn(S3Client.prototype, 'send');
+  afterEach(() => send.mockReset());
+  afterAll(() => send.mockRestore());
+  const store = createFormStore({
+    endpoint: 'http://storage.test',
+    bucket: 'files',
+    region: 'r',
+    accessKey: 'a',
+    secretKey: 's',
+    prefix: '/shared/',
+    maxFileSizeBytes: 1,
+  });
+  const reject = (error: object) =>
+    send.mockImplementationOnce((() =>
+      Promise.reject(error as Error)) as never);
+
+  it('lists every page, without the prefix', async () => {
+    const pages = [
+      { Contents: [{ Key: 'shared/x/b' }], NextContinuationToken: 'next' },
+      { Contents: [{ Key: 'shared/x/a' }] },
+    ];
+    send.mockImplementation((() => Promise.resolve(pages.shift())) as never);
+    expect(await store.list('x/')).toEqual(['x/a', 'x/b']);
+    expect(send.mock.calls.map(([command]) => command.input)).toEqual([
+      { Bucket: 'files', Prefix: 'shared/x/' },
+      { Bucket: 'files', Prefix: 'shared/x/', ContinuationToken: 'next' },
+    ]);
+  });
+
+  it('reads a missing object as null, and names the storage otherwise', async () => {
+    reject({ name: 'NoSuchKey' });
+    expect(await store.get('x')).toBeNull();
+    reject({ name: 'AggregateError', message: '', code: 'ECONNREFUSED' });
+    await expect(store.get('x')).rejects.toThrow(
+      'Object storage (http://storage.test, bucket files): ECONNREFUSED',
+    );
   });
 });
