@@ -122,8 +122,15 @@ const MAX_DEPTH = 64;
  * rather than a list of known image fields — a new element kind with an image
  * in it is covered without anyone remembering this file. Deduplicated by
  * `ref`; the first path found is kept.
+ *
+ * `printedText` leaves out the text of a document's inlines. An official form
+ * may print the address of a site to visit; it is part of the form, and nothing
+ * is loaded from it. A link or an image in the same place still counts.
  */
-export function collectExternalRefs(content: unknown): ExternalRef[] {
+export function collectExternalRefs(
+  content: unknown,
+  { printedText = false }: { printedText?: boolean } = {},
+): ExternalRef[] {
   const found = new Map<string, ExternalRef>();
   const add = (value: string, path: string) => {
     const ref = refKey(value);
@@ -163,6 +170,7 @@ export function collectExternalRefs(content: unknown): ExternalRef[] {
     }
     if (node !== null && typeof node === 'object') {
       for (const [k, v] of Object.entries(node)) {
+        if (printedText && k === 'text' && typeof v === 'string') continue;
         visit(v, path ? `${path}.${k}` : k, k, depth + 1);
       }
     }
@@ -255,7 +263,9 @@ export function validateImported(p: ImportedProvenance): string[] {
 export function validateSeedProvenance(seed: TemplateSeed): string[] {
   const problems: string[] = [];
   const assets = seed.assets ?? [];
-  const refs = collectExternalRefs(seed.content);
+  const refs = collectExternalRefs(seed.content, {
+    printedText: seed.provenance !== undefined,
+  });
   const referenced = new Set(refs.map((r) => r.ref));
 
   for (const { ref, path } of refs) {

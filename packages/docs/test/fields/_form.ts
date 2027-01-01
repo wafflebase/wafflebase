@@ -7,8 +7,10 @@ import { DOCS_LAYOUT_OPTIONS } from '../../src/view/layout.js';
 import { DEFAULT_BLOCK_STYLE, getBlockText, resolvePageSetup } from '../../src/model/types.js';
 import type { Block, Document, Inline, InlineStyle, TableCell } from '../../src/model/types.js';
 import type { Field, FieldLine, FieldList, LinePart } from '../../src/model/fields.js';
+import { advanceWidth } from '../../src/view/measurer.js';
 import type { TextMeasurer } from '../../src/view/measurer.js';
-import type { FillMeasure } from '../../src/fields/fit.js';
+import { fillMeasure } from '../../src/fields/fill-measure.js';
+import type { FillMeasure } from '../../src/fields/fill-measure.js';
 
 /** A made-up form; nothing here is taken from a published one. */
 export function para(id: string, inlines: string | Inline[], style: InlineStyle = { fontSize: 10 }): Block {
@@ -82,18 +84,21 @@ export function find(document: Document, id: string): Block {
 
 export const textOf = (document: Document, id: string): string => getBlockText(find(document, id));
 
-/** Hangul one em wide, everything else half an em, a space a quarter. */
+/**
+ * Hangul one em wide, everything else half an em, a space a quarter. Capitals in
+ * 굴림체 are wider than its half em, as in the faces that stand in for it.
+ */
 const measurer: TextMeasurer = {
   measureWidth: (text, font) =>
-    [...text].reduce((sum, c) => sum + (c === ' ' ? 0.25 : c.charCodeAt(0) < 0x1100 ? 0.5 : 1), 0) * font.size,
+    advanceWidth([...text].reduce((sum, c) => sum + (c === ' ' ? (font.family.endsWith('체') ? 0.5 : 0.25) : font.family === '굴림체' && /[A-Z]/.test(c) ? 0.75 : c.charCodeAt(0) < 0x1100 ? 0.5 : 1), 0) * font.size, text, font),
 };
 
 /** The real layout, with the number of times it ran. */
-export function counter(): { measure: (document: Document) => FillMeasure; calls: () => number } {
+export function counter(): { measure: (document: Document, blocks?: ReadonlySet<string>) => FillMeasure; calls: () => number } {
   let calls = 0;
   return {
     calls: () => calls,
-    measure: (document) => {
+    measure: (document, blocks) => {
       calls++;
       const setup = resolvePageSetup(document.pageSetup);
       const { layout } = computeLayout(
@@ -101,7 +106,7 @@ export function counter(): { measure: (document: Document) => FillMeasure; calls
         document.styles, docsLayoutOptions(document),
       );
       const { pages } = paginateLayout(layout, bodyPageSetup(document, setup, measurer, DOCS_LAYOUT_OPTIONS));
-      return { pages: pages.length, rowHeights: layout.blocks.flatMap((block) => block.layoutTable?.rowHeights ?? []) };
+      return fillMeasure(layout, pages.length, blocks);
     },
   };
 }

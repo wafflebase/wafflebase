@@ -77,6 +77,23 @@ describe('readExportFields', () => {
     });
   });
 
+  it('names several fields that need one answer between them', () => {
+    const fields = [text('phone'), text('mobile')];
+    const either = (values: Record<string, string>) => {
+      const { doc, list } = form(values, fields);
+      return readExportFields(doc, {
+        ...(list as object),
+        atLeastOne: [['phone', 'mobile']],
+      });
+    };
+    expect(either({ phone: '', mobile: '' }).missingOneOf).toEqual([
+      ['phone', 'mobile'],
+    ]);
+    expect(either({ phone: '', mobile: '010' })).not.toHaveProperty(
+      'missingOneOf',
+    );
+  });
+
   it('reports a field whose line someone changed', () => {
     const { doc, list } = form({ name: 'x' }, [text('name')]);
     doc.blocks[0].inlines[0].text = 'something else';

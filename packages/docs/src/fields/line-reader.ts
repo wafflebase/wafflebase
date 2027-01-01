@@ -1,5 +1,6 @@
 import type { Block, Document } from '../model/types.js';
 import { getBlockText } from '../model/types.js';
+import { laysOutTables } from './fill-measure.js';
 import type { Field, FieldLine, FieldProblemCode, FieldSlot } from '../model/fields.js';
 
 /** A paragraph and where its height shows. */
@@ -7,40 +8,46 @@ export interface BlockPlace {
   block: Block;
   text: string;
   /**
-   * First and last row it is in, counted over the rows of every top-level
-   * table in order. Absent outside tables.
+   * First and last row it is in, of the innermost table around it; counted as
+   * in `FillMeasure.rowHeights`. Absent outside tables.
    */
   rows?: [number, number];
+  /** How many tables it is inside of. */
+  depth: number;
   exactHeight: boolean;
 }
 
 /** Paragraphs of the body by block id, those in nested tables included. */
 export class BlockIndex {
   private readonly places = new Map<string, BlockPlace | null>();
-  /** Rows of every top-level table. */
+  /** Rows of every table that is laid out. */
   readonly rowCount: number;
 
   constructor(doc: Document) {
-    let top = 0;
-    const walk = (blocks: Block[], rows: [number, number] | undefined, exactHeight: boolean): void => {
+    let count = 0;
+    const walk = (blocks: Block[], rows: [number, number] | undefined, depth: number, exactHeight: boolean, laidOut = true): void => {
       for (const block of blocks) {
         if (!block.tableData) {
           // An id found twice names no place; `null` keeps it unusable.
-          const place = { block, text: getBlockText(block), rows, exactHeight };
+          const place = { block, text: getBlockText(block), rows, depth, exactHeight };
           this.places.set(block.id, this.places.has(block.id) ? null : place);
           continue;
         }
-        block.tableData.rows.forEach((row, r) => {
-          for (const cell of row.cells) {
-            const span = Math.max(1, cell.rowSpan ?? 1);
-            walk(cell.blocks, rows ?? [top + r, top + r + span - 1], exactHeight || row.exactHeight === true);
-          }
+        const { tableData } = block;
+        const first = count;
+        if (laidOut) count += tableData.rows.length;
+        tableData.rows.forEach((row, r) => {
+          row.cells.forEach((cell, c) => {
+            const last = Math.min(r + Math.max(1, cell.rowSpan ?? 1), tableData.rows.length) - 1;
+            // A table that is not laid out has no rows of its own to grow.
+            const inside: [number, number] | undefined = laidOut ? [first + r, first + last] : rows;
+            walk(cell.blocks, inside, depth + 1, exactHeight || row.exactHeight === true, laidOut && laysOutTables(cell, c, tableData, depth));
+          });
         });
-        if (!rows) top += block.tableData.rows.length;
       }
     };
-    walk(doc.blocks, undefined, false);
-    this.rowCount = top;
+    walk(doc.blocks, undefined, 0, false);
+    this.rowCount = count;
   }
 
   get(id: string): BlockPlace | undefined {

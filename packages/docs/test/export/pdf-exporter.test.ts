@@ -243,7 +243,7 @@ describe('PdfExporter (header/footer/page-number)', () => {
   });
 
   it('lets a Hangul footer stand lower on a page with a low bottom margin', async () => {
-    const foot = { ...para('foot', { underline: true }), style: { ...DEFAULT_BLOCK_STYLE, spacingOverflow: true, hangulWidths: true } };
+    const foot = { ...para('foot', { underline: true, fontFamily: 'Arial' }), style: { ...DEFAULT_BLOCK_STYLE, spacingOverflow: true, hangulWidths: true } };
     foot.inlines.push({ text: '\uFFFC', style: { image: { src: 'data:,', width: 10, height: 10, float: { x: 0, y: 0 } } } } as never);
     const lines = vi.spyOn(PDFPage.prototype, 'drawLine');
     const floats = vi.spyOn(PdfPainter as unknown as { headerFooterFloats(): { y: number }[] }, 'headerFooterFloats');

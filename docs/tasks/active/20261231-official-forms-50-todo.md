@@ -15,7 +15,7 @@ repository; only code and docs changes land here.
 - [x] Comparison document for the maintainer
 - [x] Wait for the web fonts before painting a document's gallery card
 - [x] Publish the 40 forms that production's v0.7.5 checks accept
-- [ ] Publish 9 more once a backend with this change is deployed
+- [x] Publish 9 more once a backend with this change is deployed
 - [ ] Publish 행정심판 청구서 from 2027-01-01
 
 ## Review
@@ -38,7 +38,8 @@ repository; only code and docs changes land here.
   분할납부 신청서, 청원서), four have a box or an address its identity-number
   check takes for a number (장기요양인정 신청서, 전입세대확인서 신청서, 주민등록표
   신청서 and its 위임용), and 장애인 등록 신청서 has both a passport name and
-  narrow text. They wait for the next backend release.
+  narrow text. #1414 (`85d65f1b1`) was deployed with yorkie-team/devops#487 the
+  same day, and the nine went live after it. 59 official forms are public.
 - 행정심판 청구서 may go live from 2027-01-01, when its new form takes effect.
 - Three organisation numbers were refused as a person's resident number. Their
   fields now say `corporateNumber`; the all-zero samples had hidden it.

@@ -307,9 +307,8 @@ Header and footer parts reuse the same `<w:p>`/`<w:tbl>` walk as the body:
 `parseHeaderFooter` dispatches tables through `convertTable` with the
 part-scoped image map, so a letterhead layout table in a header imports as
 a native `table` block (rendered via the shared `computeLayout`). On export,
-`buildHeaderFooterXml` appends a trailing empty `<w:p/>` when the last
-header/footer block is a table, since OOXML requires that a header/footer
-part not end with a table.
+a paragraph 1 pt high follows a last block that is a table, since OOXML
+requires that a header/footer part not end with one (see "Tables" in 3.3).
 
 Word has up to three headers and footers per section, the model one set of
 three for the document. `import/docx-header-footer.ts` takes the default part
@@ -438,8 +437,9 @@ editor counts a list from its neighbours, so a paragraph becomes a native
 `marker.marginLevel`, `marker.numbering` and `marker.startAt` set to make that
 so. Otherwise the label is written into the text: multi-level numbers (`1.1`),
 templates (`제1조`), formats without a scheme (`가.`), numbered headings, and in
-table cells anything but `1.` counted from the start of the cell (the cell
-painter knows no other). Such a label is right at import but does not renumber.
+table cells anything but `1.` counted from the start of the cell. (A cell shows a
+scheme only of an item with a `startAt`, see `cellListLabels`; the export writes
+that one, the import does not make it.) Such a label is right at import but does not renumber.
 Each header and footer counts on its own.
 
 #### Links and images
@@ -759,7 +759,7 @@ Document ──► Build XML strings ──► Fetch images ──►
    between two items (`computeListCounters`), Word only where the `w:num`
    changes, so every run of numbers is a `w:num` with `w:startOverride`, and
    runs that look the same share a `w:abstractNum`. In table cells every level
-   is `1.`, which is all the cell painter shows. The paragraph carries the
+   is `1.` unless the item has a start of its own (`cellListLabels`). The paragraph carries the
    place of text and marker as `w:ind`, over the indent of the level.
    An empty paragraph writes its style on the paragraph mark, which gives the
    line its height in Word. `w:eastAsia` names the run's own font when that has
@@ -804,6 +804,56 @@ injection-proof by construction rather than by escaping.
 
 The same normalizer backs the PPTX exporter's `<a:srgbClr val>` — see
 [slides-pptx-export.md](../slides/slides-pptx-export.md).
+
+#### Tables
+
+- Columns are written in whole twips with `w:tblLayout` `fixed`, else Word
+  widens one for its longest word. A column of none, which Hangul files have
+  under merged cells, is 1 twip wide: a grid with a 0 counts as having no widths.
+- Word joins two tables that follow each other, and wants a paragraph after one
+  that ends a cell, a header, a note or the body. Between and after them goes a
+  paragraph 1 pt high (`TABLE_SPACER`), with the margins of the tables above it;
+  the one that ends the body has none, as it could open a page. The importer
+  knows it by its paragraph style, takes it out again and gives the margins back
+  (`withoutTableSpacers`).
+- Word draws the lines of every cell a merged one covers, so those below the
+  first repeat its left and right line, and the last one its bottom line.
+- A table that has a cell without a border of its own gets `w:tblBorders` with
+  our default line, and every table `w:tblCellMar` with our 4 px: Word's
+  defaults are no line and 5.4 pt.
+- A line break inside a paragraph (`\n`) is a `w:br`.
+
+#### Documents that came from Hangul
+
+`export/docx-hangul.ts` puts a document of the Hangul importer into what Word
+knows before anything is written. Only paragraphs marked `hangulWidths`, those
+in `cellLayout: 'hwp'` tables and the tables themselves are changed; every
+other document is written as it is. A form fills its page to the last
+millimetre, so a row that is a little too high is a page more.
+
+- **Line pitch**: `w:line` `exact`, since Hangul's pitch goes by the size of the
+  text and Word's by the face it finds. A line with a picture in it gets
+  `atLeast`, which does not cut it off. If a reader makes the text larger in
+  Word, the pitch has to be changed too.
+- **Cells**: Hangul leaves out the space under the last line, Word counts it and
+  takes the line above the row from its height as well. Where the row has no
+  room for that, the lines of the last paragraph give it up, down to 0.95 of the
+  text size, then the margins of the cell. The number of lines is an estimate.
+- **Table margins** go to the paragraph beside the table: Word's tables have none.
+- **Indents** wider than the cell are cut to what the editor shows
+  (`fitIndents`), and `oneLine` text gets letter spacing that makes it fit.
+- **Page end**: Hangul lets the last line, and a table that is one character of
+  its line, run into the bottom margin. The margin is smaller by that much
+  (`makeRoomUnderPages`). Only tables as high as a page are looked at: a low one
+  that hangs over the end where it happens to land still moves to the next page.
+- **Headers and footers** higher than their margin push the text in Word and not
+  in Hangul. They start nearer to the edge of the page, as the editor has them.
+- An empty paragraph under a table that ends a page is 1 pt high, and so is the
+  paragraph of a page break, in every document. At the end of the body the
+  spacer after the table stands for it, so it does not come back on import.
+- Not carried over: Hangul's width of spaces and `spaceSqueeze`, `breakLatin`,
+  and the names of its own faces (`hangulFaces`), for which Word takes the
+  substitute's name.
 
 ### 3.4 Image Export Flow
 

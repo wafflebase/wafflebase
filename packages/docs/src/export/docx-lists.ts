@@ -1,7 +1,7 @@
 /** Which Word numbering each list item belongs to, and `word/numbering.xml`. */
 import { listMarkerText, markerFontSize, markerShare } from '../model/list-geometry.js';
 import { MAX_LIST_LEVEL, normalizeListLevel } from '../model/list-level.js';
-import { isListNumbering, normalizeListStart, splitListNumbering } from '../model/list-numbering.js';
+import { countsInCell, isListNumbering, normalizeListStart, splitListNumbering } from '../model/list-numbering.js';
 import { normalizeFontSize } from '../model/numeric-attrs.js';
 import { LIST_INDENT_PX, UNORDERED_MARKERS, type Block, type BlockMarker } from '../model/types.js';
 import { pxToTwips } from '../import/units.js';
@@ -78,22 +78,24 @@ export class DocxLists {
   /** Number the items of one container: the body, a header, a table cell. */
   add(blocks: readonly Block[], inCell = false): void {
     let builtIn: number | undefined;
-    const running: ({ scheme: string; startAt: number; numId: number } | undefined)[] = [];
+    const running: ({ scheme: string; startAt: number; numId: number; plain: boolean } | undefined)[] = [];
     for (const block of blocks) {
       const level = normalizeListLevel(block.listLevel);
       running.length = Math.min(running.length, level + 1);
       const before = running[level];
       running[level] = undefined;
       const ordered = block.type === 'list-item' && block.listKind === 'ordered';
-      // The cell painter numbers `1.` at every level, whatever the item says.
-      const scheme = inCell ? 'arabicPeriod' : block.marker?.numbering;
+      // As `cellListLabels` has it.
+      const plain = inCell && !countsInCell(block.marker);
+      const scheme = plain ? 'arabicPeriod' : block.marker?.numbering;
       if (ordered && isListNumbering(scheme)) {
         builtIn = undefined;
-        const startAt = inCell ? 1 : normalizeListStart(block.marker?.startAt);
-        const numId = before?.scheme === scheme && before.startAt === startAt
+        const startAt = plain ? 1 : normalizeListStart(block.marker?.startAt);
+        if (!plain) running.forEach((list, at) => { if (list?.plain) running[at] = undefined; });
+        const numId = before?.scheme === scheme && before.startAt === startAt && before.plain === plain
           ? before.numId
           : this.num(this.abstract(builtInLook, block, level, schemeLook(scheme, level)), [[level, startAt]]);
-        running[level] = { scheme, startAt, numId };
+        running[level] = { scheme, startAt, numId, plain };
         this.references.set(block, { numId, level });
       } else if (ordered) {
         builtIn ??= this.num(

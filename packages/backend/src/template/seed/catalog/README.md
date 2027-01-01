@@ -159,7 +159,10 @@ You write a form as a directory of small files, outside the repository:
 4. `pnpm backend catalog:fields <dir>/<slug>` drafts `fields.json`. Finish it
    by hand: ids, labels, groups, `help` from the form's own instructions,
    `required`, copies of one answer, and `personOnly` for identity and account
-   numbers and signatures. Leave out what the office fills. Run it again to
+   numbers and signatures. Where the form needs one of several answers, such as
+   phone or mobile, leave `required` off them and add
+   `"atLeastOne": [["phone", "mobile"]]` beside `fields`; publish such a form
+   only to a server that knows the key. Leave out what the office fills. Run it again to
    check the list and get a PDF with each id in its blanks.
 5. Complete `card.json` and `samples.json`. The description names the rule and
    the revision date, and says `해당 기관이 제공하는 것이 아닙니다`. A form that

@@ -106,6 +106,7 @@ interface FieldList {
   pages: number;         // page count of the blank form
   lines: Record<string, Line>;   // key: line name, used by slots
   fields: Field[];
+  atLeastOne?: string[][];       // ids; each group needs one answer
 }
 
 /** One paragraph, as fixed text and blanks in turn. */
@@ -172,6 +173,10 @@ type Field = FieldBase & (
 ```
 
 - `slots` is always a list of *copies*: every entry gets the same answer.
+- `atLeastOne` is for "phone or mobile": `[["phone", "mobile"]]`. A group has
+  two or more fields, none of them `required` or `personOnly`. The version stays
+  1, so lists without the key work on every server. One from before it refuses a
+  list that has it (`unknown key`), so deploy the server before such a form.
 - `choice` with `check` writes `√`, or the list's `symbol` where the form asks
   for another sign, into the option's gap. `strike-others`
   strikes through the options not chosen ("영수 / 청구"); its slots point at the
@@ -308,6 +313,7 @@ The usual order is `list_templates` → `create_from_template` →
 - `value` is read from the live document, so it includes what people typed.
 - A person-only field returns `filled` and never its value.
 - `problems` lists fields whose line is missing, changed or unreadable.
+- `atLeastOne` is returned where the list has it.
 - Slots, lines and block ids are not returned; an agent has no use for them.
 - A document without a list answers 404 `NO_FIELD_LIST`. The tool then says to
   use the ordinary editing tools.
@@ -341,7 +347,8 @@ Sending the same value again is not an error.
 
 A success returns `{ filled, shrunk, missingRequired, personOnly, pages }`.
 `missingRequired` is information, not an error, because people answer over
-several turns.
+several turns. So is `missingOneOf`, the groups of `atLeastOne` with no answer;
+it is left out when there is none, here and in the export's result.
 
 **Fitting.** A value that makes its row taller is set smaller in steps, to no
 less than 60 % and 6 pt. If it still does not fit, that is `OVERFLOW`;
@@ -350,10 +357,64 @@ Spaces are taken from the gap to make room, so the fixed text keeps its place.
 The baseline is the same document with its listed fields emptied, so edits
 elsewhere do not count as overflow.
 
+A row counts wherever its table is: a table inside a cell is held to its own
+row heights, also where the row around it has room. Before, such a value was
+neither set smaller nor refused, and pushed down what follows in the cell.
+Inner tables are settled before the rows that hold them.
+
+**Whole numbers and words.** A number, amount, date, phone number, address of
+mail or web, or Latin word of an answer is not cut at the end of a line:
+"120,000,00 / 0" reads as another amount, and imported paragraphs may break
+between any two letters (`breakLatin`). `answer-words.ts` finds these words.
+Only a paragraph where one is cut is changed, by the first of these that helps:
+
+1. Its lines end only between words (`BlockStyle.keepWords`), so the word goes
+   to the next line if the cell has one. The paragraph stays that way for later
+   answers.
+2. The value is set smaller, within the limits above.
+3. At the smallest size its letters are set narrower (`charScale`), to 70 % of
+   the form's own width. A later answer in that blank is as wide as the form's.
+   The layout may have set a Latin word narrower already, for a face with
+   narrower letters than ours (`withHangulWidth`). `FillLine.scales` tells by how
+   much, and both together stay within the 70 %.
+4. It is refused as `OVERFLOW`, which names the reason. `allow_overflow` writes
+   it as it was, cut.
+
+A line may end after `~` and at a hyphen between letters. A word over 40
+characters may be cut, since few blanks hold one. A number of 13 digits or more
+with hyphens, such as that of a property (`0000-0000-000000`), is easier to read
+on two lines than very small: it is set smaller down to 7.5 pt, then ends a line
+behind a hyphen at the form's size, and gets smaller than 7.5 pt only if it has
+no second line. Phone numbers are shorter and stay whole. A date or phone number written
+with spaces is kept on one line at 85 % of the size or more, and never refused
+for it. Short answers of one line that fit alone but not together are all set
+smaller.
+
+**The form's own words.** Those beside a blank should stay where they are:
+"신청인 [blank] (서명 또는 인)". The spaces a value takes from its gap are first
+estimated, then `keepPlaces` measures the line and corrects them, so that the
+words behind the gap stand where they did in the blank form. What a wide value
+takes too much is made up for in the next gap of the line. The correction is kept
+only if a word had moved by more than 4 px, the words of the paragraph end up
+nearer their places together, and no line, row or page is added.
+
+If a value would push the words behind it to another line, it is set smaller: to
+any size for a place to sign or seal, to 85 % for other words. If that does not
+bring them back, the value stays as it was.
+
+Not solved, because there is no space to take or its width is not known:
+
+- A right-aligned or centred line that ends with its blank ("신청인 [blank]").
+  Spaces at the end of a line do not count for its alignment, so the label moves
+  by the width of the value. A form should align such a line to the left.
+- A blank of no or too few spaces with no other gap behind it.
+- Gaps of tabs, and justified paragraphs of several lines.
+
 **Writing.** `fillDocsFields` joins `docs-tree-edit.ts` and uses the same
 `editByPath` edits as `replaceDocsText`, touching only the gaps. Inside the
 update it checks that each line still reads as it did when the layout was
-computed; if not, it answers `CHANGED_MEANWHILE`.
+computed; if not, it answers `CHANGED_MEANWHILE`. It has to write the same as
+`applyFillEdits`, which the layout was measured on, `keepWords` included.
 
 #### `docs_export_pdf { document_id }`
 

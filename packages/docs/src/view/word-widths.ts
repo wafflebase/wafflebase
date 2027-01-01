@@ -178,6 +178,22 @@ const MALGUN = /^(?:맑은|malgun)/i;
 /** What a syllable lacks of 1 em in a real face; more means there were no metrics. */
 const MAX_LACK = 0.2;
 
+/** A word of Latin letters, digits and marks alone, with the spaces after it. */
+const LATIN_WORD = /^[!-~\u00A1-\u024F]+[ \u00A0]*$/;
+/**
+ * Below this share of its own width a Latin word gets narrower glyphs instead
+ * of closer ones, which would run into each other. Half-width digits are above
+ * it (0.90 in Noto Sans KR, 0.85 in its bold cut), and so are small letters in
+ * the regular cut (0.87). `NGUYEN` has 0.76.
+ */
+const NARROW = 0.84;
+/** A tick alone, as in a box to check: `√` has half an em in 돋움. */
+const TICK = /^√[ \u00A0]*$/;
+/** The least width of a tick, as a share of its own. */
+const NARROWEST_TICK = 0.4;
+/** The same of words in capitals: `THI`, at 0.93, is to look like the rest of a name. */
+const NARROW_CAPITALS = 0.95;
+
 export const isMalgun = (family: string | undefined) => MALGUN.test(family ?? '');
 
 /** `word` cut around what `withHangulWidth` gives a face or a spacing of its own. */
@@ -197,6 +213,10 @@ export const isFixedSpace = (text: string) => text.startsWith(FIXED_SPACE);
  *   spacing, and kept off its spaces.
  * - Letter spacing is a percent of each glyph's own advance in Hangul, and the
  *   import solved it for syllables; narrower characters give the rest back.
+ * - A Latin word whose painted glyphs are much wider than those of the face the
+ *   text names, such as capitals in 굴림체 with half an em each, gets a narrower
+ *   `charScale`, and the letter spacing of the author alone. It is as wide
+ *   either way.
  * - Spaces take the width the import solved, also where the reader's face has
  *   another one than it assumed.
  * - Brackets, middle dots and units come from a face that has them 1 em wide:
@@ -230,6 +250,9 @@ export function withHangulWidth(
   let letters = 0;
   /** What the characters measure one by one, and whether some are not syllables. */
   let alone = 0;
+  /** What they have in the face the text names, and what the author's spacing adds. */
+  let named = 0;
+  let tracked = 0;
   let marks = false;
   const spacing = (style.letterSpacing ?? 0) / em;
   // The import solved the spacing for this syllable, so that a glyph of
@@ -259,7 +282,10 @@ export function withHangulWidth(
       if (!isSyllable) marks = true;
       alone += own;
       const width = target ?? own;
-      lack += width + trackingEm(width, share, style) - own - spacing;
+      const tracking = trackingEm(width, share, style);
+      named += width;
+      tracked += tracking;
+      lack += width + tracking - own - spacing;
     }
     // Hangul does not kern, and the painted face does: `D.C.`, `(4.15.`.
     const ink = text.replace(/[ \u00A0\t\n]+$/, '');
@@ -276,6 +302,21 @@ export function withHangulWidth(
     if (share !== 1) {
       const spaced = assumed + ((style.letterSpacing ?? 0) + (style.wordSpacing ?? 0)) / em;
       space += (spaced / share + trackingEm(spaced / share, share, style) - spaced) * em;
+    }
+  }
+  const tick = letters === 1 && TICK.test(text);
+  if (tick || (letters > 1 && LATIN_WORD.test(text))) {
+    const ink = advance(text.trimEnd(), painted);
+    // One character has no other to be spaced from: all it has is its room.
+    const room = tick ? named + tracked : named;
+    if (room < ink * (/[A-Z]{2}/.test(text) ? NARROW_CAPITALS : NARROW)) {
+      const scale = tick ? Math.max(NARROWEST_TICK, room / ink) : room / ink;
+      const letterSpacing = ((named + tracked - ink * scale) * em) / letters;
+      // The spaces are not to be narrower.
+      const wordSpacing = spaces === 0 ? style.wordSpacing
+        : (style.wordSpacing ?? 0) + space + (style.letterSpacing ?? 0) - letterSpacing
+          + ((advance(text, painted) - ink) * (1 - scale) * em) / spaces;
+      return { ...inline, style: { ...style, charScale: (style.charScale ?? 1) * scale, letterSpacing, wordSpacing } };
     }
   }
   if (!face && Math.abs(letter) < 0.001 && Math.abs(space) < 0.001) return inline;

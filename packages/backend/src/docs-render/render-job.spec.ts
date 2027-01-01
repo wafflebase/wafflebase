@@ -37,7 +37,10 @@ describe('RenderJobRunner', () => {
     const outcome = { ok: false, errors: [] };
     const fake = engine({
       planFill: jest.fn((d, _list, _values, _options, measure) => {
-        expect(measure(d)).toEqual({ pages: 2, rowHeights: [10] });
+        expect(measure(d, new Set(['p']))).toEqual({
+          pages: 2,
+          rowHeights: [10],
+        });
         return outcome as never;
       }),
     });
@@ -59,7 +62,11 @@ describe('RenderJobRunner', () => {
       options,
       expect.any(Function),
     );
-    expect(fake.measureDocument).toHaveBeenCalledWith(doc, measurer);
+    expect(fake.measureDocument).toHaveBeenCalledWith(
+      doc,
+      measurer,
+      new Set(['p']),
+    );
     expect(fake.disposeMeasureCache).toHaveBeenCalledWith(measurer);
     // Fonts are chosen as if the empty line already held Korean text.
     const prepared = (
@@ -86,7 +93,9 @@ describe('RenderJobRunner', () => {
         {},
         engine({
           planFill,
-          measureDocument: jest.fn().mockReturnValue({ pages: 1, rowHeights }),
+          measureDocument: jest
+            .fn()
+            .mockReturnValue({ pages: 1, rowHeights, lines: new Map() }),
         }),
       ).run({ kind: 'fill', doc, list, values: { a: '답' }, options: {} });
     await expect(run([])).resolves.toMatchObject({ ok: true });

@@ -7,7 +7,7 @@ import { listMarkerText, listMarkerX, blockTextIndents, markerFontSize } from '.
 import {
   createTableBlock, DEFAULT_BLOCK_STYLE, generateBlockId, type Block, type BlockMarker, type Document, type InlineStyle, type TableCell,
 } from '../../src/model/types.js';
-import { computeListCounters } from '../../src/view/layout.js';
+import { cellListLabels, computeListCounters } from '../../src/view/layout.js';
 
 const readBlob = (blob: Blob) => new Promise<ArrayBuffer>((resolve, reject) => {
   const reader = new FileReader();
@@ -153,11 +153,43 @@ describe('lists in a DOCX export', () => {
     });
   });
 
+  it('goes on in a cell from the start an item has', async () => {
+    const table = createTableBlock(1, 1);
+    const on = { numbering: 'arabicPeriod', startAt: 3 };
+    table.tableData!.rows[0].cells[0].blocks = [
+      item('a', 'ordered'), item('b', 'ordered'), para('x'), item('c', 'ordered', 0, on), item('d', 'ordered', 0, on),
+    ];
+    const { doc, part } = await roundTrip({ blocks: [table] });
+    expect(await part('word/numbering.xml')).toContain('<w:startOverride w:val="3"/>');
+    // The import writes out what it does not take for the numbers of a cell.
+    const { blocks } = doc.blocks[0].tableData!.rows[0].cells[0];
+    const text = (b: Block) => b.inlines.map((i) => i.text).join('').trim();
+    expect(blocks.map((b, i) => `${labels(blocks)[i]}${text(b)}`.replace(/\s/g, ''))).toEqual(['1.a', '2.b', 'x', '3.c', '4.d']);
+  });
+
+  it('counts as the cell does where a plain list meets one with a start', async () => {
+    const own = (startAt: number) => ({ numbering: 'arabicPeriod', startAt });
+    const cells = [
+      [item('a', 'ordered'), item('b', 'ordered', 0, own(1)), item('c', 'ordered', 0, own(1)), item('d', 'ordered')],
+      [item('a', 'ordered'), item('b', 'ordered', 1, own(3)), item('c', 'ordered')],
+    ];
+    for (const blocks of cells) {
+      const shown = cellListLabels(blocks);
+      const table = createTableBlock(1, 1);
+      table.tableData!.rows[0].cells[0].blocks = blocks;
+      const back = (await roundTrip({ blocks: [table] })).doc.blocks[0].tableData!.rows[0].cells[0].blocks;
+      const counted = cellListLabels(back);
+      const text = (b: Block) => b.inlines.map((i) => i.text).join('');
+      expect(back.map((b) => `${counted.get(b.id) ?? ''}${text(b)}`.replace(/\s/g, '')))
+        .toEqual(blocks.map((b) => `${shown.get(b.id)}${text(b)}`));
+    }
+  });
+
   it('counts the list of a cell on its own, in the numbers a cell shows', async () => {
     const table = createTableBlock(1, 2);
     const [left, right] = table.tableData!.rows[0].cells;
     left.blocks = [item('a', 'ordered'), item('b', 'ordered')];
-    right.blocks = [item('c', 'ordered', 0, { numbering: 'romanUcPeriod', startAt: 4 }), item('d', 'ordered', 1)];
+    right.blocks = [item('c', 'ordered', 0, { numbering: 'romanUcPeriod' }), item('d', 'ordered', 1)];
     const { cells } = (await roundTrip({ blocks: [item('z', 'ordered'), table] })).doc.blocks[1].tableData!.rows[0];
     expect(cells.map((c) => labels(c.blocks))).toEqual([['1.', '2.'], ['1.', '1.']]);
   });

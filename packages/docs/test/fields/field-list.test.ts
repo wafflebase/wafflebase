@@ -57,6 +57,12 @@ describe('parseFieldList', () => {
     ['options with unequal copies', (v) => v.fields[2].options[0].slots.push({ line: 'c1', gap: 0 }), /same number of copies/],
     ['nothing to strike', (v) => (v.lines.pay.parts[0].gap = '  '), /no words to strike/],
     ['a list that is not an object', (v) => (v.lines = []), /lines/],
+    ['no group of alternatives', (v) => (v.atLeastOne = []), /atLeastOne: must not be empty/],
+    ['a group of one', (v) => (v.atLeastOne = [['name']]), /atLeastOne\[0\]: must name two or more/],
+    ['an alternative that is no field', (v) => (v.atLeastOne = [['name', 'fax']]), /atLeastOne\[0\]: there is no field "fax"/],
+    ['an alternative named twice', (v) => (v.atLeastOne = [['name', 'name']]), /"name" is used twice/],
+    ['an alternative that is needed anyway', (v) => ((v.fields[0].required = true), (v.atLeastOne = [['name', 'no']])), /"name" is required by itself/],
+    ['an alternative the fill refuses', (v) => ((v.fields[0].personOnly = true), (v.atLeastOne = [['name', 'no']])), /"name" is personOnly/],
   ];
   it.each(broken)('refuses %s', (_, breakIt, message) => {
     const value = JSON.parse(JSON.stringify(good()));
@@ -67,6 +73,11 @@ describe('parseFieldList', () => {
 
   it.each([null, undefined, 'x', []])('refuses %j', (value) => {
     expect(() => parseFieldList(value)).toThrow(FieldListError);
+  });
+
+  it('takes groups of fields that need one answer between them', () => {
+    const value = { ...good(), atLeastOne: [['name', 'no'], ['no', 'day', 'pay']] };
+    expect(parseFieldList(JSON.parse(JSON.stringify(value)))).toEqual(value);
   });
 
   it('lets only a person-only field go without a slot', () => {

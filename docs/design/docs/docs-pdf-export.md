@@ -280,11 +280,25 @@ documents do not go through any of this.
 
 - Every character is drawn at its `LayoutRun.charOffsets` place
   (`drawPlacedText`, one `TJ` a run). A character is centred in its room. A
-  Latin word is narrowed when it is too wide, else spread.
-- Latin text in a run of a Korean face uses the Noto KR face too.
+  Latin word is narrowed when it is too wide, else spread. The last character
+  of a line spread between its letters has no spacing after it
+  (`LayoutLine.letterSpread`), and is not charged for it.
+- Latin text in a run of a Korean face, or of none, uses the Noto KR face too,
+  and so do blanks in any face and the number of a list item whose text has
+  such a face. A Korean serif that no Korean text needs is not fetched: the
+  Noto KR face that is there stands in. So the built-in Helvetica and Times,
+  which are not in the file, are left for text in a named Latin face (Arial,
+  Times New Roman), whose widths they have.
 - A character Noto KR lacks comes from a fallback font, fetched only then; if
   the fetch fails the character is a box. Characters with no glyph are left
   out, and a few are drawn as ones that look the same (`drawableHangul`).
+- The arrowheads `▶` and `‣` of process charts are drawn with the triangle of
+  the Noto KR face at the size they have in Hangul's (`sizeArrowheads`): as it
+  is, that is a third too wide, and the symbol font's bullet is too small.
+- A one-dot leader (U+2024) beside a syllable or a hanja is a middle dot, as
+  Hangul's faces draw it ("굴취․채취"). In a row it leads to a page number and
+  is a full stop. One between two spaces stays a full stop as well: the export
+  sees one word at a time and can not tell it from a spaced row.
 - `ㆍ`, drawn with the glyph of `・`, is copied as `ㆍ`.
 - The kinds of underline and the double strike are those of the canvas, and
   the body is cut at the canvas's right edge (`visibleRight`).

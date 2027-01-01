@@ -1,4 +1,8 @@
-import { parseFieldList, readFieldStates } from '@wafflebase/docs';
+import {
+  missingOneOf,
+  parseFieldList,
+  readFieldStates,
+} from '@wafflebase/docs';
 import type { Document, FieldList, FieldState } from '@wafflebase/docs';
 
 export interface ExportFields {
@@ -6,6 +10,8 @@ export interface ExportFields {
   expectedPages: number | null;
   /** Ids of required fields with no answer yet. */
   missingRequired: string[];
+  /** Groups of fields that need one answer and have none; absent without any. */
+  missingOneOf?: string[][];
   /** Ids of fields only the person can fill, and that are not known filled. */
   personOnly: string[];
   problems: string[];
@@ -51,6 +57,7 @@ export function readExportFields(
           isBlank(f.value),
       )
       .map((f) => f.id),
+    ...missingOneOf(list, { fields, problems }),
     personOnly: fields
       .filter((f) => f.personOnly && !f.filled)
       .map((f) => f.id),

@@ -57,6 +57,19 @@ describe('DocxExporter', () => {
     expect((await flags([block({})])).settings).toBeNull();
   });
 
+  it('writes a line break as `w:br`, since Word shows a line feed as a space', async () => {
+    const text = 'one\ntwo\r\n\tthree';
+    const blob = await DocxExporter.export({
+      blocks: [{ id: 'b', type: 'paragraph', inlines: [{ text, style: {} }], style: { ...DEFAULT_BLOCK_STYLE } }],
+    });
+    const zip = await JSZip.loadAsync(await blob.arrayBuffer());
+    const xml = await zip.file('word/document.xml')!.async('string');
+    expect(xml.match(/<w:br\/>/g)).toHaveLength(2);
+    expect(xml).not.toMatch(/<w:t[^>]*>[^<]*[\r\n]/);
+    const again = await DocxImporter.import(await blob.arrayBuffer());
+    expect(again.blocks[0].inlines.map((inline) => inline.text).join('')).toBe('one\ntwo\n\tthree');
+  });
+
   it('should export styled text', async () => {
     const doc: Document = {
       blocks: [{
@@ -352,6 +365,55 @@ describe('DocxExporter', () => {
     expect(back.blocks[1].style.marginLeft).toBe(0);
   });
 
+  it('keeps the widths of a table that has a column of none', async () => {
+    const table = createTableBlock(2, 4);
+    table.tableData!.columnWidths = [0.5, 0.2, 0, 0.3];
+    const blob = await DocxExporter.export({ blocks: [table] });
+    const xml = await (await JSZip.loadAsync(await blob.arrayBuffer())).file('word/document.xml')!.async('string');
+    expect(xml).not.toContain('<w:gridCol w:w="0"/>');
+    // Else Word widens a column for its longest word.
+    expect(xml).toContain('<w:tblLayout w:type="fixed"/>');
+    const again = await DocxImporter.import(await blob.arrayBuffer());
+    again.blocks[0].tableData!.columnWidths.forEach((width, i) => {
+      expect(width).toBeCloseTo([0.5, 0.2, 0, 0.3][i], 3);
+    });
+  });
+
+  it('sets tables apart, which Word would join, and gives a last one a low paragraph', async () => {
+    const outer = createTableBlock(1, 1);
+    outer.tableData!.rows[0].cells[0].blocks = [createTableBlock(1, 1), createTableBlock(1, 2)];
+    const doc: Document = {
+      blocks: [createTableBlock(1, 1), outer],
+      header: { blocks: [createTableBlock(1, 1)], marginFromEdge: 20 },
+    };
+    const blob = await DocxExporter.export(doc);
+    const zip = await JSZip.loadAsync(await blob.arrayBuffer());
+    const xml = await zip.file('word/document.xml')!.async('string');
+    const header = await zip.file('word/header1.xml')!.async('string');
+    expect(xml).not.toMatch(/<\/w:tbl>\s*<w:(tbl|sectPr)>/);
+    expect(xml + header).not.toMatch(/<\/w:tbl>\s*<\/w:(tc|hdr)>/);
+    // One between the inner ones, one after them, one between the outer ones and one at the end.
+    expect(xml.match(/<w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"\/>/g)).toHaveLength(4);
+    // They are ours, so they do not come back.
+    const again = await DocxImporter.import(await blob.arrayBuffer());
+    expect(again.blocks.map(({ type }) => type)).toEqual(['table', 'table']);
+    expect(again.blocks[1].tableData!.rows[0].cells[0].blocks.map(({ type }) => type)).toEqual(['table', 'table']);
+  });
+
+  it('writes the lines and margins of a plain table, which Word has other defaults for', async () => {
+    const xmlOf = async (table: Document['blocks'][number]) => {
+      const blob = await DocxExporter.export({ blocks: [table] });
+      return (await JSZip.loadAsync(await blob.arrayBuffer())).file('word/document.xml')!.async('string');
+    };
+    const plain = await xmlOf(createTableBlock(2, 2));
+    expect(plain).toContain('<w:insideV w:val="single" w:sz="8" w:space="0" w:color="auto"/>');
+    expect(plain).toContain('<w:tblCellMar><w:left w:w="60" w:type="dxa"/><w:right w:w="60" w:type="dxa"/></w:tblCellMar>');
+    const lined = createTableBlock(1, 1);
+    const none = { width: 0, color: '#000000', style: 'none' as const };
+    Object.assign(lined.tableData!.rows[0].cells[0].style, { borderTop: none, borderLeft: none, borderBottom: none, borderRight: none });
+    expect(await xmlOf(lined)).not.toContain('<w:tblBorders>');
+  });
+
   it('should round-trip row cantSplit through <w:cantSplit/>', async () => {
     const cell = (text: string) => ({
       blocks: [{ id: generateBlockId(), type: 'paragraph' as const, inlines: [{ text, style: {} }], style: { ...DEFAULT_BLOCK_STYLE } }],
@@ -468,6 +530,27 @@ describe('DocxExporter', () => {
     const td = (await DocxImporter.import(await blob.arrayBuffer())).blocks[0].tableData!;
     expect(td.keepTogether).toBeUndefined();
     expect(td.rows.map((r) => r.cantSplit)).toEqual([true, true]);
+  });
+
+  it('writes the lines of a merged cell on every cell Word has for it', async () => {
+    const table = createTableBlock(3, 2);
+    const { rows } = table.tableData!;
+    const none = { style: 'none', width: 0, color: '#000000' } as const;
+    rows[0].cells[0].rowSpan = 3;
+    rows[0].cells[0].style = { borderTop: none, borderLeft: none, borderBottom: none, borderRight: none };
+    for (const r of [1, 2]) rows[r].cells[0].colSpan = 0;
+    const zip = await JSZip.loadAsync(await (await DocxExporter.export({ blocks: [table] })).arrayBuffer());
+    const xml = await zip.file('word/document.xml')!.async('string');
+    const covered = [...xml.matchAll(/<w:vMerge\/>(.*?)<\/w:tcPr>/g)].map(([, more]) => [...more.matchAll(/<w:(left|bottom|right|top) w:val="(\w+)"/g)].map(([, side, line]) => `${side} ${line}`));
+    expect(covered).toEqual([['left nil', 'right nil'], ['left nil', 'bottom nil', 'right nil']]);
+  });
+
+  it('takes out only its own paragraphs between tables', async () => {
+    const low = { ...DEFAULT_BLOCK_STYLE, lineHeightPt: 1, marginTop: 0, marginBottom: 20, authoredMarginTop: true, authoredMarginBottom: true };
+    const own = { id: generateBlockId(), type: 'paragraph' as const, inlines: [{ text: '', style: { fontSize: 1 } }], style: low };
+    const shape = async (blocks: Document['blocks']) => (await DocxImporter.import(await (await DocxExporter.export({ blocks })).arrayBuffer())).blocks.map((b) => b.type);
+    expect(await shape([createTableBlock(1, 1), own, createTableBlock(1, 1)])).toEqual(['table', 'paragraph', 'table']);
+    expect(await shape([createTableBlock(1, 1), createTableBlock(1, 1)])).toEqual(['table', 'table']);
   });
 
   it('should emit gridBefore for leading placeholders with no vMerge owner above', async () => {
@@ -875,7 +958,7 @@ describe('DocxExporter', () => {
     expect(headerXml!).toContain('<w:tbl>');
     // A header part must not end with a table; a trailing paragraph follows it.
     expect(headerXml!.trimEnd().endsWith('</w:hdr>')).toBe(true);
-    expect(headerXml!).toMatch(/<\/w:tbl>\s*<w:p\/>/);
+    expect(headerXml!).toMatch(/<\/w:tbl>\s*<w:p>/);
 
     const reimported = await DocxImporter.import(await blob.arrayBuffer());
     const tableBlock = reimported.header!.blocks.find((b) => b.type === 'table');

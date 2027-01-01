@@ -18,6 +18,7 @@ import { MAX_TABLE_COLUMNS, normalizeCellPadding } from '../../model/numeric-att
 import { visiblePart } from '../../model/image-crop.js';
 import { normalizeRowHeight } from '../../model/row-height.js';
 import { hwpUnitToPx } from '../units.js';
+import { columnRuns } from './cell-columns.js';
 import type { HwpImportReport } from './report.js';
 import type { HwpBorder, HwpBorderFill, HwpCellZone, HwpLineType, HwpParagraph, HwpTable, HwpTableCell } from './ir.js';
 
@@ -262,10 +263,17 @@ function cutAtCellEdge(blocks: Block[], width: number, padding: number): void {
 /** Height (px) a cell needed when Hangul laid it out; NaN when the file does not say. */
 function laidOutHeight({ paragraphs, padding }: HwpTableCell): number {
   let bottom = -Infinity;
-  for (const { laidOutBottom } of paragraphs) {
-    // As in `laidOutBottom`: a cell cut by a page starts over.
-    if (laidOutBottom === undefined || laidOutBottom < bottom) return NaN;
-    bottom = laidOutBottom;
+  for (const { parts } of columnRuns(paragraphs)) {
+    const top = bottom;
+    for (const part of parts) {
+      let end = top;
+      for (const { laidOutBottom } of part) {
+        // As in `laidOutBottom`: a cell cut by a page starts over.
+        if (laidOutBottom === undefined || laidOutBottom < end) return NaN;
+        end = laidOutBottom;
+      }
+      bottom = Math.max(bottom, end);
+    }
   }
   return paragraphs.length ? hwpUnitToPx(bottom + (padding?.[2] ?? 0) + (padding?.[3] ?? 0)) : NaN;
 }
@@ -383,8 +391,16 @@ export function mapTable(table: HwpTable, ctx: TableMapContext, depth: number): 
     };
     const cellWidth = columnWidths.slice(c, c + colSpan).reduce((a, b) => a + b, 0) * ctx.width;
     const innerWidth = Math.max(1, cellWidth - (style.padding ?? 0) * 2);
-    const blocks = ctx.mapCellParagraphs(cell.paragraphs, depth + 1, innerWidth, style.padding ?? 0);
-    cutAtCellEdge(blocks, innerWidth, style.padding ?? 0);
+    const gap = Math.min(hwpUnitToPx(cell.gapAfter ?? 0), innerWidth - 1);
+    const blocks = ctx.mapCellParagraphs(cell.paragraphs, depth + 1, innerWidth - gap, style.padding ?? 0);
+    cutAtCellEdge(blocks, innerWidth - gap, style.padding ?? 0);
+    if (gap > 0) {
+      for (const { style: own, tableData } of blocks) {
+        // The columns of a table are shares of the whole cell, which has no margin for it.
+        if (tableData) tableData.columnWidths = tableData.columnWidths.map((share) => share * (1 - gap / innerWidth));
+        else own.marginRight = round2((own.marginRight ?? 0) + gap);
+      }
+    }
     if (cell.oneLine) for (const block of blocks) if (block.type !== 'table') block.style.oneLine = true;
     grid[r][c] = {
       blocks: blocks.length ? blocks : [emptyParagraph()],

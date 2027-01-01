@@ -45,6 +45,13 @@ const IGNORED = new Set([
   120, // SETTEXTJUSTIFICATION
 ]);
 
+/** Whether an ignored record makes what follows look other than it is played. */
+function changesDrawing(type: number, r: RecordView): boolean {
+  if (type === 66) return true; // WIDENPATH
+  if (type === 20) return r.u32(8) !== 13; // SETROP2: all but R2_COPYPEN
+  return type === 115 && r.u32(8) !== 0; // SETLAYOUT: right to left
+}
+
 class EmfObjects {
   private map = new Map<number, GdiObject>();
   constructor(private readonly max: number) {}
@@ -139,6 +146,7 @@ export function parseEmf(bytes: Uint8Array, limits: MetafileLimits = DEFAULT_MET
     const r = new RecordView(dv, bytes, off, off + size);
     off += size;
     try {
+      if (changesDrawing(type, r)) stats.unknown[String(type)] = (stats.unknown[String(type)] ?? 0) + 1;
       if (!playRecord(player, objects, r, type, limits)) {
         if (!IGNORED.has(type)) stats.unknown[String(type)] = (stats.unknown[String(type)] ?? 0) + 1;
       }

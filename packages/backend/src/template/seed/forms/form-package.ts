@@ -108,8 +108,10 @@ const measurer: TextMeasurer = {
   },
 };
 
-const measure = (doc: DocsDocument): FillMeasure =>
-  measureDocument(doc, measurer);
+const measure = (
+  doc: DocsDocument,
+  blocks?: ReadonlySet<string>,
+): FillMeasure => measureDocument(doc, measurer, blocks);
 
 /** What every card says, so that nobody takes the copy for the agency's own. */
 const DISCLAIMER = '해당 기관이 제공하는 것이 아닙니다';
@@ -118,10 +120,13 @@ const CARD_KEYS = ['title', 'description', 'category', 'tags'];
 /**
  * What only the person may write. Matched against a field's label. A box to
  * tick is exempt: asking for the numbers to be shown does not write one. So are
- * 주민등록지 (an address) and 여권상 영문성명 (a name) with nothing else asked.
+ * 주민등록지 and 주민등록주소지 (an address) and 여권상 영문성명 (a name) with
+ * nothing else asked.
  */
 const PERSON_ONLY = /주민|외국인등록|여권|계좌번호|카드번호|서명 또는/;
-const NOT_A_NUMBER = /^(주민등록지|여권상\s*(영문\s*)?성명)$/;
+/** 주민센터 and 주민자치센터 are the local office, not a resident number. */
+const LOCAL_OFFICE = /주민(?:자치|센터)/g;
+const NOT_A_NUMBER = /^(주민등록(?:주소)?지|여권상\s*(영문\s*)?성명)$/;
 
 /**
  * A revision date in brackets: `<개정 2014. 5. 28.>`, `[2014. 5. 28. 일부개정]`,
@@ -265,7 +270,7 @@ function slotProblems(list: FieldList): string[] {
     if (
       !field.personOnly &&
       field.type !== 'choice' &&
-      PERSON_ONLY.test(field.label) &&
+      PERSON_ONLY.test(field.label.replace(LOCAL_OFFICE, '')) &&
       !NOT_A_NUMBER.test(field.label.trim())
     ) {
       problems.push(`field ${field.id} (${field.label}) must be personOnly`);

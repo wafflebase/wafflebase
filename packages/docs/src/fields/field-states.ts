@@ -210,3 +210,21 @@ export function readFieldStates(doc: Document, list: FieldList): { fields: Field
   });
   return { fields, problems };
 }
+
+/**
+ * The groups of `atLeastOne` that no field of answers, to spread into a result;
+ * nothing when there is none. A field nobody can read may well be filled.
+ */
+export function missingOneOf(
+  list: FieldList,
+  { fields, problems }: { fields: FieldState[]; problems: FieldProblem[] },
+): { missingOneOf?: string[][] } {
+  const unreadable = new Set(problems.map((problem) => problem.field));
+  const blank = new Set(fields.filter(({ id, value }) => !value?.length && !unreadable.has(id)).map(({ id }) => id));
+  return blankGroups(list, (id) => blank.has(id));
+}
+
+export function blankGroups({ atLeastOne = [] }: FieldList, isBlank: (id: string) => boolean): { missingOneOf?: string[][] } {
+  const groups = atLeastOne.filter((group) => group.every(isBlank));
+  return groups.length > 0 ? { missingOneOf: groups } : {};
+}

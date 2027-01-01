@@ -285,7 +285,7 @@ function layoutCellBlocks(
  * left without room for two characters starts where the first one does, or as
  * far right as leaves that room.
  */
-function fitIndents(block: Block, width: number): Block {
+export function fitIndents(block: Block, width: number): Block {
   const { marginLeft = 0, textIndent = 0 } = block.style;
   // Not a spread: a file may hold more inlines than a call takes arguments.
   const fontSize = block.inlines.reduce((max, { style }) => Math.max(max, style.fontSize ?? Theme.defaultFontSize), 0);

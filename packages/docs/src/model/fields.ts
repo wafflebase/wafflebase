@@ -87,6 +87,12 @@ export interface FieldList {
   pages: number;
   lines: Record<string, FieldLine>;
   fields: Field[];
+  /**
+   * Groups of field ids of which the form needs at least one answer, such as
+   * phone or mobile. Left out when there is none: a server from before this key
+   * refuses a list that has it.
+   */
+  atLeastOne?: string[][];
 }
 
 /** text, date (`YYYY-MM-DD`), digits: string. choice: string or string[]. */
@@ -147,6 +153,8 @@ export interface FillSpan {
   text: string;
   /** Point size of `text`; the replaced text's own style otherwise. */
   fontSize?: number;
+  /** Width of the characters of `text` (`InlineStyle.charScale`); the replaced text's own otherwise. */
+  charScale?: number;
   /** Set or clear strikethrough on `text`. */
   strikethrough?: boolean;
 }
@@ -157,6 +165,8 @@ export interface FillEdit {
   expected: string;
   /** Ascending, not overlapping. */
   spans: FillSpan[];
+  /** Set `BlockStyle.keepWords`: an answer would be cut inside a word without it. */
+  keepWords?: true;
 }
 
 export interface FillOptions {
@@ -170,6 +180,8 @@ export interface FillPlan {
   filled: string[];
   shrunk: { field: string; from: number; to: number }[];
   missingRequired: string[];
+  /** Groups of `FieldList.atLeastOne` without any answer; absent when there is none. */
+  missingOneOf?: string[][];
   /** Person-only fields that are not filled. */
   personOnly: string[];
   /** Pages after the fill. */

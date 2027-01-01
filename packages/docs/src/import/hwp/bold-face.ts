@@ -45,7 +45,8 @@ function advanceOf(ir: HwpDocument, cs: HwpCharShape, char: string): Advance | u
   return plain === undefined || wide === undefined ? undefined : [plain * scale, (wide - plain) * scale];
 }
 
-function eachParagraph(paragraphs: readonly HwpParagraph[], visit: (p: HwpParagraph) => void): void {
+/** Every paragraph of a text in reading order, with those in its tables and boxes. */
+export function eachParagraph(paragraphs: readonly HwpParagraph[], visit: (p: HwpParagraph) => void): void {
   const inside = (control: HwpControl): void => {
     if (control.kind === 'table') for (const cell of control.cells) eachParagraph(cell.paragraphs, visit);
     else if (control.kind === 'shape') {

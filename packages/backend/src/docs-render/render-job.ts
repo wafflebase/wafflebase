@@ -63,7 +63,7 @@ export class RenderJobRunner {
         job.list,
         job.values,
         job.options,
-        (doc) => this.engine.measureDocument(doc, measurer),
+        (doc, blocks) => this.engine.measureDocument(doc, measurer, blocks),
       );
     } finally {
       this.engine.disposeMeasureCache(measurer);

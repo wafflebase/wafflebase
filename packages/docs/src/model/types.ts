@@ -210,9 +210,11 @@ export interface BlockStyle {
    */
   breakLatin?: boolean;
   /**
-   * Korean words stay whole where the host breaks lines between syllables
-   * (`LayoutOptions.breakCjkBySyllable`; PPTX `latinLnBrk="0"`). Only the PPTX
-   * importer writes it, and only slides and boards read it.
+   * Words stay whole that would not without it. Where the host breaks lines
+   * between syllables (`LayoutOptions.breakCjkBySyllable`, slides and boards)
+   * those are the Korean ones: PPTX `latinLnBrk="0"`. In a document they are
+   * numbers and Latin words, against `breakLatin` and Hangul's break at the
+   * hyphen between digits: filling in a form writes it.
    */
   keepWords?: boolean;
   /**

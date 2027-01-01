@@ -500,3 +500,20 @@ describe('readHwpx section: pictures, equations, notes, shapes', () => {
     expect(report.unknownControls).toBe(2);
   });
 });
+
+describe('readHwpx section: columns in a list', () => {
+  const columnsOf = async (colPr: string) => {
+    const { doc } = await readSections([run(`<hp:ctrl><hp:header id="1" applyPageType="BOTH">${subList(run(`<hp:ctrl>${colPr}</hp:ctrl><hp:t>one</hp:t>`))}</hp:header></hp:ctrl>`)]);
+    return doc.sections[0].headers[0].paragraphs[0].columns;
+  };
+
+  it('reads the gap of columns of one width, or the size of each', async () => {
+    expect(await columnsOf('<hp:colPr type="NEWSPAPER" layout="LEFT" colCount="2" sameSz="1" sameGap="2268"/>')).toEqual({ count: 2, gap: 2268 });
+    expect(await columnsOf('<hp:colPr colCount="2" sameSz="0" sameGap="0"><hp:colSz width="10000" gap="768"/><hp:colSz width="22000" gap="0"/></hp:colPr>'))
+      .toEqual({ count: 2, gap: 0, sizes: [[10000, 768], [22000, 0]] });
+  });
+
+  it('takes no more columns than Hangul has, and no gap below nothing', async () => {
+    expect(await columnsOf('<hp:colPr colCount="5000000000" sameSz="1" sameGap="-5"/>')).toEqual({ count: 255, gap: 0 });
+  });
+});

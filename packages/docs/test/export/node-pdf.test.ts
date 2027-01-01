@@ -53,6 +53,30 @@ describe('exportPdf in Node', () => {
   });
 });
 
+describe('an answer set narrower in a Hangul document', () => {
+  it('is drawn narrower once, up to the end of a line spread between its letters', async () => {
+    const word = 'NGUYEN';
+    /** The widths its letters are drawn at, in percent. */
+    const drawn = async (charScale: number, more: Partial<Block['style']>) => {
+      const filled = block(word, { fontFamily: '굴림체', charScale });
+      filled.style = { ...filled.style, keepWords: true, ...more };
+      const push = vi.spyOn(PDFPage.prototype, 'pushOperators');
+      await exportPdf({ blocks: [filled] }, { sources: sourcesOf(KOREAN), sourcesOnly: true });
+      const operators = push.mock.calls.flat().map(String);
+      push.mockRestore();
+      return operators.filter((op) => op.endsWith(' Tz')).map(parseFloat);
+    };
+    for (const more of [{}, { alignment: 'justify', justifyKind: 'distribute' }] as const) {
+      const [own, narrower] = [await drawn(1, more), await drawn(0.8, more)];
+      // A letter of 굴림체 has half an em, less than the painted ones.
+      expect(own).toHaveLength(1);
+      expect(own[0]).toBeLessThan(95);
+      expect(narrower).toHaveLength(1);
+      expect(narrower[0]).toBeCloseTo(own[0] * 0.8, 6);
+    }
+  });
+});
+
 describe('prepareMeasurer', () => {
   const fonts = () => new PdfFonts({ sources: sourcesOf(KOREAN), sourcesOnly: true });
 
@@ -132,7 +156,7 @@ describe('measureDocument of tables over several pages', () => {
     };
     const long = table([1, 150, 2]);
     long.tableData!.rows[0].repeatHeader = true;
-    // A merged cell and a table inside a cell add no rows of their own.
+    // A merged cell adds no rows of its own; those of a table inside a cell follow.
     const merged = table([1, 3, 1]);
     merged.tableData!.rows[0].cells[1].rowSpan = 2;
     merged.tableData!.rows[1].cells[1].colSpan = 0;
@@ -142,11 +166,12 @@ describe('measureDocument of tables over several pages', () => {
     const measurer = await prepareMeasurer(doc, fonts);
     const { pages, rowHeights } = measureDocument(doc, measurer);
     expect(pages).toBeGreaterThan(2);
-    expect(rowHeights).toHaveLength(6);
+    expect(rowHeights).toHaveLength(8);
     // The whole height of the split row, more than a page.
     expect(rowHeights[1]).toBeGreaterThan(1000);
     expect(rowHeights[0]).toBeLessThan(rowHeights[2]);
     expect(rowHeights[3]).toBeLessThan(rowHeights[4]);
+    expect(rowHeights[6] + rowHeights[7]).toBeLessThan(rowHeights[5]);
     expect(measureDocument({ blocks: [merged] }, measurer).rowHeights).toEqual(rowHeights.slice(3));
   });
 });
@@ -158,14 +183,20 @@ describe('missingGlyphs', () => {
     const table = createTableBlock(1, 1);
     table.tableData!.rows[0].cells[0].blocks = [block('한\u{1F600}☎')];
     const doc: Document = {
-      blocks: [block('한 Kim\u200B ☎☎'), table],
+      blocks: [block('한 Kim\u200B ☎☎', { fontFamily: 'Arial' }), table],
       header: { blocks: [block('\u0E01')], marginFromEdge: 10 },
     };
     expect((await missingGlyphs(doc, fonts())).sort()).toEqual(['\u0E01', '☎', '\u{1F600}'].sort());
   });
 
   it('is empty for text the fonts have', async () => {
-    expect(await missingGlyphs({ blocks: [block('한 Kim é 1∼2')] }, fonts())).toEqual([]);
+    expect(await missingGlyphs({ blocks: [block('한 Kim é 1∼2', { fontFamily: 'Arial' })] }, fonts())).toEqual([]);
+    // Without a Latin face it is drawn in the Korean one, and this one has no "K".
+    expect(await missingGlyphs({ blocks: [block('한 K')] }, fonts())).toEqual(['K']);
     expect(await missingGlyphs({ blocks: [block('Kim é — “q”', {}, false)] }, fonts())).toEqual([]);
+    // Nothing in it asks for a Korean face, so the built-in one draws it.
+    const latin = block('Kim', {}, false);
+    latin.style = { ...latin.style, hangulWidths: true };
+    expect(await missingGlyphs({ blocks: [latin] }, new PdfFonts({ sourcesOnly: true }))).toEqual([]);
   });
 });

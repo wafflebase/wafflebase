@@ -140,6 +140,22 @@ describe('collectExternalRefs', () => {
     ]);
   });
 
+  it('can leave out an address a form prints, but not a link or an image', () => {
+    const inlines = [
+      { text: 'http://www.example.go.kr', style: {} },
+      { text: '누리집', style: { href: 'https://www.example.go.kr/a' } },
+      { text: ' ', style: { image: { src: PHOTO } } },
+    ];
+    const refs = collectExternalRefs(
+      { document: { blocks: [{ inlines }] } },
+      { printedText: true },
+    );
+    expect(refs.map((r) => r.ref)).toEqual([
+      'https://www.example.go.kr/a',
+      PHOTO,
+    ]);
+  });
+
   it('deduplicates a reference used twice', () => {
     expect(collectExternalRefs([{ src: PHOTO }, { src: PHOTO }])).toHaveLength(
       1,

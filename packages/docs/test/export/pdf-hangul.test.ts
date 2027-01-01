@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PDFPage } from 'pdf-lib';
+import { PDFDict, PDFDocument, PDFFont, PDFName, PDFPage } from 'pdf-lib';
 import { PdfExporter } from '../../src/export/pdf-exporter.js';
 import { PdfFonts, scanFontsUsed, type PdfFontKey } from '../../src/export/pdf-fonts.js';
 import { splitMixedScript } from '../../src/export/pdf-style-map.js';
@@ -43,6 +43,33 @@ describe('PDF of a document imported from Hangul', () => {
       (await exported([block('가나다', {}, hangul)])).operators.filter((op) => op.endsWith(' TJ')).length;
     expect(await adjusted(true)).toBe(1);
     expect(await adjusted(false)).toBe(0);
+  });
+
+  it('gives the last mark of a line spread between its letters its full width', async () => {
+    const spread = block('가나(다)', { letterSpacing: 0 }, true);
+    spread.style = { ...spread.style, alignment: 'justify', justifyKind: 'distribute' };
+    const { operators } = await exported([spread]);
+    // Both brackets are fitted into what the stub measured, the last no more.
+    const [open, close] = operators.filter((op) => op.endsWith(' Tz')).map(parseFloat).filter((scale) => scale < 100);
+    expect(close).toBeCloseTo(open, 6);
+  });
+
+  it('draws arrowheads at the size of the Korean faces, about their middle', async () => {
+    const own = PDFFont.prototype.getCharacterSet;
+    vi.spyOn(PDFFont.prototype, 'getCharacterSet').mockImplementation(function (this: PDFFont) { return [...own.call(this), 0x25b6]; });
+    const sizes = async (text: string, style: InlineStyle = {}) =>
+      (await exported([block(text, style, true)])).operators.filter((op) => op.endsWith(' Tf')).map((op) => Number(op.split(' ')[1]));
+    expect(await sizes('가\u25B6나')).toEqual([10, 8, 10]);
+    expect(await sizes('\u2023')).toEqual([5.2]);
+    expect(await sizes('\u25B8')).toEqual([10]);
+    const height = async (text: string) =>
+      Number((await exported([block(text, {}, true)])).operators.find((op) => op.endsWith(' Tm'))!.split(' ')[5]);
+    expect(await height('\u25B6') - await height('가')).toBeCloseTo(0.76, 2);
+    // In the middle of its room, which negative spacing adds nothing to; the
+    // stub measures both the same.
+    const left = async (letterSpacing: number) =>
+      parseFloat(/\[(.*)\] TJ/.exec((await exported([block('\u2023', { letterSpacing }, true)])).operators.find((op) => op.endsWith(' TJ'))!)![1]) || 0;
+    expect(await left(-3)).toBe(await left(0));
   });
 
   it('draws the kinds of underline and strike of the canvas', async () => {
@@ -93,9 +120,55 @@ describe('PDF of a document imported from Hangul', () => {
     expect(drawn.mock.calls.map(([text]) => text).sort()).toEqual(['a', '\u2460']);
   });
 
+  describe('has no font that is not in the file', () => {
+    /** The fonts its pages name. */
+    const fontsOf = async (blocks: Block[]) => {
+      vi.spyOn(PdfFonts.prototype, 'load').mockImplementation(async () => TEST_FONT);
+      const blob = await PdfExporter.export({ blocks }, { measurer: stubMeasurer(), fonts: new PdfFonts() } as never);
+      const pdf = await PDFDocument.load(await new Promise<ArrayBuffer>((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as ArrayBuffer);
+        reader.readAsArrayBuffer(blob);
+      }));
+      const names = pdf.getPages().flatMap((page) => {
+        const fonts = page.node.Resources()?.lookupMaybe(PDFName.of('Font'), PDFDict);
+        return (fonts?.keys() ?? []).map((key) => fonts!.lookup(key, PDFDict).get(PDFName.of('BaseFont'))!.toString());
+      });
+      return [...new Set(names)].sort();
+    };
+    const SANS = '/WAFKRA+NotoSansKR-Regular';
+    const item = { type: 'list-item', listKind: 'ordered', listLevel: 0 } as Partial<Block>;
+
+    it('for the number of a list, in a cell too', async () => {
+      const list = block('가', { fontFamily: '바탕' }, true, item);
+      expect((await fontsOf([list])).filter((name) => !name.includes('+'))).toEqual([]);
+      const table = { type: 'table', tableData: { columnWidths: [1], rows: [{ cells: [{ blocks: [list], style: {} }] }] } } as Partial<Block>;
+      expect((await fontsOf([block('', {}, false, table)])).filter((name) => !name.includes('+'))).toEqual([]);
+    });
+
+    it('for text without a face, and Latin text in a Korean serif one', async () => {
+      expect(await fontsOf([block('가', {}, true), block('- 1 -', {}, true)])).toEqual([SANS]);
+      expect(await fontsOf([block('가', {}, true), block('abc', { fontFamily: '바탕' }, true)])).toEqual([SANS]);
+      expect(await fontsOf([block('가', {}, true), block('  ', { fontFamily: 'Arial' }, true)])).toEqual([SANS]);
+    });
+
+    it('but for a Latin face, and in documents from elsewhere', async () => {
+      expect(await fontsOf([block('가', {}, true), block('abc', { fontFamily: 'Arial' }, true)])).toEqual(['/Helvetica', SANS]);
+      expect(await fontsOf([block('가', {}, false), block('abc', {}, false, item)])).toEqual(['/Helvetica', SANS]);
+      expect(await fontsOf([block('abc', {}, false)])).toEqual(['/Helvetica']);
+    });
+  });
+
   it('draws characters without a glyph as what looks the same, or not at all', () => {
     const text = (value: string, hangul: boolean) => splitMixedScript(value, hangul).map((s) => s.text).join('');
-    expect(text('a\u00AD\u200B\u2007b\u2219\u2024\u2023', true)).toBe('a b\u00B7.\u25B8');
+    expect(text('a\u00AD\u200B\u2007b\u2219\u2023', true)).toBe('a b\u00B7\u25B8');
+    // Hangul's faces draw a one-dot leader beside a letter at mid height, and a row of them is a leader all the same.
+    expect(text('굴취\u2024채취, 임반(林班)\u2024', true)).toBe('굴취\u00B7채취, 임반(林班)\u00B7');
+    expect(text('\u2024깊이', true)).toBe('\u00B7깊이');
+    for (const row of ['제1장\u2024\u2024\u20243', '\u2024\u2024\u2024가', '제1장\u2024 \u2024 \u2024 3', '\u2024 ', '1\u20242 a\u2024b', '(3)\u2024']) {
+      expect(text(row, true)).toBe(row.replace(/\u2024/g, '.'));
+    }
+    expect(text('굴취\u2024채취', false)).toBe('굴취\u2024채취');
     expect(text('a\u00ADb\u2219', false)).toBe('a\u00ADb\u2219');
   });
 

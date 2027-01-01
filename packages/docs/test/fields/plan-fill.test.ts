@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { hasResidentNumber } from '../../src/fields/field-values.js';
-import { readFieldStates } from '../../src/fields/field-states.js';
+import { missingOneOf, readFieldStates } from '../../src/fields/field-states.js';
 import { applyFillEdits } from '../../src/fields/fill-edits.js';
 import { planFill } from '../../src/fields/plan-fill.js';
 import type { Document } from '../../src/model/types.js';
@@ -276,6 +276,24 @@ describe('planFill: refusals', () => {
     expect(fill(after, fields, { c: '값' }, { clear: ['a'] }).plan.missingRequired).toEqual(['a']);
   });
 
+  it('says when none of several fields has an answer', () => {
+    const blank = doc(para('p', ''), para('q', ''), para('r', ''));
+    const lines = { a: line('p', gap()), b: line('q', gap()), c: line('r', gap()) };
+    const either = { ...list(lines, [text('a'), text('b'), text('c')]), atLeastOne: [['a', 'b']] };
+    const { plan: none, after } = fill(blank, either, { c: '값' });
+    expect(none).toMatchObject({ missingRequired: [], missingOneOf: [['a', 'b']] });
+    const one = fill(after, either, { b: '값' });
+    expect(one.plan).not.toHaveProperty('missingOneOf');
+    expect(fill(one.after, either, { c: '값' }).plan).not.toHaveProperty('missingOneOf');
+    expect(fill(one.after, either, {}, { clear: ['b'] }).plan.missingOneOf).toEqual([['a', 'b']]);
+    // A field that cannot be read may well be filled.
+    const broken = doc(para('q', ''), para('r', ''));
+    expect(fill(broken, either, { c: '값' }).plan).not.toHaveProperty('missingOneOf');
+    expect(missingOneOf(either, readFieldStates(after, either))).toEqual({ missingOneOf: [['a', 'b']] });
+    expect(missingOneOf(either, readFieldStates(one.after, either))).toEqual({});
+    expect(missingOneOf(either, readFieldStates(broken, either))).toEqual({});
+  });
+
   it('protects another value, and takes the same one again', () => {
     const { after } = fill(document, fields, { a: '홍길동' });
     expect(errors(after, fields, { a: '김가상' })).toEqual(['a ALREADY_FILLED']);
@@ -408,6 +426,31 @@ describe('planFill: fitting', () => {
     expect(errors(doc(outer), list(lines, [text('m'), text('b')]), { m: long.repeat(4), b: '가' })).toEqual(['m OVERFLOW']);
   });
 
+  it('holds a value to its row in a table inside a cell that has room', () => {
+    // The merged-free outer row is as high as its last cell, so it never grows.
+    const inner = table('i', [[cell(para('m', '')), cell(para('n', ''))]], [0.2, 0.8]);
+    const tall = cell(...Array.from({ length: 12 }, (_, i) => para(`t${i}`, '줄')));
+    const outer = doc(table('o', [[cell(para('x', ''), inner), cell(para('b', '')), tall]], [0.6, 0.2, 0.2]));
+    const fields = list({ m: line('m', gap()), n: line('n', gap()), b: line('b', gap()) }, [text('m'), text('n'), text('b')]);
+
+    const { after, plan: made } = fill(outer, fields, { m: long, n: '가나', b: '다라' });
+    expect(made.shrunk.map((s) => s.field)).toEqual(['m']);
+    expect(heights(after)).toEqual(heights(outer));
+    expect(errors(outer, fields, { m: long.repeat(4), n: '가나' })).toEqual(['m OVERFLOW']);
+    expect(sizeOf(fill(outer, fields, { m: long.repeat(4) }, { allowOverflow: true }).after, 'm')).toBe(10);
+    // The cell around the inner table still has room for more lines, its own row is what counts.
+    expect(fill(outer, fields, { b: '가나다 라마바 사아자 차카타' }).plan.shrunk).toEqual([]);
+  });
+
+  it('blames the inner table for its own growth, not the row around it', () => {
+    const inner = table('i', [[cell(para('m', ''))]]);
+    const outer = doc(table('o', [[cell(inner), cell(para('b', ''))]], [0.15, 0.85]));
+    const fields = list({ m: line('m', gap()), b: line('b', gap()) }, [text('m'), text('b')]);
+    const { after, plan: made } = fill(outer, fields, { m: long.repeat(4), b: long }, { allowOverflow: true });
+    expect(made.shrunk).toEqual([]);
+    expect([sizeOf(after, 'm'), sizeOf(after, 'b')]).toEqual([10, 10]);
+  });
+
   it('counts a paragraph outside tables only when it adds a page', () => {
     const page = (lines: number) => doc(...Array.from({ length: lines }, (_, i) => para(`x${i}`, '줄')), para('p', ''));
     const { measure } = counter();
@@ -423,6 +466,16 @@ describe('planFill: fitting', () => {
     expect(fill(page(full), fields, { f: value.repeat(3) }, { allowOverflow: true }).plan.pages).toBe(2);
   });
 
+  it('sets all short answers of one line smaller when they fit only together', () => {
+    const l = line('p', gap(' '), '동', gap(' '), '호');
+    const document = doc(table('t', [[cell(para('p', ' 동 호')), ...names.slice(0, 5).map((id) => cell(para(id, '')))]]));
+    const fields = list({ l }, ['x', 'y'].map((id, i) => text(id, { slots: [slot('l', i)] } as never)));
+    const { after, plan: made } = fill(document, fields, { x: '가나다라', y: '가나다라' });
+    expect(made.shrunk.map((s) => s.field)).toEqual(['x', 'y']);
+    expect(heights(after)).toEqual(heights(document));
+    expect(errors(document, fields, { x: '가나다', y: '가나다라마바사아자차카' })).toEqual(['y OVERFLOW']);
+  });
+
   it('refills a shrunk value at full size', () => {
     const small = fill(grid(rows), wide(rows), { a: long }).after;
     const { after } = fill(small, wide(rows), { a: '가나' }, { overwrite: true });
@@ -431,6 +484,255 @@ describe('planFill: fitting', () => {
   });
 
   it('does not trust a layout that counts other rows', () => {
-    expect(() => planFill(grid(rows), wide(rows), { a: '가' }, {}, () => ({ pages: 1, rowHeights: [] }))).toThrow(/table rows/);
+    expect(() => planFill(grid(rows), wide(rows), { a: '가' }, {}, () => ({ pages: 1, rowHeights: [], lines: new Map() }))).toThrow(/table rows/);
+  });
+});
+
+describe('planFill: numbers and Latin words stay whole', () => {
+  /** A cell of a Hangul form that breaks lines at any letter, about 90 px wide inside, with room for `room` lines. */
+  const form = (blank: string, room: number, l: FieldLine = line('p', gap(blank))) => {
+    const p = para('p', blank);
+    p.style = { ...p.style, breakCjk: true, breakLatin: true, hangulWidths: true };
+    const tall = cell(...Array.from({ length: room }, (_, i) => para(`t${i}`, '줄')));
+    const others = ['a', 'b', 'c', 'd'].map((id) => cell(para(id, '')));
+    return { document: doc(table('t', [[cell(p), tall, ...others]])), fields: list({ f: l }, [text('f')]) };
+  };
+  /** The lines of paragraph 'p' as laid out. */
+  const linesOf = (d: Document): string[] => {
+    const value = textOf(d, 'p');
+    const starts = counter().measure(d, new Set(['p'])).lines.get('p')!.map(({ start }) => start);
+    return starts.map((start, i) => value.slice(start, starts[i + 1]).trim());
+  };
+  const heights = (d: Document) => counter().measure(d).rowHeights;
+
+  it.each([
+    ['가나다라 120,000,000', ['가나다라', '120,000,000']],
+    ['가나다라 010-1234-5678', ['가나다라', '010-1234-5678']],
+    ['가나다라 2026-12-31', ['가나다라', '2026-12-31']],
+    ['가나다라 1,234.5㎡', ['가나다라', '1,234.5㎡']],
+    ['가나다라마 NGUYEN', ['가나다라마', 'NGUYEN']],
+  ])('moves a word to the next line of %s', (value, wanted) => {
+    const { document, fields } = form('', 3);
+    const { after, plan: made } = fill(document, fields, { f: value });
+    expect(linesOf(after)).toEqual(wanted);
+    expect(made.shrunk).toEqual([]);
+    expect(find(after, 'p').style.keepWords).toBe(true);
+    expect(heights(after)).toEqual(heights(document));
+  });
+
+  it('lets a line end after ~', () => {
+    const { document, fields } = form('', 3);
+    const { after, plan: made } = fill(document, fields, { f: '2025.12.21.~2027.12.20.' });
+    expect(linesOf(after)).toEqual(['2025.12.21.~', '2027.12.20.']);
+    expect(made.shrunk).toEqual([]);
+  });
+
+  it('moves a phone number behind a label', () => {
+    const { document, fields } = form('휴대전화 ', 3, line('p', '휴대전화 ', gap()));
+    expect(linesOf(fill(document, fields, { f: '010-1234-5678' }).after)).toEqual(['휴대전화', '010-1234-5678']);
+  });
+
+  it('sets a word smaller that is wider than the line, or has no next line', () => {
+    const wide = form('', 3);
+    const { after, plan: made } = fill(wide.document, wide.fields, { f: 'hong.gildong@a.com' });
+    expect(linesOf(after)).toEqual(['hong.gildong@a.com']);
+    expect(made.shrunk).toMatchObject([{ field: 'f', from: 10 }]);
+
+    const low = form('', 1);
+    const one = fill(low.document, low.fields, { f: '가나다라 1,200,000' });
+    expect(linesOf(one.after)).toEqual(['가나다라 1,200,000']);
+    expect(heights(one.after)).toEqual(heights(low.document));
+  });
+
+  it('narrows the letters of a word that is too wide at the smallest size, and only of that value', () => {
+    const { document, fields } = form('', 3);
+    const value = 'hong.gildong.north@example.com';
+    const { after, plan: made } = fill(document, fields, { f: value });
+    expect(linesOf(after)).toEqual([value]);
+    expect(made.shrunk).toEqual([{ field: 'f', from: 10, to: 6 }]);
+    const { charScale } = find(after, 'p').inlines[0].style;
+    expect(charScale).toBeGreaterThanOrEqual(0.7);
+    expect(charScale).toBeLessThan(1);
+    const next = fill(after, fields, { f: '홍길동' }, { overwrite: true }).after;
+    const cleared = fill(after, fields, {}, { clear: ['f'] }).after;
+    for (const d of [next, cleared]) expect(find(d, 'p').inlines[0].style.charScale).toBeUndefined();
+    // A long answer that only needs more lines is not squeezed to fit.
+    const low = form('', 1);
+    expect(errors(low.document, low.fields, { f: '가나다라마바사아자차카타파하' })).toEqual(['f OVERFLOW']);
+  });
+
+  it('gives a later answer behind a label the width of the form again', () => {
+    const value = 'kim@example.com';
+    const own = para('p', '전화        원');
+    Object.assign(own.style, { breakCjk: true, breakLatin: true, hangulWidths: true });
+    const document = doc(table('t', [[cell(own), cell(para('q', 'x'))]], [70 / 600, 530 / 600]));
+    document.pageSetup = { paperSize: { name: 'x', width: 660, height: 1123 }, orientation: 'portrait', margins: { top: 40, bottom: 40, left: 30, right: 30 } };
+    const fields = list({ f: line('p', '전화 ', gap('      '), ' 원') }, [text('f')]);
+    const { after } = fill(document, fields, { f: value });
+    const scales = (d: Document) => find(d, 'p').inlines.map(({ style }) => style.charScale ?? 1);
+    expect(Math.min(...scales(after))).toBeLessThan(1);
+    expect(Math.min(...scales(fill(after, fields, { f: '김' }, { overwrite: true }).after))).toBe(1);
+    expect(Math.min(...scales(fill(after, fields, {}, { clear: ['f'] }).after))).toBe(1);
+  });
+
+  it('gives it back beside another narrowed answer too', () => {
+    const mail = 'hong.gildong.north@example.com';
+    const blank = ' '.repeat(6);
+    const own = para('p', `${blank}\n${blank}`);
+    Object.assign(own.style, { breakCjk: true, breakLatin: true, hangulWidths: true });
+    const document = doc(table('t', [[cell(own), cell(para('q', '가\n나\n다\n라'))]], [1 / 6, 5 / 6]));
+    const fields = list({ l: line('p', gap(blank), '\n', gap(blank)) }, [text('a', { slots: [slot('l', 0)] }), text('b', { slots: [slot('l', 1)] })]);
+    const { after } = fill(document, fields, { a: mail, b: mail });
+    const scaleOf = (d: Document) => find(d, 'p').inlines.find(({ text: t }) => t.includes('김'))!.style.charScale ?? 1;
+    expect(Math.min(...find(after, 'p').inlines.map(({ style }) => style.charScale ?? 1))).toBeLessThan(1);
+    expect(scaleOf(fill(after, fields, { b: '김' }, { overwrite: true }).after)).toBe(1);
+  });
+
+  it('goes back to the width of a small label that the form has narrow itself', () => {
+    const own = para('p', [{ text: '전화 ', style: { fontSize: 6, charScale: 0.8 } }, { text: ' '.repeat(6), style: { fontSize: 10, charScale: 0.8 } }]);
+    Object.assign(own.style, { breakCjk: true, breakLatin: true, hangulWidths: true });
+    const document = doc(table('t', [[cell(own), cell(para('q', '가\n나'))]], [94 / 600, 506 / 600]));
+    document.pageSetup = { paperSize: { name: 'x', width: 660, height: 1123 }, orientation: 'portrait', margins: { top: 40, bottom: 40, left: 30, right: 30 } };
+    const fields = list({ f: line('p', '전화 ', gap(' '.repeat(6))) }, [text('f')]);
+    const { after } = fill(document, fields, { f: 'hong.gildong.north@example.com' });
+    const scales = (d: Document) => find(d, 'p').inlines.map(({ style }) => style.charScale ?? 1);
+    expect(Math.min(...scales(after))).toBeLessThan(0.8);
+    expect(scales(fill(after, fields, {}, { clear: ['f'] }).after).every((scale) => scale === 0.8)).toBe(true);
+  });
+
+  it('parts a long number behind a hyphen before it gets hard to read', () => {
+    const number = '0000-1111-2222-333333';
+    const fitted = (room: number, value = number, size = 10) => {
+      const { document, fields } = form('', room);
+      fields.lines.f.fontSize = size;
+      const result = fill(document, fields, { f: value });
+      expect(heights(result.after)).toEqual(heights(document));
+      return { lines: linesOf(result.after), to: result.plan.shrunk[0]?.to };
+    };
+    // On one line at 7 pt, or on two as the form has it.
+    expect(fitted(3)).toEqual({ lines: ['0000-1111-2222-', '333333'], to: undefined });
+    const shorter = fitted(3, '0000-0000-0000000');
+    expect(shorter.lines).toEqual(['0000-0000-0000000']);
+    expect(shorter.to).toBeGreaterThanOrEqual(7.5);
+    expect(fitted(3, `${number}-444`, 7)).toEqual({ lines: ['0000-1111-2222-', '333333-444'], to: undefined });
+    // A phone number stays whole, and so does this one where there is no second line.
+    expect(fitted(3, '0505-1234-5678 (자택)').lines[0]).toBe('0505-1234-5678');
+    expect(fitted(1)).toEqual({ lines: [number], to: 7 });
+  });
+
+  it('does not narrow letters again that are drawn narrow already', () => {
+    const { document, fields } = form('', 3);
+    find(document, 'p').inlines[0].style.fontFamily = '굴림체';
+    const small = 'n'.repeat(26);
+    // Both are laid out half an em a letter; the capitals are drawn at two thirds of their own width for that.
+    expect(find(fill(document, fields, { f: small }).after, 'p').inlines[0].style.charScale).toBeLessThan(1);
+    expect(errors(document, fields, { f: small.toUpperCase() })).toEqual(['f OVERFLOW']);
+    const { after, plan: made } = fill(document, fields, { f: 'N'.repeat(20) });
+    expect(made.shrunk[0].to).toBeLessThan(8);
+    expect(find(after, 'p').inlines[0].style.charScale).toBeUndefined();
+  });
+
+  it('refuses a word that no size keeps whole, and writes it when it may run over', () => {
+    const { document, fields } = form('', 5);
+    const value = 'hong.gildong.of.the.north@example.com';
+    const { outcome } = plan(document, fields, { f: value });
+    expect(outcome).toMatchObject({ ok: false, errors: [{ field: 'f', code: 'OVERFLOW', message: expect.stringMatching(/cut in two.*even at 6 pt/) }] });
+    const { after } = fill(document, fields, { f: value }, { allowOverflow: true });
+    expect(find(after, 'p').inlines[0].style.fontSize).toBe(10);
+  });
+
+  it('keeps a date with spaces on one line where a smaller size does, and never refuses one', () => {
+    const { document, fields } = form('', 5);
+    expect(linesOf(fill(document, fields, { f: '서기 2026. 12. 31.' }).after)).toEqual(['서기 2026. 12. 31.']);
+    const long = fill(document, fields, { f: '가나다라마바사아자차카타파하 2026. 12. 31.' });
+    expect(long.after).toBeDefined();
+  });
+
+  it('does not set a date much smaller only to keep it on one line', () => {
+    const { document, fields } = form('', 5);
+    const { after, plan: made } = fill(document, fields, { f: '서기년월 2026. 12. 31.' });
+    expect(made.shrunk).toEqual([]);
+    expect(textOf(after, 'p')).toBe('서기년월 2026. 12. 31.');
+  });
+
+  it('leaves a long web address, and an answer that was not cut, as they are', () => {
+    const { document, fields } = form('', 6);
+    const { after, plan: made } = fill(document, fields, { f: 'https://www.example.com/forms/official/2026/one' });
+    expect(made.shrunk).toEqual([]);
+    expect(find(after, 'p').style.keepWords).toBeUndefined();
+    expect(find(fill(document, fields, { f: '가나 123' }).after, 'p').style.keepWords).toBeUndefined();
+  });
+});
+
+describe('planFill: the form’s own words keep their place', () => {
+  /** Where `words` start and end in the one line of paragraph 'p'. */
+  const spot = (d: Document, words: string): { x: number; line: number } => {
+    const at = textOf(d, 'p').indexOf(words);
+    const lines = counter().measure(d, new Set(['p'])).lines.get('p')!;
+    const line = lines.findIndex(({ start, edges }) => at >= start && at < start + edges.length - 1);
+    return { x: lines[line].edges[at - lines[line].start], line };
+  };
+  /** Half a space of 10 pt text and a bit, in px. */
+  const near = 1.8;
+
+  it.each(['left', 'right', 'center'] as const)('beside a name in a line aligned %s', (alignment) => {
+    const blank = `신청인${' '.repeat(20)}(서명 또는 인)`;
+    const p = para('p', blank);
+    p.style = { ...p.style, alignment };
+    const document = doc(p);
+    const fields = list({ f: line('p', '신청인', gap(' '.repeat(20)), '(서명 또는 인)') }, [text('f')]);
+    // The estimate takes a Latin letter for wider than this measurer does.
+    for (const name of ['홍길동', 'WILLIAMS', 'Ann']) {
+      const { after } = fill(document, fields, { f: name });
+      for (const words of ['신청인', '(서명']) expect(Math.abs(spot(after, words).x - spot(document, words).x)).toBeLessThan(near * 2);
+    }
+  });
+
+  it('makes up for a value wider than its gap in the next one', () => {
+    const wide = ' '.repeat(16);
+    const blank = `  년${wide}월${wide}일`;
+    const document = doc(para('p', blank));
+    const l = line('p', gap('  '), '년', gap(wide), '월', gap(wide), '일');
+    const fields = list({ l }, [{ id: 'd', label: 'd', type: 'date', slots: [{ y: slot('l', 0), m: slot('l', 1), d: slot('l', 2) }] }]);
+    const { after } = fill(document, fields, { d: '2026-12-31' });
+    for (const words of ['월', '일']) expect(Math.abs(spot(after, words).x - spot(document, words).x)).toBeLessThan(near * 2);
+  });
+
+  it('does not cut a word to bring them back', () => {
+    const wide = ' '.repeat(16);
+    const p = para('p', `이름${wide}연락${wide}(서명)`);
+    p.style = { ...p.style, breakCjk: true, breakLatin: true, hangulWidths: true };
+    const document = doc(table('t', [[cell(p), cell(para('q', '줄\n줄\n줄\n줄'))]], [104 / 600, 496 / 600]));
+    document.pageSetup = { paperSize: { name: 'x', width: 660, height: 1123 }, orientation: 'portrait', margins: { top: 40, bottom: 40, left: 30, right: 30 } };
+    const fields = list({ l: line('p', '이름', gap(wide), '연락', gap(wide), '(서명)') }, [text('a', { slots: [slot('l', 0)] }), text('b', { slots: [slot('l', 1)] })]);
+    const { after } = fill(document, fields, { a: 'NNNNNN', b: 'n'.repeat(14) });
+    const from = textOf(after, 'p').indexOf('nnn');
+    const starts = counter().measure(after, new Set(['p'])).lines.get('p')!.map(({ start }) => start);
+    expect(starts.filter((start) => start > from && start < from + 14)).toEqual([]);
+  });
+
+  it('sets a long name smaller before the seal goes to another line', () => {
+    const tall = cell(...Array.from({ length: 5 }, (_, i) => para(`t${i}`, '줄')));
+    const blank = `신청인${' '.repeat(8)}(서명)`;
+    const document = doc(table('t', [[cell(para('p', blank)), tall]], [0.19, 0.81]));
+    const fields = list({ f: line('p', '신청인', gap(' '.repeat(8)), '(서명)') }, [text('f')]);
+    const { after, plan: made } = fill(document, fields, { f: '홍길동' });
+    expect(spot(after, '(서명)').line).toBe(0);
+    expect(made.shrunk.map((s) => s.field)).toEqual(['f']);
+    // No size helps this one: it is written as before, not refused.
+    expect(fill(document, fields, { f: '가나다라마바사 아자차카타파하 거너더러머버서' }).plan.shrunk).toEqual([]);
+  });
+
+  it('does not set a value smaller when that does not bring the words back', () => {
+    const tall = cell(...Array.from({ length: 5 }, (_, i) => para(`t${i}`, '줄')));
+    const document = doc(table('t', [[cell(para('p', `${' '.repeat(8)}까지`)), tall]], [0.19, 0.81]));
+    const fields = list({ f: line('p', gap(' '.repeat(8)), '까지') }, [text('f')]);
+    expect(fill(document, fields, { f: '가나다라마 바사아자차' }).plan.shrunk).toEqual([]);
+  });
+
+  it('leaves alone what the line does not say the place of', () => {
+    const tabs = doc(para('p', '성명\t(인)'));
+    const fields = list({ f: line('p', '성명', gap('\t'), '(인)') }, [text('f')]);
+    expect(textOf(fill(tabs, fields, { f: '홍길동' }).after, 'p')).toMatch(/홍길동\t\(인\)$/);
   });
 });

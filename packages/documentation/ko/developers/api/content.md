@@ -204,7 +204,7 @@ curl -s -X POST \
 
 `GET /fields`
 
-`{ "source": { "name", "revised", "url" }, "fields": [ ... ], "problems": [ ... ] }`를 반환합니다. 각 필드에는 `id`, `label`, `type`과 현재 `value`가 있고, 해당하는 경우 `group`, `help`, `required`, `options`도 있습니다. `personOnly`가 있는 필드는 사용자가 손으로 쓰거나 편집기에서 직접 써야 합니다. `problems`는 서식에서 자리가 바뀐 필드의 목록입니다.
+`{ "source": { "name", "revised", "url" }, "fields": [ ... ], "problems": [ ... ] }`를 반환합니다. 각 필드에는 `id`, `label`, `type`과 현재 `value`가 있고, 해당하는 경우 `group`, `help`, `required`, `options`도 있습니다. `personOnly`가 있는 필드는 사용자가 손으로 쓰거나 편집기에서 직접 써야 합니다. `atLeastOne`이 있으면 전화번호나 휴대전화처럼 그중 하나는 답해야 하는 필드 ID 묶음의 목록입니다. `problems`는 서식에서 자리가 바뀐 필드의 목록입니다.
 
 ### 필드 채우기 {#fill-fields}
 
@@ -224,7 +224,7 @@ curl -s -X POST \
   "$WFB_API/workspaces/$WS/documents/$DOC/fields/fill"
 ```
 
-`{ "filled", "shrunk", "missingRequired", "personOnly", "pages" }`를 반환합니다. 차례대로 채운 필드, 칸에 맞추려고 글자를 줄인 필드, 아직 비어 있는 필수 필드, 사용자가 직접 써야 하는 필드, 페이지 수입니다. 서식의 문구를 그대로 되풀이하는 답을 쓰면 그 줄을 읽지 못하게 될 수 있습니다. 이때 `problems`는 다시 읽을 수 없는 필드의 목록입니다.
+`{ "filled", "shrunk", "missingRequired", "personOnly", "pages" }`를 반환합니다. 차례대로 채운 필드, 칸에 맞추려고 글자를 줄인 필드, 아직 비어 있는 필수 필드, 사용자가 직접 써야 하는 필드, 페이지 수입니다. `missingOneOf`가 있으면 `atLeastOne`의 묶음 가운데 아직 답이 하나도 없는 것의 목록입니다. 서식의 문구를 그대로 되풀이하는 답을 쓰면 그 줄을 읽지 못하게 될 수 있습니다. 이때 `problems`는 다시 읽을 수 없는 필드의 목록입니다.
 
 답은 모두 쓰거나 하나도 쓰지 않습니다. 거부되면 `errors`에 필드마다 `{ "field", "code", "message" }`가 들어 있습니다.
 

@@ -5,6 +5,7 @@ import { setLocale } from '@wafflebase/core/i18n';
 import { HwpxExporter } from '../../src/export/hwpx/index.js';
 import { HwpImporter } from '../../src/import/hwp/index.js';
 import { regionKeyAt } from '../../src/model/page-regions.js';
+import { cellListLabels } from '../../src/view/layout.js';
 import { webSpaceEm } from '../../src/view/word-widths.js';
 import { blockTextIndents, listMarkerX } from '../../src/model/list-geometry.js';
 import type { Block, BlockStyle, Document, ImageData, Inline, InlineStyle, TableCell } from '../../src/model/types.js';
@@ -247,6 +248,9 @@ describe('HWPX package', () => {
     const { document } = await reimport(blocks);
     expect(document.blocks.map((b) => b.style.breakLatin)).toEqual([true, undefined]);
     expect(text(document.blocks[0])).toBe(boxed);
+    // Filling in a form asked for whole words.
+    const filled = await reimport([para('나 120,000', {}, { breakLatin: true, keepWords: true })]);
+    expect(filled.document.blocks[0].style.breakLatin).toBeUndefined();
   });
 
   it('keeps the minimum space and the right margin', async () => {
@@ -614,6 +618,15 @@ describe('HWPX paragraphs', () => {
     const [first, second, , restarted] = all(section, 'hp:p').map((p) => shapes.get(p.getAttribute('paraPrIDRef')));
     expect(first).toBe(second);
     expect(restarted).not.toBe(first);
+  });
+
+  it('round-trips a list of a cell that goes on behind a paragraph', async () => {
+    const on = { marker: { numbering: 'arabicPeriod', startAt: 3 } };
+    const blocks = [item('a', 'ordered'), item('b', 'ordered'), para('x'), item('c', 'ordered', 0, on), item('d', 'ordered', 0, on)];
+    const { document } = await reimport([table({ columnWidths: [1], rowHeights: undefined, rows: [{ cells: [{ blocks, style: {} }] }] })]);
+    const back = document.blocks.find((b) => b.tableData)!.tableData!.rows[0].cells[0].blocks;
+    const labels = cellListLabels(back);
+    expect(back.map((b) => (labels.get(b.id) ?? '') + text(b))).toEqual(['1.a', '2.b', 'x', '3.c', '4.d']);
   });
 
   it('writes a numbering scheme with its start, and reports one Hangul lacks', async () => {

@@ -19,7 +19,7 @@ import {
   emptyLineCaretX, isEmptyListItem, listMarkerText, listMarkerX, markerRoom, withTextIndents,
 } from '../model/list-geometry.js';
 import { listMarkerFont } from './list-marker.js';
-import { formatListNumber, isListNumbering, normalizeListStart, toRoman } from '../model/list-numbering.js';
+import { countsInCell, formatListNumber, isListNumbering, normalizeListStart, toRoman } from '../model/list-numbering.js';
 import { normalizeListLevel } from '../model/list-level.js';
 import { laidOutLineHeight, normalizeFontSize, normalizeLineHeightPt, normalizeSpaceSqueeze } from '../model/numeric-attrs.js';
 import { FOOTNOTE_TEXT, referenceParts } from '../model/footnotes.js';
@@ -955,7 +955,8 @@ function labelsHold({ inlines }: Block, lines: LayoutLine[], labels: LayoutOptio
 function cjkBreaks({ style }: Block, bySyllable: boolean): CjkBreaks {
   if (bySyllable) return style.keepWords ? 'hanja' : true;
   if (!style.breakCjk) return false;
-  return style.hangulWidths ? 'hangul' : 'word';
+  if (!style.hangulWidths) return 'word';
+  return style.keepWords ? 'hangul-numbers' : 'hangul';
 }
 
 /**
@@ -1015,9 +1016,10 @@ export function layoutBlock(
   }
   // Measure all segments (word-level)
   const ruler = tabRuler(block);
+  const breakLatin = block.style.breakLatin && !block.style.keepWords;
   const segments = measureSegments(
     inlines, measurer, cjkBreaks(block, breakCjkBySyllable), vertical, ruler !== undefined, hyphenDigits, fit,
-    block.style.breakLatin, noteLabels,
+    breakLatin, noteLabels,
   );
 
   if (segments.length === 0) {
@@ -1199,7 +1201,7 @@ export function layoutBlock(
         push(start, text.length);
         return;
       }
-      const cut = block.style.breakLatin ? lastOpening(text, start + 1, end) : -1;
+      const cut = breakLatin ? lastOpening(text, start + 1, end) : -1;
       if (cut > 0) end = cut;
       else while (end > start && !canSplitWord(text, end)) end--;
       if (end === start) {
@@ -1410,7 +1412,7 @@ export function layoutBlock(
     const edge = effectiveWidth + (!fit ? 0 : isMalgun(segments[inked].inline.style.fontFamily) ? MALGUN_SLACK : ROUNDING_SLACK);
     // A unit wider than a whole line falls back to breaking anywhere.
     const breakAnywhere = heldWidth > effectiveWidth + slack();
-    if (lineWidth + heldWidth > edge && lineHasContent() && !(fit && breakAnywhere && block.style.breakLatin)) {
+    if (lineWidth + heldWidth > edge && lineHasContent() && !(fit && breakAnywhere && breakLatin)) {
       if (fitsShrunk(heldWidth)) shrunk = true;
       else if (squeezable > 0 && fitsSqueezed(heldWidth)) squeezed = lineWidth + heldWidth - effectiveWidth;
       else flushLine();
@@ -2436,6 +2438,40 @@ export function computeListCounters(blocks: Block[]): Map<string, string> {
     counters.set(block.id, formatOrderedMarker(levelCounters[level], level));
   }
   return counters;
+}
+
+/**
+ * The numbers of the ordered items of a table cell, by block id: `1.` at every
+ * level, counted from the start of the cell. A bullet ends only its own level
+ * and the deeper ones. Items with a start of their own (`countsInCell`) count
+ * as in `computeListCounters`.
+ */
+export function cellListLabels(blocks: Block[]): Map<string, string> {
+  // An item with a scheme and no start of its own is none of theirs.
+  const own = blocks.some((block) => countsInCell(block.marker))
+    ? computeListCounters(blocks.map((block) => (block.marker && !countsInCell(block.marker) ? { ...block, marker: undefined } : block)))
+    : undefined;
+  const labels = new Map<string, string>();
+  const counts: number[] = [];
+  for (const block of blocks) {
+    if (block.type !== 'list-item') {
+      counts.length = 0;
+      continue;
+    }
+    // A poisoned level is as bad for an array here as in `computeListCounters`.
+    const level = normalizeListLevel(block.listLevel);
+    counts.length = Math.min(counts.length, block.listKind === 'ordered' ? level + 1 : level);
+    if (block.listKind !== 'ordered') continue;
+    const label = countsInCell(block.marker) ? own?.get(block.id) : undefined;
+    if (label !== undefined) {
+      counts.length = 0;
+      labels.set(block.id, label);
+      continue;
+    }
+    counts[level] = (counts[level] ?? 0) + 1;
+    labels.set(block.id, `${counts[level]}.`);
+  }
+  return labels;
 }
 
 function formatOrderedMarker(num: number, level: number): string {

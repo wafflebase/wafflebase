@@ -11,10 +11,9 @@ import {
 import type { Block, Document, ImageData, InlineStyle, PageSetup, TableCell } from '../model/types.js';
 import { exactUnderline, underlineSpans, underlineStrokes, wavePoints, type UnderlineStroke } from '../model/underline.js';
 import { isMarkerCollapsed, listMarkerText, listMarkerX, markerShare } from '../model/list-geometry.js';
-import { normalizeListLevel } from '../model/list-level.js';
 import type { LayoutPage, PageLine } from '../view/pagination.js';
 import { floatsInRegion, floatsOnPage, type PlacedFloat } from '../view/floats.js';
-import { computeListCounters, type DocumentLayout, type LayoutBlock, type LayoutLine, type LayoutRun } from '../view/layout.js';
+import { cellListLabels, computeListCounters, type DocumentLayout, type LayoutBlock, type LayoutLine, type LayoutRun } from '../view/layout.js';
 import { footerFromEdge, runsOver, type regionOnPage } from '../view/header-footer-layout.js';
 import type { LayoutTable, LayoutTableCell } from '../view/table-layout.js';
 import {
@@ -203,6 +202,37 @@ interface DrawnSegment {
   scale: number;
   boxed?: string;
   circled?: boolean;
+  /** How far above the baseline it stands, as a share of the run's font size. */
+  raise?: number;
+}
+
+/**
+ * Arrowheads of process charts by their size in 돋움 and 굴림, as a share of the
+ * triangle of the Korean fonts: 0.60 by 0.77 em and 0.40 by 0.49 em in official
+ * PDFs, where that has 0.82 by 0.94. 함초롬 has a smaller bullet.
+ */
+const ARROWHEADS: ReadonlyMap<string, number> = new Map([['\u25B6', 0.8], ['\u2023', 0.52]]);
+const HAMCHOROM_BULLET = 0.35;
+/** The middle of that triangle, which stays where it is. */
+const ARROWHEAD_MIDDLE = 0.38;
+
+/** The segments of `text` with its arrowheads on their own, drawn with the triangle of `font`. */
+function sizeArrowheads(segments: DrawnSegment[], text: string, font: PDFFont, style: InlineStyle): DrawnSegment[] {
+  if (!/[\u25B6\u2023]/.test(text) || !covers(font, '\u25B6')) return segments;
+  return segments.flatMap((seg) => {
+    if (seg.boxed) return [seg];
+    const out: DrawnSegment[] = [];
+    for (let i = 0; i < seg.text.length; i++) {
+      const char = text[seg.start + i];
+      const share = char === '\u2023' && /\|함초롬[^|]*(?:\|\+)?$/.test(style.hangulFaces ?? '') ? HAMCHOROM_BULLET : ARROWHEADS.get(char);
+      const last = out[out.length - 1];
+      if (share !== undefined) {
+        out.push({ ...seg, text: '\u25B6', start: seg.start + i, font, scale: seg.scale * share, raise: ARROWHEAD_MIDDLE * (1 - share) });
+      } else if (last && last.raise === undefined) last.text += seg.text[i];
+      else out.push({ ...seg, text: seg.text[i], start: seg.start + i });
+    }
+    return out;
+  });
 }
 
 export type EmbeddedFonts = Record<PdfFontKey, PDFFont>;
@@ -257,6 +287,22 @@ export interface PaintContext {
   hangul?: boolean;
   /** Fills under the text of a table cell, nearest first. */
   fills?: ReadonlyArray<string | undefined>;
+}
+
+/**
+ * Whether Latin text is drawn in the Korean face too: in a document from
+ * Hangul, unless its own face is a Latin one, whose blanks do not show.
+ */
+function drawnInKorean({ fontFamily }: InlineStyle, fonts: EmbeddedFonts, ctx: PaintContext, text = 'x'): boolean {
+  if (fonts['kr-sans-regular'] === fonts['sans-regular']) return false; // There is none.
+  return ctx.hangul === true && (!fontFamily || hasHangul(fontFamily) || text.trim() === '');
+}
+
+/** The font of a list marker: a bullet is in none of the standard ones. */
+function markerFont(block: Block, fonts: EmbeddedFonts, ctx: PaintContext): PDFFont {
+  const fontFamily = block.marker?.fontFamily ?? block.inlines[0]?.style.fontFamily;
+  if (block.listKind === 'unordered') return fonts['kr-sans-regular'];
+  return fonts[drawnInKorean({ fontFamily }, fonts, ctx) ? resolveFontKey({ fontFamily }, true) : 'sans-regular'];
 }
 
 export class PdfPainter {
@@ -319,8 +365,14 @@ export class PdfPainter {
         ? await embedKr('kr-serif-bold', 'WAFKRD', 'NotoSerifKR-Bold')
         : reg;
     } else {
-      out['kr-serif-regular'] = out['serif-regular']!;
-      out['kr-serif-bold']    = out['serif-bold']!;
+      // Latin text of a Korean serif run lands here: rather a font that is in
+      // the file than Times, which is not.
+      out['kr-serif-regular'] = needSans ? out['kr-sans-regular'] : out['serif-regular']!;
+      out['kr-serif-bold']    = needSans ? out['kr-sans-bold'] : out['serif-bold']!;
+    }
+    if (needSerif && !needSans) {
+      out['kr-sans-regular'] = out['kr-serif-regular'];
+      out['kr-sans-bold'] = out['kr-serif-bold'];
     }
 
     const korean = [...new Set([
@@ -653,7 +705,8 @@ export class PdfPainter {
    * `listLevel`; ordered markers come from `ctx.listCounters` (computed
    * once in `PdfExporter`). The marker uses `sans-regular` regardless
    * of the body run's style — this matches the typical Word/Docs
-   * convention and keeps the gutter visually neutral.
+   * convention and keeps the gutter visually neutral; only a document from
+   * Hangul numbers in the Korean face of its text (`markerFont`).
    *
    * Header/footer pseudo-PageLines pass `blockIndex: 0` and a region
    * relative `x`/`y`, but their lines don't index into `ctx.doc.blocks`
@@ -696,9 +749,7 @@ export class PdfPainter {
     // `needsKR=true` whenever an unordered list-item appears, so
     // `kr-sans-regular` is guaranteed to be embedded by the time we
     // get here. Both sites must change together.
-    const font = block.listKind === 'unordered'
-      ? fonts['kr-sans-regular']
-      : fonts['sans-regular'];
+    const font = markerFont(block, fonts, ctx);
     const marker = drawableMarker(block, font, ctx.listCounters?.get(block.id));
     drawMarkerText(page, marker, fonts, font, {
       x: px2pt(markerXpx),
@@ -726,6 +777,7 @@ export class PdfPainter {
     const lineYpx = pl.y;
     const lineHeightPx = line.height;
     const lineXpx = pl.x;
+    const lastInked = line.letterSpread ? line.runs.filter((run) => run.text.trim() !== '').pop() : undefined;
 
     for (const run of line.runs) {
       PdfPainter.paintRun(
@@ -740,6 +792,7 @@ export class PdfPainter {
         ctx,
         line.baseline,
         line.textHeight,
+        run === lastInked ? line.letterSpread : 0,
       );
     }
   }
@@ -872,32 +925,13 @@ export class PdfPainter {
       if (carried) page.pushOperators(popGraphicsState());
     }
 
-    // 2. List markers for list-item blocks inside the cell. Tracks an
-    // ordered counter per level (resets on non-list-item blocks and
-    // when the kind changes), mirroring the canvas pass.
+    // 2. List markers for list-item blocks inside the cell, as on the canvas.
     const { blockBoundaries } = layoutCell;
     if (cell.blocks && blockBoundaries.length > 0) {
-      const listCounters = new Map<number, number>();
+      const labels = cellListLabels(cell.blocks);
       for (let bi = 0; bi < cell.blocks.length; bi++) {
         const cellBlock = cell.blocks[bi];
-        if (cellBlock.type !== 'list-item') {
-          listCounters.clear();
-          continue;
-        }
-        const level = normalizeListLevel(cellBlock.listLevel);
-        for (const [k] of listCounters) {
-          if (k > level) listCounters.delete(k);
-        }
-        if (cellBlock.listKind === 'unordered') {
-          listCounters.delete(level);
-        }
-        const count = cellBlock.listKind === 'ordered'
-          ? (listCounters.get(level) ?? 0) + 1
-          : 0;
-        if (cellBlock.listKind === 'ordered') {
-          listCounters.set(level, count);
-        }
-
+        if (cellBlock.type !== 'list-item') continue;
         if (isMarkerCollapsed(cellBlock)) continue;
         const firstLineIdx = blockBoundaries[bi];
         if (firstLineIdx === undefined || firstLineIdx >= layoutCell.lines.length) continue;
@@ -928,10 +962,8 @@ export class PdfPainter {
         // Mirror the body painter at line ~330: unordered markers (●○■) live
         // in U+25xx and aren't in Helvetica's WinAnsi coverage, so route them
         // through the embedded Korean font.
-        const font = cellBlock.listKind === 'unordered'
-          ? fonts['kr-sans-regular']
-          : fonts['sans-regular'];
-        const marker = drawableMarker(cellBlock, font, `${count}.`);
+        const font = markerFont(cellBlock, fonts, ctx);
+        const marker = drawableMarker(cellBlock, font, labels.get(cellBlock.id));
         const carried = markerLayout.ownerRow < pageStartRow;
         if (carried) PdfPainter.clipAbove(page, contentTopPx, pageHeightPt);
         drawMarkerText(page, marker, fonts, font, {
@@ -1030,6 +1062,7 @@ export class PdfPainter {
     ctx: PaintContext,
     lineBaseline?: number,
     lineTextHeight?: number,
+    spreadAfter = 0,
   ): void {
     const style = run.inline.style;
 
@@ -1078,9 +1111,9 @@ export class PdfPainter {
     // The faces of the PDF are its own; this one only names the dot to draw.
     const dotFace = style.eaFontFamily === HANGUL_DOT_FACE ? HANGUL_DOT_FACE : undefined;
     // A tab has no glyph, but what is drawn along it spans all of its width.
-    const inKorean = ctx.hangul === true && hasHangul(style.fontFamily ?? '');
-    const segments: DrawnSegment[] = run.tab
-      ? [{ text: ' ', needsCustomFont: false, scale: 1, start: 0, font: fontOf(false) }]
+    const inKorean = drawnInKorean(style, fonts, ctx, runText);
+    const pieces: DrawnSegment[] = run.tab
+      ? [{ text: ' ', needsCustomFont: false, scale: 1, start: 0, font: fontOf(inKorean) }]
       : (drawnPieces(runText, { caps: style.caps, eaFontFamily: dotFace }) ?? [{ text: runText, scale: 1, start: 0, boxed: undefined, circled: undefined }]).flatMap((piece) => {
         let { start } = piece;
         const parts = splitMixedScript(piece.boxed ?? piece.text, ctx.hangul);
@@ -1094,8 +1127,12 @@ export class PdfPainter {
       });
     // The layout's own places, unless what is drawn differs from what is stored.
     const placed = ctx.hangul === true && !run.tab && !run.rtl && run.charOffsets.length === runText.length
-      && segments.every((seg, i) => seg.boxed || seg.start + seg.text.length === (segments[i + 1]?.start ?? runText.length));
+      && pieces.every((seg, i) => seg.boxed || seg.start + seg.text.length === (pieces[i + 1]?.start ?? runText.length));
+    const segments = placed ? sizeArrowheads(pieces, runText, fontOf(true), style) : pieces;
     const offsetAt = (index: number) => (index > 0 ? run.charOffsets[index - 1] : 0);
+    // The last character of a spread line has no spacing after it, and is not
+    // to lose it from its own room.
+    const lastInk = spreadAfter ? runText.trimEnd().length - 1 : runText.length;
     let xpx = lineXpx + run.x;
 
     // Superscript/subscript scale text to ~70% of the run's font size and
@@ -1153,10 +1190,13 @@ export class PdfPainter {
         : segmentAdvance(seg, font, segSizePt, { letterSpacing: letterPt, wordSpacing: wordPt, charScale });
 
       const drawGlyphs = (x: number, y: number) => {
-        const opts = { x, y, size: segSizePt, font, color: rgb(c.r, c.g, c.b) };
+        const opts = { x, y: y + (seg.raise ?? 0) * drawSizePt, size: segSizePt, font, color: rgb(c.r, c.g, c.b) };
         if (placed) {
-          const offsets = run.charOffsets.slice(seg.start, seg.start + seg.text.length).map((at) => px2pt(at - segStart));
-          drawPlacedText(page, seg.text, opts, offsets, charScale, textLetterPt);
+          const offsets = run.charOffsets.slice(seg.start, seg.start + seg.text.length)
+            .map((at, i) => px2pt(at - segStart + (seg.start + i >= lastInk ? spreadAfter : 0)));
+          // Spacing that takes room from an arrowhead makes up for the glyph
+          // the layout measured, which is wider: it goes in the middle of the rest.
+          drawPlacedText(page, seg.text, opts, offsets, charScale, seg.raise === undefined ? textLetterPt : Math.max(0, textLetterPt));
         } else drawSpacedText(page, seg.text, opts, letterPt, wordPt, charScale);
       };
 

@@ -19,6 +19,7 @@ Track task-specific plan/review and lessons files using the active/archive layou
 | Task | Todo | Lessons |
 |---|---|---|
 | official forms 50 (2026-12-31) | [20261231-official-forms-50-todo.md](./active/20261231-official-forms-50-todo.md) | [20261231-official-forms-50-lessons.md](./active/20261231-official-forms-50-lessons.md) |
+| official forms 500 (2026-12-31) | [20261231-official-forms-500-todo.md](./active/20261231-official-forms-500-todo.md) | [20261231-official-forms-500-lessons.md](./active/20261231-official-forms-500-lessons.md) |
 | release v0.7.3 (2026-12-25) | [20261225-release-v0.7.3-todo.md](./active/20261225-release-v0.7.3-todo.md) | [20261225-release-v0.7.3-lessons.md](./active/20261225-release-v0.7.3-lessons.md) |
 | pptx powerpoint parity (2026-12-24) | [20261224-pptx-powerpoint-parity-todo.md](./active/20261224-pptx-powerpoint-parity-todo.md) | [20261224-pptx-powerpoint-parity-lessons.md](./active/20261224-pptx-powerpoint-parity-lessons.md) |
 | template catalog expansion (2026-12-20) | [20261220-template-catalog-expansion-todo.md](./active/20261220-template-catalog-expansion-todo.md) | - |

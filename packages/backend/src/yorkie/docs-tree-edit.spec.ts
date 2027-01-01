@@ -327,6 +327,7 @@ describe('docs-tree-edit', () => {
       const walk = (blocks: DocsBlock[]): unknown[] =>
         blocks.map((b) => ({
           id: b.id,
+          keepWords: b.style?.keepWords === true,
           inlines: normalizeInlines(b.inlines),
           cells: b.tableData?.rows.map((row) =>
             row.cells.map((c) => walk(c.blocks)),
@@ -383,6 +384,14 @@ describe('docs-tree-edit', () => {
           { start: 7, end: 9, text: 'V' },
         ],
       ],
+      [
+        'letters set narrower, and back to their own width',
+        [t('no '), t('[  ]'), t('ab', { charScale: 0.7, fontSize: 6 })],
+        [
+          { start: 4, end: 6, text: 'V', fontSize: 6, charScale: 0.8 },
+          { start: 7, end: 9, text: 'c', charScale: 1 },
+        ],
+      ],
     ])('writes what applyFillEdits does: %s', (_name, inlines, spans) => {
       for (const backgroundColor of [undefined, '#eee']) {
         seed({
@@ -409,7 +418,9 @@ describe('docs-tree-edit', () => {
           ],
         });
         const expected = inlines.map((i) => i.text).join('');
-        const edits = [{ block: 'a', expected, spans }];
+        const edits: FillEdit[] = [
+          { block: 'a', expected, spans, keepWords: true },
+        ];
         const wanted = applyFillEdits(read(), edits);
         doc.update((root) => fillDocsFields(root, edits));
         expect(joined(read())).toEqual(joined(wanted));

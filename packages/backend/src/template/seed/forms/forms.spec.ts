@@ -253,14 +253,19 @@ it('leaves an address or a name beside an identity word open', () => {
     return packageProblems(form);
   };
   expect(problems('주민등록지')).toEqual([]);
+  expect(problems('주민등록주소지')).toEqual([]);
   expect(problems('여권상 영문성명')).toEqual([]);
+  expect(problems('소속 주민자치센터')).toEqual([]);
+  expect(problems('관할 주민센터')).toEqual([]);
   expect(problems('주민(법인)등록번호').join()).toMatch(/personOnly/);
   for (const number of [
+    '주민센터에 낼 주민등록번호',
     '여권번호',
     '여권상 번호',
     '여권상 성명 및 번호',
     '주민등록표 등록번호',
     '주민등록지 및 주민등록번호',
+    '주민등록주소지 및 주민등록번호',
   ]) {
     expect(problems(number).join()).toMatch(/personOnly/);
   }

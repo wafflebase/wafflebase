@@ -15,7 +15,9 @@ and layout stay as they are.
    date (source.name, source.revised), with source.url to compare.
 4. Ask for the answers, a few related fields at a time, using the form's
    labels and help. Ask only for fields the form needs: the required ones
-   first, then the optional ones that apply to this person.
+   first, then the optional ones that apply to this person. A group in
+   atLeastOne (such as phone and mobile) needs one of its fields: ask which
+   the person wants to give.
 5. \`docs_fill_fields\` with what they told you. Several calls are fine as
    answers come in.
 6. Give them the document link and ask them to check every answer.
@@ -54,8 +56,8 @@ error (5xx) that is not certain: list the fields before you retry.
 
 ## What to tell the person at the end
 
-- What is still blank: missingRequired, and the personOnly fields they must
-  complete themselves.
+- What is still blank: missingRequired, one field of each group in
+  missingOneOf, and the personOnly fields they must complete themselves.
 - Any line in problems: the answer is there, but cannot be read back or
   changed through the fields. They should check it in the editor.
 - They sign and submit it. You cannot do either.

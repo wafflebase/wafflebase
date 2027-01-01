@@ -36,9 +36,11 @@ const HANGUL = /[\u1100-\u11FF\u3130-\u318F\uA960-\uA97F\uAC00-\uD7FF]/;
 /**
  * Where CJK text breaks besides spaces: nowhere, between any characters as
  * PowerPoint does, the same but for Hangul words (`'hanja'`), by Word's rules
- * (`'word'`), or by those and Hangul's own (`'hangul'`).
+ * (`'word'`), or by those and Hangul's own (`'hangul'`; with `'hangul-numbers'`
+ * a number is not broken at its hyphens unless it is longer than a phone
+ * number, and one may start a line after `~`).
  */
-export type CjkBreaks = boolean | 'hanja' | 'word' | 'hangul';
+export type CjkBreaks = boolean | 'hanja' | 'word' | 'hangul' | 'hangul-numbers';
 
 /** A letter or digit that is no East-Asian one. */
 const isLatin = (char: string) => LETTER_OR_DIGIT.test(char) && !CJK.test(char) && !HANGUL.test(char);
@@ -81,6 +83,21 @@ function codePointAt(text: string, index: number): string {
   return code === undefined ? '' : String.fromCodePoint(code);
 }
 
+/** More digits than a phone number with its country code has. */
+const LONG_NUMBER = 13;
+
+/** Whether `index` is inside a number of digits and hyphens that is longer than a phone number, as that of a property. */
+export function insideLongNumber(text: string, index: number): boolean {
+  // One character at a time: this is asked at every hyphen of a text.
+  let digits = 0;
+  const count = (from: number, step: 1 | -1): boolean => {
+    let i = from;
+    for (; digits < LONG_NUMBER && /^[0-9-]$/.test(text[i] ?? ''); i += step) if (text[i] !== '-') digits++;
+    return i !== from || digits >= LONG_NUMBER;
+  };
+  return /^[0-9-]$/.test(text[index] ?? '') && count(index - 1, -1) && count(index, 1) && digits >= LONG_NUMBER;
+}
+
 /**
  * Whether a line may break between `text[index - 1]` and `text[index]`: after
  * whitespace, after a hyphen between letters (with `hyphenDigits` also beside
@@ -110,10 +127,14 @@ export function canBreakBefore(
   if (nextCode >= 0xdc00 && nextCode <= 0xdfff) return false;
   if (insideBoxedNumber(text, index)) return false;
 
-  if (breakCjk === 'hangul') {
+  const hangul = breakCjk === 'hangul' || breakCjk === 'hangul-numbers';
+  if (hangul) {
     if (prev === '\u2007') return true;
     if (next === '·') return false;
-    if (/[0-9]-[0-9]|∼[0-9]$/.test(text.slice(Math.max(0, index - 2), index + 1))) return true;
+    const around = text.slice(Math.max(0, index - 2), index + 1);
+    if ((breakCjk === 'hangul' ? /∼[0-9]$/ : /[~∼][0-9]$/).test(around)) return true;
+    // Between digits first: a rule of hyphens would be read whole at each of them.
+    if (/[0-9]-[0-9]/.test(around) && (breakCjk === 'hangul' || insideLongNumber(text, index))) return true;
   }
   if (prev === '-') {
     const joined = hyphenDigits ? LETTER_OR_DIGIT : LETTER;
@@ -128,8 +149,8 @@ export function canBreakBefore(
     return !NO_LINE_END.test(a) && !NO_LINE_START.test(b) && !NO_LINE_START_WORD.test(b);
   }
   if (!breakCjk) return false;
-  if ((breakCjk === 'word' || breakCjk === 'hangul') && NO_LINE_START_WORD.test(b)) return false;
-  if (breakCjk === 'hangul' && a === '_' && OPENING.test(b)) return true;
+  if ((breakCjk === 'word' || hangul) && NO_LINE_START_WORD.test(b)) return false;
+  if (hangul && a === '_' && OPENING.test(b)) return true;
   const cjk = (char: string) => CJK.test(char) && !(breakCjk === 'hanja' && HANGUL.test(char));
   return (cjk(a) || cjk(b)) && !NO_LINE_END.test(a) && !NO_LINE_START.test(b);
 }

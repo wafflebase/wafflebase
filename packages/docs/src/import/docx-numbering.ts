@@ -219,8 +219,8 @@ function writeLabel(block: Block, label: ListLabel): void {
 /**
  * Turn the labelled paragraphs of one container (body, cell, header) into
  * list items, or write their labels out. Mirrors how the editor will count:
- * `computeListCounters`, or in a table cell the cell painter, which knows
- * only `1.` counted from the cell's own start.
+ * `computeListCounters`, or in a table cell `cellListLabels`, of which only
+ * `1.` counted from the cell's own start is used.
  */
 export function applyListLabels(blocks: Block[], labels: ReadonlyMap<Block, ListLabel>, inCell: boolean): void {
   const running: ({ scheme: string; startAt: number; n: number } | undefined)[] = [];

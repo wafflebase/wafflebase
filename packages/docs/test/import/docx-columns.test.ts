@@ -218,6 +218,6 @@ describe('DOCX import: columns', () => {
     // A cell has to end in a paragraph.
     expect(xml).not.toMatch(/<\/w:tbl>\s*<\/w:tc>/);
     const back = await DocxImporter.import(buffer);
-    expect(cells(back.blocks[0])).toEqual([['a', '<table>', ''], [''], ['b']]);
+    expect(cells(back.blocks[0])).toEqual([['a', '<table>'], [''], ['b']]);
   });
 });

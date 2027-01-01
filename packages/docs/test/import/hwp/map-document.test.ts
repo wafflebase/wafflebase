@@ -1,12 +1,13 @@
 import { hangulPaging } from '../../../src/view/header-footer-layout.js';
 import { blockTextIndents, listMarkerX } from '../../../src/model/list-geometry.js';
 import { describe, it, expect, vi } from 'vitest';
+import { defaultCharShape } from '../../../src/import/hwp/ir.js';
 import type { HwpMasterPage, HwpObjectPosition, HwpPageDef, HwpParagraph, HwpSection, HwpShape } from '../../../src/import/hwp/ir.js';
 import { mapPageSetup } from '../../../src/import/hwp/hwp-to-document.js';
 import { docsFirstBaseline } from '../../../src/import/hwp/master-page.js';
 import { recordFit } from '../../../src/import/hwp/recorded-lines.js';
 import { getEffectiveDimensions, resolvePageSetup, type Block } from '../../../src/model/types.js';
-import { computeLayout, DOCS_LAYOUT_OPTIONS } from '../../../src/view/layout.js';
+import { cellListLabels, computeLayout, computeListCounters, DOCS_LAYOUT_OPTIONS } from '../../../src/view/layout.js';
 import { bodyPageSetup } from '../../../src/view/header-footer-layout.js';
 import { paginateLayout } from '../../../src/view/pagination.js';
 import { docsSingleLineMetrics } from '../../../src/view/font-metrics.js';
@@ -71,6 +72,51 @@ describe('block kinds', () => {
     expect(doc.blocks.map((b) => b.marker)).toEqual([{ marginLevel: 0 }, { marginLevel: 2, char: '●' }]);
   });
 
+  describe('numbers of a list that other paragraphs interrupt', () => {
+    const level = (start = 1) => ({ format: '^1.', numberFormat: 'digit' as const, start });
+    const numbered = (paragraphs: string, starts = [1, 1]) => ({
+      numberings: starts.map((start) => ({ levels: [level(start), level()] })),
+      // Paragraph shapes: plain, then a list and its second level for each numbering.
+      paraShapes: [paraShape({}), ...starts.flatMap((_, headingRefId) => [0, 1].map((headingLevel) =>
+        paraShape({ headingType: 'number', headingRefId, headingLevel })))],
+      paragraphs: [...paragraphs].map((c) => para([text(c)], { paraShapeId: Number(c) })),
+    });
+    const inBody = async (paragraphs: string, starts?: number[]) => {
+      const { paragraphs: own, ...ir } = numbered(paragraphs, starts);
+      const { blocks } = (await run(makeDoc({ ...ir, sections: [section(own)] }))).doc;
+      const labels = computeListCounters(blocks);
+      return { blocks, labels: blocks.map((b) => labels.get(b.id) ?? '') };
+    };
+
+    it('goes on behind them, as Hangul does', async () => {
+      const { blocks, labels } = await inBody('1100112');
+      expect(labels).toEqual(['1.', '2.', '', '', '3.', '4.', 'a.']);
+      // Only those the editor would number wrongly say so.
+      expect(blocks.map((b) => b.marker?.startAt)).toEqual([undefined, undefined, undefined, undefined, 3, 3, undefined]);
+    });
+
+    it('starts over, and where the file says', async () => {
+      expect((await inBody('110330')).labels).toEqual(['1.', '2.', '', '1.', '2.', '']);
+      expect((await inBody('110331', [1, 5])).labels).toEqual(['1.', '2.', '', '5.', '6.', '3.']);
+      expect((await inBody('1133')).labels).toEqual(['1.', '2.', '1.', '2.']);
+      expect((await inBody('12201202')).labels).toEqual(['1.', 'a.', 'b.', '', '2.', 'a.', '', 'b.']);
+    });
+
+    it('leaves a list alone that the editor numbers the same', async () => {
+      const { blocks } = await inBody('11221033');
+      expect(blocks.every((b) => b.marker?.numbering === undefined && b.marker?.startAt === undefined)).toBe(true);
+    });
+
+    it('does so in a table cell, on from the text before it', async () => {
+      const { paragraphs, ...ir } = numbered('1011');
+      const table = control({ kind: 'table', rowCount: 1, colCount: 1, cells: [cell(0, 0, '', { paragraphs })] } as never);
+      const { doc } = await run(makeDoc({ ...ir, sections: [section([para([text('x')], { paraShapeId: 1 }), para([table])])] }));
+      const { blocks } = doc.blocks.find((b) => b.tableData)!.tableData!.rows[0].cells[0];
+      const labels = cellListLabels(blocks);
+      expect(blocks.map((b) => labels.get(b.id) ?? '')).toEqual(['2.', '', '3.', '4.']);
+    });
+  });
+
   it('puts the text of a list item at its own indent, not at the built-in one', async () => {
     const ir = makeDoc({
       paraShapes: [paraShape({ headingType: 'number', headingLevel: 1, marginLeft: 750, indent: -1125 })],
@@ -120,6 +166,39 @@ describe('block kinds', () => {
     });
     const { doc } = await run(ir);
     expect(doc.blocks.map((b) => b.type)).toEqual(['paragraph', 'page-break', 'paragraph']);
+  });
+
+  it('breaks the page once before a section whose first paragraph asks for it too, and not before the first', async () => {
+    const own = section([para([text('a')], { breakBefore: 'page' })]);
+    const { doc } = await run(makeDoc({ sections: [own, own] }));
+    expect(doc.blocks.map((b) => b.type)).toEqual(['paragraph', 'page-break', 'paragraph']);
+  });
+
+  describe('a page break with nothing after it', () => {
+    const page = (t: string) => para(t ? [text(t)] : [], { breakBefore: 'page' });
+    const typesOf = async (paragraphs: HwpParagraph[], extra: Partial<HwpSection> = {}) =>
+      (await run(makeDoc({ sections: [section(paragraphs, extra)] }))).doc.blocks.map((b) => b.type);
+
+    it('leaves out the empty page', async () => {
+      expect(await typesOf([para([text('a')]), page(''), para([text(' ')])])).toEqual(['paragraph']);
+      expect(await typesOf([para([text('a')]), page(''), page('')])).toEqual(['paragraph']);
+    });
+
+    it('keeps an empty page between others, and one with a header', async () => {
+      expect(await typesOf([para([text('a')]), page(''), page('b')])).toEqual(['paragraph', 'page-break', 'paragraph', 'page-break', 'paragraph']);
+      const headers: HwpSection['headers'] = [{ kind: 'header', apply: 'both', paragraphs: [para([text('h')])] }];
+      expect(await typesOf([para([text('a')]), page('')], { headers })).toEqual(['paragraph', 'page-break', 'paragraph']);
+    });
+
+    it('keeps a page with a line to write on', async () => {
+      const charShapes = [defaultCharShape(), { ...defaultCharShape(), underline: 'bottom' as const }];
+      const { doc } = await run(makeDoc({ charShapes, sections: [section([para([text('a')]), para([text('      ', 1)], { breakBefore: 'page' })])] }));
+      expect(doc.blocks.map((b) => b.type)).toEqual(['paragraph', 'page-break', 'paragraph']);
+    });
+
+    it('keeps the empty lines before it', async () => {
+      expect(await typesOf([para([text('a')]), para([]), page('')])).toEqual(['paragraph', 'paragraph']);
+    });
   });
 });
 
@@ -635,9 +714,9 @@ describe('sections and page setup', () => {
 
 describe('symbol characters', () => {
   it('decodes Wingdings private-use characters under a Korean face', async () => {
-    const ir = makeDoc({ sections: [section([para([text('신고\uf09e신청서 \uf0a7 \uf081 \u{f0854}책\u{f0855} \u{f012b}')])])] });
+    const ir = makeDoc({ sections: [section([para([text('신고\uf09e신청서 \uf0a7 \uf081 \u{f0854}책\u{f0855} \u{f012b}\u{f00e1} \u{f0095} \uf0ea')])])] });
     const { doc } = await run(ir);
-    expect(blockText(doc.blocks[0])).toBe('신고·신청서 ▪ ① 『책』 ㊞');
+    expect(blockText(doc.blocks[0])).toBe('신고·신청서 ▪ ① 『책』 ㊞㊞ ㉾ \u{1F87B}');
   });
 
   it('decodes with the Symbol table when the run names the Symbol face', async () => {

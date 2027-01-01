@@ -788,3 +788,205 @@ describe('spaces beside a drawing that is a character of its line', () => {
     expect(doc.blocks.map(blockText).filter((t) => / /.test(t))).toEqual([]);
   });
 });
+
+describe('text of a cell in columns', () => {
+  const TWO = { count: 2, gap: 750 };
+  const line = (t: string, top?: number, extra: Partial<HwpParagraph> = {}) =>
+    para([text(t)], { ...(top !== undefined && { laidOut: { top, count: 1, left: 0, width: 5000 }, laidOutBottom: top + 1000 }), ...extra });
+  const inCell = async (paragraphs: HwpParagraph[], extra = {}) => {
+    const { block, report } = await mapOne(table([cell(0, 0, '', { width: 15000, padding: [0, 0, 0, 0], paragraphs, ...extra })]));
+    return { block, report, blocks: block.tableData!.rows[0].cells[0].blocks };
+  };
+  const texts = (block: Block) => block.tableData!.rows.map((row) => row.cells.map((c) => c.blocks.map(blockText)));
+
+  it('puts what follows a column break in a cell beside it, without lines and with the gap between', async () => {
+    const { blocks } = await inCell([line('1', undefined, { columns: TWO }), line('2'), line('3', undefined, { breakBefore: 'column' })]);
+    expect(blocks).toHaveLength(1);
+    expect(texts(blocks[0])).toEqual([[['1', '2'], ['3']]]);
+    const [left, right] = blocks[0].tableData!.rows[0].cells;
+    expect(left.style).toMatchObject({ padding: 0, paddingY: 0, borderLeft: { style: 'none' }, borderRight: { style: 'none' } });
+    // 7125 + 750 of 15000 HWPUNIT; the text itself is as wide in both.
+    expect(blocks[0].tableData!.columnWidths[0]).toBeCloseTo(0.525);
+    expect(left.blocks.map((b) => b.style.marginRight)).toEqual([10, 10]);
+    expect(right.blocks[0].style.marginRight ?? 0).toBe(0);
+  });
+
+  it('starts a column where Hangul laid a paragraph out higher than the one before', async () => {
+    const { blocks } = await inCell([line('1', 0, { columns: TWO }), line('2', 1600), line('3', 3200), line('4', 0)]);
+    expect(texts(blocks[0])).toEqual([[['1', '2', '3'], ['4']]]);
+  });
+
+  it('leaves out a column break that Hangul set further down the same column', async () => {
+    // Item 17 of a form starts the second column, and the break is before 18.
+    const { blocks } = await inCell([
+      line('15', 0, { columns: TWO }), line('16', 1600), line('17', 0), line('18', 1600, { breakBefore: 'column' }), line('19', 3200),
+    ]);
+    expect(texts(blocks[0])).toEqual([[['15', '16'], ['17', '18', '19']]]);
+  });
+
+  it('shares the paragraphs out when the file does not say where the columns start', async () => {
+    const { blocks } = await inCell(['1', '2', '3', '4', '5'].map((t, i) => line(t, undefined, i === 0 ? { columns: TWO } : {})));
+    expect(texts(blocks[0])).toEqual([[['1', '2', '3'], ['4', '5']]]);
+  });
+
+  it('makes no more cells than there is text for, however many columns a file asks for', async () => {
+    const columns = { count: 255, gap: 0 };
+    const { blocks } = await inCell([line('1', undefined, { columns }), line('2', undefined, { breakBefore: 'column' })]);
+    expect(texts(blocks[0])).toEqual([[['1'], ['2'], ['']]]);
+    expect(blocks[0].tableData!.columnWidths[0]).toBeCloseTo(1 / 255);
+  });
+
+  it('starts the columns over on the next page as a row of their own table', async () => {
+    const broken = { breakBefore: 'column' } as const;
+    const { blocks } = await inCell([line('1', undefined, { columns: TWO }), line('2', undefined, broken), line('3', undefined, broken)]);
+    expect(blocks.map(texts)).toEqual([[[['1'], ['2']]], [[['3'], ['']]]]);
+  });
+
+  it('keeps the text before and after the columns across the whole cell', async () => {
+    const { blocks } = await inCell([
+      line('above'), line('1', undefined, { columns: TWO }), line('2', undefined, { breakBefore: 'column' }), line('below', undefined, { columns: { count: 1, gap: 0 } }), line('end'),
+    ]);
+    expect(blocks.map((b) => (b.type === 'table' ? texts(b) : blockText(b)))).toEqual(['above', [[['1'], ['2']]], 'below', 'end']);
+  });
+
+  it('gives columns of different widths their share', async () => {
+    const { blocks } = await inCell([
+      line('1', undefined, { columns: { count: 2, gap: 0, sizes: [[8192, 8192], [16384, 0]] } }), line('2', undefined, { breakBefore: 'column' }),
+    ]);
+    expect(blocks[0].tableData!.columnWidths[0]).toBeCloseTo(0.5);
+    expect(blocks[0].tableData!.rows[0].cells[0].blocks[0].style.marginRight).toBe(50);
+  });
+
+  it('leaves one paragraph, and one column, as they are', async () => {
+    expect((await inCell([line('1', 0, { columns: TWO })])).blocks.map((b) => b.type)).toEqual(['paragraph']);
+    expect((await inCell([line('1', 1600, { columns: { count: 1, gap: 0 } }), line('2', 0)])).blocks.map((b) => b.type)).toEqual(['paragraph', 'paragraph']);
+  });
+
+  it('only keeps the order where no table fits in the cell', async () => {
+    let inner = table([cell(0, 0, '', { paragraphs: [line('1', 0, { columns: TWO }), line('2', 0, { breakBefore: 'column' })] })]);
+    for (let i = 1; i < MAX_TABLE_NESTING_DEPTH; i++) inner = table([cell(0, 0, '', { paragraphs: [para([control(inner)])] })]);
+    let { block } = await mapOne(inner);
+    for (let i = 1; i < MAX_TABLE_NESTING_DEPTH; i++) [block] = block.tableData!.rows[0].cells[0].blocks;
+    expect(block.tableData!.rows[0].cells[0].blocks.map(blockText)).toEqual(['1', '2']);
+  });
+});
+
+describe('a table in a cell with a gap after its text', () => {
+  it('keeps its width', async () => {
+    const width = async (gapAfter?: number) => {
+      const inner = control(table([cell(0, 0, 'x', { width: 7500 })], { width: 7500 }));
+      const { block } = await mapOne(table([cell(0, 0, '', { width: 15000, padding: [0, 0, 0, 0], gapAfter, paragraphs: [para([inner])] })]));
+      const { columnWidths, rows } = block.tableData!;
+      return columnWidths[0] * rows[0].cells[0].blocks.find((b) => b.type === 'table')!.tableData!.columnWidths[0];
+    };
+    expect(await width(1500)).toBeCloseTo(await width(), 5);
+  });
+});
+
+describe('tables that are characters of one line', () => {
+  /** Too high to pass for a label in the text. */
+  const box = (t = '', extra: Partial<HwpTable> = {}) => control(table(
+    [cell(0, 0, t, { width: 1500, height: 3000, padding: [0, 0, 0, 0] })], { width: 1500, height: 3000, outerMargin: [150, 150, 150, 150], ...extra },
+  ));
+  const LINE = { top: 0, count: 1, left: 0, width: 37500, sizes: [[0, 3300, 600]] as [number, number, number][] };
+  const mapLine = async (inlines: HwpInline[], extra: Partial<HwpParagraph> = {}, overrides = {}) => {
+    const paragraphs = [para(inlines, { laidOut: LINE, ...extra }), para([text('next')])];
+    const { block } = await mapOne(table([cell(0, 0, '', { width: 37500, padding: [0, 0, 0, 0], paragraphs })]), overrides);
+    return block.tableData!.rows[0].cells[0].blocks;
+  };
+  const show = (block: Block): unknown => (block.type === 'table' ? block.tableData!.rows[0].cells.map((c) => c.blocks.map(show)) : blockText(block));
+
+  it('stay side by side with the text between them', async () => {
+    const [row, next, ...rest] = await mapLine([text('번호'), box('1'), box('2'), text(' '), text('- '), box('3')]);
+    expect(rest).toEqual([]);
+    expect(blockText(next)).toBe('next');
+    expect(show(row)).toEqual([['번호'], [[['1']]], [[['2']]], [' - '], [[['3']]]]);
+    const { rows: [{ cells }], columnWidths } = row.tableData!;
+    for (const { style } of cells) expect(style).toMatchObject({ padding: 0, paddingY: 0, verticalAlign: 'bottom', borderLeft: { style: 'none' } });
+    // 1500 of 37500 HWPUNIT and 150 at each side.
+    expect(columnWidths[1]).toBeCloseTo(0.048);
+    expect(cells[1].blocks[0].style).toMatchObject({ marginLeft: 2, marginTop: 2, marginBottom: 2 });
+    // Two characters of 10 pt, on one line whatever the font.
+    expect(columnWidths[0] * 500).toBeGreaterThan(2 * 13.33);
+    expect(columnWidths[0] * 500).toBeLessThan(2 * 13.33 + 6);
+    expect(cells[0].blocks[0].style.oneLine).toBe(true);
+    // The gap below the line, which the file records.
+    expect(row.style.marginBottom).toBeCloseTo(8);
+  });
+
+  it('gives the text at the end the rest of the line', async () => {
+    const [row] = await mapLine([box('1'), text(' 뒤')]);
+    expect(show(row)).toEqual([[[['1']]], [' 뒤']]);
+    expect(row.tableData!.columnWidths.reduce((a, b) => a + b)).toBeCloseTo(1);
+    expect(row.tableData!.rows[0].cells[1].blocks[0].style.oneLine).toBeUndefined();
+  });
+
+  it('has the indent and alignment of the paragraph once, for the whole row', async () => {
+    const left = { paraShapes: [paraShape({ marginLeft: 750, align: 'left' })] };
+    const [indented] = await mapLine([text('가'), box('1')], {}, left);
+    expect(indented.style.marginLeft).toBe(10);
+    expect(indented.tableData!.rows[0].cells[0].blocks[0].style.marginLeft).toBe(0);
+    const [centred] = await mapLine([text('가'), box('1')], {}, { paraShapes: [paraShape({ align: 'center' })] });
+    const width = centred.tableData!.columnWidths.reduce((a, b) => a + b) * 500;
+    expect(centred.style.marginLeft).toBeCloseTo((500 - width) / 2, 0);
+  });
+
+  it('keeps blanks between two tables as room', async () => {
+    const [row] = await mapLine([box('1'), text('  '), box('2')]);
+    const { cells } = row.tableData!.rows[0];
+    expect(cells).toHaveLength(2);
+    expect(cells[1].blocks[0].style.marginLeft).toBeGreaterThan(5);
+  });
+
+  it('does not touch lines that are not one, or that the file does not record', async () => {
+    const types = async (inlines: HwpInline[], extra: Partial<HwpParagraph> = {}) =>
+      (await mapLine(inlines, extra)).slice(0, -1).map((b) => b.type);
+    expect(await types([text('가'), box('1'), box('2')], { laidOut: { ...LINE, count: 2 } })).toEqual(['paragraph', 'table', 'table']);
+    expect(await types([text('가'), box('1')], { laidOut: undefined })).toEqual(['paragraph', 'table']);
+    expect((await mapLine([box('1')]))[0].tableData!.rows[0].cells[0].blocks[0].type).toBe('paragraph');
+    expect(await types([text('가'), box('1', { width: 37500 })])).toEqual(['paragraph', 'table']);
+  });
+
+  it('loses no table of a line with more than a table has columns', async () => {
+    const tiny = (i: number) => control(table([cell(0, 0, `t${i}`, { width: 100, height: 3000, padding: [0, 0, 0, 0] })], { width: 100, height: 3000 }));
+    const blocks = await mapLine(Array.from({ length: 257 }, (_, i) => tiny(i)));
+    expect(JSON.stringify(blocks)).toContain('t256');
+  });
+
+  it('leaves boxes that pass for a label in the text, unless one beside them is empty', async () => {
+    const low = (t: string) => control(table([cell(0, 0, t, { width: 1500, height: 1500 })], { width: 1500, height: 1500 }));
+    expect((await mapLine([text('가'), low('1')]))[0].type).toBe('paragraph');
+    expect(show((await mapLine([text('가'), low('1'), low('')]))[0])).toEqual([['가'], [[['1']]], [[['']]]]);
+  });
+});
+
+describe('a picture in a cell placed from the paper', () => {
+  it('counts from the text of its cell, in a nested table too', async () => {
+    const picture = control({
+      kind: 'picture', binDataId: 'p', width: 1500, height: 1500, placement: 'floating',
+      position: { horzRelTo: 'paper', horzAlign: 'left', horzOffset: 37500, vertRelTo: 'paper', vertAlign: 'top', vertOffset: 9000, wrap: 'front' },
+    } as HwpControl);
+    const none: [number, number, number, number] = [0, 0, 0, 0];
+    const holding = (padding: [number, number, number, number], inner = para([text('가'), picture])) => table(
+      [cell(0, 0, 'a', { width: 7500 }), cell(0, 1, '', { width: 30000, padding, paragraphs: [inner] })], { width: 37500, colCount: 2 });
+    const placeOf = (blocks: Block[]): unknown => blocks.flatMap((b) => b.type === 'table'
+      ? b.tableData!.rows.flatMap((r) => r.cells.map((c) => placeOf(c.blocks))).flat()
+      : b.inlines.flatMap(({ style }) => (style.image?.float ? [style.image.float] : [])));
+    const pictures = { binData: new Map([['p', bin(PNG_BYTES)]]) };
+    const placed = async (t: HwpTable) => placeOf((await run(
+      makeDoc({ sections: [section([para([control(t)])])], ...pictures }), { imageUploader: async () => 'u' },
+    )).doc.blocks);
+    // 500 px from the paper is 404 from its text; the cell starts 100 px into that.
+    expect(await placed(holding(none))).toEqual([{ x: 304, y: 0, fromPage: true }]);
+    expect(await placed(holding([750, 750, 0, 0]))).toEqual([{ x: 294, y: 0, fromPage: true }]);
+    // The text of a note is mapped while that of the body still is.
+    const note = control({ kind: 'footnote', paragraphs: [para([text('note')])] });
+    const { doc } = await run(
+      makeDoc({ sections: [section([para([control(holding(none))]), para([text('나'), note])])], ...pictures }), { imageUploader: async () => 'u' },
+    );
+    expect(placeOf(doc.blocks)).toEqual([{ x: 304, y: 0, fromPage: true }]);
+    // Its 500 px are fitted into 400 px of cell, and so its first column is 80 px.
+    const [nested] = await placed(holding(none, para([control(holding(none))]))) as { x: number }[];
+    expect(nested.x).toBeCloseTo(224, 0);
+  });
+});

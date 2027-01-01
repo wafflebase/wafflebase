@@ -3,6 +3,7 @@
 import type { Block, Document } from '../model/types.js';
 import { blockListsOf } from '../model/footnotes.js';
 import { drawnPieces, HANGUL_DOT_FACE } from '../view/drawn-text.js';
+import { fillMeasure, type FillMeasure } from '../fields/fill-measure.js';
 import { hasHangul, isSerifFamily } from '../view/fonts.js';
 import { disposeMeasureCache, resolveBlockInlines } from '../view/layout.js';
 import type { TextMeasurer } from '../view/measurer.js';
@@ -53,13 +54,10 @@ export async function prepareMeasurer(doc: Document, fonts: PdfFonts): Promise<T
   return measurerOf(fonts, usage);
 }
 
-/** Its pages, and the row heights (px) of every top-level table, one after the other. */
-export function measureDocument(doc: Document, measurer: TextMeasurer): { pages: number; rowHeights: number[] } {
+/** What `planFill` needs to know of the layout of `doc`, with the lines of the paragraphs in `blocks`. */
+export function measureDocument(doc: Document, measurer: TextMeasurer, blocks?: ReadonlySet<string>): FillMeasure {
   const { layout, pagination } = layoutForPdf(doc, measurer);
-  return {
-    pages: pagination.pages.length,
-    rowHeights: layout.blocks.flatMap(({ layoutTable }) => layoutTable?.rowHeights ?? []),
-  };
+  return fillMeasure(layout, pagination.pages.length, blocks);
 }
 
 /**
@@ -75,7 +73,7 @@ export async function missingGlyphs(doc: Document, fonts: PdfFonts): Promise<str
   visitBlocks(doc, (block) => {
     for (const { text, style } of resolveBlockInlines(block, doc.styles)) {
       if (style.image) continue;
-      const inKorean = hangul && hasHangul(style.fontFamily ?? '');
+      const inKorean = hangul && korean.length > 0 && (!style.fontFamily || hasHangul(style.fontFamily));
       const dot = style.eaFontFamily === HANGUL_DOT_FACE ? HANGUL_DOT_FACE : undefined;
       const pieces = drawnPieces(text, { caps: style.caps, eaFontFamily: dot }) ?? [{ text, boxed: undefined }];
       for (const piece of pieces) {

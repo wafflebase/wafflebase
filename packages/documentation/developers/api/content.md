@@ -204,7 +204,7 @@ A document made from a `fillable` template is a form with named fields. These en
 
 `GET /fields`
 
-Returns `{ "source": { "name", "revised", "url" }, "fields": [ ... ], "problems": [ ... ] }`. Each field has `id`, `label`, `type`, and its current `value`, and where they apply `group`, `help`, `required`, and `options`. A field with `personOnly` is for the person to write by hand or in the editor. `problems` lists fields whose place in the form was changed.
+Returns `{ "source": { "name", "revised", "url" }, "fields": [ ... ], "problems": [ ... ] }`. Each field has `id`, `label`, `type`, and its current `value`, and where they apply `group`, `help`, `required`, and `options`. A field with `personOnly` is for the person to write by hand or in the editor. `atLeastOne`, when present, lists groups of field IDs that need an answer to one of their fields, such as phone or mobile. `problems` lists fields whose place in the form was changed.
 
 ### Fill fields
 
@@ -224,7 +224,7 @@ curl -s -X POST \
   "$WFB_API/workspaces/$WS/documents/$DOC/fields/fill"
 ```
 
-Returns `{ "filled", "shrunk", "missingRequired", "personOnly", "pages" }`: the fields written, those set in smaller type to fit, the required fields still blank, the fields left to the person, and the page count. An answer that repeats the form's own text can make its line unreadable; `problems` then lists the fields that can no longer be read back.
+Returns `{ "filled", "shrunk", "missingRequired", "personOnly", "pages" }`: the fields written, those set in smaller type to fit, the required fields still blank, the fields left to the person, and the page count. `missingOneOf`, when present, lists the groups of `atLeastOne` that still have no answer. An answer that repeats the form's own text can make its line unreadable; `problems` then lists the fields that can no longer be read back.
 
 A fill writes every answer or none. A refusal lists each field in `errors`, as `{ "field", "code", "message" }`:
 

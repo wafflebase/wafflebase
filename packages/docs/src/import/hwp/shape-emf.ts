@@ -6,8 +6,8 @@
  * browser plays back with the docs metafile rasterizer (`./metafile/`) into
  * a PNG. Encoding to EMF rather than painting directly keeps one canvas
  * path, one set of raster caps (pixel budget, record and point limits) and
- * one converter contract for every vector image the importer meets; the
- * CLI, which has no canvas, skips these exactly like charts.
+ * one converter contract for every vector image the importer meets; a host
+ * without a canvas (the CLI) draws the simple ones as SVG (`./metafile/svg.ts`).
  *
  * Logical units are HWPUNIT (device = 72000 units per 254 mm), so the
  * metafile's frame is the drawing's displayed size and nothing is rescaled.

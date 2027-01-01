@@ -199,6 +199,7 @@ type HwpControl = HwpTable | HwpPicture | HwpEquation | HwpHeaderFooter | HwpUns
 | Table outer margin above / below | `marginTop` / `marginBottom` of the table block, with the line's own spacing (see "Room around a table" below) |
 | Column grid | boundaries solved from cell widths left to right (`deriveColumnWidths`); where rows disagree most of them win, but the right edge is the widest row's, to which Hangul stretches the others |
 | Nested table | same depth cap as DOCX (`MAX_TABLE_NESTING_DEPTH`), deeper → flattened |
+| Text of a cell in columns (다단 inside a cell) | a nested table of one row without lines, a cell for each column (see [Columns in a cell](#columns-in-a-cell)) |
 | Picture | `'\uFFFC'` inline with `style.image`, size from object extent; the description (`hp:shapeComment`) is `alt`, the angle (`hp:rotationInfo`, SHAPE_COMPONENT) `rotation` (see [Pictures](#pictures-turned-and-wide)); with `image.float` when it takes no room (see [Floating objects and text boxes](#floating-objects-and-text-boxes)) |
 | Text box, or a group with one | table of one row with its frame, size, fill and margins |
 | Line / rect / ellipse / arc / polygon / curve, or a group of only these | picture rasterized from the shape (see [Drawing objects](#drawing-objects)) |
@@ -209,7 +210,7 @@ type HwpControl = HwpTable | HwpPicture | HwpEquation | HwpHeaderFooter | HwpUns
 | Header/footer (both/odd page) | `Document.header`/`footer`; the last control of a kind wins (see below). Without one for both, `evenHeader` / `evenFooter` hold that of the even pages, empty where they have none |
 | 감추기 on the first page | `firstHeader` / `firstFooter` with what is left (see below) |
 | Master page (바탕쪽) text boxes | header, when the section has no header with content, placed where the box sits (see below); otherwise reported |
-| Column/page break | `page-break` block |
+| Page break | `page-break` block. The first paragraph of a section asks for no second one, and one that starts a page with nothing on it, at the end of a document without header or footer, is left out with that page: the official PDFs of such forms do not have it |
 | Later section with other top or bottom margins on the same paper | `pageTop` / `pageBottom` of its first block, header and footer areas included, as in the DOCX import (`import/section-margins.ts`) |
 | Later section with other side margins on the same paper | its blocks are set in from the text of the widest section (see below) |
 | Later section with the paper turned | `pageOrientation` and its four margins on the first block, see [docs-footnotes-sections.md](docs-footnotes-sections.md) |
@@ -270,6 +271,16 @@ Checked by rendering samples side by side with rhwp's SVG export:
   - Text in 맑은 고딕 may be 0.26 px too wide: it stays up to 19 HWPUNIT and wraps
     from 31. In the other faces 4 units are forgiven; no other value or rounding
     of widths does better there.
+- **List numbers** (`list-numbers.ts`). Hangul counts by the numbering a
+  paragraph refers to, through plain paragraphs and tables between two items:
+  "1, 2, 가, 나, 3, 4". A list that starts over has another numbering, with a start
+  of its own. The editor ends a list at every paragraph that is none of its
+  items, so an item it would number wrongly gets `marker.numbering` and
+  `marker.startAt`; all others are left as they are. Of 613 public forms three
+  need it. Where a list starts over at the very `startAt` of the one before it,
+  with items of a third in between, it goes on counting: the marker has no way to
+  tell the two apart. The look is still the editor's (`1.`, `a.`, `i.`; in a cell `1.`), not
+  the format of the file.
 - **List indents.** Hangul adds no indent per level. The importer keeps the
   paragraph's margins (`marker.marginLevel`). It starts the text of the first
   line half an em after the marker, whatever the indent: 1 em after the left
@@ -453,7 +464,8 @@ Checked by rendering samples side by side with rhwp's SVG export:
   Hancom output; 0x9E → "·"). Hancom's own plane-15 symbols in that table
   (`U+F0854` 『, `U+F080F` ─ …) are decoded for every face. Codes not in a
   table are kept as stored, not guessed, and not reported.
-  U+F012B, the seal mark of forms ("인" in a circle), becomes ㊞.
+  U+F012B, the seal mark of forms ("인" in a circle), becomes ㊞, and so does
+  U+F00E1, the same in a square. U+F0095, before a postal code, is ㉾.
   U+F02B0–U+F02C4 are the numbers 0–20 in a box (rhwp `boxed_pua_number`).
   Unicode has them only as digits with U+20DE, which no font of ours joins, so
   `drawnPieces` marks them and the canvas and PDF painters draw the box and
@@ -545,6 +557,11 @@ were laid out (`HwpParagraph.laidOut`, a hint that may be stale).
 - **Pictures of one paragraph.** The lowest one is the line of a paragraph no
   higher than it, and the others float from there, so they keep their places
   whether they overlap or not.
+- **A picture in a cell placed from the paper.** A float counts its x from the
+  text of its cell, and Hangul from the paper. Where the cell is, only the
+  layout knows (centred and nested tables, shares of a width), so the paragraph
+  is laid out once and the x corrected (`fromTheirCells`). The emblem in the
+  corner of two petition forms was printed 21 mm too far right.
 - **Kept on the page.** An object that would end below the text area moves up
   until it does not.
 - **A text box at the end of a page.** One that need not stay in the text area,
@@ -638,9 +655,19 @@ logical unit = HWPUNIT, frame = displayed size plus stroke and arrowhead
 overhang, arrowheads added as paths) and sends it through the same
 `convertImage` → upload pipeline as embedded metafile charts, so the
 browser rasterizes it with the metafile player into a PNG and no second
-canvas path or converter contract exists. The CLI passes no converter
-(Node has no canvas), so there, as for charts, the shape is dropped and
-counted.
+canvas path or converter contract exists.
+
+Node has no canvas. There `drawingSvg` (`metafile/svg.ts`) turns a simple
+metafile into an SVG, which resvg draws: in the importer of official forms
+(`import-form.ts`, in its own process) and in the CLI (a process for each, as
+for the SVGs of a deck). It takes only filled and stroked paths, at 3 px for
+one of the page. Text, bitmaps, clips, hatches, unknown records, a truncated
+stream, more than 256 KB or 5000 points, or a point far outside the picture
+make it leave the picture out, which is counted as before. The raster is at
+most 1 MP, and at most 64 KB in a form. The same drawing gives the same bytes,
+so a form lists all its arrows in its provenance as one asset; the importer
+writes and prints what to list. The SVG has only numbers and colours in it, so
+it can name no file.
 
 In a group that mixes text boxes or pictures with shapes, each drawable
 member, and the frame of each text box, is a picture cropped to its own
@@ -723,6 +750,49 @@ with policy 2 (`attr=0x04000006`); Hangul keeps it whole on page 1.
 Pagination behaviour, and how `keepTogether` survives a DOCX export
 (`w:cantSplit` rows chained by `w:keepNext`), is in
 [`docs/design/docs/docs-tables.md`](docs-tables.md#pagination).
+
+### Columns in a cell
+
+A column definition (HWP5 `cold`, HWPX `hp:colPr`) among the paragraphs of a
+cell sets the text after it in columns, as far as the next definition
+(`cell-columns.ts`), at most Hangul's 255. The model has no columns, so they are
+a table of one row without lines or padding, with one cell for all columns that
+have no text, which edits and exports as any nested table:
+
+- **Which paragraph goes where.** A new column starts at a column break, and
+  where the file has a paragraph laid out higher than the one before it: text
+  that is only full in the first column has no break. A break before a
+  paragraph laid out further down the same column is left from an earlier
+  edit, and does not count (the item before it starts the column in the
+  official PDF). When that gives more
+  columns than there are (the cell went on to another page, where they start
+  over), only breaks count. Without either, each column gets an even share of
+  the lines.
+- **Sizes.** Columns of one width share the cell; others come with a share of
+  the whole for each and for the gap after it. The gap is the `marginRight` of
+  the paragraphs, as cell padding is the same on both sides, so lines break
+  where they do in Hangul.
+- **Row height.** `laidOutHeight` measures each column from the same top.
+- Not kept: the line drawn between columns, a break in the middle of a
+  paragraph (it stays in the column it starts in), and columns past the
+  nesting cap, whose text follows in order. Columns of the body are still
+  flattened and reported.
+
+### Tables on a line of text
+
+A treat-as-char table (글자처럼 취급) is a character of its line; here a table is
+a block, which would stack the digit boxes after 사업장관리번호 below each other.
+A paragraph whose recorded layout is one line, with such tables next to text or
+to each other, becomes a one-row table without lines (`tablesOnOneLine`): a cell
+for each table, nested in it, and one for each text between, aligned to the
+bottom. Text cells are as wide as their text measures, plus 2 px, on one line
+(`oneLine`); text at the end of a left-aligned line has the rest of it. Blanks
+before a table are room beside it. The row has the indent and alignment of the
+paragraph. When it is wider than the line the text is squeezed, by 15 % at most.
+
+As before: a paragraph of several lines or without a recorded layout, one with
+any other object, a caption or a floating table, and one whose tables all pass
+for characters of its text (`labelInText`).
 
 ### Font substitution
 
@@ -871,6 +941,24 @@ below is laid out exactly as before.
   space comes out at the width the import solved, also where the reader's own
   face has another one. All of it is zero where the reader has the font and the
   text has no 자간.
+- **Wide Latin words are drawn narrower.** 굴림체 and its like have every letter
+  half an em wide, and the capitals of the painted face have 0.7 em. Made up
+  for with letter spacing, `NGUYEN THI PHUONG THAO` in a filled form was printed
+  letter over letter. A word of two or more Latin letters, digits and marks alone that has
+  less than 0.84 of its own width (0.95 with two capitals in a row, so that the
+  words of a name look alike) gets a `charScale` for that share, times the
+  author's 장평, and only the author's 자간. The word is exactly as wide as with
+  spacing, so lines and pages stay; inside it the letters are where they are
+  drawn, for the caret as well. In a centred or right-aligned line that ends in
+  such a word the text moves by half or all of the spacing that is gone: that
+  was counted as 자간 after the last letter, which hangs past the edge. The
+  style is that of the laid-out run only, never of the document. Digits, and
+  small letters that are not bold, nearly fit and are drawn as before, and so is
+  a word with Korean in the same run, whose syllables take part of what the letters lack.
+- **So is a tick alone.** `√` has half an em in 돋움 and two thirds in 맑은 고딕,
+  and 1 em or more in the painted face, so the tick of a filled box ran over its
+  `]`. A run of `√` alone gets a `charScale` for the room it has, 자간 included,
+  if that is under 0.84 of its own width. Not under 0.4, which is hard to see.
 - **자간 comes in steps** (`trackingEm`). Hangul rounds what the percent comes to
   for each character, spaces too, to 0.04 pt, halves away from zero: -1 % of
   14 pt is -0.16 pt. The recorded lines of 177 documents tell: 14 of 4,425
@@ -934,6 +1022,8 @@ below is laid out exactly as before.
 - **Latin break unit** (`BlockStyle.breakLatin`). With 글자 a line may break
   between and beside Latin letters and digits, also inside a Korean word that
   itself stays whole: `제12조제3|항`.
+  `BlockStyle.keepWords` takes it back where an answer was filled in
+  ([docs-fillable-forms.md](docs-fillable-forms.md)); HWPX export then writes 단어.
 - **The width of the text** is that of the file to a hundredth of a px. The paper
   is in whole px, and what that adds comes off the right margin
   (`mapPageSetup`); HWPX export takes it back.
@@ -1001,7 +1091,7 @@ count converted to text.
   it onto the canvas), uploaded as `<id>-crop.<ext>` under
   `cropKey(id, crop)`. The hidden part is lost, which an import can
   afford; it dates from when a model crop was not painted. A crop that cannot
-  be baked (CLI without a converter, a WMF/EMF source, a failed re-encode, a bitmap
+  be baked (the CLI, whose converter only draws simple metafiles, a WMF/EMF source, a failed re-encode, a bitmap
   whose header size is unreadable or over `maxDecodePixels` /
   `maxTotalCropPixels`)
   falls back to the uncropped upload with the model fields set, which

@@ -301,9 +301,9 @@ export type { TextOptions } from './serialize/text.js';
 
 export type * from './model/fields.js';
 export { FieldListError, checkFieldList, parseFieldList } from './fields/field-list.js';
-export { readFieldStates } from './fields/field-states.js';
+export { missingOneOf, readFieldStates } from './fields/field-states.js';
 export { planFill } from './fields/plan-fill.js';
-export type { FillMeasure } from './fields/fit.js';
+export type { FillMeasure } from './fields/fill-measure.js';
 export { applyFillEdits } from './fields/fill-edits.js';
 
 // PDF/DOCX export — used by the Docs CLI for `wafflebase docs export`.
@@ -357,6 +357,9 @@ export type {
   HwpNoticeKind,
   ImageConverter as HwpImageConverter,
 } from './import/hwp/index.js';
+// Simple metafiles (lines, arrows, plain shapes) as SVG, for a host whose
+// `convertImage` has an SVG rasterizer but no canvas.
+export { drawingSvg, type DrawingSvg } from './import/hwp/metafile/svg.js';
 
 // HWPX export — used by `wafflebase docs export`. No DOM and no Canvas.
 export { HwpxExporter, HwpxExportReport } from './export/hwpx/index.js';

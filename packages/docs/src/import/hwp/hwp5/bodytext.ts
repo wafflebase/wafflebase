@@ -1,7 +1,7 @@
-import { hasTable, laidOutBottom, laidOutLines, noteHidden, pushBesideHidden, type HwpInline, type HwpParagraph, type HwpSection } from '../ir.js';
+import { hasTable, laidOutBottom, laidOutLines, noteHidden, pushBesideHidden, type HwpColumns, type HwpInline, type HwpParagraph, type HwpSection } from '../ir.js';
 import { checkDepth, type HwpReadContext } from '../limits.js';
 import type { BodyEnv } from './body-common.js';
-import { decodeControl, readCtrlId } from './controls.js';
+import { decodeControl, readColumns, readCtrlId } from './controls.js';
 import { hyperlinkHref, isFieldCtrlId, readFieldCommand } from './fields.js';
 import { decodeParaText } from './para-text.js';
 import { ByteReader, TAG, type HwpRecordNode } from './records.js';
@@ -114,6 +114,7 @@ function parseParagraph(
   };
 
   const inlines: HwpInline[] = [];
+  let columns: HwpColumns | undefined;
   const addText = (pos: number, text: string) => {
     const href = currentHref();
     let start = 0;
@@ -167,6 +168,8 @@ function parseParagraph(
         const ctrl = ctrls[next++];
         if (!ctrl) break;
         const id = readCtrlId(ctrl);
+        // Those of the body are its section's.
+        if (id === 'cold' && depth > 0) columns = readColumns(ctrl);
         if (isFieldCtrlId(id)) {
           openField(fields, ctrl, id, env);
           hide();
@@ -216,6 +219,7 @@ function parseParagraph(
   // A section break (0x01) is implied by the section boundary itself.
   if (breakType & 0x04) para.breakBefore = 'page';
   else if (breakType & 0x08) para.breakBefore = 'column';
+  if (columns) para.columns = columns;
   return para;
 }
 
