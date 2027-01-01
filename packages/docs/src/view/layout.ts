@@ -975,6 +975,8 @@ const FACE_SLACK = 0.02;
  */
 const ROUNDING_SLACK = 0.05;
 const MALGUN_SLACK = 0.26;
+/** Text that a tab ends at the edge adds up to the line's width, give or take the error of the sum. */
+const SUM_SLACK = 0.01;
 
 /**
  * Layout a single block into wrapped lines.
@@ -1410,7 +1412,7 @@ export function layoutBlock(
     const visibleWidth = unitWidth - hanging;
     const heldWidth = visibleWidth - (hangs ? hangingWidth(segments[end]) : 0)
       - (fit ? tracking(segments[inked], end === segments.length - 1) : 0);
-    const edge = effectiveWidth + (!fit ? 0 : isMalgun(segments[inked].inline.style.fontFamily) ? MALGUN_SLACK : ROUNDING_SLACK);
+    const edge = effectiveWidth + (!fit ? SUM_SLACK : isMalgun(segments[inked].inline.style.fontFamily) ? MALGUN_SLACK : ROUNDING_SLACK);
     // A unit wider than a whole line falls back to breaking anywhere.
     const breakAnywhere = heldWidth > effectiveWidth + slack();
     if (lineWidth + heldWidth > edge && lineHasContent() && !(fit && breakAnywhere && breakLatin)) {

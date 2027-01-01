@@ -47,6 +47,8 @@ export that the rounds show are reproduced with a failing test and fixed here
       top of each other ("210mm×297mm[백상지", 546 forms)
 - [x] A soft hyphen in the text prints as the hyphen Hangul draws (the boxes of
       approval and waste code numbers, 2 forms)
+- [x] A word that a right tab ends at the edge of its line no longer falls to the
+      next one over a rounding error ("(서명 또는 | 인)" in the editor, 2 forms)
 - [ ] Text lines behind a floating chart fall below it (one form held)
 - [ ] DOCX export: Word keeps an implicit tab stop at a hanging indent, so tabs of
       such a Hangul paragraph stand elsewhere than in the editor
