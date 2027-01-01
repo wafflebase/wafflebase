@@ -7,7 +7,7 @@ audience: editor
 
 # Use Wafflebase on a phone
 
-Every editor opens and edits on a phone, with a layout made for a narrow screen.
+Every editor opens and edits on a phone, with a layout made for a narrow screen. Docs, presentations, and notes that have content open for reading: tap **Edit** to change them, and **Done** when you finish.
 
 The phone layout applies when the window is less than 640 pixels wide, so it also appears in a narrow desktop window. The [iPhone app](/start/ios) uses this layout too. The same account, documents, and share links work on every device.
 
@@ -15,16 +15,14 @@ The phone layout applies when the window is less than 640 pixels wide, so it als
 
 | Editor | Edit | Comments | Chat | Version history | Export | Share |
 |---|---|---|---|---|---|---|
-| Sheets | Yes | **⋮** menu | **⋮** menu | **⋮** menu | Not in the app | Header |
+| Sheets | Yes | **⋮** menu | **⋮** menu | **⋮** menu | **⋮** menu | Header |
 | Docs | Yes | **⋮** menu | **⋮** menu | **⋮** menu | **⋮** menu | Header |
 | Slides | Yes | **⋮** menu | **⋮** menu | Not on a phone | **⋮** menu | Header |
-| Notes | Yes | Not available | **⋮** menu | **⋮** menu | Not in the app | Header |
+| Notes | Yes | Not available | **⋮** menu | **⋮** menu | **⋮** menu | Header |
 | Board | Yes | **⋮** menu | **⋮** menu | **⋮** menu | **⋮** menu | Header |
-| Forms | Yes | Not available | **⋮** menu | **⋮** menu | Not in the app | **Add editors** in the **⋮** menu |
+| Forms | Yes | Not available | **⋮** menu | **⋮** menu | Not available | **Add editors** in the **⋮** menu |
 
-Notes and forms have no comments on any device. Sheets and notes have no export in the app on any device; you can export them from the command line with the CLI. See [Import and export CSV or JSON](/developers/cli/sheets#import-and-export-csv-or-json) and [Read and export a note](/developers/cli/documents#read-and-export-a-note). To use version history for a presentation, open it in a wider window.
-
-A form has nothing to export; its responses are rows in its response sheet.
+Notes and forms have no comments on any device. To use version history for a presentation, open it in a wider window. A form has nothing to export; its responses are rows in its response sheet.
 
 PDFs, images, and other uploaded files open in the same viewer as on a desktop, with download and **Share** in the header.
 
@@ -32,8 +30,9 @@ PDFs, images, and other uploaded files open in the same viewer as on a desktop, 
 
 ## Find controls on a phone
 
-- **Sidebar:** on the documents list and other list pages, tap the sidebar button at the top left to open Chat, Documents, Templates, Trash, Settings, and the workspace menu.
-- **Back:** a document leads its header with **Back** in place of the sidebar button. It returns to where you opened the document from, such as a chat conversation or the documents list. A document opened from a link goes back to the documents list.
+- **Bottom bar:** the documents list and other list pages have a bar at the bottom with **Documents**, **Chat** (when the workspace has it on), **Search**, and **More**.
+- **Sidebar:** tap **More** in the bottom bar to open Templates, Analytics, Trash, Settings, the workspace menu, and your account menu.
+- **Back:** a document leads its header with **Back**. It returns to where you opened the document from, such as a chat conversation or the documents list. A document opened from a link goes back to the documents list.
 - **Header:** the document's own action (the play button, **Slideshow**, in a presentation) and **Share** stay in the header. Tap **⋮** (**More**) for **Comments**, **Chat**, **Version history**, and export. A check mark next to **Comments** or **Version history** shows the panel is open.
 - **Collaborators:** the avatars of other people in the document are hidden on a phone. Their cursors and selections still appear in the document.
 - **Toolbar:** each editor shows a shorter toolbar. Swipe it sideways, or open its overflow menu for the rest.
@@ -54,7 +53,9 @@ See [Sheets](/sheets/).
 
 ### Docs
 
-- Tap to place the cursor and type with the on-screen keyboard.
+- A document with text opens for reading. Tap **Edit** to type, and **Done** to go back to reading. An empty document opens ready to type.
+- Text fits the width of the screen. To see the pages as they print, tap ⋮ > **Page view**. While reading, **Larger text** and **Smaller text** are in the same menu.
+- To search, tap ⋮ > **Find**. Replace has no button, so it needs a keyboard.
 - The toolbar keeps undo, redo, **Format painter**, bold, italic, underline, the colors, and **Clear formatting**. Swipe it sideways if they don't all fit.
 - Tap ⋮ (**More formatting options**) for fonts, styles, lists and indents, insert, alignment, line spacing, and **Page setup**.
 
@@ -64,26 +65,26 @@ These need a computer:
 - Redefining a style. A phone can apply styles but not update or reset them.
 - Adding an image by URL. Upload a photo instead.
 - A table of any size other than 3 by 3. A phone inserts **Table (3×3)** only.
-- Find and replace, which open only from keyboard shortcuts. With a hardware keyboard they work.
 
 See [Docs](/docs-editor/).
 
 ### Slides
 
+- A presentation with content opens for reading. Tap **Edit** to change it, and **Done** when you finish.
 - The current slide fills the screen, with a strip of slide thumbnails below it. Tap a thumbnail to go to that slide, or tap **Add slide** at the end of the strip to add a blank slide at the end.
 - With nothing selected, tap **Insert** (the + icon) for text boxes, images, shapes, lines, and tables.
 - Tap an object to select it, and drag its handles to move or resize it. Double-tap a text box or shape to type in it, and touch and hold an object for its menu.
 - Theme, format, and background panels open as sheets from the bottom of the screen.
 - Tap the play button (**Slideshow**) in the header to present from the current slide. **Present from beginning** is in the header's ⋮ (**More**) menu.
-
-Speaker notes, version history, and duplicating, deleting, or reordering slides need a wider window.
+- While editing, touch and hold a thumbnail for **Duplicate slide**, **Move left**, **Move right**, **Add section**, and **Delete slide**.
+- To read the speaker notes, tap ⋮ (**More slide options**) > **Speaker notes…**. To write them, tap **Edit** first.
 
 When someone opens a presentation with a viewer link on a phone, they swipe left and right to change slides. See [Slides](/slides/).
 
 ### Notes
 
 - A note shows the editor or the preview, one at a time. Side-by-side **Split** view is not available on a phone.
-- Tap the eye icon (**Preview**) in the toolbar to switch between writing and reading. A view you pick on a phone isn't saved.
+- A note with text opens in the preview. Tap **Edit** in the toolbar to write, and **Done** to go back to reading. A view you pick on a phone isn't saved.
 - The toolbar keeps undo, redo, the text style, bold, and italic. Tap ⋮ (**More formatting options**) for strikethrough, lists, links, quotes, code blocks, tables, and images.
 - A table inserted on a phone is always 3 by 3. Add or remove rows in the source afterward.
 
@@ -92,7 +93,7 @@ See [Notes](/notes/).
 ### Board
 
 - Drag empty canvas with one finger to move around, and pinch to zoom.
-- Tools sit in the dock at the bottom of the screen: **Select**, **Sticky note**, **Text box**, **Shape**, and **Marker**. The rest, such as **Hand**, **Lasso select**, **Line**, **Eraser**, **Section**, **Insert image**, stamps, **Sticker**, and **Comment**, are under **More tools** (the ⋯ button).
+- Tools sit in the dock at the bottom of the screen: **Select**, **Draw**, **Sticky note**, and **Shape**. Pens and the eraser open in a tray above the dock when you tap **Draw**, and lines are in the **Shape** tray. **Lasso select**, **Hand**, **Text box**, **Section**, stamps, **Sticker**, **Insert image**, and **Comment** are under **More tools** (the + button).
 - **Timer**, **Start voting…**, **Spotlight me**, and **Laser pointer** fold into **Facilitate** in the top toolbar when nothing is selected.
 - With the marker on, one finger draws and two fingers pinch to zoom.
 - Touch and hold empty canvas to open the menu for adding a sticky note or section. Touch and hold an item or a section for its menu.

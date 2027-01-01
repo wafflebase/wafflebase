@@ -16,12 +16,13 @@ Every page also exists in Korean under [`ko/`](ko/index.md), served at `/docs/ko
 
 | Page | Description |
 |------|-------------|
-| [Getting started](start/getting-started.md) | Sign in, build a small contact list in a sheet, share it with a link, and watch a second person edit it live. |
+| [Getting started](start/getting-started.md) | Sign in, find your way around your workspace, build a small contact list in a sheet, share it with a link, and watch a second person edit it live. |
 | [Concepts](start/concepts.md) | How workspaces, documents, folders, share links, templates, and the Trash fit together, and who can see and change what. |
+| [Keyboard shortcuts](start/keyboard-shortcuts.md) | Show the shortcut list on any screen, see shortcut hints on buttons, and use the quick switcher and documents list from the keyboard. |
 | [Use Wafflebase on a phone](start/phone.md) | What you can do in each editor on a phone, where the header and toolbar controls move, and which touch gestures apply. |
-| [Use the desktop app](start/desktop.md) | Install the Wafflebase desktop app on a Mac, sign in, connect it to your team's server, and keep it up to date. |
-| [Use the iPhone and iPad app](start/ios.md) | Install the app from the App Store, sign in, connect it to your team's server, and manage notifications. |
-| [Troubleshooting](start/troubleshooting.md) | Fix common problems with signing in, saving, share links, uploads, templates, version history, and the desktop app, by the message you see. |
+| [Use the desktop app](start/desktop.md) | Install the Wafflebase desktop app on a Mac, sign in, connect it to your team's server, work in tabs and windows, and keep it up to date. |
+| [Use the iPhone and iPad app](start/ios.md) | Install the Wafflebase app on an iPhone or iPad, sign in, connect it to your team's server, and manage notifications. |
+| [Troubleshooting](start/troubleshooting.md) | Fix common problems with signing in, saving, share links, uploads, templates, version history, sheets, docs, forms, chat, and the desktop and iPhone apps, by the message you see. |
 
 ### Collaborate & organize
 
@@ -30,7 +31,7 @@ Every page also exists in Korean under [`ko/`](ko/index.md), served at `/docs/ko
 | [Manage workspaces and members](collaborate/workspaces.md) | Create and switch workspaces, invite and remove members, and see what owners and members can do. |
 | [Share a document](collaborate/share.md) | Create a share link so people outside your workspace can view or edit a document, and copy or revoke links later. |
 | [Edit together](collaborate/edit-together.md) | See who else is in a document, jump to where they are working, see which channel is discussing it, and check that your edits are saved. |
-| [Comment and mention people](collaborate/comments.md) | Comment on cells, text, board items, and PDFs, mention teammates with @, and follow up from the notifications bell. |
+| [Comment and mention people](collaborate/comments.md) | Comment on cells, text, slides, board items, and PDFs, mention teammates with @, and follow up from the notifications bell. |
 | [Chat with your team](collaborate/chat.md) | Talk with your workspace in channels, direct messages, and threads, mention people, react to messages, and share files. |
 | [Discuss a document in chat](collaborate/chat-and-documents.md) | Open chat beside a document, send a link to a cell range, text, or slide to a channel, and open shared documents from chat. |
 | [Catch up on chat](collaborate/chat-catch-up.md) | Find unread messages, mark messages read or unread, search messages, jump to a date, share a link to a message, and see who is active. |
@@ -40,6 +41,7 @@ Every page also exists in Korean under [`ko/`](ko/index.md), served at `/docs/ko
 | [Use and publish templates](collaborate/templates.md) | Start a new document from a template, publish your own document as a template, and submit it to the public gallery. |
 | [Organize documents in folders](collaborate/folders.md) | Organize a workspace's documents into folders, find documents in the list, and move, rename, copy, or delete them. |
 | [Delete and restore documents](collaborate/trash.md) | Move documents to the Trash, restore them, and delete them forever. |
+| [Check who changed access](collaborate/audit-log.md) | See who shared, moved, or deleted documents and who joined or left a workspace, and download the list. |
 
 ### Sheets
 
@@ -70,7 +72,7 @@ Every page also exists in Korean under [`ko/`](ko/index.md), served at `/docs/ko
 | [Use lists and indents](docs-editor/lists-and-indents.md) | Make bulleted and numbered lists in a doc, nest list items, and set paragraph indents with the toolbar or the ruler. |
 | [Insert and edit tables](docs-editor/tables.md) | Insert a table in a doc, add and delete rows and columns, merge cells, color cell backgrounds, and resize columns. |
 | [Add and edit images](docs-editor/images.md) | Upload, paste, drag, or link an image into a doc, then resize, copy, or delete it. |
-| [Set up pages, headers, and footers](docs-editor/page-layout.md) | Set a doc's paper size, orientation, and margins, insert page breaks and horizontal lines, and add headers, footers, and page numbers. |
+| [Set up pages, headers, and footers](docs-editor/page-layout.md) | Set a doc's paper size, orientation, and margins, insert page breaks and horizontal lines, and add headers, footers, footnotes, and page numbers. |
 | [Find text and check spelling](docs-editor/find-and-spelling.md) | Find and replace text in a doc and fix misspelled words from the right-click menu. |
 | [Paste from other apps](docs-editor/paste-from-other-apps.md) | Paste text, tables, and images into a doc from web pages, spreadsheets, Markdown, and other documents, with or without formatting. |
 | [Keyboard shortcuts](docs-editor/keyboard-shortcuts.md) | Every keyboard shortcut in the Docs editor, for Mac and for Windows and Linux. |
@@ -104,7 +106,7 @@ Every page also exists in Korean under [`ko/`](ko/index.md), served at `/docs/ko
 | [Overview](board/index.md) | A board is an infinite canvas where you arrange sticky notes, shapes, drawings, and images with your team. |
 | [Run a retro on a board](board/run-a-retro.md) | Run a Start, Stop, Continue retrospective on a board, from the template to a voted list of action items and a PDF. |
 | [Add stickies, shapes, and connectors](board/stickies-shapes-connectors.md) | Add sticky notes, shapes, text boxes, images, and connectors to a board, then style and arrange them. |
-| [Draw on a board](board/draw.md) | Sketch on a board with the marker and highlighter, erase strokes, select with a lasso, and point with the laser. |
+| [Draw on a board](board/draw.md) | Sketch on a board with the marker and highlighter, decorate it with stickers, erase strokes, select with a lasso, and point with the laser. |
 | [Group ideas with sections](board/sections.md) | Group sticky notes and other items on a board into titled sections that move together, and hide or lock a section. |
 | [Facilitate a session](board/facilitate-a-session.md) | Run a live session on a board with a shared timer, dot voting, stamps, follow and spotlight, cursor chat, emotes, and comments. |
 | [Export and import a board](board/export-and-import.md) | Download a board or a selection as a PNG or PDF, and import an existing Miro board as a new board. |
@@ -172,11 +174,12 @@ The sidebar's second group, **Claude Code and MCP**, links the Claude Code plugi
 |------|-------------|
 | [Overview](developers/api/index.md) | The Wafflebase REST API reads and writes the documents in a workspace over HTTP, with an API key or a signed-in session. |
 | [Make your first API call](developers/api/quickstart.md) | Create an API key, list your documents, and write cells into a new sheet with curl. |
-| [Documents and folders](developers/api/documents-and-folders.md) | Endpoints to list, create, rename, copy, file, trash, and restore documents, manage folders, and upload files and images. |
+| [Documents and folders](developers/api/documents-and-folders.md) | Endpoints to list, search, create, rename, copy, file, trash, and restore documents, start documents from templates, save and restore versions, manage folders, and upload files and images. |
 | [Sheets](developers/api/sheets.md) | Endpoints to manage a sheet's tabs, read and write cells, edit rows and columns, and set worksheet formatting, rules, charts, images, filters, and pivots. |
-| [Document content](developers/api/content.md) | Endpoints to read and replace the content of docs, decks, notes, and boards, edit a deck's slides, and work with comment threads. |
+| [Document content](developers/api/content.md) | Endpoints to read and replace the content of docs, decks, notes, and boards, edit blocks and text in place, edit a deck's slides, and work with comment threads. |
 | [Boards](developers/api/board.md) | Endpoints to read a board's elements, add sticky notes, sections, and text, and move or resize elements without replacing the board. |
 | [Forms](developers/api/forms.md) | Endpoints to read and replace a form's definition, publish it, open or close it, link a response sheet, read responses, and submit responses to a published form. |
+| [Chat](developers/api/chat.md) | Endpoints to list the workspace chat channels you can read and post a message to one of them. |
 
 ### Events and bots
 
@@ -190,6 +193,8 @@ The sidebar's second group, **Claude Code and MCP**, links the Claude Code plugi
 | Page | Description |
 |------|-------------|
 | [Overview](developers/self-hosting/index.md) | Run Wafflebase on your own infrastructure so your documents, accounts, and files stay on servers you control. |
+| [Install with Docker Compose](developers/self-hosting/docker-compose.md) | Run a complete Wafflebase on one machine with one command, then put it on a domain, invite your team, back it up, and upgrade it. |
+| [Deploy on Kubernetes](developers/self-hosting/kubernetes.md) | Install Wafflebase on Kubernetes with one Helm command, then add an ingress, TLS, external databases, and sign-in providers. |
 | [Local development](developers/self-hosting/local-development.md) | Start the full Wafflebase stack on localhost with Docker Compose and the dev servers. |
 
 ### Run it in production
@@ -200,8 +205,8 @@ Numbered in the sidebar as a path to follow in order.
 |------|-------------|
 | [1. Deploy to production](developers/self-hosting/deploy.md) | Build the backend image and the frontend with your own URLs, run migrations, connect storage, and turn on access control. |
 | [2. Configuration](developers/self-hosting/configuration.md) | Every backend environment variable and frontend build-time variable a Wafflebase deployment reads. |
-| [3. Sign-in providers](developers/self-hosting/sign-in.md) | Configure GitHub, GitHub Enterprise, and Google sign-in for a self-hosted Wafflebase, and make cookies, CLI sign-in, and desktop app sign-in work over HTTPS. |
-| [4. Optional features](developers/self-hosting/optional-features.md) | Turn on share-link analytics, database and lakehouse connections, error tracking, and the public template gallery on a self-hosted Wafflebase. |
+| [3. Sign-in providers](developers/self-hosting/sign-in.md) | Configure password accounts, single sign-on with OpenID Connect, GitHub, GitHub Enterprise, Google, and Apple sign-in, limit who can sign up, suspend accounts for a self-hosted Wafflebase, and make cookies, CLI sign-in, and desktop and iOS app sign-in work over HTTPS. |
+| [4. Optional features](developers/self-hosting/optional-features.md) | Turn on view analytics, database and lakehouse connections, error tracking, webhooks, and the public template gallery on a self-hosted Wafflebase. |
 | [5. Troubleshooting](developers/self-hosting/troubleshooting.md) | Fix common startup, sign-in, sync, upload, and feature errors on a self-hosted Wafflebase. |
 
 The sidebar's last group, **Connect agents**, links [Self-host the MCP connector](developers/mcp.md#self-host-the-connector).

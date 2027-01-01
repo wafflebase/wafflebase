@@ -75,7 +75,7 @@ Each page shows its own number, and the numbers update as pages are added or rem
 
 ## On a phone
 
-Tap ⋮ (**More formatting options**) at the right end of the toolbar and select **Page setup** under **Document**. The ruler is hidden on a phone, so set margins in the dialog.
+Tap **Edit**, then ⋮ (**More formatting options**) at the right end of the toolbar and select **Page setup** under **Document**. The ruler is hidden on a phone, so set margins in the dialog.
 
 ## Known limitations
 

@@ -27,7 +27,7 @@ In **Split**, scrolling either pane scrolls the other to the same relative posit
 
 ### On a phone
 
-Tap the eye icon (**Preview**) to switch between the source and the rendered note. As in any window narrower than 768 pixels, **Split** is not offered and the layout you pick is not saved.
+A note with text opens in the preview. Tap **Edit** to change the source, and **Done** to return to the rendered note. An empty note opens ready to type. As in any window narrower than 768 pixels, **Split** is not offered and the layout you pick is not saved.
 
 ## Set a heading
 
@@ -138,7 +138,7 @@ Your layout, **Show authors**, **Show cursors**, and keyboard choices are rememb
 
 ## Format on a phone
 
-On a phone the toolbar keeps **Undo**, **Redo**, **Text style** (shown as **Text** or **H1** to **H6**), **Bold**, and **Italic**, plus **Preview** (the eye) and **Editor settings**. The other formatting buttons are in the ⋮ menu (**More formatting options**):
+On a phone the toolbar keeps **Undo**, **Redo**, **Text style** (shown as **Text** or **H1** to **H6**), **Bold**, and **Italic**, plus **Done**. **Editor settings** is in the toolbar while you read. The other formatting buttons are in the ⋮ menu (**More formatting options**):
 
 - **Strikethrough**
 - **Lists**: **Bullet list**, **Numbered list**, **Checkbox**, **Indent**, **Outdent**
@@ -151,7 +151,7 @@ The table on a phone is always 3 by 3. Add or remove rows in the source afterwar
 ## Known limitations
 
 - There are no comments on notes. Use a doc if you need comment threads.
-- Uploading a `.md` file from the workspace stores it as a file, not a note. To import or export Markdown, use the [CLI](/developers/cli/documents#notes).
+- Uploading a `.md` file makes a note, unless the file is over 4 MB or isn't UTF-8 text. Those are stored as files.
 
 ## Related
 

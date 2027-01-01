@@ -74,7 +74,7 @@ The background becomes the deck's default. Slides that have their own background
 
 ## On a phone
 
-1. Tap **More slide options** (⋮) in the toolbar.
+1. Tap **Edit**, then **More slide options** (⋮) in the toolbar.
 2. Under **Design**, select **Theme…** or **Slide background…**. The panel opens as a sheet.
 
 ## Built-in themes

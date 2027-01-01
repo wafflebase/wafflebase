@@ -137,13 +137,13 @@ Drag a guide to move it, or drag it back onto the ruler to delete it. Right-clic
 
 ## On a phone
 
-- Select an object, then tap **Format** in the toolbar for its fill, border, and image controls.
+- Tap **Edit**, select an object, then tap **Format** in the toolbar for its fill, border, and image controls.
 - Tap **Arrange** (the stacked-layers icon) for align, order, group, and rotate.
 - For the Format options panel, tap **More slide options** (⋮) and select **Format options…**. It opens as a sheet.
 
 ## Known limitations
 
-- The format painter has no stay-on mode and no shortcut. It can't copy from an image, and lines copy only onto other lines.
+- The format painter has no stay-on mode. To copy a style from the keyboard, press `⌘+Option+C` / `Ctrl+Alt+C`, then `⌘+Option+V` / `Ctrl+Alt+V` on the target. It can't copy from an image, and lines copy only onto other lines.
 - Painting a gradient onto a text box keeps one solid color.
 - Crop is a free rectangle. There are no aspect-ratio presets or crop-to-shape.
 - Images inside a group can't be cropped. Ungroup them first.

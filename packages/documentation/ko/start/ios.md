@@ -44,7 +44,7 @@ iPhone이나 iPad에 Wafflebase 앱을 설치하고, 로그인하고, 팀 서버
 
 **서버 변경…** 항목은 로그인한 뒤 나타나는 계정 메뉴에 있습니다. **Can't reach** 페이지와 **Sign-in did not finish** 페이지에도 영어(**Change server…**)로 표시됩니다.
 
-1. 사이드바를 열고 맨 아래의 계정 메뉴를 연 다음 **서버 변경…** 항목을 탭하세요.
+1. 사이드바를 열고(iPhone에서는 화면 아래쪽의 **더보기**를 탭) 맨 아래의 계정 메뉴를 연 다음 **서버 변경…** 항목을 탭하세요.
 2. **Server address**에 브라우저에서 Wafflebase를 열 때 쓰는 주소를 입력하세요. 예: `https://wafflebase.example.com`
 3. **Connect**를 탭하세요.
 

@@ -30,7 +30,9 @@ An **Uploads** panel opens in the bottom-right corner and shows each file's prog
 
 ### Drag files into the window
 
-Drag files from your computer anywhere onto the documents list. The page shows **Drop files to upload**. Release to start the upload.
+Drag files or folders from your computer anywhere onto the documents list. The page shows **Drop files or folders to upload**. Release to start the upload.
+
+A folder is recreated with its subfolders. One drop can hold up to 500 files and folders, and hidden files are skipped.
 
 ### On a phone
 

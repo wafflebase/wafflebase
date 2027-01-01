@@ -64,7 +64,7 @@ For a guided first deck, follow [Tutorial: build a deck](/slides/build-a-deck).
 
 ## On a phone
 
-On a phone the slide strip moves below the slide and the toolbar collapses into bottom sheets. You can add slides, edit text, insert content, style objects, and present. Speaker notes and slide reordering are not available. See [Use Wafflebase on a phone](/start/phone).
+On a phone the slide strip moves below the slide and the toolbar collapses into bottom sheets. A presentation with content opens for reading; tap **Edit** to change it. You can add slides, edit text, insert content, style objects, and present. Touch and hold a thumbnail to duplicate, move, or delete the slide. To read the speaker notes, tap ⋮ > **Speaker notes…**; to write them, tap **Edit** first. See [Use Wafflebase on a phone](/start/phone).
 
 A share-link viewer sees the deck read-only. On a phone, a viewer swipes left or right to change slides.
 

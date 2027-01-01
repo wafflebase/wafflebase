@@ -60,7 +60,7 @@ A guide line follows the pointer while you drag. To change page margins on the r
 
 ## On a phone
 
-Tap ⋮ (**More formatting options**) at the right end of the toolbar. Under **List** you'll find **Numbered list**, **Bulleted list**, **Decrease indent**, and **Increase indent**. The ruler is hidden on a phone, and in any window too narrow to show the full page width, so first-line indents need a wider screen.
+Tap **Edit**, then ⋮ (**More formatting options**) at the right end of the toolbar. Under **List** you'll find **Numbered list**, **Bulleted list**, **Decrease indent**, and **Increase indent**. The ruler is hidden on a phone, and in any window too narrow to show the full page width, so first-line indents need a wider screen.
 
 ## Known limitations
 

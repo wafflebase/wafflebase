@@ -19,6 +19,8 @@ Mac shortcuts come first, then Windows and Linux. To see the list in the editor,
 | Redo | `⌘+Shift+Z` or `⌘+Y` / `Ctrl+Shift+Z` or `Ctrl+Y` |
 | Copy | `⌘+C` / `Ctrl+C` |
 | Paste | `⌘+V` / `Ctrl+V` |
+| Copy style | `⌘+Option+C` / `Ctrl+Alt+C` |
+| Paste style | `⌘+Option+V` / `Ctrl+Alt+V` |
 | Duplicate the selection, or the slide if nothing is selected | `⌘+D` / `Ctrl+D` |
 | Comment on the selected object, or the slide if nothing is selected | `⌘+Option+M` / `Ctrl+Alt+M` |
 | Delete the selection | `Delete` or `Backspace` |

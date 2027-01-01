@@ -205,6 +205,8 @@ Webhooks stay off until `WAFFLEBASE_WEBHOOKS_ENABLED` is `true`. See [Webhooks](
 | Variable | Required | Default | What it does |
 |----------|----------|---------|--------------|
 | `CHAT_LISTEN_DATABASE_URL` | Behind a transaction-mode pooler | `DATABASE_URL` | PostgreSQL connection that carries live chat messages, reactions, presence, and bell updates between backend replicas. Point it at PostgreSQL directly when `DATABASE_URL` goes through a transaction-mode pooler such as PgBouncer, which silently drops these updates |
+| `WAFFLEBASE_CHAT_UNFURL_ENABLED` | No | off | Set to `true` to show previews of external links in chat. The server fetches each linked page, up to three per message |
+| `WAFFLEBASE_CHAT_UNFURL_ALLOW_HTTP` | No | off | Set to `true` to also preview `http://` links |
 | `APNS_KEY_ID` | For iOS push | none | Key ID of your Apple Push Notification service auth key |
 | `APNS_TEAM_ID` | For iOS push | none | Your Apple developer team ID |
 | `APNS_PRIVATE_KEY` | For iOS push | none | PEM text of the `.p8` key. Literal `\n`s are accepted for one-line env files |
@@ -216,15 +218,16 @@ Set all three of `APNS_KEY_ID`, `APNS_TEAM_ID`, and `APNS_PRIVATE_KEY` to send p
 The App Store build of the [iOS app](/start/ios) gives its push token only to `https://wafflebase.io`, so a self-hosted server never receives one. These variables matter only if you build and sign the app yourself, with your server's origin in `WAFFLEBASE_PUSH_ORIGINS` at build time.
 :::
 
-## Backend: share-link analytics
+## Backend: view analytics {#backend-share-link-analytics}
 
-Set all three to turn analytics on. The Kafka brokers turn on recording views; the StarRocks DSN turns on the dashboards and the **Analytics** sidebar entry. Without the DSN, the dashboard says analytics is not enabled.
+Set the Kafka brokers and the StarRocks DSN to turn view counts on. The brokers turn on recording views; the DSN turns on showing them. Without the DSN, the **Overview** tab of **Analytics** and per-document analytics have no view counts. The other tabs read PostgreSQL and always work.
 
 | Variable | Required | Default | What it does |
 |----------|----------|---------|--------------|
 | `WAFFLEBASE_KAFKA_ADDRESSES` | No | none | Comma-separated Kafka brokers for view events. Unset, no views are recorded |
 | `WAFFLEBASE_KAFKA_TOPIC` | No | `wafflebase-view-events` | Kafka topic for view events |
-| `WAFFLEBASE_STARROCKS_DSN` | No | none | `user:pass@tcp(host:port)/db` for the analytics warehouse. Unset, the dashboards are off |
+| `WAFFLEBASE_STARROCKS_DSN` | No | none | `user:pass@tcp(host:port)/db` for the analytics warehouse. Unset, no view counts are shown |
+| `ANALYTICS_PSEUDONYM_KEY` | No | `JWT_SECRET` | Key that replaces member IDs with pseudonyms in view events. It must be at least 32 characters, or members' views are not recorded. Changing it counts every member as a new visitor |
 
 ## Backend: error tracking
 

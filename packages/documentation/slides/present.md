@@ -67,7 +67,6 @@ PowerPoint files keep your speaker notes. PDF files have one page per slide. See
 - Speaker notes are plain text, with no bold, italic, or lists.
 - People who open the deck through a share link have no **Slideshow** or **Export** button.
 - There is no presenter view. Speaker notes don't show while you present.
-- Speaker notes aren't available on a phone.
 - If two people type in the same notes box at once, one person's typing can overwrite the other's.
 - Each PDF page is an image of the slide, so its text can't be selected or searched, and notes aren't included.
 - Charts export to PowerPoint as charts you can edit there. A chart that was imported in a simpler form, such as a 3-D one, exports in that form.

@@ -17,19 +17,17 @@ Sketch on a board with the marker and highlighter, decorate it with stickers, er
 ## Draw with the marker or highlighter
 
 1. Click empty canvas so nothing is selected.
-2. Press `M` for the marker or `Shift+M` for the highlighter. Or click **Marker** (the pen icon) in the tool dock.
-3. To change the pen, color, or width, click the arrow next to **Marker** (**Pen, colour and width**). Pick **Marker** or **Highlighter**, one of eight colors, and **Thin**, **Medium**, or **Thick**.
+2. Press `M` for the marker or `Shift+M` for the highlighter. Or click **Draw** in the tool dock.
+3. To change the pen, color, or width, use the tray that opens above the dock. Pick **Marker** or **Highlighter**, one of eight colors, and **Thin**, **Medium**, or **Thick**.
 4. Drag on the canvas to draw. Hold `Shift` while drawing for a straight line.
 5. Press `Escape` when you finish.
 
 The pen stays on stroke after stroke until you press `Escape`. The highlighter is wide and see-through, so text beneath it stays readable. Your pen choice is remembered in this browser. Teammates see your stroke while you draw it.
 
-![Pen popover with Marker, Highlighter, eight colors, three widths, and Smart shapes](/images/board/draw-pen-popover.png)
-
 ## Turn sketches into clean shapes
 
-1. Click the arrow next to **Marker** (**Pen, colour and width**).
-2. Click **Smart shapes** so it reads **On**.
+1. Click **Draw** in the tool dock.
+2. In the tray above the dock, turn on **Smart shapes**.
 3. Draw a box, a circle, a straight line, or a line with an arrowhead.
 
 The marker stroke becomes a rectangle, an ellipse, a line, or an arrow. A stroke it can't recognize stays as drawn. Smart shapes work with the marker only, not the highlighter. Pressing `⌘+Z` / `Ctrl+Z` removes the shape; to keep a sketch as drawn, turn **Smart shapes** off before you draw it.
@@ -45,7 +43,7 @@ A placed sticker is an image: select it to move, resize, rotate, copy, or delete
 
 ## Erase strokes
 
-1. Press `Shift+E`, or click **Eraser** in the tool dock.
+1. Press `Shift+E`, or click **Draw** in the tool dock and then **Eraser** in the tray above it.
 2. Drag across the strokes you want to remove. Each stroke you touch is deleted whole.
 3. Press `Escape` when you finish.
 
@@ -53,7 +51,7 @@ The eraser removes only marker and highlighter strokes. To delete anything else,
 
 ## Select with the lasso
 
-Hold `Option` / `Alt` and drag a loop around items on empty canvas. Or click **Lasso select** in the tool dock, then drag. Every item inside the loop is selected.
+Hold `Option` / `Alt` and drag a loop around items on empty canvas. Or open the menu next to **Select** in the tool dock, choose **Lasso select**, and drag. Every item inside the loop is selected.
 
 ## Point with the laser
 
@@ -64,9 +62,7 @@ The trail fades after about a second and a half. Nothing is saved to the board. 
 
 ## On a phone
 
-**Marker** and its arrow stay in the compact tool dock. **Eraser**, **Lasso select**, and **Sticker** are under **More tools** (the ⋯ button). With **Sticker** on, tap to place one and drag to move around the board. With the marker on, one finger draws and two fingers pinch to zoom. Tap **Select** to go back to moving items.
-
-![Phone dock with More tools open: Lasso, Hand, Line, Eraser, Section, Insert image, Stamp, and Comment](/images/board/draw-more-tools-mobile.png)
+**Draw** stays in the compact tool dock, and its tray has the pens and **Eraser**. **Lasso select** and **Sticker** are under **More tools** (the + button). With **Sticker** on, tap to place one and drag to move around the board. With the marker on, one finger draws and two fingers pinch to zoom. Tap **Select** to go back to moving items.
 
 ## Related
 

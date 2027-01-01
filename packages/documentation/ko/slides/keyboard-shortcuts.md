@@ -19,6 +19,8 @@ Mac 단축키를 먼저 쓰고 Windows와 Linux 단축키를 뒤에 씁니다. �
 | 다시 실행 | `⌘+Shift+Z` 또는 `⌘+Y` / `Ctrl+Shift+Z` 또는 `Ctrl+Y` |
 | 복사 | `⌘+C` / `Ctrl+C` |
 | 붙여넣기 | `⌘+V` / `Ctrl+V` |
+| 서식 복사 | `⌘+Option+C` / `Ctrl+Alt+C` |
+| 서식 붙여넣기 | `⌘+Option+V` / `Ctrl+Alt+V` |
 | 선택 항목 복제, 선택한 항목이 없으면 슬라이드 복제 | `⌘+D` / `Ctrl+D` |
 | 선택한 개체에 댓글 달기, 선택한 항목이 없으면 슬라이드에 댓글 달기 | `⌘+Option+M` / `Ctrl+Alt+M` |
 | 선택 항목 삭제 | `Delete` 또는 `Backspace` |

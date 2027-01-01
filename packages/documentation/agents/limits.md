@@ -35,10 +35,9 @@ These limits apply to every agent that connects over MCP, including Claude, Chat
 
 | Gap | Workaround |
 |---|---|
-| Start a comment thread on doc text | An agent can start a thread on a sheet cell or a PDF, and reply to and resolve threads people start in a doc |
-| Upload an image or file | Use an image already uploaded to the workspace, or an `https` URL. An external image loads from its site in each viewer's browser |
-| Add an image to a doc | Add the image yourself. See [Add and edit images](/docs-editor/images) |
-| Edit a board beyond sticky notes | Add other items yourself. The [REST API](/developers/api/board) can also add sections and text |
+| Start a comment thread on doc text | An agent can start a thread on a sheet cell, a slide, or a PDF, and reply to and resolve threads people start in a doc |
+| Upload a file other than an image | [Upload the file](/files/upload) yourself. An agent can upload PNG, JPEG, WebP, and GIF images of up to 10 MB |
+| Draw on a board or add an image to it | Add drawings and images yourself. An agent can add sticky notes, sections, text, shapes, and connectors |
 | Replace a whole document at once | Ask for granular edits, or use the [REST API](/developers/api/content#replace-content) |
 | Reach more than one workspace per connection | Connect the agent again and pick the other workspace |
 

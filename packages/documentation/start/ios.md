@@ -44,7 +44,7 @@ If your team runs its own Wafflebase, point the app at it. The app connects to o
 
 **Change server…** is in your account menu, which appears once you're signed in. It's also on the **Can't reach** page and on **Sign-in did not finish**.
 
-1. Open the sidebar, open your account menu at the bottom of it, and tap **Change server…**.
+1. Open the sidebar (on iPhone, tap **More** at the bottom of the screen), open your account menu at the bottom of it, and tap **Change server…**.
 2. Under **Server address**, enter the address you open Wafflebase at in a browser, for example `https://wafflebase.example.com`.
 3. Tap **Connect**.
 

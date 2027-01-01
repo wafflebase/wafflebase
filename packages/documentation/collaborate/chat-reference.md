@@ -36,7 +36,7 @@ Type the marks around your text. There's no formatting toolbar; the shortcuts in
 - Inside a code block, `Enter` adds a line. Press `⌘+Enter` / `Ctrl+Enter` to send.
 - A message of one to three emoji shows them large. A long message folds behind **Show more**.
 
-Tables, images, and colors aren't supported. Code blocks have no syntax colors.
+Tables and colors aren't supported. To show an image, [share it as a file](/collaborate/chat#share-a-file). Code blocks have no syntax colors.
 
 ## Limits
 

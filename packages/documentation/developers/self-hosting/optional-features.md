@@ -1,19 +1,19 @@
 ---
 title: Optional features
-description: Turn on share-link analytics, database and lakehouse connections, error tracking, webhooks, and the public template gallery on a self-hosted Wafflebase.
+description: Turn on view analytics, database and lakehouse connections, error tracking, webhooks, and the public template gallery on a self-hosted Wafflebase.
 type: how-to
 audience: operator
 ---
 
 # Optional features
 
-Turn on the parts of Wafflebase that stay off until you configure them: share-link analytics, database and lakehouse connections, error tracking, webhooks, and the public template gallery.
+Turn on the parts of Wafflebase that stay off until you configure them: view analytics, database and lakehouse connections, error tracking, webhooks, and the public template gallery.
 
 Each feature is independent. Leaving one off does not affect the rest of the app.
 
-## Turn on share-link analytics
+## Turn on view analytics {#turn-on-share-link-analytics}
 
-Share-link analytics records views, unique and returning visitors, and time spent for documents opened through a share link. It runs on Kafka and StarRocks.
+View analytics records views, unique and returning visitors, and time spent, for documents opened by members or through a share link. It runs on Kafka and StarRocks.
 
 1. Start Kafka and StarRocks. Locally, use the Compose profile:
 
@@ -34,7 +34,7 @@ Share-link analytics records views, unique and returning visitors, and time spen
 3. Restart the backend.
 4. Open a document through a share link to record a view.
 
-An **Analytics** entry appears in the workspace sidebar, at `/w/<workspaceId>/analytics`. Document managers also see per-document analytics. Leave the variables unset until the services run; pointing at brokers that are down only produces connection errors.
+The **Overview** tab of **Analytics** in the workspace sidebar, at `/w/<workspaceId>/analytics`, now shows view counts. Document managers also see per-document analytics. Leave the variables unset until the services run; pointing at brokers that are down only produces connection errors.
 
 ## Connect databases and lakehouse tables
 

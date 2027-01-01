@@ -64,7 +64,7 @@ People sign in with a password, or with GitHub, Google, or Apple if you set one 
 - **Yorkie's MongoDB**: document content (cells, text, slides, notes, board elements, comments) and its version history.
 - **Blob store**: uploaded files and embedded images.
 
-Back up all three. Nothing is sent to a third party unless you turn it on: Google Analytics (`VITE_GA_ID`), error tracking (`SENTRY_DSN`, `VITE_SENTRY_DSN`), and share-link analytics each stay off until you set them, and the analytics pipeline runs on Kafka and StarRocks services you host yourself.
+Back up all three. Nothing is sent to a third party unless you turn it on: Google Analytics (`VITE_GA_ID`), error tracking (`SENTRY_DSN`, `VITE_SENTRY_DSN`), view analytics, and chat link previews (`WAFFLEBASE_CHAT_UNFURL_ENABLED`), which fetch the linked pages, each stay off until you set them, and the analytics pipeline runs on Kafka and StarRocks services you host yourself.
 
 ## Get started
 

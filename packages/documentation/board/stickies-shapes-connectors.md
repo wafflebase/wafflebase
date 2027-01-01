@@ -22,7 +22,7 @@ Add sticky notes, shapes, text boxes, images, and connectors to a board, then st
 3. Type your text. The text shrinks to fit the note.
 4. Press `Escape` to finish.
 
-To pick another color first, click the arrow next to **Sticky note** and pick a color. To add a sticky note at a specific spot, right-click there and select **Insert sticky note**.
+The button also opens a tray of colors above the dock. Pick one to recolor the new note; the next ones use the same color. To add a sticky note at a specific spot, right-click there and select **Insert sticky note**.
 
 ## Add the next sticky note quickly
 
@@ -72,14 +72,14 @@ Press `R` for a rectangle or `O` for an ellipse. To type in a shape, double-clic
 
 ## Add an image
 
-- Click **Insert image** in the tool dock and choose a file. The image lands in the middle of the screen.
+- Click **More tools** (the + button) in the tool dock, then **Insert image**, and choose a file. The image lands in the middle of the screen.
 - Or paste an image, or drag an image file onto the board.
 
 To crop, select the image and click **Crop image** in the top toolbar. **Reset crop** restores the full image. To replace an image, delete it and insert a new one.
 
 ## Connect items
 
-1. Click **Line** in the tool dock and pick **Line**, **Arrow**, **Connector** (right-angle), or **Curved**. Or press `L` for a line, `Shift+L` for an arrow, or `X` for a connector.
+1. Click **Shape** in the tool dock. In the tray above it, pick **Line**, **Arrow**, **Connector** (right-angle), or **Curved**. Or press `L` for a line, `Shift+L` for an arrow, or `X` for a connector.
 2. Drag from one item to another. Each end attaches to the shape you drop it on.
 
 An attached end follows its shape when the shape moves. To add a label, double-click the connector and type.
@@ -121,7 +121,7 @@ Right-click an item and select **Select all with same colour**, **Select all sti
 ## Known limitations
 
 - A board has no tables.
-- Freehand drawing uses the marker, not the **Line** menu. See [Draw](/board/draw).
+- Freehand drawing uses the marker, not the lines in the **Shape** tray. See [Draw](/board/draw).
 
 ## Related
 

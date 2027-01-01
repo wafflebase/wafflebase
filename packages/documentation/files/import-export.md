@@ -96,14 +96,15 @@ The file type is detected from the file's contents, so a renamed file still open
 
 Import is best effort. When something can't be converted, the upload finishes with a warning that counts what was changed:
 
-- Equations become a text placeholder.
-- Drawing shapes (lines, rectangles, polygons), embedded OLE objects, and charts are dropped.
-- Text boxes keep their text, which moves into the body.
-- Floating tables and pictures are placed inline where they are anchored.
+- Equations become plain text, such as `√(x+1)`.
+- Drawing shapes, such as lines, rectangles, and arrows, become pictures. Text art is dropped. Image fills are left out, and a pattern fill becomes a solid color.
+- Embedded OLE objects and charts are dropped. A chart stored as a WMF or EMF picture is kept as a picture.
+- Text boxes become one-cell tables you can edit.
+- Floating pictures keep their place. Floating tables and text boxes move into the body where they are anchored.
 - Endnotes are added as text at the end. Footnotes stay footnotes, on their page.
-- Multi-column sections become one column.
-- Headers and footers for even or odd pages only are dropped; the one for both pages stays.
-- Images in formats a browser can't show, such as WMF or EMF, are left out.
+- Multi-column sections become one column. Columns inside a table cell stay side by side.
+- If there is a header or footer for both pages, ones for even or odd pages only are dropped.
+- Images in formats that can't be converted, such as EPS, are left out. WMF and EMF pictures are converted to PNG.
 
 Password-protected files can't be imported. The upload fails with `Password-protected Hangul documents can't be imported.` Save an unprotected copy in Hangul, then upload that.
 
