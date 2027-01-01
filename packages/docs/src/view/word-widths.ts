@@ -171,8 +171,14 @@ const WIDE = new RegExp(`[${BRACKET}${DOT}\\u3380-\\u33DF]`);
 /** Hangul's fixed-width space (고정폭 빈칸, control 31), and its width in em. */
 const FIXED_SPACE = '\u2007';
 const FIXED_SPACE_EM = 0.25;
+/**
+ * The unit of a paper size (`210mm×297mm`), on the last line of most forms. Its
+ * letters have half an em in 돋움체 and 0.9 em in web faces: spread over the
+ * whole word, the difference leaves them on top of each other.
+ */
+const UNIT = '(?<=\\d)mm(?![A-Za-z])';
 /** With the spaces after a wide one, as justifying stretches between runs. */
-const PIECE = new RegExp(`(${WIDE.source} *|${FIXED_SPACE}+)`);
+const PIECE = new RegExp(`(${WIDE.source} *|${FIXED_SPACE}+|${UNIT})`);
 /** The one family the import keeps by name whose own brackets are half an em too. */
 const MALGUN = /^(?:맑은|malgun)/i;
 /** What a syllable lacks of 1 em in a real face; more means there were no metrics. */
@@ -203,6 +209,9 @@ export function hangulPieces(word: string): string[] {
 
 /** Whether `text` is a piece that must keep its own spacing. */
 export const isFixedSpace = (text: string) => text.startsWith(FIXED_SPACE);
+
+/** Whether `text` is the unit of the size that `before` ends with, which has glyphs of its own width. */
+export const isSizeUnit = (before: string | undefined, text: string) => text === 'mm' && /\d$/.test(before ?? '');
 
 /**
  * `inline` as a piece of it (`hangulPieces`) is painted in a paragraph with

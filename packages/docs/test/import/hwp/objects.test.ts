@@ -829,6 +829,21 @@ describe('groups', () => {
     expect(floats(blocks[0])[0].style.image).toMatchObject({ width: 80, height: 40, float: { x: 300, y: 20 } });
   });
 
+  it('has a row of its own for a box under several others', async () => {
+    const box = (left: number, top: number, width: number, content: string) => textBox(width, 30, content, { offset: [left * PX, top * PX] });
+    const { blocks } = await map([para([control(group(400, 150, [
+      box(0, 10, 90, 'person'), box(150, 10, 90, 'office'), box(300, 10, 90, 'region'), box(160, 50, 40, 'ask'),
+      box(120, 110, 260, 'bureau'),
+    ]))])]);
+    const [first, second] = blocks[0].tableData!.rows;
+    const texts = (row: typeof first) => row.cells.filter((c) => c.colSpan !== 0).map((c) => c.blocks.map(blockText).join('/'));
+    expect(texts(first)).toEqual(['person', 'office/ask', 'region']);
+    expect(texts(second)).toEqual(['bureau']);
+    // It stands where its box is: the row starts at the top of the box.
+    expect(blocks[0].tableData!.rowHeights).toEqual([110, 40]);
+    expect(second.cells[0].blocks[0].style).toMatchObject({ marginTop: 1, marginLeft: 122 });
+  });
+
   it('has its text boxes as columns when side by side, over its pictures', async () => {
     const { blocks, report } = await map([para([control(group(400, 100, [
       picture(400, 100, undefined, { offset: [0, 0] }),

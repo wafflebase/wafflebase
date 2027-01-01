@@ -619,10 +619,12 @@ were laid out (`HwpParagraph.laidOut`, a hint that may be stale).
 - **Group.** The box of a member is its own size put through its rendering
   matrix (`memberBox`): the size stored with it is the one from before the group
   was resized. Pictures go where they are in the group. With text boxes the
-  group is a table of one row with the pictures and frames behind the text.
+  group is a table, mostly of one row, with the pictures and frames behind the
+  text.
   Boxes that overlap from left to right share a column (`textColumns`), the
   others have one of their own, so that a flow chart of two columns is no taller
-  than Hangul's. Text boxes and pictures side by
+  than Hangul's. A box under several columns would make one of them, so it
+  starts a row of its own (`textRows`). Text boxes and pictures side by
   side on one line are treated as a group too.
 
 ### Drawing objects
