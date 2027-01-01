@@ -873,9 +873,12 @@ class HwpMapper {
     return (id !== undefined ? this.ir.charShapes[id] : undefined) ?? defaultCharShape();
   }
 
-  /** Run text with symbol-font private-use characters decoded. */
+  /**
+   * Run text with symbol-font private-use characters decoded. Hangul draws a
+   * soft hyphen in the text as a hyphen; every other reader hides it.
+   */
   private inlineText(text: string, charShapeId: number): string {
-    return mapSymbolChars(text, symbolTableFor(this.ir, this.charShape(charShapeId)));
+    return mapSymbolChars(text.replace(/\u00AD/g, '-'), symbolTableFor(this.ir, this.charShape(charShapeId)));
   }
 
   private inlineStyle(id: number | undefined): InlineStyle {

@@ -18,7 +18,10 @@ export that the rounds show are reproduced with a failing test and fixed here
       round 16
 - [x] 26 live forms with old conversion faults (missing drawings, squeezed
       labels) replaced on the maintainer's word; one of the 27 needed nothing
-- [ ] Rounds 16 to 21
+- [x] Round 16: 71 published, 7 dropped (issued by an office, 17 pages, a
+      support scheme nobody confirms as open), 1 kept for an amendment of
+      2027-05-01
+- [ ] Rounds 17 to 21
 
 ## Fixes
 
@@ -39,9 +42,11 @@ export that the rounds show are reproduced with a failing test and fixed here
       the flow chart above it keeps its columns (liquor sales licence)
 - [ ] Page-placed pictures of a paragraph that also holds a table stay on the
       page before when the table moves to the next page (2 forms, set by hand)
-- [ ] "￭" (U+FFED) is drawn too wide
+- [x] "￭" (U+FFED) takes half an em, as in the official PDFs, not a whole one
 - [x] The "mm" of a paper size gets glyphs of its own width instead of letters on
       top of each other ("210mm×297mm[백상지", 546 forms)
+- [x] A soft hyphen in the text prints as the hyphen Hangul draws (the boxes of
+      approval and waste code numbers, 2 forms)
 - [ ] Text lines behind a floating chart fall below it (one form held)
 - [ ] DOCX export: Word keeps an implicit tab stop at a hanging indent, so tabs of
       such a Hangul paragraph stand elsewhere than in the editor

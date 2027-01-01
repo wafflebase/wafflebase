@@ -1039,6 +1039,8 @@ below is laid out exactly as before.
 - **자간 of the last character** is left out of the fit. A negative one makes
   the line wider that way, except on the last line of a paragraph. Only the
   author's counts (`authoredSpacing`), not what makes up for a narrow syllable.
+- **Soft hyphen** (U+00AD in the text). Hangul draws it as a hyphen, so it is
+  imported as "-"; every other reader hides it.
 - **Fixed-width space** (고정폭 빈칸: control 31, `hp:fwSpace`). It is U+2007 in
   the model, 0.25 em wide, and justifying does not stretch it.
 - **Trailing spaces** all hang, also where their formatting changes between two

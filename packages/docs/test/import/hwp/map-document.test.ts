@@ -725,6 +725,12 @@ describe('sections and page setup', () => {
 });
 
 describe('symbol characters', () => {
+  it('draws a soft hyphen of the text as a hyphen, as Hangul does', async () => {
+    const ir = makeDoc({ sections: [section([para([text('□□\u00ad□□')])])] });
+    const { doc } = await run(ir);
+    expect(blockText(doc.blocks[0])).toBe('□□-□□');
+  });
+
   it('decodes Wingdings private-use characters under a Korean face', async () => {
     const ir = makeDoc({ sections: [section([para([text('신고\uf09e신청서 \uf0a7 \uf081 \u{f0854}책\u{f0855} \u{f012b}\u{f00e1} \u{f0095} \uf0ea')])])] });
     const { doc } = await run(ir);
