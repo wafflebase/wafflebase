@@ -1,7 +1,7 @@
 # Ten more rounds of official forms
 
 Rounds 12 to 21, up to 50 forms each, as in
-[the first ten](20261231-official-forms-500-todo.md). The packages and the
+[the first ten](../../../active/20261231-official-forms-500-todo.md). The packages and the
 tools stay outside the repository. Faults of the importer, the layout or the
 export that the rounds show are reproduced with a failing test and fixed here
 (first `official-forms-next`, then
@@ -26,7 +26,9 @@ export that the rounds show are reproduced with a failing test and fixed here
 - [x] Round 18: 75 published, 3 dropped (2 issued by an office, 7 pages)
 - [x] Round 19: 73 published, 5 left out (8 pages, sent between offices, a support
       scheme that seems over, 2 whose files did not download whole)
-- [ ] Rounds 20 and 21
+- [x] Round 20: 77 published, 1 dropped (issued by an office)
+- [x] Round 21: 73 published, 7 left out (3 of more than 6 pages, 1 filled in by
+      an office, 2 without official files, 1 for losses of 2021 only)
 
 ## Fixes
 
@@ -45,8 +47,6 @@ export that the rounds show are reproduced with a failing test and fixed here
 - [x] A space in a run of its own is widened once, not twice
 - [x] A wide text box under several columns of a group has a row of its own, so
       the flow chart above it keeps its columns (liquor sales licence)
-- [ ] Page-placed pictures of a paragraph that also holds a table stay on the
-      page before when the table moves to the next page (2 forms, set by hand)
 - [x] "￭" (U+FFED) takes half an em, as in the official PDFs, not a whole one
 - [x] The "mm" of a paper size gets glyphs of its own width instead of letters on
       top of each other ("210mm×297mm[백상지", 546 forms)
@@ -56,16 +56,34 @@ export that the rounds show are reproduced with a failing test and fixed here
       next one over a rounding error ("(서명 또는 | 인)" in the editor, 2 forms)
 - [x] So does a picture that a right tab ends there; boxes that start left of their
       group keep their order (both from the review of the branch)
-- [ ] Text lines behind a floating chart fall below it (one form held)
-- [ ] DOCX export: Word keeps an implicit tab stop at a hanging indent, so tabs of
-      such a Hangul paragraph stand elsewhere than in the editor
-- [ ] BMP pictures are left out when a form is imported in Node (one form, its
-      pictures put in by hand)
+
+## Left open
+
+Found in the rounds, each in one or two forms, and not mended here:
+
+- Page-placed pictures of a paragraph that also holds a table stay on the
+  page before when the table moves to the next page (2 forms, set by hand)
+- Text lines behind a floating chart fall below it (one form held)
+- DOCX export: Word keeps an implicit tab stop at a hanging indent, so tabs of
+  such a Hangul paragraph stand elsewhere than in the editor
+- A circle with a number in it, drawn as an ellipse with text inside the line
+  (16 to 24 of the seafarer form), imports as the bare number. One of 1,369
+  files has them; they were put in by hand
+- BMP pictures are left out when a form is imported in Node (one form, its
+  pictures put in by hand)
+- Eleven published forms break a signature label in the editor but not in the
+  PDF. The right-tab fix does not reach them; the forms themselves need a mend.
 
 ## Review
 
 - #1420, merged 2027-01-01: the fixes of rounds 12 to 14. Page counts of 689
   forms were the same before and after. The automated review was rate limited
   and left no findings.
+- #1421, merged 2027-01-01: the fixes of rounds 15 to 19. The automated review
+  named three faults of the new rows and widths (place of boxes that start left
+  of their group, text lost past 256 columns, U+FFED in the HFT faces); all three
+  were right and have tests.
 - Row for a wide box: 1,044 Hangul files imported before and after, 4 documents
   differ, only the licence looks different, no page count changes.
+- Result: rounds 12 to 21 published 688 forms; 1,272 are public. The backend with
+  #1421 was deployed on 2027-01-01.
