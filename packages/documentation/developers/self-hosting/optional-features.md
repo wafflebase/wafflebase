@@ -29,7 +29,10 @@ View analytics records views, unique and returning visitors, and time spent, for
    WAFFLEBASE_KAFKA_ADDRESSES=localhost:29092
    WAFFLEBASE_KAFKA_TOPIC=wafflebase-view-events
    WAFFLEBASE_STARROCKS_DSN=root:@tcp(localhost:9030)/wafflebase
+   ANALYTICS_PSEUDONYM_KEY=<random string of at least 32 characters>
    ```
+
+   `ANALYTICS_PSEUDONYM_KEY` falls back to `JWT_SECRET`. If the key in use is shorter than 32 characters, members' views are not recorded; share-link views still are.
 
 3. Restart the backend.
 4. Open a document through a share link to record a view.

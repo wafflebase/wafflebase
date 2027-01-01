@@ -65,7 +65,7 @@ To move an image, cut it and paste it at the new spot.
 
 ## On a phone
 
-Tap **Edit**, then ⋮ (**More formatting options**) at the right end of the toolbar and select **Image** under **Insert** to upload a photo. Adding an image by URL needs a computer.
+If the document is open for reading, tap **Edit**. Then tap ⋮ (**More formatting options**) at the right end of the toolbar and select **Image** under **Insert** to upload a photo. Adding an image by URL needs a computer.
 
 ## Known limitations
 

@@ -13,7 +13,7 @@ Transitions and animations play when you [present the deck](/slides/present). Bo
 
 ::: info Before you start
 - You need edit access. A share-link viewer can't change motion.
-- On a phone, tap **Edit**, then open the panel from **More slide options** (⋮) **> Motion…**.
+- On a phone, open the panel from **More slide options** (⋮) **> Motion…**. If the presentation is open for reading, tap **Edit** first.
 :::
 
 ## Add a slide transition

@@ -7,7 +7,7 @@ audience: editor
 
 # Use Wafflebase on a phone
 
-Every editor opens and edits on a phone, with a layout made for a narrow screen. Docs, presentations, and notes that have content open for reading: tap **Edit** to change them, and **Done** when you finish.
+Every editor opens and edits on a phone, with a layout made for a narrow screen. Docs, presentations, and notes that have content usually open for reading: tap **Edit** to change them, and **Done** when you finish.
 
 The phone layout applies when the window is less than 640 pixels wide, so it also appears in a narrow desktop window. The [iPhone app](/start/ios) uses this layout too. The same account, documents, and share links work on every device.
 
@@ -54,8 +54,8 @@ See [Sheets](/sheets/).
 ### Docs
 
 - A document with text opens for reading. Tap **Edit** to type, and **Done** to go back to reading. An empty document opens ready to type.
-- Text fits the width of the screen. To see the pages as they print, tap ⋮ > **Page view**. While reading, **Larger text** and **Smaller text** are in the same menu.
-- To search, tap ⋮ > **Find**. Replace has no button, so it needs a keyboard.
+- Text fits the width of the screen. To see the pages as they print, turn on **Page view** in the ⋮ menu; a check mark shows it is on, and it stays on for other documents. While reading, **Larger text** and **Smaller text** are in the same menu.
+- To search, tap ⋮ > **Find**. Replace has no button, so it needs a keyboard, and it works only while editing.
 - The toolbar keeps undo, redo, **Format painter**, bold, italic, underline, the colors, and **Clear formatting**. Swipe it sideways if they don't all fit.
 - Tap ⋮ (**More formatting options**) for fonts, styles, lists and indents, insert, alignment, line spacing, and **Page setup**.
 
@@ -84,7 +84,7 @@ When someone opens a presentation with a viewer link on a phone, they swipe left
 ### Notes
 
 - A note shows the editor or the preview, one at a time. Side-by-side **Split** view is not available on a phone.
-- A note with text opens in the preview. Tap **Edit** in the toolbar to write, and **Done** to go back to reading. A view you pick on a phone isn't saved.
+- A note with text opens in the preview, unless you chose the **Editor** layout in a wider window of the same browser. Tap **Edit** in the toolbar to write, and **Done** to go back to reading. A view you pick on a phone isn't saved.
 - The toolbar keeps undo, redo, the text style, bold, and italic. Tap ⋮ (**More formatting options**) for strikethrough, lists, links, quotes, code blocks, tables, and images.
 - A table inserted on a phone is always 3 by 3. Add or remove rows in the source afterward.
 

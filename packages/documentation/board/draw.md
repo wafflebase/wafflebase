@@ -28,7 +28,7 @@ The pen stays on stroke after stroke until you press `Escape`. The highlighter i
 
 ## Turn sketches into clean shapes
 
-1. Click **Draw** in the tool dock.
+1. If you aren't drawing yet, click **Draw** in the tool dock. Clicking it again stops drawing.
 2. In the tray above the dock, turn on **Smart shapes**.
 3. Draw a box, a circle, a straight line, or a line with an arrowhead.
 
@@ -45,7 +45,7 @@ A placed sticker is an image: select it to move, resize, rotate, copy, or delete
 
 ## Erase strokes
 
-1. Press `Shift+E`, or click **Draw** in the tool dock and then **Eraser** in the tray above it.
+1. Press `Shift+E`, or click **Eraser** in the tray above the tool dock. If the tray is closed, click **Draw** first.
 2. Drag across the strokes you want to remove. Each stroke you touch is deleted whole.
 3. Press `Escape` when you finish.
 

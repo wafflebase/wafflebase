@@ -137,7 +137,8 @@ Drag a guide to move it, or drag it back onto the ruler to delete it. Right-clic
 
 ## On a phone
 
-- Tap **Edit**, select an object, then tap **Format** in the toolbar for its fill, border, and image controls.
+- If the presentation is open for reading, tap **Edit** first.
+- Select an object, then tap **Format** in the toolbar for its fill, border, and image controls.
 - Tap **Arrange** (the stacked-layers icon) for align, order, group, and rotate.
 - For the Format options panel, tap **More slide options** (⋮) and select **Format options…**. It opens as a sheet.
 

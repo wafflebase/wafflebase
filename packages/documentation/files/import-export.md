@@ -97,9 +97,9 @@ The file type is detected from the file's contents, so a renamed file still open
 Import is best effort. When something can't be converted, the upload finishes with a warning that counts what was changed:
 
 - Equations become plain text, such as `√(x+1)`.
-- Drawing shapes, such as lines, rectangles, and arrows, become pictures. Text art is dropped. Image fills are left out, and a pattern fill becomes a solid color.
+- Drawing shapes, such as lines, rectangles, and arrows, become pictures. Text art becomes plain text in HWPX files and is dropped in HWP files. Image fills are left out, and a pattern fill becomes a solid color.
 - Embedded OLE objects and charts are dropped. A chart stored as a WMF or EMF picture is kept as a picture.
-- Text boxes become one-cell tables you can edit.
+- Text boxes become one-cell tables you can edit. In files from Hangul 3.x, they become ordinary paragraphs.
 - Floating pictures keep their place. Floating tables and text boxes move into the body where they are anchored.
 - Endnotes are added as text at the end. Footnotes stay footnotes, on their page.
 - Multi-column sections become one column. Columns inside a table cell stay side by side.

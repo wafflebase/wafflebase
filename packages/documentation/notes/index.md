@@ -52,7 +52,7 @@ Zoom changes the text size in the source pane and the preview, and the note rewr
 
 ## On a phone
 
-Split view needs a window at least 768 pixels wide. From 640 to 767 pixels, the toolbar shows only **Editor** and **Preview**. On a screen narrower than 640 pixels, a note with text opens in the preview, and **Edit** and **Done** switch between the source and the rendered note. The toolbar keeps undo, redo, the text style, bold, and italic, and moves the rest into the ⋮ menu (**More formatting options**). See [Use Wafflebase on a phone](/start/phone).
+Split view needs a window at least 768 pixels wide. From 640 to 767 pixels, the toolbar shows only **Editor** and **Preview**. On a screen narrower than 640 pixels, a note with text opens in the preview unless you chose **Editor** in a wider window, and **Edit** and **Done** switch between the source and the rendered note. With view-only access, the **Preview** button switches instead. The toolbar keeps undo, redo, the text style, bold, and italic, and moves the rest into the ⋮ menu (**More formatting options**). See [Use Wafflebase on a phone](/start/phone).
 
 ## Reference
 

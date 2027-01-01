@@ -32,7 +32,7 @@ An **Uploads** panel opens in the bottom-right corner and shows each file's prog
 
 Drag files or folders from your computer anywhere onto the documents list. The page shows **Drop files or folders to upload**. Release to start the upload.
 
-A folder is recreated with its subfolders. One drop can hold up to 500 files and folders, and hidden files are skipped.
+In a workspace or a folder, a dropped folder is recreated with its subfolders. In the list of all your documents, only its files are uploaded. One drop can hold up to 500 files and folders. Hidden files inside a dropped folder are skipped, but a hidden file you drop by itself is uploaded.
 
 ### On a phone
 

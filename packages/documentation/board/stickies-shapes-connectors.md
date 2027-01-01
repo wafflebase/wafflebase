@@ -22,7 +22,7 @@ Add sticky notes, shapes, text boxes, images, and connectors to a board, then st
 3. Type your text. The text shrinks to fit the note.
 4. Press `Escape` to finish.
 
-The button also opens a tray of colors above the dock. Pick one to recolor the new note; the next ones use the same color. To add a sticky note at a specific spot, right-click there and select **Insert sticky note**.
+The button also opens a tray of colors above the dock. Pick one to recolor the new note; the next notes you add with the button use the same color. To add a sticky note at a specific spot, right-click there and select **Insert sticky note**. Notes added that way or with `S` start out yellow.
 
 ## Add the next sticky note quickly
 

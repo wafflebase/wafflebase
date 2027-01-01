@@ -123,7 +123,7 @@ People with view-only access see the address but not the edit and remove buttons
 
 ## On a phone
 
-Tap **Edit** to show the toolbar. It has undo, redo, **Format painter**, **Bold**, **Italic**, **Underline**, both colors, and **Clear formatting**. Tap ⋮ (**More formatting options**) at the right end of the toolbar for:
+If the document is open for reading, tap **Edit** to show the toolbar. It has undo, redo, **Format painter**, **Bold**, **Italic**, **Underline**, both colors, and **Clear formatting**. Tap ⋮ (**More formatting options**) at the right end of the toolbar for:
 
 - **Font**: the font and size pickers
 - **Styles**: Normal text, Title, Subtitle, and headings (redefining styles needs a computer)

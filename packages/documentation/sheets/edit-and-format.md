@@ -46,7 +46,7 @@ Numbers continue their trend (`3`, `4`, `5`, …). Text repeats, and formulas ad
 
 To copy the top cell of a selection down through the rest of it, press `⌘+D` / `Ctrl+D`. To copy the leftmost cell to the right, press `⌘+R` / `Ctrl+R`.
 
-On a phone the fill handle is hidden. Select the range, touch and hold it, and tap **Fill down** or **Fill right**.
+On a phone the fill handle is hidden. Select the range, touch and hold it, and tap **Fill down** or **Fill right**. These copy the first row or column of the selection; they don't continue a series.
 
 ## Move, copy, and paste cells
 

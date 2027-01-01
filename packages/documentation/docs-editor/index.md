@@ -55,7 +55,7 @@ Click the zoom menu in the toolbar (it shows the current level, such as **100%**
 
 ## On a phone
 
-A document with text opens for reading, with the text fitted to the screen. Tap **Edit** to write and format, and **Done** when you finish. The toolbar keeps undo, redo, **Format painter**, bold, italic, underline, colors, and **Clear formatting**; on a narrow screen, swipe the toolbar sideways to reach the colors and **Clear formatting**. Everything else is in the ⋮ menu at the right end of the toolbar (**More formatting options**), which stays in view. Comments, version history, and export move to the header's **More** menu. To search, tap ⋮ > **Find**; to see pages, turn on **Page view** in the same menu. The ruler is hidden, and keyboard shortcuts need a hardware keyboard. See [Use Wafflebase on a phone](/start/phone).
+A document with text opens for reading, by default with the text fitted to the screen. Tap **Edit** to write and format, and **Done** when you finish. The toolbar keeps undo, redo, **Format painter**, bold, italic, underline, colors, and **Clear formatting**; on a narrow screen, swipe the toolbar sideways to reach the colors and **Clear formatting**. Everything else is in the ⋮ menu at the right end of the toolbar (**More formatting options**), which stays in view. Comments, version history, and export move to the header's **More** menu. To search, tap ⋮ > **Find**; to see pages, turn on **Page view** in the same menu, which stays on for other documents. The ruler is hidden, and keyboard shortcuts need a hardware keyboard. See [Use Wafflebase on a phone](/start/phone).
 
 ![Docs editor on a phone with the short toolbar and the More formatting options menu open](/images/docs-editor/overview-toolbar-mobile.png)
 

@@ -117,7 +117,7 @@ To see one document's numbers:
 
 A document's page adds **Returning visitors**, **Avg. dwell**, and views per share link. **Details** appears only on documents you created, or on every document if you own the workspace.
 
-To keep your own opens out of the view counts, open **Account settings > Privacy** and turn off **Record my document views**.
+To stop recording the documents you open as a member, open **Account settings > Privacy** and turn off **Record my document views**. Documents you open through a share link still count, without your name. Earlier views stay in the counts.
 
 ## Check what each role can do
 

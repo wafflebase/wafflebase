@@ -27,7 +27,7 @@ In **Split**, scrolling either pane scrolls the other to the same relative posit
 
 ### On a phone
 
-A note with text opens in the preview. Tap **Edit** to change the source, and **Done** to return to the rendered note. An empty note opens ready to type. As in any window narrower than 768 pixels, **Split** is not offered and the layout you pick is not saved.
+A note with text opens in the preview. Tap **Edit** to change the source, and **Done** to return to the rendered note. An empty note opens ready to type. If you chose **Editor** or **Preview** in a wider window of the same browser, every note opens in that layout instead. As in any window narrower than 768 pixels, **Split** is not offered and the layout you pick is not saved.
 
 ## Set a heading
 

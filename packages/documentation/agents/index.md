@@ -28,7 +28,7 @@ An agent works through the same documents you do. What it can do depends on the 
 | Document | An agent can |
 |---|---|
 | Any document | Find, list, and read documents; create one empty, from a template, or as a copy; save a version and restore an earlier one |
-| Sheet | Read and write ranges with values or formulas, format cells and number formats, set column widths and frozen headers, add and rename tabs, and add and change charts, conditional formatting, and images |
+| Sheet | Read and write ranges with values or formulas, format cells and number formats, set column widths and frozen headers, add and rename tabs, add and change charts, and add conditional formatting and images |
 | Doc | Insert Markdown as new paragraphs, headings, lists, tables, and images, replace text, delete a paragraph, check the writing, fill in an official form from a template, and make a PDF |
 | Presentation | Add slides from the deck's layouts, add text boxes, shapes, tables, and images, set text and speaker notes, change the theme and backgrounds, duplicate, move, and delete slides, and check the deck for layout problems |
 | Note | Append Markdown and replace text |

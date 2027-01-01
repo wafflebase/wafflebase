@@ -15,7 +15,7 @@ To see a shorter list in the app, press `⌘+/` / `Ctrl+/` in a doc, or click th
 
 In the [Mac desktop app](/start/desktop), `⌘+,` opens Settings. Press `Ctrl+⌘+-` for subscript there.
 
-On a phone, shortcuts work only with a hardware keyboard. To find text without one, tap ⋮ > **Find**. Replace has no button, so it needs a keyboard. To see the shortcut list, tap ⋮ (**More formatting options**) and select **Keyboard shortcuts**.
+On a phone, shortcuts work only with a hardware keyboard. To find text without one, tap ⋮ > **Find**. Replace has no button, so it needs a keyboard, and it works only while editing. To see the shortcut list, tap ⋮ (**More formatting options**) and select **Keyboard shortcuts**.
 
 ## Most used
 

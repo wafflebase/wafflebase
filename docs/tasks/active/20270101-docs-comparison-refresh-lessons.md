@@ -17,3 +17,8 @@
   from the desktop slides layout does not exist in the phone layout. Check
   the component the phone actually mounts.
 - The multi-lens panel (`spec-to-pr.mjs review`) was not run.
+- PR review (CodeRabbit, 36 comments on about 20 points): all confirmed in
+  the code and fixed. Most were one pattern: a step written for the default
+  state ("tap **Edit**", "opens in the preview") that is wrong once a saved
+  preference or a blank document changes that state. Look for the stored
+  preference before writing what a page "opens" as.

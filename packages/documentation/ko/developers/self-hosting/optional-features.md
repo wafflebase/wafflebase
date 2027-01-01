@@ -29,7 +29,10 @@ audience: operator
    WAFFLEBASE_KAFKA_ADDRESSES=localhost:29092
    WAFFLEBASE_KAFKA_TOPIC=wafflebase-view-events
    WAFFLEBASE_STARROCKS_DSN=root:@tcp(localhost:9030)/wafflebase
+   ANALYTICS_PSEUDONYM_KEY=<random string of at least 32 characters>
    ```
+
+   `ANALYTICS_PSEUDONYM_KEY`가 없으면 `JWT_SECRET`을 씁니다. 사용하는 키가 32자보다 짧으면 멤버의 조회는 기록되지 않고 공유 링크 조회만 기록됩니다.
 
 3. 백엔드를 다시 시작하세요.
 4. 공유 링크로 문서를 열어 조회를 기록하세요.

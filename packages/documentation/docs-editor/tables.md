@@ -71,7 +71,7 @@ Select text in a cell, right-click, and select **Insert comment**. See [Comments
 
 ## On a phone
 
-Tap **Edit**, then ⋮ (**More formatting options**) at the right end of the toolbar and select **Table (3×3)** under **Insert**. A phone always inserts a 3 by 3 table; add rows with `Tab` in the last cell if you have a keyboard, or on a computer from the right-click menu.
+If the document is open for reading, tap **Edit**. Then tap ⋮ (**More formatting options**) at the right end of the toolbar and select **Table (3×3)** under **Insert**. A phone always inserts a 3 by 3 table; add rows with `Tab` in the last cell if you have a keyboard, or on a computer from the right-click menu.
 
 ## Known limitations
 
