@@ -210,8 +210,13 @@ export function hangulPieces(word: string): string[] {
 /** Whether `text` is a piece that must keep its own spacing. */
 export const isFixedSpace = (text: string) => text.startsWith(FIXED_SPACE);
 
-/** Whether `text` is the unit of the size that `before` ends with, which has glyphs of its own width. */
-export const isSizeUnit = (before: string | undefined, text: string) => text === 'mm' && /\d$/.test(before ?? '');
+const UNIT_AT = new RegExp(UNIT, 'y');
+
+/** Whether the unit of a size, which has glyphs of its own width, starts or ends at `at` in `text`. */
+export const isSizeUnitEdge = (text: string, at: number) => [at, at - 2].some((start) => {
+  UNIT_AT.lastIndex = start;
+  return start > 0 && UNIT_AT.test(text);
+});
 
 /**
  * `inline` as a piece of it (`hangulPieces`) is painted in a paragraph with

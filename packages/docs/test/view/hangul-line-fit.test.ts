@@ -655,6 +655,10 @@ describe('BlockStyle.hangulWidths', () => {
       expect(line.runs[0].text).toBe('210');
       expect(line.runs[0].inline.style.charScale).toBeUndefined();
       expect(line.runs[1].x).toBeCloseTo(15, 6);
+      // Also where Latin text breaks between any two letters, and comes in letter by letter.
+      const [broken] = lay(['210mm×297mm[가'], 1000, { hangulWidths: true, breakLatin: true }, { fontFamily: '돋움체' }, metric);
+      expect(broken.runs.map((run) => run.text)).toEqual(line.runs.map((run) => run.text));
+      expect(broken.runs.map((run) => run.x)).toEqual(line.runs.map((run) => run.x));
       // Not within a word.
       expect(lay(['5mmol'], 1000, { hangulWidths: true }, { fontFamily: '돋움체' }, metric)[0].runs).toHaveLength(1);
     });

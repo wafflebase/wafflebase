@@ -35,7 +35,7 @@ import { decimalLead, hasRtlText, lineLevels, orderLine } from './bidi-line.js';
 import { centerLines, columnWidth, flowColumns, type FlowedColumns, type TextColumns } from './flow-lines.js';
 import { canBreakBefore, canSplitWord, lastOpening, HANGING, type CjkBreaks } from './line-break.js';
 import { boxedSpans, measureDrawnText, type VerticalGlyphs } from './drawn-text.js';
-import { authoredSpacing, hangulPieces, isFixedSpace, isMalgun, isSizeUnit, withHangulWidth, withWordWidths } from './word-widths.js';
+import { authoredSpacing, hangulPieces, isFixedSpace, isMalgun, isSizeUnitEdge, withHangulWidth, withWordWidths } from './word-widths.js';
 
 const scriptFaces = ({ eaFontFamily: ea, csFontFamily: cs }: ResolvedFont): string =>
   ea || cs ? `|${ea ?? ''}|${cs ?? ''}` : '';
@@ -1989,7 +1989,7 @@ function joinSplitWords(
       && trimmedLength(prev.text) === prev.text.length
       && prev.inline.style.eaFontFamily === run.inline.style.eaFontFamily
       && !(refit && (isFixedSpace(prev.text) || isFixedSpace(run.text)
-        || isSizeUnit(prev.text, run.text) || isSizeUnit(joined[joined.length - 2]?.text, prev.text)))
+        || isSizeUnitEdge(run.inline.text, run.charStart)))
     ) {
       prev.text += run.text;
       prev.charEnd = run.charEnd;
