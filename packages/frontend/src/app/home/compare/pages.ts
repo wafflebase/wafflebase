@@ -23,21 +23,21 @@ export const COMPETITORS = [
     name: "Google Workspace",
     title: "Wafflebase or Google Workspace? — Wafflebase",
     description:
-      "An honest comparison of Wafflebase and Google Workspace: hosting, AI agents, editors, apps and developer access, with sources checked December 2026.",
+      "An honest comparison of Wafflebase and Google Workspace: hosting, AI agents, editors, apps and developer access, with sources checked January 2027.",
   },
   {
     slug: "onlyoffice",
     name: "ONLYOFFICE",
     title: "Wafflebase or ONLYOFFICE? — Wafflebase",
     description:
-      "An honest comparison of Wafflebase and ONLYOFFICE: licenses, Office file fidelity, editors, AI agents and apps, with sources checked December 2026.",
+      "An honest comparison of Wafflebase and ONLYOFFICE: licenses, Office file fidelity, editors, AI agents and apps, with sources checked January 2027.",
   },
   {
     slug: "notion",
     name: "Notion",
     title: "Wafflebase or Notion? — Wafflebase",
     description:
-      "An honest comparison of Wafflebase and Notion: hosting, spreadsheets and slides, wikis and databases, AI agents and apps, with sources checked December 2026.",
+      "An honest comparison of Wafflebase and Notion: hosting, spreadsheets and slides, wikis and databases, AI agents and apps, with sources checked January 2027.",
   },
 ] as const;
 

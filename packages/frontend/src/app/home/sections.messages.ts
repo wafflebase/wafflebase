@@ -9,7 +9,7 @@ export const homeSectionsMessages = defineMessages({
   en: {
     jobs: {
       title: "From the first number to the final deck",
-      sub: "Six editors in one workspace, with chat beside them and the same sharing links, comments and version history, so the work moves from a sheet to a doc to a deck without exports.",
+      sub: "Six editors in one workspace, with chat beside them and the same sharing links and version history, so the work moves from a sheet to a doc to a deck without exports.",
       replacesLabel: "Replaces",
       listLabel: "What the workspace is for",
       templates: "Start any of them from a template →",
@@ -226,7 +226,7 @@ export const homeSectionsMessages = defineMessages({
   ko: {
     jobs: {
       title: "첫 숫자부터 마지막 발표 자료까지",
-      sub: "편집기 여섯 개가 채팅과 함께 한 워크스페이스에 있고, 같은 공유 링크, 댓글, 버전 기록을 씁니다. 그래서 스프레드시트에서 문서로, 문서에서 발표 자료로 내보내기 없이 이어집니다.",
+      sub: "편집기 여섯 개가 채팅과 함께 한 워크스페이스에 있고, 같은 공유 링크와 버전 기록을 씁니다. 그래서 스프레드시트에서 문서로, 문서에서 발표 자료로 내보내기 없이 이어집니다.",
       replacesLabel: "대신하는 도구",
       listLabel: "워크스페이스로 하는 일",
       templates: "템플릿에서 바로 시작하기 →",

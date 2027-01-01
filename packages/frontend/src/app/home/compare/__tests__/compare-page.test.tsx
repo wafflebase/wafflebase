@@ -69,7 +69,7 @@ describe("comparison pages", () => {
     expect(
       screen.getByRole("heading", { name: "Pick Google Workspace if" }),
     ).toBeTruthy();
-    expect(screen.getByText("Last checked: December 2026")).toBeTruthy();
+    expect(screen.getByText("Last checked: January 2027")).toBeTruthy();
   });
 
   it("renders key rows with honest verdicts on both sides", async () => {
