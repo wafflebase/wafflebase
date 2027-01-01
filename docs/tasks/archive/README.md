@@ -6,13 +6,14 @@ Completed task records, grouped by year/month.
 - Move completed tasks from root/active into archive: `pnpm tasks:archive`
 - Back to tasks index: [../README.md](../README.md)
 
-Total archived tasks: 848
+Total archived tasks: 849
 
-## 2027/01 (1 tasks)
+## 2027/01 (2 tasks)
 
 | Task | Todo | Lessons |
 |---|---|---|
 | official forms next (2027-01-01) | [20270101-official-forms-next-todo.md](./2027/01/20270101-official-forms-next-todo.md) | [20270101-official-forms-next-lessons.md](./2027/01/20270101-official-forms-next-lessons.md) |
+| slides list indent (2027-01-01) | [20270101-slides-list-indent-todo.md](./2027/01/20270101-slides-list-indent-todo.md) | [20270101-slides-list-indent-lessons.md](./2027/01/20270101-slides-list-indent-lessons.md) |
 
 ## 2026/12 (135 tasks)
 
