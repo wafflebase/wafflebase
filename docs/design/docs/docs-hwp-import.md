@@ -252,9 +252,11 @@ Checked by rendering samples side by side with rhwp's SVG export:
   (`fitIndents`); the stored indents stay as they are. The right margin gives
   way first: it never takes the room for two characters.
 - **Text in cells.** Read off the official PDFs of 20 government forms:
-  a label stacks one character per line in a column with room for one; centred
-  and right-aligned text ignores the letter spacing after its last character; a justified line that ends in a manual break keeps
-  its natural spaces; paragraph spacing counts except below the last paragraph;
+  a label stacks one character per line in a column with room for one; aligned
+  text, filled lines too, ignores the letter spacing after its last character
+  (at −5.5 pt a divided label otherwise ends 5 pt past its margin). In filled
+  lines that is the author's spacing alone, not what stands in for a narrower glyph; a justified
+  line that ends in a manual break keeps its natural spaces; paragraph spacing counts except below the last paragraph;
   a merged cell's lines run on past its row borders. All follow
   `cellLayout: 'hwp'`. In the body a line of `hangulWidths` text that ends in a
   manual break is not stretched either (109 of 116 lines in 44 PDFs end short).

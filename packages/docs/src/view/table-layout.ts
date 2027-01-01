@@ -238,15 +238,16 @@ function layoutCellBlocks(
       const { hangulWidths } = effectiveBlock.style;
       const isLast = (hangulWidths ? endsText(blockLines, li) : li === blockLines.length - 1)
         && !fillsLastLine(line, effectiveBlock.style);
+      const room = hwpCells ? width + lastLetterSpacing(line, alignment === 'justify' ? effectiveBlock.inlines : undefined) : width;
       if (spreadsLetters(line, effectiveBlock.style, isLast)) {
-        distributeLine(line, width);
+        distributeLine(line, room);
       } else if (hwpCells) {
         // Hangul spreads only the lines that wrap by themselves; Word also
         // spreads one that ends in a manual break.
         const ends = isLast || (line.runs[line.runs.length - 1]?.text === '\n' && !fillsLastLine(line, effectiveBlock.style));
-        applyAlignment(line, alignment === 'justify' ? width : width + lastLetterSpacing(line), alignment, ends);
+        applyAlignment(line, room, alignment, ends);
       } else {
-        applyAlignment(line, width, alignment, isLast);
+        applyAlignment(line, room, alignment, isLast);
       }
     }
 

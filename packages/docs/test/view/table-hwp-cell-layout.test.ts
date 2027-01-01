@@ -349,6 +349,36 @@ describe("cellLayout 'hwp'", () => {
       expect(lines(block, 60)[0].at(-1)!.x).toBeLessThan(20);
     });
 
+    it('ends filled text where its last character ends, not its letter spacing', () => {
+      const end = (text: string, letterSpacing: number, style: object, glyph = 7) => {
+        const block = para(text, 10);
+        Object.assign(block.style, { alignment: 'justify', hangulWidths: true }, style);
+        block.inlines[0].style.letterSpacing = letterSpacing;
+        const last = lines(block, glyph === 7 ? 60 : 100, true, {
+          measureWidth: (run, font) => advanceWidth(run.length * glyph, run, font),
+        })[0].filter((run) => run.text.trim()).at(-1)!;
+        return last.x + last.charOffsets[last.text.trimEnd().length - 1] - ptToPx(letterSpacing);
+      };
+      for (const spacing of [-1.6, 0, 1.6]) {
+        expect(end('가 나', spacing, { justifyKind: 'divide' })).toBeCloseTo(60, 5);
+        expect(end('가 나 다 라 마 바 사 아 자 차 카 타', spacing, {})).toBeCloseTo(60, 5);
+      }
+      // The spread adds nothing after the last character, but leaves its own.
+      expect(end('가나다', -1.6, { justifyKind: 'distribute' })).toBeCloseTo(60, 5);
+      // What a glyph narrower than Hangul's lacks is no letter spacing.
+      expect(end('가 나 다 라 마 바 사 아 자 차 카 타', 0, {}, 12.5)).toBeCloseTo(100, 5);
+    });
+
+    it('widens a space in a run of its own once', () => {
+      const block = para('가 나', 10);
+      const { style } = block.inlines[0];
+      block.inlines = [{ text: '가 나', style }, { text: ' 다', style: { ...style, bold: true } }];
+      Object.assign(block.style, { alignment: 'justify', justifyKind: 'divide', hangulWidths: true });
+      const [line] = lines(block, 90);
+      const at = (char: string) => line.find((run) => run.text.includes(char))!.x;
+      expect(at('다') - at('나')).toBeCloseTo(at('나') - at('가'), 5);
+    });
+
     it('keeps a right margin wider than the cell from leaving no room', () => {
       const block = para('가나다', 10);
       block.style.marginRight = 500;

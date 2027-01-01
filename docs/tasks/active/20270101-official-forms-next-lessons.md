@@ -15,3 +15,7 @@
 - **Equal words hide unequal spacing.** The comparison of lines drops blanks, so
   squeezed labels of divided text passed for 13 rounds. They were seen only on
   the picture of both pages. Compare the place of each character as well.
+- **Look at the end of the line for a rule of its own.** Letter spacing after the
+  last character was known to count for nothing in centred text, and justified
+  text had been left out without measuring it. Grouping the line ends by letter
+  spacing showed the same rule at once.

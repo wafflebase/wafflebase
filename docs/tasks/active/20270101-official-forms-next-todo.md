@@ -25,7 +25,12 @@ export that the rounds show are reproduced with a failing test and fixed here
       of the others
 - [x] Divided text (나눔) fills its last line between the words
 - [x] The hint of a field nobody filled is left out, as Hangul prints it
+- [x] Filled lines end where their last character ends, whatever its letter
+      spacing
+- [x] A space in a run of its own is widened once, not twice
 - [ ] "￭" (U+FFED) is drawn too wide
+- [ ] The "m" of 돋움체 is wider than half an em and overlaps its neighbour in
+      paper notes ("210mm×297mm[백상지")
 - [ ] Text lines behind a floating chart fall below it (one form held)
 - [ ] DOCX export: Word keeps an implicit tab stop at a hanging indent, so tabs of
       such a Hangul paragraph stand elsewhere than in the editor

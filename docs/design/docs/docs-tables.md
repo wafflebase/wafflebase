@@ -371,8 +371,8 @@ Hangul's, whose stored row heights are its own layout results:
   All other paragraph spacing counts.
 - A column too narrow for two characters takes one per line; elsewhere a line
   keeps at least two.
-- Lines are centred or right-aligned by their ink, without the letter spacing
-  after the last character.
+- Lines are centred, right-aligned or filled by their ink, without the letter
+  spacing after the last character.
 - A justified line that ends in a manual break is not stretched. Word stretches
   it, so other tables and the body do.
 - A row whose lines all fit on the page, but whose height does not, moves to the
