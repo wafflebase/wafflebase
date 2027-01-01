@@ -43,6 +43,16 @@ describe('the baseline of a Hangul document', () => {
     return computeLayout([b], face(), 100, undefined, undefined, undefined, undefined, DOCS_LAYOUT_OPTIONS).layout.blocks[0].lines;
   };
   const text = { text: '가나', style: { fontSize: 7.5, fontFamily: 'Test Face' } };
+  it('is there too where the next line is closer than the text is high', () => {
+    for (const lineHeightPt of [6, 3, 0.01]) {
+      const [line] = lines({ hangulWidths: true, spacingOverflow: true, lineHeightPt }, [text]);
+      expect(line.baseline).toBeCloseTo(8.5, 6);
+      expect(line.height).toBeCloseTo((lineHeightPt * 96) / 72, 6);
+    }
+    // PowerPoint's is 3/4 down the pitch.
+    expect(lines({ lineHeightPt: 6 }, [text])[0].baseline).toBeCloseTo(6, 6);
+  });
+
   const picture = { text: '\uFFFC', style: { image: { src: 'p', width: 20, height: 40 } } };
 
   it('is 85 % down the text, however far the next line is', () => {
@@ -103,6 +113,14 @@ describe('BlockStyle.spaceSqueeze', () => {
     const [tight] = lay('가나 다라마', 59, { spaceSqueeze: 25, hangulWidths: true }, { letterSpacing: 0.75 });
     expect(tight.runs.map((r) => r.text).join('')).toBe('가나 다라마');
     expect(tight.runs[0].width).toBeCloseTo(26.97, 2);
+  });
+
+  it('moves a tab to the next regular stop, not to the hanging indent', () => {
+    // Three title boxes of a crime victim relief form stand three stops in, whatever their indent.
+    const hanging = { defaultTab: 50, textIndent: -16, marginLeft: 16 };
+    const at = (style: Partial<BlockStyle>) => lay('\t\t\t가', 400, style)[0].runs.at(-1)!.x;
+    expect(at({ ...hanging, hangulWidths: true })).toBeCloseTo(150);
+    expect(at(hanging)).toBeCloseTo(100);
   });
 
   it('measures the same text again from fresh widths', () => {

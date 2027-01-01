@@ -1,0 +1,14 @@
+# Lessons: ten more rounds of official forms
+
+- **A rule that explains one line can break five forms.** Letting lines break
+  beside "·" mended one form and moved five of 79 away from the official page.
+  The recorded breaks there were of words longer than the line. Score a layout
+  rule on all forms against the official PDF before keeping it.
+- **Look at the drawing, not only at the text.** Reversed arrows and lost boxes
+  passed every check, because the checks compare words. Three flow charts said
+  the opposite of the official page.
+- **Another deployment can replace the pod in the middle of a publication.**
+  Uploaded files were gone. Nothing was harmed, since each step checks its
+  input, but read the pod's version again before assuming a fault of your own.
+- **A failed `diff` is not a failed command.** A script under `set -e` ended
+  with code 1 because the listing had changed, which was the point of it.

@@ -81,11 +81,13 @@ function bandCellGeometry(cell: LayoutTableCell, padding: number): void {
       repaired = true;
     }
     // The baseline and text box are the same untrusted arithmetic. One that
-    // is not finite, or that lies outside a (possibly just repaired) line,
+    // is not finite, or that lies outside a (possibly just repaired) line
+    // and its text (Hangul sets lines closer than their text is high),
     // is dropped: painters then centre the glyphs in the line box, which is
     // always drawable.
     if (line.baseline !== undefined
-      && !(Number.isFinite(line.baseline) && line.baseline >= 0 && line.baseline <= line.height)) {
+      && !(Number.isFinite(line.baseline) && line.baseline >= 0
+        && line.baseline <= Math.max(line.height, line.maxFontSizePx ?? 0))) {
       line.baseline = undefined;
       line.textHeight = undefined;
     }
@@ -354,7 +356,7 @@ function placeHangulBaseline(line: LayoutLine): void {
   const size = line.maxFontSizePx;
   if (size === undefined || !(Number.isFinite(size) && size > 0)) return;
   if (lineContentHeight(line) > size) return;
-  line.baseline = Math.min(size * HANGUL_BASELINE_RATIO, line.height);
+  line.baseline = size * HANGUL_BASELINE_RATIO;
 }
 
 /** Raise rows to their stored (user, DOCX or HWP) heights, as minimums. */

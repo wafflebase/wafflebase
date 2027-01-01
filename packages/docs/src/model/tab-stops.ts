@@ -100,8 +100,8 @@ export function tabRuler(block: Block): TabRuler | undefined {
   const every = readDefaultTab(style.defaultTab);
   if (!stops && every === undefined) return undefined;
   const step = every ?? DEFAULT_TAB_PX;
-  // The text of a hanging paragraph lines up with the tab after its label.
-  const hang = (style.textIndent ?? 0) < 0 ? (style.marginLeft ?? 0) : 0;
+  // The text of a hanging paragraph lines up with the tab after its label, except in Hangul.
+  const hang = (style.textIndent ?? 0) < 0 && !style.hangulWidths ? (style.marginLeft ?? 0) : 0;
   return {
     word: style.wordTabs === true,
     next(x) {

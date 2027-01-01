@@ -846,6 +846,23 @@ describe('groups', () => {
     expect(report.textBoxesFlattened).toBe(0);
   });
 
+  it('draws frames of one size, which share a picture, each around its own text', async () => {
+    const framed = (content: string, x: number, y: number) => textBox(100, 40, content, {
+      offset: [x * PX, y * PX],
+      drawing: [{
+        path: [['M', x * PX, y * PX], ['L', (x + 100) * PX, y * PX], ['L', (x + 100) * PX, (y + 40) * PX], ['L', x * PX, (y + 40) * PX], ['Z']],
+        stroke: { color: '#000000', width: 0, lineType: 'solid' },
+      }],
+    });
+    const { doc } = await run(makeDoc({
+      sections: [section([para([control(group(400, 100, [framed('a', 0, 10), framed('b', 150, 10), framed('c', 300, 30)]))])])],
+    }), { imageUploader: async () => 'u', convertImage: async () => ({ bytes: PNG_BYTES, mime: 'image/png' }) });
+    const [first] = doc.blocks[0].tableData!.rows[0].cells[0].blocks;
+    const [a, b, c] = floats(first).map((i) => i.style.image!.float!);
+    expect([b.x - a.x, b.y - a.y]).toEqual([150, 0]);
+    expect([c.x - a.x, c.y - a.y]).toEqual([300, 20]);
+  });
+
   it('puts only the text boxes that overlap in one column, each where it is', async () => {
     const { blocks } = await map([para([control(group(400, 300, [
       textBox(100, 40, 'a', { offset: [0, 0] }),

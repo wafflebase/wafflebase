@@ -27,7 +27,7 @@ import { kerningOf } from '../model/run-extras.js';
 import { tabRuler, type TabRuler, type TabStop } from '../model/tab-stops.js';
 import { Theme, lineContentBottom, ptToPx } from './theme.js';
 import type { ResolvedFont, TextMeasurer } from './measurer.js';
-import { computeTableLayout, HANGUL_BASELINE_RATIO, type LayoutTable } from './table-layout.js';
+import { computeTableLayout, HANGUL_BASELINE_RATIO, lineContentHeight, type LayoutTable } from './table-layout.js';
 import { hangulPaging } from './header-footer-layout.js';
 import { docsSingleLineMetrics, namedDescentShare } from './font-metrics.js';
 import type { SingleLineMetricsFn } from '../model/line-metrics.js';
@@ -1633,6 +1633,9 @@ function assignFontBaselines(
  * size (see {@link deepDescentLift} for the fonts that differ) — so a pitch smaller than the text overlaps lines on purpose.
  * Only an inline image taller than the pitch grows its line; it stands on the
  * line's bottom and the baseline moves down with it.
+ *
+ * Hangul's baseline is 85 % down the text however close the next line is (in
+ * every one of 1,914 such lines recorded), so it may lie below the line.
  */
 function assignExactLineHeights(
   lines: LayoutLine[],
@@ -1658,7 +1661,8 @@ function assignExactLineHeights(
     line.y = blockY;
     line.height = height;
     line.maxFontSizePx = fontSize;
-    line.baseline = height - pitch * (1 - EXACT_BASELINE_RATIO) - lift;
+    const close = block.style.hangulWidths && pitch < fontSize && lineContentHeight(line) <= fontSize;
+    line.baseline = close ? fontSize * HANGUL_BASELINE_RATIO : height - pitch * (1 - EXACT_BASELINE_RATIO) - lift;
     blockY += height;
   }
 }

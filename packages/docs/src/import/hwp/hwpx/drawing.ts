@@ -11,6 +11,7 @@
 import {
   arcPath,
   curvePath,
+  elbowPath,
   ellipsePath,
   hasExtent,
   linePath,
@@ -24,7 +25,7 @@ import {
   type Point,
 } from '../drawing.js';
 import type { HwpDrawItem, HwpPathOp, HwpShapeStroke } from '../ir.js';
-import { attr, child, children, elementChildren, intAttr, localName, numAttr, parseColor, signedAttr } from './xml.js';
+import { attr, boolAttr, child, children, elementChildren, intAttr, localName, numAttr, parseColor, signedAttr } from './xml.js';
 
 /** OWPML line style → HWP line-type code (DASH and DOT swapped vs. their names, as in rhwp). */
 const LINE_CODES: Record<string, number> = {
@@ -114,8 +115,17 @@ function primitive(el: Element, maxPoints: number): HwpPathOp[] | undefined {
       return arcPath(p('center'), p('ax1'), p('ax2'), type === 'PIE' ? 1 : type === 'CHORD' ? 2 : 0);
     }
     case 'line':
-    case 'connectLine':
-      return linePath(p('startPt'), p('endPt'));
+      // As in HWP 5.0, a reversed line is stored from its far end.
+      return boolAttr(el, 'isReverseHV')
+        ? linePath(p('endPt'), p('startPt'))
+        : linePath(p('startPt'), p('endPt'));
+    case 'connectLine': {
+      const control = child(el, 'controlPoints');
+      const corners = control ? children(control, 'point') : [];
+      const elbow = (attr(el, 'type') ?? '').toUpperCase().startsWith('STROKE');
+      if (!elbow || corners.length < 2 || corners.length > maxPoints) return linePath(p('startPt'), p('endPt'));
+      return elbowPath(corners.map(pointOf));
+    }
     case 'polygon': {
       const pts = children(el, 'pt');
       if (pts.length > maxPoints) return undefined;

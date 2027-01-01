@@ -157,10 +157,11 @@ const DEFAULT_TAB = 53.33;
 /**
  * From the left edge of a marker to its text, in em: the marker and Hangul's
  * half-em gap. `bullet` is the character of one, which is half an em wide in
- * ASCII and one in the rest; without it, a number like "1.".
+ * ASCII and one in the rest; without it, a number like "1." (`number`).
  */
-function markerRoomEm(bullet?: string): number {
-  return bullet === undefined ? 1.4 : bullet < '\u0080' ? 1 : 1.5;
+function markerRoomEm(bullet?: string, number = 1): number {
+  if (bullet === undefined) return 1.4 + (String(number).length - 1) / 2;
+  return bullet < '\u0080' ? 1 : 1.5;
 }
 
 /** That room in px, beside text of `sizePt`. */
@@ -306,7 +307,8 @@ function collectImages(
     const hash = bytesHash(emf.bytes);
     const bucket = byHash.get(hash) ?? [];
     const same = bucket.find((d) => bytesEqual(d.emf.bytes, emf.bytes));
-    if (same) return same;
+    // One picture, but each drawing has a place of its own.
+    if (same) return { id: same.id, emf: { ...emf, bytes: same.emf.bytes } };
     if (uniqueDrawings.length >= limits.maxDrawings) return undefined;
     if (drawingBytes + emf.bytes.byteLength > limits.maxDrawingBytes) return undefined;
     // Raster cost follows the declared box, not the (tiny) EMF: bound it too.
@@ -1161,12 +1163,10 @@ class HwpMapper {
         block.marker = { marginLevel: kind.listLevel };
         if (p.number !== undefined && !numbered) this.numbers.set(block.id, p.number);
         numbered = true;
-        if (kind.bullet !== undefined) {
-          block.marker.char = kind.bullet;
-          // An indent of the file's own holds from the second line on.
-          if (Math.abs(blockStyle.textIndent + listMarkerRoom(font.sizePt, kind.bullet)) > 0.02) {
-            block.marker.textRoom = markerRoomEm(kind.bullet);
-          }
+        if (kind.bullet !== undefined) block.marker.char = kind.bullet;
+        // An indent of the file's own holds from the second line on.
+        if (Math.abs(blockStyle.textIndent + listMarkerRoom(font.sizePt, kind.bullet)) > 0.02) {
+          block.marker.textRoom = markerRoomEm(kind.bullet, p.number);
         }
       }
       out.push(block);

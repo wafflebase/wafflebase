@@ -122,6 +122,21 @@ describe("cellLayout 'hwp'", () => {
     expect(layout(withFlag(td, false)).cells[0][0].lines[1].height).toBeCloseTo(ptToPx(9), 5);
   });
 
+  it('hangs the text of a line without a height of its own below its top', () => {
+    // 0 %: the next line starts where this one does, and its text stands all the same.
+    const flat = (text: string): Block => {
+      const block = para(text, 10);
+      block.style.lineHeightPt = 0.01;
+      return block;
+    };
+    const td = createTableBlock(1, 1).tableData!;
+    Object.assign(td.rows[0].cells[0].style, MARGINS);
+    td.rows[0].cells[0].blocks = [flat('one'), flat('')];
+    const { lines, height } = layout(withFlag(td, true)).cells[0][0];
+    expect(lines[0].baseline).toBeCloseTo(ptToPx(10) * 0.85, 5);
+    expect(height).toBeCloseTo(ptToPx(10) + PAD * 2, 1);
+  });
+
   it('keeps the room around a nested table, below the last one too', () => {
     const nested = () => {
       const table = createTableBlock(1, 1);
