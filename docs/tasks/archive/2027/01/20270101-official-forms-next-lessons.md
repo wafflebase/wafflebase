@@ -25,3 +25,12 @@
 - **Look at every page again after a better import.** Importing 27 published forms
   again brought their missing arrows back, and also put arrows of two forms on
   the wrong page and one arrow nobody prints. All automatic checks passed.
+- **A form can outlive its scheme.** The local loss-carryback form was current on
+  the law site, but the article allows it only for losses of 2021. Read the
+  article a tax form cites, and its end date, before writing the form.
+- **Falling back must keep the text.** The table for a group of boxes dropped boxes
+  past 256 columns without a word. A new layout path needs the limit of the one
+  it builds on, and a test at that limit.
+- **A tool that prints its counts can still have failed.** The card script said
+  "73 of 73" while the renderer had ended before writing its manifest. The
+  publisher checks the manifest, and that stopped it in time.
