@@ -216,6 +216,14 @@ const LANES = [
     pkgs: ["backend", "documentation"],
     tags: ["documentation"],
   },
+  // The ChatGPT plugin package names MCP tools in its review cases and skill,
+  // so a renamed tool must run its checks too, not only a full pass.
+  {
+    name: "verify:chatgpt-plugin",
+    cmd: "pnpm verify:chatgpt-plugin",
+    group: "misc",
+    pkgs: ["backend"],
+  },
   // The docs site's Korean pages against the English ones: headings, links,
   // tables and code. The file is in `scripts/test/`, so `scripts:tests` runs it
   // on a full pass too, but that lane has no selector and a docs-only change,
