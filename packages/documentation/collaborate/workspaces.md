@@ -30,9 +30,11 @@ The workspace opens on **Documents**. Where the workspace has [chat](/collaborat
 
 ![Sidebar workspace switcher open with two workspaces and New workspace](/images/collaborate/workspaces-switcher.png)
 
+To reorder the list, drag a workspace by its handle. The order is yours alone.
+
 ### On a phone
 
-Tap the sidebar button at the top left of the header to open the sidebar, then use the switcher the same way. The sidebar closes when you pick a workspace.
+Tap **More** in the bar at the bottom of the screen to open the sidebar, then use the switcher the same way. The sidebar closes when you pick a workspace.
 
 ## Invite someone
 
@@ -46,7 +48,7 @@ Tap the sidebar button at the top left of the header to open the sidebar, then u
 3. In the new row, click the copy icon (**Copy invite link**).
 4. Send the link to the person you want to invite.
 
-When they open the link, they sign in if needed and land in the workspace as a member. They join the **#general** [chat](/collaborate/chat) channel either way, so it is there for them once chat is turned on. Opening it as an existing member changes nothing. The workspace owners and the person who created the invite get a [notification](/collaborate/comments#get-notified) when someone joins.
+When they open the link, they sign in if needed, click **Join workspace**, and land in the workspace as a member. They join the **#general** [chat](/collaborate/chat) channel either way, so it is there for them once chat is turned on. Opening it as an existing member changes nothing. The workspace owners and the person who created the invite get a [notification](/collaborate/comments#get-notified) when someone joins.
 
 ::: warning An invite link works for anyone who has it
 The link isn't tied to an email address, never expires, and can be used by more than one person. Treat it like a password and revoke it when you're done.
@@ -98,15 +100,24 @@ It permanently deletes every document, folder, data source, invite, API key, cha
 
 You can't delete your last workspace.
 
-## See who viewed shared documents
+## See workspace analytics {#see-who-viewed-shared-documents}
 
-**Analytics** appears in the sidebar only when your deployment has turned on view analytics. It counts visits through [share links](/collaborate/share).
+**Analytics** in the sidebar has up to four tabs:
 
-1. In the sidebar, click **Analytics**.
+- **Overview**: views by members and through [share links](/collaborate/share), and the most viewed documents. View counts need to be set up on the server; without them the tab says so and the others still work.
+- **Realtime**: who is online and which documents are open now.
+- **Content**: how many documents there are, what was created or edited, storage used, and documents nobody has edited in 90 days.
+- **Sharing**, for owners only: the workspace's share links, up to the 100 most recent. To revoke several at once, select them and click **Revoke links**.
+
+To see one document's numbers:
+
+1. In the sidebar, click **Analytics** and stay on **Overview**.
 2. Pick a date range: **Last 7 days**, **Last 30 days** (the default), **Last 90 days**, or **All time**.
-3. To see one document's numbers, click **Details** in its row under **Most viewed documents**.
+3. Click **Details** in the document's row under **Most viewed documents**.
 
-The workspace page shows **Total views**, **Unique visitors**, and the most viewed documents. A document's page adds **Returning visitors**, **Avg. dwell**, and views per share link. **Details** appears only on documents you created, or on every document if you own the workspace.
+A document's page adds **Returning visitors**, **Avg. dwell**, and views per share link. **Details** appears only on documents you created, or on every document if you own the workspace.
+
+To stop recording the documents you open as a member, open **Account settings > Privacy** and turn off **Record my document views**. Documents you open through a share link still count, without your name. Earlier views stay in the counts.
 
 ## Check what each role can do
 

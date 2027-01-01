@@ -69,7 +69,7 @@ Mentions work in comments on sheets, docs, presentations, and boards.
 
 The mention appears as a blue chip, and that person gets a notification when you post. To post any comment from the keyboard, press `⌘+Enter` / `Ctrl+Enter`.
 
-![Comment box with "@ha" typed and the member list suggesting hackerwins](/images/collaborate/comments-mention.png)
+![Comment box with "@Pri" typed and the member list suggesting Priya Raman](/images/collaborate/comments-mention.png)
 
 ## Reply, resolve, and reopen a thread
 

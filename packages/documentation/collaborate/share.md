@@ -53,6 +53,8 @@ Recipients don't need to sign in, and they can pass the link on. For sensitive c
 
 A revoked link stops working right away. You can revoke links you created. The document's author and workspace owners can revoke any link. If you can't create editor links, other people's editor links aren't listed for you.
 
+Workspace owners can revoke several links at once from **Analytics > Sharing**. See [See workspace analytics](/collaborate/workspaces#see-who-viewed-shared-documents).
+
 ## Choose viewer or editor
 
 | A person with the link can | Viewer | Editor |

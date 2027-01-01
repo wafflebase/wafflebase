@@ -19,7 +19,7 @@ The control is the cell's own value, so it keeps working when you sort, filter, 
 ## Add a dropdown list
 
 1. Open the sheet and select the cells, for example **C2:C20**.
-2. Click **Data validation** (the checklist icon) in the toolbar. You can also right-click the selection and select **Data validation**.
+2. Click **Data validation** (the checklist icon) in the toolbar. If you don't see it, click ⋮ (**More formatting options**) first. You can also right-click the selection and select **Data validation**.
 3. The panel opens on a new, **Unsaved** rule for your selection, with **Criteria** set to **Dropdown**.
 4. Under **Options (one per line)**, type each choice on its own line:
 
@@ -43,7 +43,7 @@ To keep the rule but hide the arrows, turn off **Show dropdown arrow**.
 
 Tap **More formatting options** (⋮) at the right end of the toolbar, then select **Data validation**. You can also touch and hold the selection and select **Data validation**.
 
-![Data validation panel covering the screen on a phone with a dropdown rule and Done button](/images/sheets/data-validation-panel-mobile.png)
+![Data validation panel over the bottom half of a phone screen with dropdown options and the Done button](/images/sheets/data-validation-panel-mobile.png)
 
 ## Add checkboxes
 

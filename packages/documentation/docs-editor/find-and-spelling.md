@@ -52,7 +52,7 @@ Right-clicking in a table opens the table menu instead. See [Tables](/docs-edito
 
 ## On a phone
 
-Find and replace open only from the keyboard shortcuts, so they need a hardware keyboard. Misspelled words are still underlined.
+Tap ⋮ > **Find** to open the find bar. Replace has no button: tap **Edit** if the document is open for reading, then press `⌘+Shift+H` / `Ctrl+H` on a hardware keyboard. Misspelled words are still underlined.
 
 ## Known limitations
 

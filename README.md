@@ -24,8 +24,8 @@ and database tools for handling large datasets.
 
 - **High-performance rendering** — Canvas-based virtualized grid that handles
   large row/column counts smoothly.
-- **Formulas** — ANTLR4-based formula engine with a 462-entry catalog
-  (445 functions plus 17 operators) spanning math, statistical, lookup,
+- **Formulas** — ANTLR4-based formula engine with a 463-entry catalog
+  (446 functions plus 17 operators) spanning math, statistical, lookup,
   text, date, financial, engineering, and database categories.
 - **Cell formatting** — Font, color, alignment, freeze panes, conditional
   formatting, and data validation with in-cell checkbox / dropdown / date

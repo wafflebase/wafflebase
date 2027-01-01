@@ -34,7 +34,7 @@ audience: editor
 
 문서가 원래 있던 폴더로 돌아갑니다. 그 폴더를 삭제했다면 워크스페이스 최상위로 이동합니다.
 
-![보드, 문서, 스프레드시트가 있는 휴지통 페이지. 삭제일 열과 행마다 복원, 영구 삭제 버튼이 보인다](/images/collaborate/trash-page.png)
+![스프레드시트, 보드, 문서가 있는 휴지통 페이지. 삭제일 열과 행마다 복원, 영구 삭제 버튼이 보인다](/images/collaborate/trash-page.png)
 
 ### 휴대폰에서 {#on-a-phone}
 

@@ -34,7 +34,7 @@ To trash several documents, select them with the checkboxes and click **Move to 
 
 The document goes back to the folder it was in. If that folder was deleted, it goes to the top of the workspace.
 
-![Trash page with a board, a doc, and sheets, the Deleted column, and Restore and Delete forever on each row](/images/collaborate/trash-page.png)
+![Trash page with a sheet, a board, and a doc, the Deleted column, and Restore and Delete forever on each row](/images/collaborate/trash-page.png)
 
 ### On a phone
 

@@ -28,9 +28,9 @@ audience: developer
 
 ### 휴대폰에서 {#on-a-phone}
 
-**설정** 페이지의 섹션이 세로로 쌓입니다. **API 키 만들기**는 **API 키** 제목 옆이 아니라 아래에 있습니다.
+**설정** 위쪽의 탭을 옆으로 밀고 **API 키**를 탭하세요. **API 키 만들기**는 컴퓨터에서처럼 제목 옆에 있습니다.
 
-![제목 아래에 API 키 만들기 버튼이 있는 휴대폰의 API 키 섹션](/images/developers/api-quickstart-key-created-mobile.png)
+![API 키 탭을 선택해 목록에 Quickstart 키가 보이는 휴대폰의 설정 페이지](/images/developers/api-quickstart-key-created-mobile.png)
 
 ## 2. 셸 설정하기 {#_2-set-up-your-shell}
 

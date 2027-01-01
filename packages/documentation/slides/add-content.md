@@ -144,7 +144,7 @@ The phone toolbar changes with what you are doing:
 - **Object selected**: tap **Format** for its fill, border, and image controls, or the trash icon to delete it.
 - **Typing**: **Bold**, **Italic**, and **Underline** stay in the bar. Tap **Text formatting** for the font, size, color, alignment, and list controls, and **Done** to finish.
 
-To type in a text box or shape, double-tap it. An empty placeholder opens for typing with one tap. To open an object's menu, such as **Duplicate** or **Delete**, touch and hold it. To add a slide, tap **Add slide** at the end of the slide strip below the canvas. It adds a blank slide at the end of the deck. You can't duplicate, delete, or reorder slides on a phone.
+To type in a text box or shape, double-tap it. An empty placeholder opens for typing with one tap. To open an object's menu, such as **Duplicate** or **Delete**, touch and hold it. To add a slide, tap **Add slide** at the end of the slide strip below the canvas. It adds a blank slide at the end of the deck. To duplicate, move, or delete a slide, touch and hold its thumbnail while editing.
 
 ![Insert sheet on a phone with Text box, Image, Shape, Line, and Table](/images/slides/add-content-insert-sheet-mobile.png)
 

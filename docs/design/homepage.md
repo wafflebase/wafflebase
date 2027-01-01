@@ -384,7 +384,7 @@ on the left and the facts ledger on the right from `md` up:
   |---|---|
   | 440+ | spreadsheet functions |
   | 6 | editors in one workspace |
-  | 45+ | tools your AI agents can call |
+  | 65+ | tools your AI agents can call |
   | 23 | built-in slide themes |
 
   A line under the grid says "Apache-2.0 licensed, the whole stack": the
@@ -538,7 +538,7 @@ trailing-slash index (`/compare/`), because GitHub Pages redirects
   name, and the English `<title>` and meta description per page. Read by
   both the app (routes, footer, index) and the build plugin.
 - `compare-data.ts` — the tables as data: `WAFFLEBASE_VERDICTS` (the same
-  on every page), and per competitor the row groups (Hosting and license;
+  on every page), and per competitor the row groups (Hosting, license and administration;
   Editors and files; Working together; AI agents and developers; Apps and
   the rest of the suite), each row's verdict (`yes | no | partial | info`),
   and the `sources` list of labeled URLs.
@@ -574,9 +574,9 @@ product labels, so a 393px phone never scrolls sideways.
 - The source page invites corrections: "Spotted something out of date?
   Open an issue on GitHub."
 
-**"Last checked" dating.** Every page shows "Last checked: December 2026"
-(`<time dateTime="2026-12">`), the source list is headed "Sources, checked
-December 2026", and the meta descriptions in `pages.ts` say the same. The
+**"Last checked" dating.** Every page shows "Last checked: January 2027"
+(`<time dateTime="2027-01">`), the source list is headed "Sources, checked
+January 2027", and the meta descriptions in `pages.ts` say the same. The
 date is the month the claims were last verified against the sources, not
 the month the page was edited. Re-check a page's sources before changing
 the date, and change every place it appears (`compare.messages.ts` in each

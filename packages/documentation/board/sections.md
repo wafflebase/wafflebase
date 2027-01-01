@@ -72,7 +72,7 @@ Press `⌘+Z` / `Ctrl+Z` to undo either one.
 
 ## On a phone
 
-Touch and hold a section to open its menu, which has **Rename section**, **Hide contents**, **Lock section**, and **Delete section and contents**. **Section** is under **More tools** (the ⋯ button) in the tool dock.
+Touch and hold a section to open its menu, which has **Rename section**, **Hide contents**, **Lock section**, and **Delete section and contents**. **Section** is under **More tools** (the + button) in the tool dock.
 
 ## Related
 

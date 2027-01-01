@@ -28,9 +28,9 @@ The key starts with `wfb_` and is shown only once. If you lose it, revoke it and
 
 ### On a phone
 
-The **Settings** page stacks its sections. **Create API key** sits under the **API keys** heading instead of beside it.
+Swipe the tabs at the top of **Settings** sideways and tap **API keys**. **Create API key** is beside the heading, as on a computer.
 
-![The API keys section on a phone with Create API key under the heading](/images/developers/api-quickstart-key-created-mobile.png)
+![Settings on a phone with the API keys tab selected and the Quickstart key in the list](/images/developers/api-quickstart-key-created-mobile.png)
 
 ## 2. Set up your shell
 

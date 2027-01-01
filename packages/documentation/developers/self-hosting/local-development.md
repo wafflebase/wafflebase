@@ -53,7 +53,7 @@ To skip the Azure emulator, start only what the app needs:
 docker compose up -d postgres yorkie minio
 ```
 
-The analytics services (`kafka`, `starrocks`) start only with `--profile analytics`. See [Turn on share-link analytics](/developers/self-hosting/optional-features#turn-on-share-link-analytics).
+The analytics services (`kafka`, `starrocks`) start only with `--profile analytics`. See [Turn on view analytics](/developers/self-hosting/optional-features#turn-on-share-link-analytics).
 
 ## Create the backend configuration
 

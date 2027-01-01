@@ -15,13 +15,14 @@ import type { CompetitorSlug } from "./pages";
  * dateTime. The visible "Last checked" line in `compare.messages.ts` names
  * the same month in words: change them together when the pages are re-checked.
  */
-export const LAST_CHECKED = "2026-12";
+export const LAST_CHECKED = "2027-01";
 
 export type Verdict = "yes" | "no" | "partial" | "info";
 
 export type RowId =
   | "selfHost"
   | "license"
+  | "admin"
   | "sheets"
   | "docs"
   | "slides"
@@ -30,6 +31,7 @@ export type RowId =
   | "board"
   | "forms"
   | "officeFiles"
+  | "hangul"
   | "coediting"
   | "chat"
   | "offline"
@@ -45,6 +47,7 @@ export type GroupId = "ownership" | "editors" | "together" | "agents" | "apps";
 export const WAFFLEBASE_VERDICTS: Record<RowId, Verdict> = {
   selfHost: "yes",
   license: "info",
+  admin: "partial",
   sheets: "yes",
   docs: "yes",
   slides: "yes",
@@ -53,6 +56,7 @@ export const WAFFLEBASE_VERDICTS: Record<RowId, Verdict> = {
   board: "yes",
   forms: "yes",
   officeFiles: "partial",
+  hangul: "partial",
   coediting: "yes",
   chat: "yes",
   offline: "no",
@@ -67,7 +71,7 @@ export type Source = { label: string; url: string };
 
 export type Comparison = {
   groups: { id: GroupId; rows: { id: RowId; them: Verdict }[] }[];
-  /** Checked December 2026. Labels stay in English, as the pages are. */
+  /** Checked January 2027. Labels stay in English, as the pages are. */
   sources: Source[];
 };
 
@@ -79,6 +83,7 @@ export const COMPARISONS: Record<CompetitorSlug, Comparison> = {
         rows: [
           { id: "selfHost", them: "no" },
           { id: "license", them: "info" },
+          { id: "admin", them: "yes" },
         ],
       },
       {
@@ -87,7 +92,7 @@ export const COMPARISONS: Record<CompetitorSlug, Comparison> = {
           { id: "sheets", them: "yes" },
           { id: "docs", them: "yes" },
           { id: "slides", them: "yes" },
-          { id: "notes", them: "partial" },
+          { id: "notes", them: "yes" },
           { id: "board", them: "no" },
           { id: "forms", them: "yes" },
           { id: "officeFiles", them: "yes" },
@@ -151,8 +156,24 @@ export const COMPARISONS: Record<CompetitorSlug, Comparison> = {
         url: "https://support.google.com/docs/answer/6055139",
       },
       {
+        label: "View and edit Markdown files in Google Docs",
+        url: "https://support.google.com/docs/answer/18289341",
+      },
+      {
         label: "Use Markdown in Google Docs",
         url: "https://support.google.com/docs/answer/12014036",
+      },
+      {
+        label: "System requirements and browsers",
+        url: "https://support.google.com/docs/answer/2375082",
+      },
+      {
+        label: "Single sign-on with a third-party provider",
+        url: "https://knowledge.workspace.google.com/admin/support/troubleshooting/troubleshoot-single-sign-on-sso",
+      },
+      {
+        label: "Compare Google Workspace Business editions",
+        url: "https://knowledge.workspace.google.com/admin/getting-started/editions/compare-business-editions",
       },
       {
         label: "Google Chat product page",
@@ -171,6 +192,7 @@ export const COMPARISONS: Record<CompetitorSlug, Comparison> = {
         rows: [
           { id: "selfHost", them: "yes" },
           { id: "license", them: "info" },
+          { id: "admin", them: "yes" },
         ],
       },
       {
@@ -181,6 +203,7 @@ export const COMPARISONS: Record<CompetitorSlug, Comparison> = {
           { id: "slides", them: "yes" },
           { id: "forms", them: "yes" },
           { id: "officeFiles", them: "yes" },
+          { id: "hangul", them: "partial" },
         ],
       },
       {
@@ -238,16 +261,20 @@ export const COMPARISONS: Record<CompetitorSlug, Comparison> = {
         url: "https://helpcenter.onlyoffice.com/docs/userguides/document-editor/collaboration/collaborative-editing",
       },
       {
-        label: "Meet the new AI agent for ONLYOFFICE",
-        url: "https://www.onlyoffice.com/blog/2025/08/meet-the-new-ai-agent-for-onlyoffice",
+        label: "ONLYOFFICE AI",
+        url: "https://www.onlyoffice.com/ai-assistants",
       },
       {
         label: "ONLYOFFICE MCP server",
         url: "https://www.onlyoffice.com/mcp-server",
       },
       {
-        label: "ONLYOFFICE connectors",
-        url: "https://www.onlyoffice.com/all-connectors",
+        label: "ONLYOFFICE Rooms (single sign-on, audit logs)",
+        url: "https://www.onlyoffice.com/rooms",
+      },
+      {
+        label: "Supported formats of the document editor (Help Center)",
+        url: "https://helpcenter.onlyoffice.com/docs/userguides/document-editor/helpful-hints/supported-formats",
       },
       {
         label: "ONLYOFFICE Docs API: WOPI",
@@ -262,6 +289,7 @@ export const COMPARISONS: Record<CompetitorSlug, Comparison> = {
         rows: [
           { id: "selfHost", them: "no" },
           { id: "license", them: "info" },
+          { id: "admin", them: "partial" },
         ],
       },
       {
@@ -272,6 +300,7 @@ export const COMPARISONS: Record<CompetitorSlug, Comparison> = {
           { id: "wiki", them: "yes" },
           { id: "forms", them: "yes" },
           { id: "officeFiles", them: "partial" },
+          { id: "hangul", them: "no" },
         ],
       },
       {
@@ -293,7 +322,7 @@ export const COMPARISONS: Record<CompetitorSlug, Comparison> = {
         id: "apps",
         rows: [
           { id: "apps", them: "yes" },
-          { id: "mailCalendar", them: "yes" },
+          { id: "mailCalendar", them: "partial" },
         ],
       },
     ],
@@ -339,8 +368,16 @@ export const COMPARISONS: Record<CompetitorSlug, Comparison> = {
       },
       { label: "Notion Calendar", url: "https://www.notion.com/product/calendar" },
       {
-        label: "Introducing Notion Mail",
-        url: "https://www.notion.com/blog/introducing-notion-mail",
+        label: "Notion Mail shutdown notice",
+        url: "https://mail.notion.com/",
+      },
+      {
+        label: "SAML SSO",
+        url: "https://www.notion.com/help/saml-sso-configuration",
+      },
+      {
+        label: "Workspace audit log",
+        url: "https://www.notion.com/help/audit-log",
       },
       { label: "Notion desktop apps", url: "https://www.notion.com/desktop" },
       { label: "Notion mobile apps", url: "https://www.notion.com/mobile" },

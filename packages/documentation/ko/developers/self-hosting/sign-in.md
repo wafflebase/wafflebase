@@ -164,7 +164,7 @@ SIGNUP_MODE=invite
 
 로그인 페이지에서 **Google로 계속하기**가 Apple과 GitHub보다 위에 먼저 표시됩니다. 데스크톱 앱과 iOS 앱에는 표시되지 않습니다. 변수 세 개가 모두 필요합니다. 하나라도 없으면 버튼이 나타나지 않고 백엔드가 `Google sign-in is disabled:`와 빠진 이름을 로그에 기록합니다.
 
-![GitHub로 계속하기와 Google로 계속하기 버튼이 있는 로그인 페이지](/images/developers/self-hosting/sign-in-providers.png)
+![Google로 계속하기 버튼이 GitHub로 계속하기 버튼 위에 있는 로그인 페이지](/images/developers/self-hosting/sign-in-providers.png)
 
 ## Apple로 로그인 설정하기 {#set-up-sign-in-with-apple}
 

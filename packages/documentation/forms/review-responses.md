@@ -74,7 +74,9 @@ New responses keep landing in the right columns while you work.
 
 ## Export responses
 
-Neither the form nor the sheet exports from the browser. To save responses as a file, use the [CLI](/developers/cli/forms). This command writes up to 1,000 responses as CSV, one row per response with a column per question:
+To save responses as a file, open the response sheet and export it from the header. The form itself has no export.
+
+From a script, use the [CLI](/developers/cli/forms). This command writes up to 1,000 responses as CSV, one row per response with a column per question:
 
 ```bash
 wafflebase forms responses <form-id> --limit 1000 --format csv > responses.csv

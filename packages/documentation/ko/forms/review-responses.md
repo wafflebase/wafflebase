@@ -74,7 +74,9 @@ audience: editor
 
 ## 응답 내보내기 {#export-responses}
 
-설문과 시트 모두 브라우저에서는 내보낼 수 없습니다. 응답을 파일로 저장하려면 [CLI](/ko/developers/cli/forms)를 사용하세요. 다음 명령은 응답을 최대 1,000개까지 CSV로 저장합니다. 응답마다 한 행, 질문마다 한 열입니다.
+응답을 파일로 저장하려면 응답 시트를 열고 헤더에서 내보내세요. 설문 자체에는 내보내기가 없습니다.
+
+스크립트에서는 [CLI](/ko/developers/cli/forms)를 사용하세요. 다음 명령은 응답을 최대 1,000개까지 CSV로 저장합니다. 응답마다 한 행, 질문마다 한 열입니다.
 
 ```bash
 wafflebase forms responses <form-id> --limit 1000 --format csv > responses.csv
