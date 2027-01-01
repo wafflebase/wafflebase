@@ -207,8 +207,18 @@ the live MCP server.
 3. Check that the reviewer account signs in and does not expire during the
    review (`REVIEW_LOGIN_ACCOUNTS`, 31 days at most).
 4. Run the five positive review prompts in ChatGPT with that account.
-5. Press **Upload new version**, choose `wafflebase-chatgpt-plugin.zip` from the
-   release, and submit it. Leave the published version up; the new one replaces
+5. Download the ZIP and check that it holds what the tag does, since anyone who
+   can edit the release can replace an asset. `diff` prints nothing when it
+   matches:
+
+   ```bash
+   TAG=vX.Y.Z; d=$(mktemp -d); mkdir "$d/zip" "$d/tag"
+   gh release download "$TAG" -p wafflebase-chatgpt-plugin.zip -D "$d"
+   unzip -q "$d/wafflebase-chatgpt-plugin.zip" -d "$d/zip"
+   git fetch origin tag "$TAG" && git archive "$TAG:plugins/chatgpt" | tar -x -C "$d/tag"
+   diff -r "$d/tag" "$d/zip" && echo "$d/wafflebase-chatgpt-plugin.zip"
+   ```
+6. Press **Upload new version**, choose that ZIP, and submit it. Leave the published version up; the new one replaces
    it when you publish it after approval.
 
 ### 7. Announce

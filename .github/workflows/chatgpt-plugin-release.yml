@@ -45,4 +45,5 @@ jobs:
         run: |
           zip="$RUNNER_TEMP/wafflebase-chatgpt-plugin.zip"
           (cd plugins/chatgpt && zip -r "$zip" .)
-          gh release upload "$TAG" "$zip" --clobber
+          # No --clobber: an asset already there is never replaced silently.
+          gh release upload "$TAG" "$zip"
