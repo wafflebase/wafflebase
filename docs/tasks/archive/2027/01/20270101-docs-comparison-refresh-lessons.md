@@ -22,3 +22,6 @@
   state ("tap **Edit**", "opens in the preview") that is wrong once a saved
   preference or a blank document changes that state. Look for the stored
   preference before writing what a page "opens" as.
+- CodeRabbit left four threads open after the fix because each fix covered
+  only part of the finding. Re-read the whole finding, and the lines around
+  the edit, before answering "fixed".

@@ -12,10 +12,10 @@ code at `e5518f3d0` and with the competitors' own pages.
 - [x] Audit the docs pages against the code; fix English and Korean together
 - [x] Remove the three board images that contradict the new dock
 - [x] `pnpm verify:fast`, the docs build and `sync-ko.mjs --check`
-- [ ] Merge the PR
+- [x] Address the PR review and merge
 
 ## Not in this change
 
-- Retaking screenshots: most predate the board dock (#1312) and the phone
-  reading mode (#1382). Separate task.
+- Retaking screenshots had its own task
+  (`20270101-retake-docs-screenshots`) and landed in the same PR.
 - The iOS share sheet: in the code, not confirmed in the App Store build.

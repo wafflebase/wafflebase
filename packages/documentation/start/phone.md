@@ -84,7 +84,7 @@ When someone opens a presentation with a viewer link on a phone, they swipe left
 ### Notes
 
 - A note shows the editor or the preview, one at a time. Side-by-side **Split** view is not available on a phone.
-- A note with text opens in the preview, unless you chose the **Editor** layout in a wider window of the same browser. Tap **Edit** in the toolbar to write, and **Done** to go back to reading. A view you pick on a phone isn't saved.
+- A note with text opens in the preview, and an empty one in the editor. If you chose **Editor** or **Preview** in a wider window of the same browser, every note opens that way. Tap **Edit** in the toolbar to write, and **Done** to go back to reading. A view you pick on a phone isn't saved.
 - The toolbar keeps undo, redo, the text style, bold, and italic. Tap ⋮ (**More formatting options**) for strikethrough, lists, links, quotes, code blocks, tables, and images.
 - A table inserted on a phone is always 3 by 3. Add or remove rows in the source afterward.
 

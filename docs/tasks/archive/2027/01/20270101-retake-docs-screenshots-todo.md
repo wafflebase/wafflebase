@@ -14,7 +14,7 @@ bar (#1382), and the move of Data sources from the sidebar to Settings.
 - [x] Walk through the phone steps in `start/phone.md` at 393x659
 - [x] Correct alt text in English and Korean
 - [x] `sync-ko.mjs --check`, the docs build and `pnpm verify:fast`
-- [ ] Merge the PR
+- [x] Merge the PR
 
 ## Kept as they were
 

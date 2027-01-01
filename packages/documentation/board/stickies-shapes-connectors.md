@@ -18,11 +18,11 @@ Add sticky notes, shapes, text boxes, images, and connectors to a board, then st
 ## Add a sticky note
 
 1. Open the board and click empty canvas so nothing is selected.
-2. Press `S`, or click **Sticky note** in the tool dock. A yellow sticky note appears in the middle of the screen, ready for typing.
+2. Press `S`, or click **Sticky note** in the tool dock. A sticky note appears in the middle of the screen, ready for typing.
 3. Type your text. The text shrinks to fit the note.
 4. Press `Escape` to finish.
 
-The button also opens a tray of colors above the dock. Pick one to recolor the new note; the next notes you add with the button use the same color. To add a sticky note at a specific spot, right-click there and select **Insert sticky note**. Notes added that way or with `S` start out yellow.
+Each click on the button adds a note and opens a tray of colors above the dock. Pick one to recolor that note; the next notes you add with the button use the same color. To recolor a note that is already on the board, see [Change color, size, and text size](#change-color-size-and-text-size). To add a sticky note at a specific spot, right-click there and select **Insert sticky note**. Notes added that way or with `S` start out yellow.
 
 ## Add the next sticky note quickly
 

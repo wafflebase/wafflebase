@@ -32,7 +32,7 @@ View analytics records views, unique and returning visitors, and time spent, for
    ANALYTICS_PSEUDONYM_KEY=<random string of at least 32 characters>
    ```
 
-   `ANALYTICS_PSEUDONYM_KEY` falls back to `JWT_SECRET`. If the key in use is shorter than 32 characters, members' views are not recorded; share-link views still are.
+   `ANALYTICS_PSEUDONYM_KEY` falls back to `JWT_SECRET`. If the key in use is shorter than 32 characters, members' views are not recorded; share-link views still are. Keep the key the same: changing it counts every member as a new visitor.
 
 3. Restart the backend.
 4. Open a document through a share link to record a view.
