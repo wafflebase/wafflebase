@@ -138,9 +138,9 @@ Your layout, **Show authors**, **Show cursors**, and keyboard choices are rememb
 
 ## Format on a phone
 
-On a phone the toolbar keeps **Undo**, **Redo**, **Text style** (shown as **Text** or **H1** to **H6**), **Bold**, and **Italic**, plus **Done**. **Editor settings** is in the toolbar while you read. The other formatting buttons are in the ⋮ menu (**More formatting options**):
+On a phone the toolbar keeps **Undo**, **Redo**, **Text style** (shown as **Text** or **H1** to **H6**), **Bold**, **Italic**, and the zoom level, plus **Done**. **Editor settings** is in the toolbar while you read. The other formatting buttons are in the ⋮ menu (**More formatting options**):
 
-- **Strikethrough**
+- **Strikethrough** and **Inline code**
 - **Lists**: **Bullet list**, **Numbered list**, **Checkbox**, **Indent**, **Outdent**
 - **Insert**: **Link**, **Quote**, **Code block**, **Foldout**, **Table (3×3)**, **Image**
 

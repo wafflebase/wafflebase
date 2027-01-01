@@ -26,7 +26,7 @@ Notes and forms have no comments on any device. To use version history for a pre
 
 PDFs, images, and other uploaded files open in the same viewer as on a desktop, with download and **Share** in the header.
 
-![Documents list on a phone with the New button and a list of documents](/images/start/phone-documents-list.png)
+![Documents list on a phone with the New button, recent documents, and the bottom bar](/images/start/phone-documents-list.png)
 
 ## Find controls on a phone
 
@@ -37,7 +37,7 @@ PDFs, images, and other uploaded files open in the same viewer as on a desktop, 
 - **Collaborators:** the avatars of other people in the document are hidden on a phone. Their cursors and selections still appear in the document.
 - **Toolbar:** each editor shows a shorter toolbar. Swipe it sideways, or open its overflow menu for the rest.
 
-![Document header on a phone with the Back arrow and the More menu open showing Comments, Version history, Chat, and export formats](/images/start/phone-more-menu.png)
+![Doc on a phone with the More menu open: Find, Page view, Comments, Version history, Chat, and export formats](/images/start/phone-more-menu.png)
 
 ## Use each editor on a phone
 

@@ -65,7 +65,7 @@ PDF는 보기 전용이며 Wafflebase에서 내용을 바꿀 수 없습니다. �
 
 패널에는 **열림**과 **해결됨** 탭이 있으며 각각 개수가 표시됩니다. 페이지의 핀을 클릭하면 해당 스레드가 열립니다. 스레드에 관한 자세한 내용은 [댓글](/ko/collaborate/comments)을 참고하세요.
 
-![댓글 패널이 열려 1페이지와 2페이지 스레드 두 개가 표시된 PDF](/images/files/pdfs-comments-panel.png)
+![댓글 패널이 열려 1페이지 스레드 두 개가 표시된 PDF](/images/files/pdfs-comments-panel.png)
 
 ## 원본 다운로드하기 {#download-the-original}
 

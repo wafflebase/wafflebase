@@ -74,7 +74,7 @@ The words become a link. Put the cursor in them to see the address.
 1. Scroll to the bottom of the page and double-click the margin below the text. The footer opens, and the toolbar narrows to footer controls.
 2. Click **Page number** in the toolbar. A page number appears in the footer.
 3. Press `Escape` to return to the body.
-4. Click **Page setup** (page icon) at the right end of the toolbar.
+4. Click **Page setup** (page icon) at the right end of the toolbar. If you don't see it, click ⋮ (**More formatting options**) first.
 5. Set **Paper size** to **A4** and click **Apply**.
 
 ## Check your work

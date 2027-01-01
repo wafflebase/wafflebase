@@ -69,7 +69,7 @@ PowerPoint 파일의 댓글은 프레젠테이션과 함께 가져오며 **(가�
 
 멘션은 파란색 칩으로 표시되고, 댓글을 게시하면 그 사람에게 알림이 갑니다. 키보드로 댓글을 게시하려면 `⌘+Enter` / `Ctrl+Enter`를 누르세요.
 
-![“@ha”를 입력한 댓글 상자와 hackerwins를 추천하는 멤버 목록](/images/collaborate/comments-mention.png)
+![“@Pri”를 입력한 댓글 상자와 Priya Raman을 추천하는 멤버 목록](/images/collaborate/comments-mention.png)
 
 ## 스레드에 답글 달고 해결하고 다시 열기 {#reply-resolve-and-reopen-a-thread}
 

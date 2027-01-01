@@ -11,7 +11,7 @@ Set up the pages of a doc and add text that repeats on every page. A new documen
 
 ## Change paper size and orientation
 
-1. Click **Page setup** (page icon) at the right end of the toolbar.
+1. Click **Page setup** (page icon) at the right end of the toolbar. If you don't see it, click ⋮ (**More formatting options**) first.
 2. Under **Paper size**, select **Letter**, **A4**, or **Legal**.
 3. Under **Orientation**, select **Portrait** or **Landscape**.
 4. Click **Apply**.

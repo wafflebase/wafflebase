@@ -73,7 +73,7 @@ audience: editor
 
 **결과** 카드에 메모가 득표 순으로 나열됩니다. 행을 클릭하면 그 메모로 이동합니다.
 
-![3표 중 2표가 남은 "무엇을 먼저 실행할까요?" 투표 카드와 투표 점이 찍힌 스티커 메모](/images/board/run-a-retro-voting.png)
+![3표 중 2표가 남은 투표 카드와 투표 점이 찍힌 스티커 메모](/images/board/run-a-retro-voting.png)
 
 ## 7. 실행 항목 적기 {#_7-write-the-action-items}
 

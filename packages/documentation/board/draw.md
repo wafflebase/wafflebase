@@ -22,6 +22,8 @@ Sketch on a board with the marker and highlighter, decorate it with stickers, er
 4. Drag on the canvas to draw. Hold `Shift` while drawing for a straight line.
 5. Press `Escape` when you finish.
 
+![Tray above the tool dock with Marker, Highlighter, Eraser, eight colors, three widths, and Smart shapes](/images/board/draw-pen-popover.png)
+
 The pen stays on stroke after stroke until you press `Escape`. The highlighter is wide and see-through, so text beneath it stays readable. Your pen choice is remembered in this browser. Teammates see your stroke while you draw it.
 
 ## Turn sketches into clean shapes
@@ -63,6 +65,8 @@ The trail fades after about a second and a half. Nothing is saved to the board. 
 ## On a phone
 
 **Draw** stays in the compact tool dock, and its tray has the pens and **Eraser**. **Lasso select** and **Sticker** are under **More tools** (the + button). With **Sticker** on, tap to place one and drag to move around the board. With the marker on, one finger draws and two fingers pinch to zoom. Tap **Select** to go back to moving items.
+
+![Phone tool dock with More tools open: Lasso, Hand, Text box, Section, Stamp, Sticker, Insert image, and Comment](/images/board/draw-more-tools-mobile.png)
 
 ## Related
 

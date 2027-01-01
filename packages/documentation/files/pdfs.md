@@ -65,7 +65,7 @@ The comment is pinned to that area of that page. To cancel the tool before you d
 
 The panel has **Open** and **Resolved** tabs, each with a count. Clicking a pin on the page opens its thread. For more about threads, see [Comments](/collaborate/comments).
 
-![PDF with the comments panel open, listing two threads labeled Page 1 and Page 2](/images/files/pdfs-comments-panel.png)
+![PDF with the comments panel open, listing two threads labeled Page 1](/images/files/pdfs-comments-panel.png)
 
 ## Download the original
 
