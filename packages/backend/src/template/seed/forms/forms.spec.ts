@@ -258,6 +258,12 @@ it('leaves an address or a name beside an identity word open', () => {
   expect(problems('여권상 영문성명')).toEqual([]);
   expect(problems('소속 주민자치센터')).toEqual([]);
   expect(problems('관할 주민센터')).toEqual([]);
+  expect(problems('북한이탈주민 성명')).toEqual([]);
+  expect(problems('접촉한 북한주민의 성명')).toEqual([]);
+  expect(problems('지역주민 의견')).toEqual([]);
+  expect(problems('여권 유효기간')).toEqual([]);
+  expect(problems('여권 발급일')).toEqual([]);
+  expect(problems('여권 만료일(Passport Expiry)')).toEqual([]);
   expect(problems('주민(법인)등록번호').join()).toMatch(/personOnly/);
   for (const number of [
     '주민센터에 낼 주민등록번호',
@@ -267,6 +273,18 @@ it('leaves an address or a name beside an identity word open', () => {
     '주민등록표 등록번호',
     '주민등록지 및 주민등록번호',
     '주민등록주소지 및 주민등록번호',
+    '북한이탈주민 주민등록번호',
+    '북한주민번호',
+    '북한주민의 등록번호',
+    '북한주민 성명 및 등록번호',
+    '지역주민·등록번호',
+    '북한이탈주민 등록 번 호',
+    '지역주민 성명(ID Number)',
+    '여권 번호 및 유효기간',
+    '여권 유효기간 및 번호',
+    '여권 유효기간(여권번호)',
+    '여권 유효기간(Passport Number)',
+    '여권',
   ]) {
     expect(problems(number).join()).toMatch(/personOnly/);
   }
