@@ -126,8 +126,12 @@ const CARD_KEYS = ['title', 'description', 'category', 'tags'];
 const PERSON_ONLY = /주민|외국인등록|여권|계좌번호|카드번호|서명 또는/;
 /** 주민센터 and 주민자치센터 are the local office, not a resident number. */
 const LOCAL_OFFICE = /주민(?:자치|센터)/g;
-/** 북한주민, 북한이탈주민 and 지역주민 are people, not a resident number. */
+/**
+ * 북한주민, 북한이탈주민 and 지역주민 are people, not a resident number, unless
+ * the label asks for a number anywhere.
+ */
 const RESIDENTS = /(?:북한(?:이탈)?|지역)\s*주민(?!\s*(?:등록|번호|\())/g;
+const ASKS_A_NUMBER = /번\s*호|number/i;
 const NOT_A_NUMBER =
   /^(주민등록(?:주소)?지|여권상\s*(영문\s*)?성명|여권\s*(?:유효기간|발급일|만료일)(?:\s*\((?:Passport )?(?:Expiry|Validity|Issue)(?: Date)?\))?)$/;
 
@@ -270,11 +274,12 @@ function slotProblems(list: FieldList): string[] {
     }
   }
   for (const field of list.fields) {
+    const label = field.label.replace(LOCAL_OFFICE, '');
     if (
       !field.personOnly &&
       field.type !== 'choice' &&
       PERSON_ONLY.test(
-        field.label.replace(LOCAL_OFFICE, '').replace(RESIDENTS, ''),
+        ASKS_A_NUMBER.test(label) ? label : label.replace(RESIDENTS, ''),
       ) &&
       !NOT_A_NUMBER.test(field.label.trim())
     ) {
