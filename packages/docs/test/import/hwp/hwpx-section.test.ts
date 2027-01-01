@@ -199,6 +199,17 @@ describe('readHwpx section: fields', () => {
     }</hp:parameters></hp:fieldBegin></hp:ctrl>`;
   const end = (id: string) => `<hp:ctrl><hp:fieldEnd beginIDRef="${id}"/></hp:ctrl>`;
 
+  it('leaves out the hint of a field nobody filled', async () => {
+    const field = (dirty: string) =>
+      `<hp:ctrl><hp:fieldBegin id="5" type="CLICK_HERE" name="" editable="1" dirty="${dirty}"><hp:parameters cnt="1" name=""><hp:stringParam name="Direction">이름 적기</hp:stringParam></hp:parameters></hp:fieldBegin></hp:ctrl>`;
+    const { doc } = await readSections([
+      run(`<hp:t>성명: </hp:t>${field('0')}<hp:t>이름 적기</hp:t>${end('5')}<hp:t>.</hp:t>`),
+      run(`<hp:t>성명: </hp:t>${field('1')}<hp:t>이름 적기</hp:t>${end('5')}<hp:t>.</hp:t>`),
+    ]);
+    const text = (i: number) => doc.sections[i].paragraphs[0].inlines.map((x) => ('text' in x ? x.text : '')).join('');
+    expect([text(0), text(1)]).toEqual(['성명: .', '성명: 이름 적기.']);
+  });
+
   it('puts href on text inside a hyperlink field', async () => {
     const { doc, report } = await readSections([
       run(`<hp:t>see </hp:t>${hyperlink('7', 'https\\://example.com/a;1;0;0;', 'https://example.com/a')}<hp:t>link</hp:t>${end('7')}<hp:t> after</hp:t>`),

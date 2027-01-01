@@ -14,8 +14,10 @@ import {
   IDENTITY,
   arcPath,
   curvePath,
+  elbowPath,
   ellipsePath,
   hasExtent,
+  isElbowConnector,
   linePath,
   memberBox,
   polygonPath,
@@ -154,12 +156,27 @@ function readFill(r: ByteReader): string | undefined {
 }
 
 /** Primitive record → source-local path, or `undefined` when degenerate / over the point cap. */
-function primitivePath(node: HwpRecordNode, maxPoints: number): HwpPathOp[] | undefined {
+function primitivePath(node: HwpRecordNode, ctrlId: string, maxPoints: number): HwpPathOp[] | undefined {
   const r = new ByteReader(node.data);
   const pt = (): Point => [r.i32(), r.i32()];
   switch (node.tag) {
-    case TAG.SHAPE_COMPONENT_LINE:
-      return linePath(pt(), pt());
+    case TAG.SHAPE_COMPONENT_LINE: {
+      const start = pt();
+      const end = pt();
+      const attr = r.remaining >= 4 ? r.u32() : r.remaining >= 2 ? r.u16() : 0;
+      if (ctrlId !== '$col') return attr & 1 ? linePath(end, start) : linePath(start, end);
+      // A connector: its kind, the two objects it joins, its corner points.
+      if (!isElbowConnector(attr) || r.remaining < 20) return linePath(start, end);
+      r.skip(16); // ids and connection points of the two objects
+      const count = r.u32();
+      if (count < 2 || count > maxPoints || r.remaining < count * 10) return linePath(start, end);
+      const corners: Point[] = [];
+      for (let i = 0; i < count; i++) {
+        corners.push(pt());
+        r.u16(); // point type
+      }
+      return elbowPath(corners);
+    }
     case TAG.SHAPE_COMPONENT_RECTANGLE: {
       const round = r.u8();
       return rectPath([pt(), pt(), pt(), pt()], round);
@@ -192,7 +209,7 @@ function primitivePath(node: HwpRecordNode, maxPoints: number): HwpPathOp[] | un
 /** Geometry of a primitive in its parent's space, with the component's outline and fill. */
 function decodeDrawing(typeNode: HwpRecordNode, info: ComponentInfo, env: BodyEnv): HwpDrawItem[] | undefined {
   if (!info.stroke && !info.fill) return undefined;
-  const local = primitivePath(typeNode, env.read.limits.maxDrawingPoints);
+  const local = primitivePath(typeNode, info.ctrlId, env.read.limits.maxDrawingPoints);
   if (!local || !hasExtent(local)) return undefined;
   const item: HwpDrawItem = { path: transformPath(local, info.matrix) };
   if (info.stroke) item.stroke = info.stroke;

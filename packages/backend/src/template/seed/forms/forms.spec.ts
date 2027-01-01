@@ -10,6 +10,7 @@ import { selectSeeds } from '../sync-run';
 import { loadCatalog, loadForms, pushForms } from './form-catalog';
 import {
   encodePackage,
+  packageHash,
   packageProblems,
   readFormDirectory,
   type FormPackage,
@@ -404,6 +405,26 @@ describe('the stored forms', () => {
     expect((await loadForms(store)).seeds).toHaveLength(4);
   });
 
+  it('are not checked again when another form is pushed', async () => {
+    const store = memoryStore();
+    await push(store, testForm('kr-a.ko'));
+    // Packages get stricter checks over time; the law alone is read from old ones.
+    const key = 'form-templates/current/kr-a.ko.json';
+    const old = { ...testForm('kr-a.ko'), fieldList: null };
+    const bytes = Buffer.from(JSON.stringify(old));
+    store.objects.set(
+      key,
+      Buffer.from(JSON.stringify({ sha256: packageHash(bytes) })),
+    );
+    store.objects.set(
+      `form-templates/packages/${packageHash(bytes)}.json`,
+      bytes,
+    );
+    await expect(push(store, testForm('kr-b.ko'))).rejects.toThrow(
+      'kr-b.ko: kr-a.ko is the same form',
+    );
+  });
+
   it('are never the same form under two slugs', async () => {
     const store = memoryStore();
     await push(store, testForm('kr-a.ko'));
@@ -415,6 +436,19 @@ describe('the stored forms', () => {
     await expect(
       push(memoryStore(), testForm('kr-a.ko'), testForm('kr-b.ko')),
     ).rejects.toThrow('is the same form');
+    // A store that does not answer cannot say there is no such form.
+    let asked = 0;
+    const silent = {
+      ...store,
+      get: (key: string) => {
+        if (asked++ === 0) throw new Error('no answer');
+        return store.get(key);
+      },
+    };
+    await expect(push(silent, testForm('kr-b.ko'))).rejects.toThrow(
+      'no answer',
+    );
+    expect(store.objects.size).toBe(before);
   });
 });
 
@@ -432,6 +466,27 @@ describe('loadCatalog', () => {
       throw new Error('opened');
     }, [TEMPLATE_CATALOG[0].slug]);
     expect(catalog).toEqual(TEMPLATE_CATALOG);
+  });
+
+  it('reads only the forms it is asked for', async () => {
+    const store = memoryStore();
+    await push(
+      store,
+      testForm('kr-a.ko', '시험 규칙 별지 제1호서식'),
+      testForm('kr-b.ko', '시험 규칙 별지 제2호서식'),
+    );
+    const read: string[] = [];
+    const counting = {
+      ...store,
+      get: (key: string) => {
+        read.push(key);
+        return store.get(key);
+      },
+    };
+    const { catalog } = await loadCatalog([], () => counting, ['kr-b.ko']);
+    expect(catalog.map((s) => s.slug)).toEqual(['kr-b.ko']);
+    expect(read[0]).toBe('form-templates/current/kr-b.ko.json');
+    expect(read).toHaveLength(2);
   });
 
   it('does not let a stored form take the slug of one in the code', async () => {

@@ -131,6 +131,11 @@ export const AUTHORED_SPACING_FIELDS = Object.values(
   AUTHORED_SPACING_ATTRS,
 ) as ReadonlyArray<'authoredMarginTop' | 'authoredMarginBottom' | 'authoredLineHeight'>;
 
+/** Whether `kind` is one the word processor keeps; the others are for presentations. */
+export function isDocumentJustifyKind(kind: unknown): kind is 'distribute' | 'divide' {
+  return kind === 'distribute' || kind === 'divide';
+}
+
 /**
  * Encode a block style as Tree attributes.
  *
@@ -158,8 +163,8 @@ export function serializeBlockStyleAttrs(
   // Empty clears it: attributes merge.
   if (isPageOrientation(style?.pageOrientation)) attrs.pageOrientation = style.pageOrientation;
   else if (style && 'pageOrientation' in style) attrs.pageOrientation = '';
-  // The one kind the word processor keeps. Empty clears it: attributes merge.
-  if (style?.justifyKind === 'distribute') attrs.justifyKind = 'distribute';
+  // Empty clears it: attributes merge.
+  if (isDocumentJustifyKind(style?.justifyKind)) attrs.justifyKind = style.justifyKind;
   else if (style && 'justifyKind' in style) attrs.justifyKind = '';
   const tabStops = serializeTabStops(style?.tabStops);
   if (tabStops !== undefined) attrs.tabStops = tabStops;
@@ -212,7 +217,7 @@ export function parseBlockStyleAttrs(
   if (!attrs) return { ...DEFAULT_BLOCK_STYLE };
   const partial: Partial<BlockStyle> = {};
   if (isBlockAlignment(attrs.alignment)) partial.alignment = attrs.alignment;
-  if (attrs.justifyKind === 'distribute') partial.justifyKind = 'distribute';
+  if (isDocumentJustifyKind(attrs.justifyKind)) partial.justifyKind = attrs.justifyKind;
   if (isPageOrientation(attrs.pageOrientation)) partial.pageOrientation = attrs.pageOrientation;
   for (const field of BLOCK_STYLE_NUMERIC_FIELDS) {
     if (!(field in attrs)) continue;

@@ -29,7 +29,7 @@ object storage, not code.
 - [x] Round 6: 67 published 2027-01-01; 0 changed, 384 public. The general VAT
   return is held: its page 1 borders were moved, ask before publishing.
 - [x] Round 7: 92 published 2027-01-01; 0 changed, 476 public
-- [ ] 2 forms of round 4 wait for the printed-address fix to be deployed
+- [x] 2 forms of round 4 wait for the printed-address fix to be deployed
 - [x] Round 8: 65 published 2027-01-01; 0 changed, 541 public
 - [x] Round 9: 20 published 2027-01-01; 0 changed, 561 public
 - [x] Round 10: 21 published 2027-01-01; 0 changed, 582 public. 523 new in all.
@@ -53,7 +53,7 @@ pull request (branch `official-forms-fidelity`).
 - [x] Checks: a printed address is not an external asset, 주민센터 and
       주민등록주소지 are not resident numbers
 - [ ] Open exported DOCX files in Word (not installed where this was made)
-- [ ] After the deploy: publish the two held job forms
+- [x] After the deploy: publish the two held job forms
 
 ## Review
 

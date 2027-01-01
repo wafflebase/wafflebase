@@ -160,6 +160,20 @@ describe('parseSection paragraphs', () => {
     expect(ctx.report.fieldsDropped).toBe(1);
   });
 
+  it('leaves out the hint of a field nobody filled, which Hangul does not print', () => {
+    const command = 'Clickhere:set:46:Direction:wstring:5:이름 적기 HelpState:wstring:0:  ';
+    const read = (text: string, attributes: number) => {
+      const { section } = decode([
+        para(['성명: ', EXT(3, '%clk'), text, { ctrl: 4, id: '%clk' }, '.'], { controls: [fieldCtrl('%clk', command, attributes)] }),
+      ]);
+      return section.paragraphs[0].inlines.map((i) => (i.kind === 'text' ? i.text : i.kind)).join('');
+    };
+    expect(read('이름 적기', 1)).toBe('성명: .');
+    // Bit 15: someone typed it, be it the same.
+    expect(read('이름 적기', 0x8001)).toBe('성명: 이름 적기.');
+    expect(read('홍길동', 1)).toBe('성명: 홍길동.');
+  });
+
   it('carries a hyperlink across paragraphs of the same list', () => {
     const { section } = decode([
       para(['a', EXT(3, '%hlk'), 'b'], { controls: [fieldCtrl('%hlk', 'http://x.org;1;0;0;')] }),

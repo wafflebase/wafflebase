@@ -27,7 +27,7 @@ import { kerningOf } from '../model/run-extras.js';
 import { tabRuler, type TabRuler, type TabStop } from '../model/tab-stops.js';
 import { Theme, lineContentBottom, ptToPx } from './theme.js';
 import type { ResolvedFont, TextMeasurer } from './measurer.js';
-import { computeTableLayout, HANGUL_BASELINE_RATIO, type LayoutTable } from './table-layout.js';
+import { computeTableLayout, HANGUL_BASELINE_RATIO, hangulBaseline, lineContentHeight, type LayoutTable } from './table-layout.js';
 import { hangulPaging } from './header-footer-layout.js';
 import { docsSingleLineMetrics, namedDescentShare } from './font-metrics.js';
 import type { SingleLineMetricsFn } from '../model/line-metrics.js';
@@ -829,16 +829,17 @@ export function computeLayout(
       for (let li = 0; li < lines.length; li++) {
         const width = lineAlignWidth(availableWidth, effectiveBlock.style, li);
         // Hangul spreads only the lines that wrap by themselves.
-        const isLast = effectiveBlock.style.hangulWidths ? endsText(lines, li) : li === lines.length - 1;
+        const isLast = (effectiveBlock.style.hangulWidths ? endsText(lines, li) : li === lines.length - 1)
+          && !fillsLastLine(lines[li], effectiveBlock.style);
         // Stops were laid out in reading order; a point sits where it is drawn.
         if (ruler && lines[li].runs.some((run) => run.tab)) {
           lines[li].width = settleTabs(lines[li].runs, lines[li].runs[0].x, width, ruler,
             (tab) => decimalLead(lines[li].runs, tab, levels![li], rtl === true));
         }
+        const hang = effectiveBlock.style.hangulWidths ? lastLetterSpacing(lines[li], alignment === 'justify' ? effectiveBlock.inlines : undefined) : 0;
         if (spreadsLetters(lines[li], effectiveBlock.style, isLast)) {
-          distributeLine(lines[li], width);
+          distributeLine(lines[li], width + hang);
         } else {
-          const hang = effectiveBlock.style.hangulWidths && alignment !== 'justify' ? lastLetterSpacing(lines[li]) : 0;
           // Hangul spreads only the lines that wrap by themselves.
           applyAlignment(lines[li], width + hang, alignment, isLast);
         }
@@ -1633,6 +1634,9 @@ function assignFontBaselines(
  * size (see {@link deepDescentLift} for the fonts that differ) — so a pitch smaller than the text overlaps lines on purpose.
  * Only an inline image taller than the pitch grows its line; it stands on the
  * line's bottom and the baseline moves down with it.
+ *
+ * Hangul's baseline is 85 % down the text however close the next line is (in
+ * every one of 1,914 such lines recorded), so it may lie below the line.
  */
 function assignExactLineHeights(
   lines: LayoutLine[],
@@ -1658,7 +1662,8 @@ function assignExactLineHeights(
     line.y = blockY;
     line.height = height;
     line.maxFontSizePx = fontSize;
-    line.baseline = height - pitch * (1 - EXACT_BASELINE_RATIO) - lift;
+    const close = block.style.hangulWidths && pitch < fontSize && lineContentHeight(line) <= fontSize;
+    line.baseline = close ? hangulBaseline(line, fontSize) : height - pitch * (1 - EXACT_BASELINE_RATIO) - lift;
     blockY += height;
   }
 }
@@ -2120,15 +2125,19 @@ function mirrorEdges(block: Block, lines: LayoutLine[], width: number): void {
 /**
  * The letter spacing after a line's last character, in px. Hangul aligns the
  * characters without it; a wide 자간 otherwise puts a centred label visibly
- * left of its cell's middle.
+ * left of its cell's middle, and a close one of a filled line past its margin.
+ * For a filled line pass the block's `inlines`: only the author's spacing counts
+ * there, not what stands in for a narrower glyph (`withHangulWidth`).
  */
-export function lastLetterSpacing(line: LayoutLine): number {
+export function lastLetterSpacing(line: LayoutLine, inlines?: readonly Inline[]): number {
   for (let i = line.runs.length - 1; i >= 0; i--) {
-    const { text, inline: { style }, imageHeight, floating } = line.runs[i];
+    const { text, inline, inlineIndex, imageHeight, floating } = line.runs[i];
     if (imageHeight !== undefined) return 0;
     if (floating || text.trim() === '') continue;
+    const style = inlines?.[inlineIndex]?.style ?? inline.style;
+    const spacing = inlines ? authoredSpacing(style, text[trimmedLength(text) - 1]) : style.letterSpacing ?? 0;
     // `distributeLine` adds none after the last character.
-    return ptToPx(style.letterSpacing ?? 0) * (style.superscript || style.subscript ? 0.6 : 1) - (line.letterSpread ?? 0);
+    return ptToPx(spacing) * (style.superscript || style.subscript ? 0.6 : 1) - (line.letterSpread ?? 0);
   }
   return 0;
 }
@@ -2141,6 +2150,15 @@ export function endsText(lines: LayoutLine[], index: number): boolean {
     if (runs[runs.length - 1]?.text === '\n') return true;
   }
   return true;
+}
+
+/**
+ * Whether the last `line` of a paragraph is filled between its words all the
+ * same (Hangul's 나눔). Blanks at its end take the room themselves.
+ */
+export function fillsLastLine({ runs }: LayoutLine, style: BlockStyle): boolean {
+  if (style.alignment !== 'justify' || style.justifyKind !== 'divide') return false;
+  return /\S[^\S\u2007\n]+\S+\n?$/.test(runs.map((run) => run.text).join(''));
 }
 
 /**
@@ -2332,7 +2350,10 @@ export function applyAlignment(
     // run boundary when the line has no word gap at all. A figure space (U+2007)
     // has a fixed width.
     const runs = line.runs;
-    const isWordGap = (i: number) => /[^\S\u2007]$/.test(runs[i - 1].text) || /^[^\S\u2007]/.test(runs[i].text);
+    // A space that is a run of its own widens once, at its end.
+    const isWordGap = (i: number) => /[^\S\u2007]$/.test(runs[i - 1].text)
+      ? !/^[^\S\u2007]+$/.test(runs[i].text)
+      : /^[^\S\u2007]+\S/.test(runs[i].text);
     // Text up to a tab stop stays where the stop put it.
     const first = runs.reduce((from, run, i) => (run.tab ? i + 2 : from), 1);
     // The spaces that hang past the end take no share of the room.

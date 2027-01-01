@@ -252,9 +252,11 @@ Checked by rendering samples side by side with rhwp's SVG export:
   (`fitIndents`); the stored indents stay as they are. The right margin gives
   way first: it never takes the room for two characters.
 - **Text in cells.** Read off the official PDFs of 20 government forms:
-  a label stacks one character per line in a column with room for one; centred
-  and right-aligned text ignores the letter spacing after its last character; a justified line that ends in a manual break keeps
-  its natural spaces; paragraph spacing counts except below the last paragraph;
+  a label stacks one character per line in a column with room for one; aligned
+  text, filled lines too, ignores the letter spacing after its last character
+  (at −5.5 pt a divided label otherwise ends 5 pt past its margin). In filled
+  lines that is the author's spacing alone, not what stands in for a narrower glyph; a justified
+  line that ends in a manual break keeps its natural spaces; paragraph spacing counts except below the last paragraph;
   a merged cell's lines run on past its row borders. All follow
   `cellLayout: 'hwp'`. In the body a line of `hangulWidths` text that ends in a
   manual break is not stretched either (109 of 116 lines in 44 PDFs end short).
@@ -271,6 +273,14 @@ Checked by rendering samples side by side with rhwp's SVG export:
   - Text in 맑은 고딕 may be 0.26 px too wide: it stays up to 19 HWPUNIT and wraps
     from 31. In the other faces 4 units are forgiven; no other value or rounding
     of widths does better there.
+- **Divided text** (나눔, `justifyKind: 'divide'`). It is justified text whose last
+  line is filled too, between its words: "성 명" reaches both sides of its cell.
+  Without a space it stays as it is, and spaces at its end take the room
+  themselves. Measured in the official PDFs of 12 forms. DOCX has no such
+  alignment, so its export is plain justified text.
+- **Fields to fill (누름틀).** The hint in one nobody has filled is on the screen
+  only, so it is left out. HWP 5.0 says by bit 15 of the field's attributes, and
+  HWPX by `dirty`, that someone has typed in it.
 - **List numbers** (`list-numbers.ts`). Hangul counts by the numbering a
   paragraph refers to, through plain paragraphs and tables between two items:
   "1, 2, 가, 나, 3, 4". A list that starts over has another numbering, with a start
@@ -285,9 +295,10 @@ Checked by rendering samples side by side with rhwp's SVG export:
   paragraph's margins (`marker.marginLevel`). It starts the text of the first
   line half an em after the marker, whatever the indent: 1 em after the left
   edge of `-`, 1.5 em after that of `■` or `▪` (199 of 201 items in 42
-  documents). "1." is taken at 1.4 em, wider numbers push the text. A
+  documents). "1." is taken at 1.4 em, each further digit at half an em. A
   hanging indent of the file is for the lines after that, so the first one has
-  `marker.textRoom`; without one they start below its text. A file that turns
+  `marker.textRoom`; without one they start below its text, and a wider number
+  pushes the text. A file that turns
   the gap off is not detected. The bullet itself is kept in `marker.char`.
 - **Deflate tails.** Chrome's `DecompressionStream` drops everything a
   failing write had decoded when junk follows the final block (HWP 3.x
@@ -326,7 +337,9 @@ Checked by rendering samples side by side with rhwp's SVG export:
   the layout measures every line of a `hangulWidths` paragraph with that run's
   face (`tallestStyle`, `view/layout.ts`); a second face with a higher single
   line used to spread its lines. A multiple is never laid out below the font
-  size, so a pitch below it (90 %) is also stored as `lineHeightPt`. The gap of
+  size, so a pitch below it (90 %) is also stored as `lineHeightPt`. The baseline
+  of such a line stays 85 % of the text size down (all 1,914 recorded), below
+  the line itself when the pitch is that small. The gap of
   a percentage is a whole multiple of 4 HWPUNIT (`percentPitchPt`; all 19,120
   line records measured).
 - **Paragraph mark.** It is one more character of the last line, and raises it
@@ -465,7 +478,9 @@ Checked by rendering samples side by side with rhwp's SVG export:
   (`U+F0854` 『, `U+F080F` ─ …) are decoded for every face. Codes not in a
   table are kept as stored, not guessed, and not reported.
   U+F012B, the seal mark of forms ("인" in a circle), becomes ㊞, and so does
-  U+F00E1, the same in a square. U+F0095, before a postal code, is ㉾.
+  U+F00E1, the same in a square, and U+F0099. U+F0095, before a postal code, is
+  ㉾. U+F0035 and U+F0036 are ↑ and ↓. U+F02CE–U+F02D6, 1–9 in white on a black
+  square, become ❶–❾, the nearest Unicode has. U+F02FC becomes ►.
   U+F02B0–U+F02C4 are the numbers 0–20 in a box (rhwp `boxed_pua_number`).
   Unicode has them only as digits with U+20DE, which no font of ours joins, so
   `drawnPieces` marks them and the canvas and PDF painters draw the box and
@@ -479,7 +494,8 @@ Checked by rendering samples side by side with rhwp's SVG export:
   `TAB_DEF`, HWPX `hh:tabPr`; places are stored doubled, like margins). The
   automatic stop at the right edge (attribute bit 1, `autoTabRight`) is one
   more right stop there. The automatic left stop and another default distance
-  are not read.
+  are not read. Word also stops at the hanging indent; Hangul does not, so
+  `tabRuler` leaves that stop out of `hangulWidths` paragraphs.
 - **글꼴에 어울리는 줄 높이** (HWP5 para-shape bit 22, HWPX `fontLineHeight`)
   makes a line as high as its font. Of the faces in our forms only 맑은 고딕 is
   not 1 em (1.332, from Hangul's own `LineSeg` records), so the pitch is scaled
@@ -624,6 +640,12 @@ HWP's packed line attribute (line type, arrowheads).
 | HWP 5.0 `gso ` | `SHAPE_COMPONENT` rendering matrices, line info (colour, width, type, arrows) and fill (solid colour; a gradient's first colour), plus the LINE / RECTANGLE / ELLIPSE / ARC / POLYGON / CURVE record |
 | HWPX | `hp:renderingInfo`, `hp:lineShape`, `hc:fillBrush` and the primitive points (`hc:pt0..3`, `center`/`ax1`/`ax2`, `startPt`/`endPt`, `hc:pt`, `hp:seg`) of `rect`, `ellipse`, `arc`, `line`, `connectLine`, `polygon`, `curve` |
 | HWP 3.x | each object's common header (size, position in the picture frame, rotation parallelogram, 표 69 line / arrow / fill attributes, gradient colours) plus the line flip bits and polygon / curve points of its detail block, for line, rectangle (rounded corners), ellipse (plain and rotated), polygon, closed polygon, curve and an empty text box (drawn as its frame) |
+
+A line whose `isReverseHV` is set (the last value of an HWP 5.0 LINE record) is
+stored from its far end, so its ends, and with them its arrowheads, are swapped.
+A connector (`$col`, `hp:connectLine`) of kind 3–5 bends at right angles and is
+drawn through its stored corner points; the curved kinds 6–8 are still straight
+lines. Equal drawings share one picture, and each keeps a place of its own.
 
 HWP 3.x follows rhwp's rules (`hwp3/drawing.ts`). Coordinates are
 HWP 3.x units × 4; an object's frame position already includes every

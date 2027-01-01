@@ -111,6 +111,16 @@ export function linePath(start: Point, end: Point): HwpPathOp[] {
   return [['M', start[0], start[1]], ['L', end[0], end[1]]];
 }
 
+/** Connector kinds 3 to 5 bend at right angles; 0 to 2 are straight, 6 to 8 curved. */
+export function isElbowConnector(kind: number): boolean {
+  return kind >= 3 && kind <= 5;
+}
+
+/** An open line through the corners of an elbow connector. */
+export function elbowPath(corners: readonly Point[]): HwpPathOp[] {
+  return corners.map(([x, y], i) => [i === 0 ? 'M' : 'L', x, y]);
+}
+
 /**
  * Polygon through the points; HWP closes it only when the last point
  * repeats the first. That repeat becomes the `Z`, not another vertex, so

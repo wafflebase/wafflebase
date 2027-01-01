@@ -121,10 +121,14 @@ for (let i = 0; i < 26; i++) {
 
 /** Hancom's own plane-15 symbols (face-independent). */
 const HANCOM_PLANE15: Record<number, string> = {
+  0xf0035: '\u2191', // ↑
+  0xf0036: '\u2193', // ↓
   0xf003b: '\u2193', // ↓
   0xf00da: '\u25B8', // ▸
   // "인" in a circle in Hangul's own PDFs (rhwp issue 8201); its nearest is the ideograph.
   0xf012b: '\u329E', // ㊞
+  0xf0099: '\u329E', // ㊞
+  0xf02fc: '\u25BA', // ►
   // The same in a square with round corners.
   0xf00e1: '\u329E', // ㊞
   // "우" in a circle, before a postal code.
@@ -146,6 +150,8 @@ const HANCOM_PLANE15: Record<number, string> = {
   0xf0854: '\u300E', // 『
   0xf0855: '\u300F', // 』
 };
+// 1–9 in white on a black square; Unicode has white digits only in black circles.
+for (let i = 0; i < 9; i++) HANCOM_PLANE15[0xf02ce + i] = String.fromCharCode(0x2776 + i);
 
 // Numbers 0–20 in a square, U+F02B0 on (rhwp `boxed_pua_number`). Unicode has
 // them only as digits with an enclosing square, which the painters draw.

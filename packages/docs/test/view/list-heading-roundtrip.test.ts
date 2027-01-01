@@ -507,12 +507,12 @@ describe('paste does not move a heading memory onto foreign text', () => {
     editor.dispose();
   });
 
-  test('distributed text stays so when pasted', () => {
+  test.each(['distribute', 'divide'] as const)('%s text stays so when pasted', (justifyKind) => {
     const { editor, container } = setupEditor([makeParagraph('b1', '')]);
     const label = makeParagraph('p1', 'label');
-    label.style = { ...label.style, alignment: 'justify', justifyKind: 'distribute' };
+    label.style = { ...label.style, alignment: 'justify', justifyKind };
     pasteBlocks(container, editor, { blockId: 'b1', offset: 0 }, [label, makeParagraph('p2', 'next')]);
-    expect(editor.getDoc().document.blocks[0].style).toMatchObject({ alignment: 'justify', justifyKind: 'distribute' });
+    expect(editor.getDoc().document.blocks[0].style).toMatchObject({ alignment: 'justify', justifyKind });
     editor.dispose();
   });
 

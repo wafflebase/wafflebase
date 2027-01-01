@@ -81,6 +81,16 @@ describe('block kinds', () => {
         paraShape({ headingType: 'number', headingRefId, headingLevel })))],
       paragraphs: [...paragraphs].map((c) => para([text(c)], { paraShapeId: Number(c) })),
     });
+    it('sets the text after the number, however small the indent of its lines is', async () => {
+      const { paragraphs: own, ...ir } = numbered('1'.repeat(10));
+      ir.paraShapes[1].indent = -840;
+      const { blocks } = (await run(makeDoc({ ...ir, sections: [section(own)] }))).doc;
+      expect(blocks[0].marker?.textRoom).toBeCloseTo(1.4);
+      // "10." is a digit wider.
+      expect(blocks[9].marker?.textRoom).toBeCloseTo(1.9);
+      expect(blocks[0].style.textIndent).toBeCloseTo(-11.2);
+    });
+
     const inBody = async (paragraphs: string, starts?: number[]) => {
       const { paragraphs: own, ...ir } = numbered(paragraphs, starts);
       const { blocks } = (await run(makeDoc({ ...ir, sections: [section(own)] }))).doc;
@@ -123,8 +133,10 @@ describe('block kinds', () => {
       sections: [section([para([text('one')])])],
     });
     const { doc } = await run(ir);
-    // Number at 10 px, text of every line at 25 px.
-    expect(blockTextIndents(doc.blocks[0])).toEqual({ marginLeft: 25, textIndent: 0 });
+    // Number at 10 px and its text half an em behind it, 1.4 em in all: the indent is for the lines below.
+    const { marginLeft, textIndent } = blockTextIndents(doc.blocks[0]);
+    expect(marginLeft).toBe(25);
+    expect(marginLeft + textIndent).toBeCloseTo(10 + 1.4 * doc.blocks[0].inlines[0].style.fontSize! * 96 / 72, 1);
     expect(listMarkerX(doc.blocks[0])).toBe(10);
   });
 
@@ -717,6 +729,13 @@ describe('symbol characters', () => {
     const ir = makeDoc({ sections: [section([para([text('신고\uf09e신청서 \uf0a7 \uf081 \u{f0854}책\u{f0855} \u{f012b}\u{f00e1} \u{f0095} \uf0ea')])])] });
     const { doc } = await run(ir);
     expect(blockText(doc.blocks[0])).toBe('신고·신청서 ▪ ① 『책』 ㊞㊞ ㉾ \u{1F87B}');
+  });
+
+  it('decodes the arrows, the seal and the numbers in black squares of Hangul', async () => {
+    const ir = makeDoc({ sections: [section([para([text('\u{F0035}\u{F0036} \u{F0099} \u{F02CE}\u{F02D6} \u{F02FC}')])])] });
+    const { doc } = await run(ir);
+    // Unicode has white digits only in black circles.
+    expect(blockText(doc.blocks[0])).toBe('\u2191\u2193 \u329E \u2776\u277E \u25BA');
   });
 
   it('decodes with the Symbol table when the run names the Symbol face', async () => {

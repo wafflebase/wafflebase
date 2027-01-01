@@ -20,6 +20,7 @@ import type { FormStore } from './form-store';
  */
 const PACKAGES = 'form-templates/packages/';
 const CURRENT = 'form-templates/current/';
+const SHA256 = /^[0-9a-f]{64}$/;
 
 export interface FormFailure {
   slug: string;
@@ -36,7 +37,7 @@ async function currentHash(
   const { sha256 } = JSON.parse(Buffer.from(bytes).toString('utf8')) as {
     sha256?: unknown;
   };
-  if (typeof sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(sha256)) {
+  if (typeof sha256 !== 'string' || !SHA256.test(sha256)) {
     throw new Error('its pointer names no package');
   }
   return sha256;
@@ -57,13 +58,14 @@ export async function pushForms(
   if (problems.length > 0) throw new Error(problems.join('\n'));
 
   const pushed = new Set(forms.map((form) => form.slug));
-  const { seeds } = await loadForms(store);
   const byLaw = new Map<string, string>();
-  for (const { slug, provenance } of [
-    ...seeds.filter((seed) => !pushed.has(seed.slug)),
-    ...forms,
-  ]) {
-    const law = provenance!.form.law;
+  for (const slug of await storedSlugs(store)) {
+    if (pushed.has(slug)) continue;
+    const law = await storedLaw(store, slug);
+    if (law) byLaw.set(law, slug);
+  }
+  for (const { slug, provenance } of forms) {
+    const { law } = provenance.form;
     const other = byLaw.get(law);
     if (other) throw new Error(`${slug}: ${other} is the same form (${law})`);
     byLaw.set(law, slug);
@@ -92,6 +94,37 @@ async function storeForm(
   return result;
 }
 
+async function storedSlugs(store: FormStore): Promise<string[]> {
+  const keys = await store.list(CURRENT);
+  return keys.map((key) => key.slice(CURRENT.length).replace(/\.json$/, ''));
+}
+
+/**
+ * The form a stored package is of, without the checks of `readForm`, which
+ * fill the whole form and take minutes over every form in the store. A damaged
+ * one is of none: that is for its own push to repair.
+ */
+async function storedLaw(
+  store: FormStore,
+  slug: string,
+): Promise<string | undefined> {
+  const pointer = await store.get(`${CURRENT}${slug}.json`);
+  const sha256 = pointer && readJson<{ sha256?: unknown }>(pointer)?.sha256;
+  if (typeof sha256 !== 'string' || !SHA256.test(sha256)) return undefined;
+  const bytes = await store.get(`${PACKAGES}${sha256}.json`);
+  return bytes
+    ? readJson<Partial<FormPackage>>(bytes)?.provenance?.form?.law
+    : undefined;
+}
+
+function readJson<T>(bytes: Uint8Array): T | undefined {
+  try {
+    return JSON.parse(Buffer.from(bytes).toString('utf8')) as T;
+  } catch {
+    return undefined;
+  }
+}
+
 async function readForm(store: FormStore, slug: string): Promise<FormPackage> {
   if (!isFormSlug(slug)) throw new Error('not a form slug');
   const sha256 = await currentHash(store, slug);
@@ -108,17 +141,19 @@ async function readForm(store: FormStore, slug: string): Promise<FormPackage> {
 }
 
 /**
- * Every form in the store as a seed. One that cannot be used is a failure of
- * its own and does not stop the others; a store that does not answer throws.
+ * The forms in the store as seeds: those of `slugs`, or all of them. One that
+ * cannot be used is a failure of its own and does not stop the others; a store
+ * that does not answer throws.
  */
 export async function loadForms(
   store: FormStore,
+  slugs: readonly string[] = [],
 ): Promise<{ seeds: TemplateSeed[]; failures: FormFailure[] }> {
   const seeds: TemplateSeed[] = [];
   const failures: FormFailure[] = [];
   const byLaw = new Map<string, string>();
-  for (const key of await store.list(CURRENT)) {
-    const slug = key.slice(CURRENT.length).replace(/\.json$/, '');
+  for (const slug of await storedSlugs(store)) {
+    if (slugs.length > 0 && !slugs.includes(slug)) continue;
     try {
       const form = await readForm(store, slug);
       const { law } = form.provenance.form;
@@ -152,7 +187,7 @@ export async function loadCatalog(
   if (slugs.length > 0 && slugs.every((slug) => taken.has(slug))) {
     return { catalog: [...authored], failures: [] };
   }
-  const { seeds, failures } = await loadForms(openStore());
+  const { seeds, failures } = await loadForms(openStore(), slugs);
   const forms = seeds.filter((seed) => {
     if (!taken.has(seed.slug)) return true;
     failures.push({

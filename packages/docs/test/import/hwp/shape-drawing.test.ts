@@ -610,6 +610,36 @@ describe('drawing primitives: line, ellipse, arc, curve', () => {
       expect(shape.drawing).toEqual([{ path: [M([0, 600]), L([1000, 0])], stroke: STROKE }]);
     });
 
+    it('starts a line flagged as reversed at its end, so an arrow points the right way', () => {
+      // The reservist treatment claim: "지급 통지" runs from right to left.
+      const shape = decodeGso(
+        component('$lin', 1000, 600),
+        TAG.SHAPE_COMPONENT_LINE,
+        pts(new W(), [0, 0], [1000, 600]).i32(1).done(),
+      );
+      expect(shape.drawing![0].path).toEqual([M([1000, 600]), L([0, 0])]);
+    });
+
+    /** A connector: kind, subject ids and indexes, then points of x, y and a u16 type. */
+    const connector = (kind: number, points: [number, number][], count = points.length) => {
+      const w = pts(new W(), points[0], points[points.length - 1]).u32(kind).zeros(16).u32(count);
+      for (const [x, y] of points) w.i32(x).i32(y).u16(2);
+      return w.u32(0).done();
+    };
+    const ELBOW: [number, number][] = [[1000, 0], [500, 0], [500, 600], [0, 600]];
+
+    it('draws an elbow connector through its corners', () => {
+      const shape = decodeGso(component('$col', 1000, 600), TAG.SHAPE_COMPONENT_LINE, connector(4, ELBOW));
+      expect(shape.drawing![0].path).toEqual([M(ELBOW[0]), L(ELBOW[1]), L(ELBOW[2]), L(ELBOW[3])]);
+    });
+
+    it('draws a straight connector, or one whose points are cut off, from end to end', () => {
+      const straight = decodeGso(component('$col', 1000, 600), TAG.SHAPE_COMPONENT_LINE, connector(1, ELBOW));
+      expect(straight.drawing![0].path).toEqual([M(ELBOW[0]), L(ELBOW[3])]);
+      const cut = decodeGso(component('$col', 1000, 600), TAG.SHAPE_COMPONENT_LINE, connector(4, ELBOW, 1e9));
+      expect(cut.drawing![0].path).toEqual([M(ELBOW[0]), L(ELBOW[3])]);
+    });
+
     it('decodes an ellipse (attribute, centre, two axes, arc points) with its fill', () => {
       // 표 96: attr, centre, axis1, axis2, then start1/end1/start2/end2.
       const data = pts(new W().u32(0), CENTER, AX1, AX2, [0, 0], [0, 0], [0, 0], [0, 0]).done();
@@ -656,6 +686,18 @@ describe('drawing primitives: line, ellipse, arc, curve', () => {
     it('decodes hp:line from startPt / endPt and never fills it', async () => {
       const shape = await read('line', 1000, 600, xy('startPt', [0, 600]) + xy('endPt', [1000, 0]));
       expect(shape.drawing).toEqual([{ path: [M([0, 600]), L([1000, 0])], stroke: STROKE }]);
+    });
+
+    it('reverses a flagged hp:line and bends an elbow hp:connectLine at its points', async () => {
+      const ends = xy('startPt', [0, 0]) + xy('endPt', [1000, 600]);
+      const line = await read('line', 1000, 600, ends, ' isReverseHV="1"');
+      expect(line.drawing![0].path).toEqual([M([1000, 600]), L([0, 0])]);
+      const corners: [number, number][] = [[0, 0], [500, 0], [500, 600], [1000, 600]];
+      const points = `<hp:controlPoints>${corners.map(([x, y]) => `<hp:point x="${x}" y="${y}" type="2"/>`).join('')}</hp:controlPoints>`;
+      const elbow = await read('connectLine', 1000, 600, ends + points, ' type="STROKE_ONEWAY"');
+      expect(elbow.drawing![0].path).toEqual([M(corners[0]), L(corners[1]), L(corners[2]), L(corners[3])]);
+      const straight = await read('connectLine', 1000, 600, ends + points, ' type="STRAIGHT_ONEWAY"');
+      expect(straight.drawing![0].path).toEqual([M([0, 0]), L([1000, 600])]);
     });
 
     it('decodes hp:ellipse from center / ax1 / ax2 with its fill', async () => {

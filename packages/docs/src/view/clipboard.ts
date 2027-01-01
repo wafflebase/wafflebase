@@ -10,7 +10,7 @@ import { readRunExtras, RUN_EXTRAS } from '../model/run-extras.js';
 import { normalizeFloat } from '../model/image-float.js';
 import { normalizeListLevel } from '../model/list-level.js';
 import { isListNumbering, normalizeListStart } from '../model/list-numbering.js';
-import { BLOCK_STYLE_FLAGS, parseAnchorHeight, parseCellLayout, parseRowFlags } from '../model/crdt-attrs.js';
+import { BLOCK_STYLE_FLAGS, isDocumentJustifyKind, parseAnchorHeight, parseCellLayout, parseRowFlags } from '../model/crdt-attrs.js';
 import { readDefaultTab, readTabStops } from '../model/tab-stops.js';
 // The bands the CRDT read boundaries apply to the same fields. This
 // sanitizer is the other *producer* of them, so it has to agree: a value it
@@ -76,7 +76,7 @@ const BLOCK_TYPES = [
   'horizontal-rule', 'table', 'page-break',
 ] as const;
 const ALIGNMENTS = ['left', 'center', 'right', 'justify'] as const;
-const JUSTIFY_KINDS = ['distribute', 'thai', 'low'] as const;
+const JUSTIFY_KINDS = ['distribute', 'divide', 'thai', 'low'] as const;
 const LIST_KINDS = ['ordered', 'unordered'] as const;
 const UNDERLINE_STYLES = ['single', 'double', 'heavy', 'dotted', 'dashed', 'wavy'] as const;
 const STRIKE_STYLES = ['single', 'double'] as const;
@@ -604,7 +604,7 @@ export function dropPresentationFields({ blocks, tableCells, footnotes }: Clipbo
       delete style.tabStops;
       delete style.defaultTab;
     }
-    if (style.justifyKind !== 'distribute') delete style.justifyKind;
+    if (!isDocumentJustifyKind(style.justifyKind)) delete style.justifyKind;
     delete style.rtl;
     delete style.tightLines;
     delete style.keepWords;
