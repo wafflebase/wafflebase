@@ -23,7 +23,10 @@ export that the rounds show are reproduced with a failing test and fixed here
       2027-05-01
 - [x] Round 17: 72 published, 6 dropped (reliefs that ended in 2018 to 2020, a
       chart that does not import, a PDF printed at 4/5 size, 15 pages)
-- [ ] Rounds 18 to 21
+- [x] Round 18: 75 published, 3 dropped (2 issued by an office, 7 pages)
+- [x] Round 19: 73 published, 5 left out (8 pages, sent between offices, a support
+      scheme that seems over, 2 whose files did not download whole)
+- [ ] Rounds 20 and 21
 
 ## Fixes
 
