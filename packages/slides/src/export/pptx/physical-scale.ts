@@ -1,4 +1,12 @@
-import { DEFAULT_INLINE_STYLE, normalizeBlockStyle, type Block } from '@wafflebase/docs';
+import {
+  blockTextIndents,
+  DEFAULT_INLINE_STYLE,
+  listMarkerX,
+  normalizeBlockStyle,
+  normalizeListLevel,
+  withListIndentSteps,
+  type Block,
+} from '@wafflebase/docs';
 import { scaleBlocks } from '../../model/autofit.js';
 import type { TextInset } from '../../model/element.js';
 import {
@@ -101,6 +109,50 @@ export function withPaintedDefaults(deck: SlidesDocument): SlidesDocument {
  */
 function hasDeckScale(pxPerPt: number | undefined): boolean {
   return pxPerPt != null && Number.isFinite(pxPerPt) && pxPerPt > 0;
+}
+
+/**
+ * Whether a list came with an imported deck: it names its bullet or numbering
+ * scheme, which one made in wafflebase does not. If it has no margins either,
+ * its file had none.
+ */
+function namesItsMarker({ marker }: Block): boolean {
+  return Boolean(marker?.char || marker?.numbering || marker?.image);
+}
+
+/**
+ * The deck with the built-in list indent written out as authored margins:
+ * without `marL`, PowerPoint gives a list none at all. The indent
+ * depends on the size text is painted at, so this goes before `toExportScale`.
+ * Lists added to an imported deck need it too; those of its file do not.
+ *
+ * Returns a copy when anything changes; the input is not modified.
+ */
+export function withPaintedListIndents(deck: SlidesDocument): SlidesDocument {
+  const scale = deckFontScale(deck.meta);
+  const imported = hasDeckScale(deck.meta.pxPerPt);
+  let changed = false;
+  const copy = structuredClone(deck);
+  forEachTextBody(copy, (body) => {
+    const painted = withListIndentSteps(scaleBlocks(body.blocks.map(normalizeBlock), scale));
+    body.blocks = body.blocks.map((b, i) => {
+      if (b.type !== 'list-item' || b.marker?.marginLevel !== undefined) return b;
+      if (imported && namesItsMarker(b)) return b;
+      changed = true;
+      const block = normalizeBlock(b);
+      const { marginLeft } = blockTextIndents(painted[i]);
+      return {
+        ...block,
+        style: {
+          ...block.style,
+          marginLeft: marginLeft / scale,
+          textIndent: (listMarkerX(painted[i]) - marginLeft) / scale,
+        },
+        marker: { ...block.marker, marginLevel: normalizeListLevel(block.listLevel) },
+      };
+    });
+  });
+  return changed ? copy : deck;
 }
 
 /** A block with a complete style and a style object on every run. */

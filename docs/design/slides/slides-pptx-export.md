@@ -95,7 +95,7 @@ sections.ts     sections → <p14:sectionLst> of ppt/presentation.xml
 comments.ts     comment threads → modern comment parts + ppt/authors.xml
 guid.ts         stable GUIDs for ids that are not one
 templates.ts    [Content_Types].xml, _rels/.rels boilerplate builders
-physical-scale.ts toExportScale / withPaintedDefaults — native-deck pre-pass (§3)
+physical-scale.ts toExportScale / withPaintedDefaults / withPaintedListIndents — pre-pass (§3)
 ```
 
 Roughly 2,000–3,000 LOC of source plus tests. Module isolation keeps
@@ -198,6 +198,12 @@ expects to resolve them.
   `deckFontScale(meta) × DOCS_PX_PER_PT / SLIDE_PX_PER_PT` — font sizes,
   margins, indents, markers and letter spacing — on a clone. Imported
   decks already run at 2 and pass through unchanged.
+- **List indents (`withPaintedListIndents`)**: a list made in the app has no
+  margins of its own, and PowerPoint gives a list without `marL` no indent.
+  Before the rescale, its painted indent is written out as `marL` / `indent`.
+  Imported lists without margins keep having none. Read back, the list has
+  authored margins, so it no longer follows the size of its text. Text that
+  shrinks to fit is written with the indent of its full size.
 - **Painted defaults (`withPaintedDefaults`)**: for native decks only, the
   defaults the canvas paints with are written out, because the receiving
   app's own defaults differ: a font-less run gets the docs default family

@@ -7,6 +7,7 @@
 import { splitFontFace } from './font-face.js';
 import { LIST_INDENT_PX, UNORDERED_MARKERS, type Block } from './types.js';
 import { normalizeListLevel } from './list-level.js';
+import { normalizeFontSize } from './numeric-attrs.js';
 
 const PX_PER_PT = 96 / 72;
 const DEFAULT_FONT_PT = 11;
@@ -26,6 +27,53 @@ export function markerFontSize(block: Block, defaultPt = DEFAULT_FONT_PT): numbe
 }
 
 /**
+ * One level of the built-in indent of a list in a presentation, in em: 36px at
+ * the 11pt Docs writes in, and room for "10.".
+ */
+const LIST_INDENT_EM = 2.4;
+
+/** A symbol, so that no stored or pasted block can carry one. */
+const INDENT_STEP = Symbol('listIndentStep');
+type SteppedBlock = Block & { [INDENT_STEP]?: number };
+
+/** One level of a list item's built-in indent, in px. */
+export function listIndentStep(block: Block): number {
+  return (block as SteppedBlock)[INDENT_STEP] ?? LIST_INDENT_PX;
+}
+
+/** Whether a list item takes the built-in indent, not margins of its own. */
+function hasBuiltInIndent(block: Block): boolean {
+  return block.type === 'list-item' && typeof block.marker?.marginLevel !== 'number';
+}
+
+/**
+ * `blocks` with the built-in indent of each list grown to its text. A marker is
+ * as large as its text, and at the sizes of a slide 36px does not hold it. A
+ * list takes one step for all its items, that of its largest marker, so items
+ * of one level line up and a smaller nested item stays inside its parent.
+ * Goes after any scaling of the text. Docs does not do this.
+ */
+export function withListIndentSteps(blocks: Block[]): Block[] {
+  let out = blocks;
+  for (let start = 0; start < blocks.length; start++) {
+    let end = start;
+    let step = LIST_INDENT_PX;
+    for (; end < blocks.length && hasBuiltInIndent(blocks[end]); end++) {
+      // Stored content may hold anything for a size.
+      const pt = normalizeFontSize(markerFontSize(blocks[end])) ?? DEFAULT_FONT_PT;
+      step = Math.max(step, LIST_INDENT_EM * pt * PX_PER_PT);
+    }
+    for (; start < end; start++) {
+      if (listIndentStep(blocks[start]) === step) continue;
+      if (out === blocks) out = [...blocks];
+      const stepped: SteppedBlock = { ...blocks[start], [INDENT_STEP]: step };
+      out[start] = stepped;
+    }
+  }
+  return out;
+}
+
+/**
  * How far a block whose margins were authored (`BlockMarker.marginLevel`) has
  * been moved since by indent / outdent, in px. `undefined` when the block
  * takes the built-in list indent instead.
@@ -40,7 +88,7 @@ function authoredShift(block: Block): number | undefined {
  * The left margin and first-line indent a block's *text* is laid out with.
  *
  * - Not a list item: its own style.
- * - List item: its own margin plus one `LIST_INDENT_PX` step per level.
+ * - List item: its own margin plus one {@link listIndentStep} per level.
  * - List item with authored margins (`BlockMarker.marginLevel`): the margin
  *   alone. The negative indent places the marker, so the first line starts at
  *   the margin like every other line, or `BlockMarker.textRoom` after the
@@ -53,7 +101,7 @@ export function blockTextIndents(block: Block): { marginLeft: number; textIndent
   const shift = authoredShift(block);
   if (shift === undefined) {
     return {
-      marginLeft: marginLeft + LIST_INDENT_PX * (normalizeListLevel(block.listLevel) + 1),
+      marginLeft: marginLeft + listIndentStep(block) * (normalizeListLevel(block.listLevel) + 1),
       textIndent,
     };
   }
@@ -106,7 +154,8 @@ export function markerRoom(block: Block): number | undefined {
 export function listMarkerX(block: Block, firstRunX?: number, pushed = 0): number {
   const room = markerRoom(block);
   if (room === undefined) {
-    return LIST_INDENT_PX * normalizeListLevel(block.listLevel) + LIST_INDENT_PX / 2 - 4;
+    // 14px into a step of 36.
+    return listIndentStep(block) * (normalizeListLevel(block.listLevel) + 7 / 18);
   }
   const text = blockTextIndents(block);
   return (firstRunX ?? text.marginLeft + text.textIndent + pushed) - pushed - room;
