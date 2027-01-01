@@ -100,7 +100,7 @@ describe("OwnSection", () => {
     inRouter(<OwnSection />);
     const facts = within(screen.getByLabelText("Wafflebase by the numbers"));
     expect(facts.getAllByRole("definition").map((d) => d.textContent))
-      .toEqual(["440+", "6", "45+", "23"]);
+      .toEqual(["440+", "6", "65+", "23"]);
     // The license is a line under the figures, not one of them.
     expect(
       screen.getByText("Apache-2.0 licensed, the whole stack"),

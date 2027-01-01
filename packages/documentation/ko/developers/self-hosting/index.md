@@ -64,7 +64,7 @@ Docker Compose로 설치할 때는 Docker와 Compose 2.24 이상만 있으면 �
 - **Yorkie의 MongoDB**: 문서 콘텐츠(셀, 텍스트, 슬라이드, 노트, 보드 요소, 댓글)와 버전 기록.
 - **Blob 저장소**: 업로드한 파일과 삽입한 이미지.
 
-세 곳을 모두 백업하세요. 직접 켜지 않는 한 제3자에게 아무것도 보내지 않습니다. Google Analytics(`VITE_GA_ID`), 오류 추적(`SENTRY_DSN`, `VITE_SENTRY_DSN`), 공유 링크 분석은 설정하기 전까지 각각 꺼져 있습니다. 분석 파이프라인은 직접 호스팅하는 Kafka와 StarRocks 서비스에서 실행됩니다.
+세 곳을 모두 백업하세요. 직접 켜지 않는 한 제3자에게 아무것도 보내지 않습니다. Google Analytics(`VITE_GA_ID`), 오류 추적(`SENTRY_DSN`, `VITE_SENTRY_DSN`), 조회 분석, 링크된 페이지를 가져오는 채팅 링크 미리보기(`WAFFLEBASE_CHAT_UNFURL_ENABLED`)는 설정하기 전까지 각각 꺼져 있습니다. 분석 파이프라인은 직접 호스팅하는 Kafka와 StarRocks 서비스에서 실행됩니다.
 
 ## 시작하기 {#get-started}
 

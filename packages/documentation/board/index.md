@@ -84,9 +84,9 @@ Someone with a viewer link sees the board update live, along with everyone's cur
 
 ## On a phone
 
-On a phone, drag empty canvas with one finger to pan and pinch to zoom. Touch and hold empty canvas to open the menu for adding a sticky note or section. The dock keeps **Select**, **Sticky note**, **Text box**, **Shape**, and **Marker**, and moves the other tools into **More tools** (the ⋯ button). The session tools fold into one **Facilitate** button in the top toolbar. The minimap starts hidden. See [Use Wafflebase on a phone](/start/phone).
+On a phone, drag empty canvas with one finger to pan and pinch to zoom. Touch and hold empty canvas to open the menu for adding a sticky note or section. The dock keeps **Select**, **Draw**, **Sticky note**, and **Shape**, and moves the other tools into **More tools** (the + button). The session tools fold into one **Facilitate** button in the top toolbar. The minimap starts hidden. See [Use Wafflebase on a phone](/start/phone).
 
-![Board on a phone with the compact tool dock and the More tools popover open above it](/images/board/index-dock-mobile.png)
+![Board on a phone with Draw selected in the tool dock and its tray of pens, Eraser, and color open above it](/images/board/index-dock-mobile.png)
 
 ## Reference
 

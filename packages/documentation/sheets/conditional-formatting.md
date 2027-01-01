@@ -19,7 +19,7 @@ A rule never changes the cell's value or the formatting you applied by hand. Del
 ## Add a rule
 
 1. Open the sheet and select the cells to format, for example **B2:B50**.
-2. Click **Conditional formatting** (the palette icon) in the toolbar.
+2. Click **Conditional formatting** (the palette icon) in the toolbar. If you don't see it, click ⋮ (**More formatting options**) first.
 3. The panel opens on a new, **Unsaved** rule for your selection. It starts as **Is not empty** with a light green fill and black text.
 4. Under **Format rules**, pick a condition and enter its value, for example **Greater than** `1000`.
 5. Under **Formatting style**, set **Bold**, **Italic**, **Underline**, **Text color**, or **Background color**.

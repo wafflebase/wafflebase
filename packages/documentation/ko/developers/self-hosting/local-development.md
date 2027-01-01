@@ -53,7 +53,7 @@ Azure 에뮬레이터를 빼려면 앱에 필요한 서비스만 시작하세요
 docker compose up -d postgres yorkie minio
 ```
 
-분석 서비스(`kafka`, `starrocks`)는 `--profile analytics`를 붙일 때만 시작됩니다. [공유 링크 분석 켜기](/ko/developers/self-hosting/optional-features#turn-on-share-link-analytics)를 참고하세요.
+분석 서비스(`kafka`, `starrocks`)는 `--profile analytics`를 붙일 때만 시작됩니다. [조회 분석 켜기](/ko/developers/self-hosting/optional-features#turn-on-share-link-analytics)를 참고하세요.
 
 ## 백엔드 구성 만들기 {#create-the-backend-configuration}
 

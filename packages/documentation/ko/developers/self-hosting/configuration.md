@@ -205,6 +205,8 @@ Apple로 로그인할 때마다 Apple의 갱신 토큰을 `WAFFLEBASE_SECRETS_EN
 | 변수 | 필수 | 기본값 | 하는 일 |
 |----------|----------|---------|--------------|
 | `CHAT_LISTEN_DATABASE_URL` | 트랜잭션 모드 풀러 뒤에 있을 때 | `DATABASE_URL` | 백엔드 레플리카 사이에서 실시간 채팅 메시지, 반응, 접속 상태, 알림 벨 업데이트를 전달하는 PostgreSQL 연결. `DATABASE_URL`이 PgBouncer 같은 트랜잭션 모드 풀러를 거치면 풀러가 이 업데이트를 조용히 버리므로 PostgreSQL을 직접 가리키게 하세요 |
+| `WAFFLEBASE_CHAT_UNFURL_ENABLED` | 아니요 | 꺼짐 | `true`로 설정하면 채팅에서 외부 링크의 미리보기를 표시합니다. 서버가 링크된 페이지를 메시지당 최대 세 개까지 가져옵니다 |
+| `WAFFLEBASE_CHAT_UNFURL_ALLOW_HTTP` | 아니요 | 꺼짐 | `true`로 설정하면 `http://` 링크도 미리보기를 표시합니다 |
 | `APNS_KEY_ID` | iOS 푸시에 필요 | 없음 | Apple Push Notification service 인증 키의 키 ID |
 | `APNS_TEAM_ID` | iOS 푸시에 필요 | 없음 | Apple 개발자 팀 ID |
 | `APNS_PRIVATE_KEY` | iOS 푸시에 필요 | 없음 | `.p8` 키의 PEM 텍스트. 한 줄로 쓰는 env 파일을 위해 문자 그대로의 `\n`도 허용합니다 |
@@ -216,15 +218,16 @@ iOS 앱에 푸시 알림을 보내려면 `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_PR
 App Store에서 받은 [iOS 앱](/ko/start/ios)은 푸시 토큰을 `https://wafflebase.io`에만 전달하므로 직접 호스팅하는 서버는 토큰을 받지 못합니다. 이 변수는 앱을 직접 빌드하고 서명하면서, 빌드할 때 `WAFFLEBASE_PUSH_ORIGINS`에 서버의 오리진을 넣은 경우에만 의미가 있습니다.
 :::
 
-## 백엔드: 공유 링크 분석 {#backend-share-link-analytics}
+## 백엔드: 조회 분석 {#backend-share-link-analytics}
 
-세 개를 모두 설정하면 분석이 켜집니다. Kafka 브로커는 조회 기록을 켜고, StarRocks DSN은 대시보드와 사이드바의 **분석** 항목을 켭니다. DSN이 없으면 대시보드에 분석이 사용 설정되어 있지 않다고 표시됩니다.
+Kafka 브로커와 StarRocks DSN을 설정하면 조회수 집계가 켜집니다. 브로커는 조회 기록을, DSN은 조회수 표시를 켭니다. DSN이 없으면 **분석**의 **개요** 탭과 문서별 분석에 조회수가 나오지 않습니다. 나머지 탭은 PostgreSQL을 읽으므로 항상 작동합니다.
 
 | 변수 | 필수 | 기본값 | 하는 일 |
 |----------|----------|---------|--------------|
 | `WAFFLEBASE_KAFKA_ADDRESSES` | 아니요 | 없음 | 조회 이벤트용 Kafka 브로커. 쉼표로 구분합니다. 설정하지 않으면 조회를 기록하지 않습니다 |
 | `WAFFLEBASE_KAFKA_TOPIC` | 아니요 | `wafflebase-view-events` | 조회 이벤트용 Kafka 토픽 |
-| `WAFFLEBASE_STARROCKS_DSN` | 아니요 | 없음 | 분석 웨어하우스용 `user:pass@tcp(host:port)/db`. 설정하지 않으면 대시보드가 꺼집니다 |
+| `WAFFLEBASE_STARROCKS_DSN` | 아니요 | 없음 | 분석 웨어하우스용 `user:pass@tcp(host:port)/db`. 설정하지 않으면 조회수가 표시되지 않습니다 |
+| `ANALYTICS_PSEUDONYM_KEY` | 아니요 | `JWT_SECRET` | 조회 이벤트에서 멤버 ID를 가명으로 바꾸는 키. 32자 이상이어야 하며, 더 짧으면 멤버 조회를 기록하지 않습니다. 키를 바꾸면 모든 멤버가 새 방문자로 집계됩니다 |
 
 ## 백엔드: 오류 추적 {#backend-error-tracking}
 

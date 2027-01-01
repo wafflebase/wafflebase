@@ -72,8 +72,8 @@ test('every tool the llms.txt instructions name is one the server registers', ()
   }
 });
 
-test('the homepage "45+ tools" fact still holds', () => {
-  // packages/frontend/src/app/home/own-section.tsx states "45+" agent tools.
+test('the homepage "65+ tools" fact still holds', () => {
+  // packages/frontend/src/app/home/own-section.tsx states "65+" agent tools.
   const own = readFileSync(
     new URL('../../packages/frontend/src/app/home/own-section.tsx', import.meta.url),
     'utf8',

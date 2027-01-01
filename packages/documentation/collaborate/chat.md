@@ -136,6 +136,8 @@ To notify a whole channel, mention `@channel`, or `@here` for only the people ac
 
 Hover a reaction to see who added it. Reactions don't notify anyone. A message can have up to 20 different emoji.
 
+To add your team's own emoji, click **Add emoji** in the picker, or open **Settings > Emoji**. Use a PNG, GIF, or WebP image of up to 256 KB. A GIF or another animated image can be at most 1,024 pixels wide and high; larger still images are scaled down for you. Everyone in the workspace can then type `:name:`. Only the person who added an emoji or a workspace owner can delete it.
+
 ## Share a file
 
 1. Drag a file into the conversation, paste it, or click the paperclip (**Upload a file**).

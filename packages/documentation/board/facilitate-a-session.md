@@ -48,7 +48,7 @@ Votes are hidden in the app only. Anyone with access to the board can read them 
 
 ## Stamp items
 
-1. In the tool dock, click the arrow next to the stamp button (**Stamps**) and pick **+1**, **Heart**, **Star**, **Question**, **Check**, or **Cross**.
+1. Click the stamp button in the tool dock. In the tray above it, pick **+1**, **Heart**, **Star**, **Question**, **Check**, or **Cross**.
 2. Click an item to stamp it. Click your stamp again to remove it.
 3. Press `Escape` or click **Select** when you finish.
 
@@ -73,7 +73,7 @@ Both keys work only when nothing is selected. Nothing is saved to the board.
 
 ## Comment on a board
 
-1. Select an item and press `⌘+Option+M` / `Ctrl+Alt+M`. Or click **Comment** in the tool dock and click an item or an empty spot.
+1. Select an item and press `⌘+Option+M` / `Ctrl+Alt+M`. Or click **More tools** (the + button) in the tool dock, then **Comment**, and click an item or an empty spot.
 2. Type your comment and click **Comment**.
 
 You can also right-click an item or empty canvas and select **Comment**. To see every thread, click the comments button (**Show comments**) in the header. See [Comments and mentions](/collaborate/comments).
@@ -81,7 +81,7 @@ You can also right-click an item or empty canvas and select **Comment**. To see 
 ## On a phone
 
 - **Timer**, **Start voting…**, **Spotlight me**, and **Laser pointer** fold into one **Facilitate** button (the people icon) in the top toolbar when nothing is selected. Tap it to open them. It is highlighted while one of them is on.
-- The stamp and **Comment** tools are under **More tools** (the ⋯ button) in the tool dock.
+- The stamp and **Comment** tools are under **More tools** (the + button) in the tool dock.
 - The header hides teammates' avatars, so you can't start following from a phone. You still follow someone who spotlights.
 - Cursor chat and emotes need a keyboard.
 - To see every thread, open the header's **More** menu (the ⋮ button) and select **Comments**.

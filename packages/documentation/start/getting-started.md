@@ -29,6 +29,8 @@ Your first sign-in creates a workspace for you and opens it on **Documents**, th
 
 Chat is off in a new workspace. To talk with your team in channels and beside documents, see [Turn chat on or off](/collaborate/chat#turn-chat-on-or-off).
 
+To change the display language, theme, or text size, open your account menu and select **Account settings**, then **Language** or **Appearance**. Wafflebase comes in English and Korean.
+
 ## 3. Create a sheet
 
 1. Click **New** in the top right of the documents list.

@@ -16,7 +16,7 @@ type FactId = keyof ReturnType<typeof homeSectionsMessages>["own"]["facts"];
 const FACTS: { id: FactId; value: string }[] = [
   { id: "functions", value: "440+" },
   { id: "editors", value: "6" },
-  { id: "agentTools", value: "45+" },
+  { id: "agentTools", value: "65+" },
   { id: "themes", value: "23" },
 ];
 
