@@ -235,7 +235,7 @@ function mapAlign(align: HwpParaShape['align']): BlockStyle['alignment'] {
     case 'center':
       return 'center';
     default:
-      // distribute (배분) also gets a `justifyKind`; divide (나눔) reads as justify.
+      // distribute (배분) and divide (나눔) also get a `justifyKind`.
       return 'justify';
   }
 }
@@ -334,7 +334,7 @@ export function mapParaShape(
 ): BlockStyle {
   const style: BlockStyle = { ...DEFAULT_BLOCK_STYLE };
   style.alignment = mapAlign(ps.align);
-  if (ps.align === 'distribute') style.justifyKind = 'distribute';
+  if (ps.align === 'distribute' || ps.align === 'divide') style.justifyKind = ps.align;
   if (ps.breakHangul) style.breakCjk = true;
   if (ps.breakLatin) style.breakLatin = true;
   if (ps.oneLine) style.oneLine = true;

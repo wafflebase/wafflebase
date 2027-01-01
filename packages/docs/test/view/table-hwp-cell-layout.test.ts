@@ -330,6 +330,25 @@ describe("cellLayout 'hwp'", () => {
       }
     });
 
+    it('fills the last line of divided text between its words', () => {
+      const ends = (text: string, style = {}) => {
+        const block = para(text, 10);
+        Object.assign(block.style, { alignment: 'justify', justifyKind: 'divide', hangulWidths: true }, style);
+        const [line] = lines(block, 60);
+        return line.at(-1)!.x + line.at(-1)!.width;
+      };
+      expect(ends('가 나')).toBeCloseTo(60, 5);
+      expect(ends('가 나', { justifyKind: undefined })).toBeLessThan(40);
+      // Nothing to widen, or the blanks at the end take the room.
+      expect(ends('가나')).toBeLessThan(40);
+      expect(ends('가 나   ')).toBeLessThan(50);
+      // Two looks in one word are no gap.
+      const block = para('가나', 10);
+      block.inlines = [...para('가', 10).inlines, { text: '나', style: { ...block.inlines[0].style, bold: true } }];
+      Object.assign(block.style, { alignment: 'justify', justifyKind: 'divide', hangulWidths: true });
+      expect(lines(block, 60)[0].at(-1)!.x).toBeLessThan(20);
+    });
+
     it('keeps a right margin wider than the cell from leaving no room', () => {
       const block = para('가나다', 10);
       block.style.marginRight = 500;

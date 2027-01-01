@@ -20,6 +20,7 @@ import type { FormStore } from './form-store';
  */
 const PACKAGES = 'form-templates/packages/';
 const CURRENT = 'form-templates/current/';
+const SHA256 = /^[0-9a-f]{64}$/;
 
 export interface FormFailure {
   slug: string;
@@ -36,7 +37,7 @@ async function currentHash(
   const { sha256 } = JSON.parse(Buffer.from(bytes).toString('utf8')) as {
     sha256?: unknown;
   };
-  if (typeof sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(sha256)) {
+  if (typeof sha256 !== 'string' || !SHA256.test(sha256)) {
     throw new Error('its pointer names no package');
   }
   return sha256;
@@ -100,22 +101,26 @@ async function storedSlugs(store: FormStore): Promise<string[]> {
 
 /**
  * The form a stored package is of, without the checks of `readForm`, which
- * fill the whole form and take minutes over every form in the store.
+ * fill the whole form and take minutes over every form in the store. A damaged
+ * one is of none: that is for its own push to repair.
  */
 async function storedLaw(
   store: FormStore,
   slug: string,
 ): Promise<string | undefined> {
+  const pointer = await store.get(`${CURRENT}${slug}.json`);
+  const sha256 = pointer && readJson<{ sha256?: unknown }>(pointer)?.sha256;
+  if (typeof sha256 !== 'string' || !SHA256.test(sha256)) return undefined;
+  const bytes = await store.get(`${PACKAGES}${sha256}.json`);
+  return bytes
+    ? readJson<Partial<FormPackage>>(bytes)?.provenance?.form?.law
+    : undefined;
+}
+
+function readJson<T>(bytes: Uint8Array): T | undefined {
   try {
-    const sha256 = await currentHash(store, slug);
-    const bytes = sha256 && (await store.get(`${PACKAGES}${sha256}.json`));
-    if (!bytes) return undefined;
-    const form = JSON.parse(
-      Buffer.from(bytes).toString('utf8'),
-    ) as Partial<FormPackage>;
-    return form.provenance?.form?.law;
+    return JSON.parse(Buffer.from(bytes).toString('utf8')) as T;
   } catch {
-    // A damaged form is for its own push to repair.
     return undefined;
   }
 }

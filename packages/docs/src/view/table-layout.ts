@@ -6,7 +6,7 @@ import { MAX_TABLE_NESTING_DEPTH } from '../model/table-nesting.js';
 import { effectiveBlockSpacing } from '../model/named-styles.js';
 import type { BlockSpacingContext, DocStyles, StyleSurface } from '../model/named-styles.js';
 import type { ComposingContext, LayoutLine } from './layout.js';
-import { applyAlignment, assignLineHeights, distributeLine, lastLetterSpacing, layoutBlock, lineAlignWidth, endsText, spreadsLetters } from './layout.js';
+import { applyAlignment, assignLineHeights, distributeLine, lastLetterSpacing, layoutBlock, lineAlignWidth, endsText, fillsLastLine, spreadsLetters } from './layout.js';
 import { ptToPx, Theme } from './theme.js';
 import type { TextMeasurer } from './measurer.js';
 import { pushContentDown, rowBorderRoom } from './word-rows.js';
@@ -236,13 +236,14 @@ function layoutCellBlocks(
       const line = blockLines[li];
       const width = lineAlignWidth(maxWidth, effectiveBlock.style, li);
       const { hangulWidths } = effectiveBlock.style;
-      const isLast = hangulWidths ? endsText(blockLines, li) : li === blockLines.length - 1;
+      const isLast = (hangulWidths ? endsText(blockLines, li) : li === blockLines.length - 1)
+        && !fillsLastLine(line, effectiveBlock.style);
       if (spreadsLetters(line, effectiveBlock.style, isLast)) {
         distributeLine(line, width);
       } else if (hwpCells) {
         // Hangul spreads only the lines that wrap by themselves; Word also
         // spreads one that ends in a manual break.
-        const ends = isLast || line.runs[line.runs.length - 1]?.text === '\n';
+        const ends = isLast || (line.runs[line.runs.length - 1]?.text === '\n' && !fillsLastLine(line, effectiveBlock.style));
         applyAlignment(line, alignment === 'justify' ? width : width + lastLetterSpacing(line), alignment, ends);
       } else {
         applyAlignment(line, width, alignment, isLast);
@@ -356,7 +357,14 @@ function placeHangulBaseline(line: LayoutLine): void {
   const size = line.maxFontSizePx;
   if (size === undefined || !(Number.isFinite(size) && size > 0)) return;
   if (lineContentHeight(line) > size) return;
-  line.baseline = size * HANGUL_BASELINE_RATIO;
+  line.baseline = hangulBaseline(line, size);
+}
+
+/** Where the baseline of a line of `size` px text is, its pictures no higher than that. */
+export function hangulBaseline(line: LayoutLine, size: number): number {
+  const baseline = size * HANGUL_BASELINE_RATIO;
+  // A picture stands on the line's bottom, and the text with it.
+  return line.runs.some((run) => run.imageHeight !== undefined) ? Math.min(baseline, line.height) : baseline;
 }
 
 /** Raise rows to their stored (user, DOCX or HWP) heights, as minimums. */

@@ -271,6 +271,14 @@ Checked by rendering samples side by side with rhwp's SVG export:
   - Text in 맑은 고딕 may be 0.26 px too wide: it stays up to 19 HWPUNIT and wraps
     from 31. In the other faces 4 units are forgiven; no other value or rounding
     of widths does better there.
+- **Divided text** (나눔, `justifyKind: 'divide'`). It is justified text whose last
+  line is filled too, between its words: "성 명" reaches both sides of its cell.
+  Without a space it stays as it is, and spaces at its end take the room
+  themselves. Measured in the official PDFs of 12 forms. DOCX has no such
+  alignment, so its export is plain justified text.
+- **Fields to fill (누름틀).** The hint in one nobody has filled is on the screen
+  only, so it is left out. HWP 5.0 says by bit 15 of the field's attributes, and
+  HWPX by `dirty`, that someone has typed in it.
 - **List numbers** (`list-numbers.ts`). Hangul counts by the numbering a
   paragraph refers to, through plain paragraphs and tables between two items:
   "1, 2, 가, 나, 3, 4". A list that starts over has another numbering, with a start
@@ -287,7 +295,8 @@ Checked by rendering samples side by side with rhwp's SVG export:
   edge of `-`, 1.5 em after that of `■` or `▪` (199 of 201 items in 42
   documents). "1." is taken at 1.4 em, each further digit at half an em. A
   hanging indent of the file is for the lines after that, so the first one has
-  `marker.textRoom`; without one they start below its text. A file that turns
+  `marker.textRoom`; without one they start below its text, and a wider number
+  pushes the text. A file that turns
   the gap off is not detected. The bullet itself is kept in `marker.char`.
 - **Deflate tails.** Chrome's `DecompressionStream` drops everything a
   failing write had decoded when junk follows the final block (HWP 3.x
@@ -469,7 +478,7 @@ Checked by rendering samples side by side with rhwp's SVG export:
   U+F012B, the seal mark of forms ("인" in a circle), becomes ㊞, and so does
   U+F00E1, the same in a square, and U+F0099. U+F0095, before a postal code, is
   ㉾. U+F0035 and U+F0036 are ↑ and ↓. U+F02CE–U+F02D6, 1–9 in white on a black
-  square, become ❶–❾, the nearest Unicode has.
+  square, become ❶–❾, the nearest Unicode has. U+F02FC becomes ►.
   U+F02B0–U+F02C4 are the numbers 0–20 in a box (rhwp `boxed_pua_number`).
   Unicode has them only as digits with U+20DE, which no font of ours joins, so
   `drawnPieces` marks them and the canvas and PDF painters draw the box and

@@ -2,7 +2,7 @@ import { hasTable, laidOutBottom, laidOutLines, noteHidden, pushBesideHidden, ty
 import { checkDepth, type HwpReadContext } from '../limits.js';
 import type { BodyEnv } from './body-common.js';
 import { decodeControl, readColumns, readCtrlId } from './controls.js';
-import { hyperlinkHref, isFieldCtrlId, readFieldCommand } from './fields.js';
+import { hyperlinkHref, isFieldCtrlId, readFieldCommand, unfilledHint } from './fields.js';
 import { decodeParaText } from './para-text.js';
 import { ByteReader, TAG, type HwpRecordNode } from './records.js';
 
@@ -34,6 +34,8 @@ export function parseSection(roots: HwpRecordNode[], ctx: HwpReadContext): HwpSe
 interface OpenField {
   ctrlId: string;
   href?: string;
+  /** Text that is only a hint of what to fill in. */
+  hint?: string;
 }
 
 function parseParagraphList(nodes: HwpRecordNode[], env: BodyEnv, depth: number): HwpParagraph[] {
@@ -151,7 +153,7 @@ function parseParagraph(
   for (const t of tokens) {
     switch (t.kind) {
       case 'text':
-        addText(t.pos, t.text);
+        if (fields[fields.length - 1]?.hint !== t.text) addText(t.pos, t.text);
         break;
       case 'tab':
         noteLead(t.pos);
@@ -228,7 +230,7 @@ function openField(fields: OpenField[], ctrl: HwpRecordNode, id: string, env: Bo
     fields.push({ ctrlId: id, href: hyperlinkHref(readFieldCommand(ctrl.data)) });
   } else {
     env.read.report.fieldsDropped += 1;
-    fields.push({ ctrlId: id });
+    fields.push({ ctrlId: id, ...(id === '%clk' && { hint: unfilledHint(ctrl.data) }) });
   }
 }
 

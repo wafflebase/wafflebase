@@ -10,7 +10,7 @@ export that the rounds show are reproduced with a failing test and fixed here
 
 - [x] Replace the three tax-reduction forms with those in force 2027-01-01
 - [x] Round 12: 56 published, 1 held, the rest dropped with a reason
-- [ ] Round 13: 58 forms
+- [x] Round 13: 58 published, 1 held, 15 kept for an amendment or dropped
 - [ ] Rounds 14 to 21 (487 new candidates chosen)
 
 ## Fixes
@@ -23,8 +23,12 @@ export that the rounds show are reproduced with a failing test and fixed here
 - [x] Tabs of a hanging paragraph go to the next regular stop
 - [x] The form store reads only the forms asked for; a push reads only the law
       of the others
+- [x] Divided text (나눔) fills its last line between the words
+- [x] The hint of a field nobody filled is left out, as Hangul prints it
 - [ ] "￭" (U+FFED) is drawn too wide
 - [ ] Text lines behind a floating chart fall below it (one form held)
+- [ ] DOCX export: Word keeps an implicit tab stop at a hanging indent, so tabs of
+      such a Hangul paragraph stand elsewhere than in the editor
 - [ ] BMP pictures are left out when a form is imported in Node (one form, its
       pictures put in by hand)
 

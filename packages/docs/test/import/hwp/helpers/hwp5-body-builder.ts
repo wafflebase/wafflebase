@@ -168,8 +168,8 @@ export function listHeader(paraCount: number, attr = 0, extra?: Uint8Array, flag
   return rec(TAG.LIST_HEADER, out);
 }
 
-export function fieldCtrl(id: string, command: string): RecSpec {
-  return ctrl(id, new W().u32(0).u8(0).str(command).u32(1).done());
+export function fieldCtrl(id: string, command: string, attributes = 0): RecSpec {
+  return ctrl(id, new W().u32(attributes).u8(0).str(command).u32(1).done());
 }
 
 /** SHAPE_COMPONENT payload. `top` repeats the control id like a gso root. */

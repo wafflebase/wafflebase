@@ -123,6 +123,8 @@ describe('marker attributes', () => {
 
 describe('distributed justification on the wire', () => {
   it('is kept, and cleared by an attribute since attributes merge', () => {
+    const divided = serializeBlockStyleAttrs({ alignment: 'justify', justifyKind: 'divide' });
+    expect(parseBlockStyleAttrs(divided)).toMatchObject({ alignment: 'justify', justifyKind: 'divide' });
     const stored = serializeBlockStyleAttrs({ alignment: 'justify', justifyKind: 'distribute' });
     expect(parseBlockStyleAttrs(stored)).toMatchObject({ alignment: 'justify', justifyKind: 'distribute' });
     const cleared = { ...stored, ...serializeBlockStyleAttrs({ justifyKind: undefined }) };

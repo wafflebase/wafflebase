@@ -55,6 +55,14 @@ describe('the baseline of a Hangul document', () => {
 
   const picture = { text: '\uFFFC', style: { image: { src: 'p', width: 20, height: 40 } } };
 
+  it('leaves a picture lower than the text standing on it', () => {
+    const low = { text: '\uFFFC', style: { image: { src: 'p', width: 6, height: 6 } } };
+    const [line] = lines({ hangulWidths: true, spacingOverflow: true, lineHeightPt: 6 }, [text, low]);
+    expect(line.height).toBeCloseTo(8, 6);
+    // The picture's bottom is the line's.
+    expect(line.baseline).toBeCloseTo(8, 6);
+  });
+
   it('is 85 % down the text, however far the next line is', () => {
     for (const lineHeight of [0.9, 1.4, 2]) {
       expect(lines({ hangulWidths: true, spacingOverflow: true, lineHeight }, [text])[0].baseline).toBeCloseTo(8.5, 6);

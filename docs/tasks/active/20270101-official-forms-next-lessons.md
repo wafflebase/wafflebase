@@ -12,3 +12,6 @@
   input, but read the pod's version again before assuming a fault of your own.
 - **A failed `diff` is not a failed command.** A script under `set -e` ended
   with code 1 because the listing had changed, which was the point of it.
+- **Equal words hide unequal spacing.** The comparison of lines drops blanks, so
+  squeezed labels of divided text passed for 13 rounds. They were seen only on
+  the picture of both pages. Compare the place of each character as well.

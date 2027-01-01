@@ -196,6 +196,11 @@ export function losesTextEffects(style: InlineStyle): boolean {
   return Boolean(style.caps || style.textEffects || (style.underline && style.underlineStyle === 'heavy'));
 }
 
+const JUSTIFY_ALIGN = new Map<BlockStyle['justifyKind'], string>([
+  ['distribute', 'DISTRIBUTE'],
+  ['divide', 'DISTRIBUTE_SPACE'],
+]);
+
 const ALIGN: Record<BlockStyle['alignment'], string> = {
   left: 'LEFT', center: 'CENTER', right: 'RIGHT', justify: 'JUSTIFY',
 };
@@ -245,7 +250,7 @@ export function paraShape(
     left += indent;
   }
   return {
-    align: style.alignment === 'justify' && style.justifyKind === 'distribute' ? 'DISTRIBUTE' : ALIGN[style.alignment] ?? 'LEFT',
+    align: (style.alignment === 'justify' && JUSTIFY_ALIGN.get(style.justifyKind)) || (ALIGN[style.alignment] ?? 'LEFT'),
     heading,
     breakSyllables: style.breakCjk === true,
     breakLatin: style.breakLatin === true && !style.keepWords,

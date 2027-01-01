@@ -36,6 +36,7 @@ import {
 import { normalizeInlines, resolveOffset } from '../store/block-helpers.js';
 import { MemDocStore } from '../store/memory.js';
 import type { DocStore } from '../store/store.js';
+import { isDocumentJustifyKind } from './crdt-attrs.js';
 import { blockStyleId, markAuthoredSpacing, resolveStyleInline } from './named-styles.js';
 import { regionKeyAt, type RegionSide } from './page-regions.js';
 import { blockListsOf, emptyFootnote, footnoteReference } from './footnotes.js';
@@ -868,7 +869,7 @@ export class Doc {
   applyBlockStyle(blockId: string, style: Partial<BlockStyle>): void {
     let patch = markAuthoredSpacing(style);
     if (style.alignment !== undefined && !('justifyKind' in style)
-      && this.findBlock(blockId)?.style.justifyKind === 'distribute') patch = { ...patch, justifyKind: undefined };
+      && isDocumentJustifyKind(this.findBlock(blockId)?.style.justifyKind)) patch = { ...patch, justifyKind: undefined };
     if (style.lineHeight !== undefined) {
       const current = this.findBlock(blockId)?.style;
       for (const field of ['lineHeightPt', 'minLineHeightPt'] as const) {

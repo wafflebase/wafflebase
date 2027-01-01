@@ -564,6 +564,7 @@ describe('HWPX paragraphs', () => {
     const align = async (style: Partial<BlockStyle>) =>
       all(await shapeOf(para('x', {}, { alignment: 'justify', ...style })), 'hh:align')[0].getAttribute('horizontal');
     expect(await align({ justifyKind: 'distribute' })).toBe('DISTRIBUTE');
+    expect(await align({ justifyKind: 'divide' })).toBe('DISTRIBUTE_SPACE');
     expect(await align({})).toBe('JUSTIFY');
   });
 

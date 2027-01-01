@@ -206,6 +206,7 @@ describe('mapParaShape', () => {
       font,
     );
     expect(s).toMatchObject({ alignment: 'justify', justifyKind: 'distribute' });
+    expect(mapParaShape(paraShape({ align: 'divide' }), font)).toMatchObject({ alignment: 'justify', justifyKind: 'divide' });
     expect(mapParaShape(paraShape({ align: 'justify' }), font)).not.toHaveProperty('justifyKind');
     expect(s.marginLeft).toBe(96);
     expect(s.textIndent).toBe(48);

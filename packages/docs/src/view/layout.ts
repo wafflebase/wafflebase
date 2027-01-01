@@ -27,7 +27,7 @@ import { kerningOf } from '../model/run-extras.js';
 import { tabRuler, type TabRuler, type TabStop } from '../model/tab-stops.js';
 import { Theme, lineContentBottom, ptToPx } from './theme.js';
 import type { ResolvedFont, TextMeasurer } from './measurer.js';
-import { computeTableLayout, HANGUL_BASELINE_RATIO, lineContentHeight, type LayoutTable } from './table-layout.js';
+import { computeTableLayout, HANGUL_BASELINE_RATIO, hangulBaseline, lineContentHeight, type LayoutTable } from './table-layout.js';
 import { hangulPaging } from './header-footer-layout.js';
 import { docsSingleLineMetrics, namedDescentShare } from './font-metrics.js';
 import type { SingleLineMetricsFn } from '../model/line-metrics.js';
@@ -829,7 +829,8 @@ export function computeLayout(
       for (let li = 0; li < lines.length; li++) {
         const width = lineAlignWidth(availableWidth, effectiveBlock.style, li);
         // Hangul spreads only the lines that wrap by themselves.
-        const isLast = effectiveBlock.style.hangulWidths ? endsText(lines, li) : li === lines.length - 1;
+        const isLast = (effectiveBlock.style.hangulWidths ? endsText(lines, li) : li === lines.length - 1)
+          && !fillsLastLine(lines[li], effectiveBlock.style);
         // Stops were laid out in reading order; a point sits where it is drawn.
         if (ruler && lines[li].runs.some((run) => run.tab)) {
           lines[li].width = settleTabs(lines[li].runs, lines[li].runs[0].x, width, ruler,
@@ -1662,7 +1663,7 @@ function assignExactLineHeights(
     line.height = height;
     line.maxFontSizePx = fontSize;
     const close = block.style.hangulWidths && pitch < fontSize && lineContentHeight(line) <= fontSize;
-    line.baseline = close ? fontSize * HANGUL_BASELINE_RATIO : height - pitch * (1 - EXACT_BASELINE_RATIO) - lift;
+    line.baseline = close ? hangulBaseline(line, fontSize) : height - pitch * (1 - EXACT_BASELINE_RATIO) - lift;
     blockY += height;
   }
 }
@@ -2145,6 +2146,15 @@ export function endsText(lines: LayoutLine[], index: number): boolean {
     if (runs[runs.length - 1]?.text === '\n') return true;
   }
   return true;
+}
+
+/**
+ * Whether the last `line` of a paragraph is filled between its words all the
+ * same (Hangul's 나눔). Blanks at its end take the room themselves.
+ */
+export function fillsLastLine({ runs }: LayoutLine, style: BlockStyle): boolean {
+  if (style.alignment !== 'justify' || style.justifyKind !== 'divide') return false;
+  return /\S[^\S\u2007\n]+\S+\n?$/.test(runs.map((run) => run.text).join(''));
 }
 
 /**

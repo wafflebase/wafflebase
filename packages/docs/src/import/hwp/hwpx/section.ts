@@ -100,6 +100,8 @@ const CONTROL_CHARS = /[\u0000-\u0008\u000a-\u001f\u007f]/g;
 interface FieldFrame {
   id?: string;
   href?: string;
+  /** Text that is only a hint of what to fill in. */
+  hint?: string;
 }
 
 /** `hp:colPr`: columns of one width, or a `hp:colSz` for each. */
@@ -135,7 +137,7 @@ class InlineBuilder {
 
   text(text: string, charShapeId: number): void {
     const clean = text.replace(CONTROL_CHARS, '');
-    if (clean === '') return;
+    if (clean === '' || clean === this.fields[this.fields.length - 1]?.hint) return;
     const href = this.href;
     const last = this.inlines[this.inlines.length - 1];
     if (last && last.kind === 'text' && last.charShapeId === charShapeId && last.href === href) {
@@ -525,6 +527,8 @@ export class SectionReader {
       frame.href = href;
     } else {
       this.ctx.report.fieldsDropped++;
+      // Hangul does not print the hint of a field nobody has filled.
+      if (type === 'CLICK_HERE' && !boolAttr(el, 'dirty')) frame.hint = fieldParameters(el).get('Direction');
     }
     frames.push(frame);
   }
@@ -910,13 +914,7 @@ function cropOf(el: Element): { left: number; top: number; right: number; bottom
   return crop;
 }
 
-/**
- * Hyperlink URL from a `hp:fieldBegin type="HYPERLINK"`: the `Path`
- * parameter when present, else the `Command` parameter up to its first
- * unescaped `;` with `\:`-style escapes removed (rhwp (MIT) parity), else a
- * legacy `HYPERLINK "url"` command.
- */
-export function hyperlinkTarget(field: Element): string | undefined {
+function fieldParameters(field: Element): Map<string, string> {
   const params = new Map<string, string>();
   const parameters = child(field, 'parameters');
   if (parameters) {
@@ -925,6 +923,17 @@ export function hyperlinkTarget(field: Element): string | undefined {
       if (name) params.set(name, textOf(p));
     }
   }
+  return params;
+}
+
+/**
+ * Hyperlink URL from a `hp:fieldBegin type="HYPERLINK"`: the `Path`
+ * parameter when present, else the `Command` parameter up to its first
+ * unescaped `;` with `\:`-style escapes removed (rhwp (MIT) parity), else a
+ * legacy `HYPERLINK "url"` command.
+ */
+export function hyperlinkTarget(field: Element): string | undefined {
+  const params = fieldParameters(field);
   const path = params.get('Path')?.trim();
   if (path) return path;
   const command = params.get('Command') ?? attr(field, 'command') ?? '';

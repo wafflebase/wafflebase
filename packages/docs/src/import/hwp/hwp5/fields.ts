@@ -25,6 +25,22 @@ export function readFieldCommand(data: Uint8Array): string {
 }
 
 /**
+ * The hint (안내문) of a `%clk` field nobody has filled: attribute bit 15 says
+ * that someone has. Hangul shows it on the screen and does not print it. The
+ * command is `Clickhere:set:N:Direction:wstring:<length>:<hint> HelpState:…`.
+ */
+export function unfilledHint(data: Uint8Array): string | undefined {
+  const r = new ByteReader(data);
+  r.skip(4); // ctrl id
+  if (r.u32() & 0x8000) return undefined;
+  const command = readFieldCommand(data);
+  const at = /Direction:wstring:(\d{1,5}):/.exec(command);
+  if (!at) return undefined;
+  const from = at.index + at[0].length;
+  return command.slice(from, from + Number(at[1])) || undefined;
+}
+
+/**
  * Hyperlink target from a `%hlk` command: the address before the first
  * unescaped `;` (`\x` escapes `x`). A `?name` address whose link kind is
  * not `1` is an in-document bookmark → `#name`. Empty or script-capable

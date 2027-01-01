@@ -354,10 +354,11 @@ export interface BlockStyle {
   /**
    * Which kind of justification `alignment: 'justify'` is. `distribute`
    * spreads the characters of every line, `thai` those of all but the last;
-   * `low` draws like plain justification. Absent = plain. Documents keep only
-   * `distribute` (Hangul's 배분); the others are for presentations.
+   * `low` draws like plain justification. `divide` fills the last line too, but
+   * between its words. Absent = plain. Documents keep only `distribute` and
+   * `divide` (Hangul's 배분 and 나눔); the others are for presentations.
    */
-  justifyKind?: 'distribute' | 'thai' | 'low';
+  justifyKind?: 'distribute' | 'divide' | 'thai' | 'low';
 
   // ── Presentation paragraphs only ──────────────────────────────────────────
   // Slides persists these in its plain-JSON text bodies. The word processor

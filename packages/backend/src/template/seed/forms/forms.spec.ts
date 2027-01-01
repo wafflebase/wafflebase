@@ -436,6 +436,19 @@ describe('the stored forms', () => {
     await expect(
       push(memoryStore(), testForm('kr-a.ko'), testForm('kr-b.ko')),
     ).rejects.toThrow('is the same form');
+    // A store that does not answer cannot say there is no such form.
+    let asked = 0;
+    const silent = {
+      ...store,
+      get: (key: string) => {
+        if (asked++ === 0) throw new Error('no answer');
+        return store.get(key);
+      },
+    };
+    await expect(push(silent, testForm('kr-b.ko'))).rejects.toThrow(
+      'no answer',
+    );
+    expect(store.objects.size).toBe(before);
   });
 });
 
