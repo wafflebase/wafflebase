@@ -19,3 +19,9 @@
   last character was known to count for nothing in centred text, and justified
   text had been left out without measuring it. Grouping the line ends by letter
   spacing showed the same rule at once.
+- **The same form exists under several laws.** Four joint insurance forms were
+  written and reviewed before a comparison with the published ones showed them
+  there already. Compare the texts before the writing starts.
+- **Look at every page again after a better import.** Importing 27 published forms
+  again brought their missing arrows back, and also put arrows of two forms on
+  the wrong page and one arrow nobody prints. All automatic checks passed.

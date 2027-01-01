@@ -873,9 +873,12 @@ class HwpMapper {
     return (id !== undefined ? this.ir.charShapes[id] : undefined) ?? defaultCharShape();
   }
 
-  /** Run text with symbol-font private-use characters decoded. */
+  /**
+   * Run text with symbol-font private-use characters decoded. Hangul draws a
+   * soft hyphen in the text as a hyphen; every other reader hides it.
+   */
   private inlineText(text: string, charShapeId: number): string {
-    return mapSymbolChars(text, symbolTableFor(this.ir, this.charShape(charShapeId)));
+    return mapSymbolChars(text.replace(/\u00AD/g, '-'), symbolTableFor(this.ir, this.charShape(charShapeId)));
   }
 
   private inlineStyle(id: number | undefined): InlineStyle {
@@ -1433,18 +1436,18 @@ class HwpMapper {
           }
           if (!hasChildren) break;
           const { pictures, texts } = this.groupMembers(control);
+          const cells = textCells(control, texts);
           if (texts.length === 0) placePictures(control, pictures, true);
-          else if (hasText && control.placement === 'inline' || ctx.tableDepth >= MAX_TABLE_NESTING_DEPTH) {
-            // One character of a line of text cannot be a table.
+          else if (hasText && control.placement === 'inline' || ctx.tableDepth >= MAX_TABLE_NESTING_DEPTH || !cells) {
+            // One character of a line of text cannot be a table, nor can more boxes than it has columns.
             for (const { image } of pictures) current.push({ text: OBJECT_REPLACEMENT, style: { image: this.clampImage(image) } });
             for (const { textParagraphs } of texts) {
               this.report.textBoxesFlattened++;
               after.push(...this.mapParagraphs(textParagraphs!, nested(ctx)));
             }
           } else {
-            const columns = textColumns(texts);
-            placeTable(groupTable(control, columns), control, (table, context, place) =>
-              [this.mapGroupTable(table, columns, pictures, context, place)]);
+            placeTable(groupTable(control, cells), control, (table, context, place) =>
+              [this.mapGroupTable(table, cells, pictures, context, place)]);
           }
           break;
         }
@@ -1589,21 +1592,20 @@ class HwpMapper {
    * pictures behind it, so that all of it can be edited.
    */
   private mapGroupTable(
-    table: HwpTable, columns: HwpShape[][], pictures: PlacedPicture[], ctx: ParaContext, placeTable: (width: number) => number,
+    table: HwpTable, cells: GroupCell[], pictures: PlacedPicture[], ctx: ParaContext, placeTable: (width: number) => number,
   ): Block {
-    let column = 0;
+    let index = 0;
     const depth = ctx.tableDepth;
     const block = mapTable(table, {
       borderFills: [], report: this.report, width: ctx.width,
       maxWidth: ctx.width + (depth === 0 ? this.pageRight : 0),
       placeTable,
       mapCellParagraphs: (_, cellDepth) => {
-        const cell = table.cells[column++];
-        const own = columns[column - 1];
-        const cellLeft = hwpUnitToPx(table.cells.slice(0, column - 1).reduce((sum, { width: w }) => sum + w, 0));
+        const cell = cells[index++];
+        const [cellLeft, cellTop] = [cell.left, cell.top].map(hwpUnitToPx);
         const out: Block[] = [];
         let bottom = 0;
-        for (const box of own) {
+        for (const box of cell.boxes) {
           const frame = box.textBox;
           const paragraphs = box.textParagraphs!;
           const [boxLeft, boxTop] = (box.offset ?? [0, 0]).map(hwpUnitToPx);
@@ -1619,16 +1621,16 @@ class HwpMapper {
           const height = this.textHeight(paragraphs);
           const spare = hwpUnitToPx(box.height - (frame?.marginTop ?? 0) - (frame?.marginBottom ?? 0)) - height;
           const share = frame?.verticalAlign === 'middle' ? 0.5 : frame?.verticalAlign === 'bottom' ? 1 : 0;
-          const top = Math.max(0, boxTop + hwpUnitToPx(frame?.marginTop ?? 0) + Math.max(0, spare) * share);
+          const top = Math.max(0, boxTop - cellTop + hwpUnitToPx(frame?.marginTop ?? 0) + Math.max(0, spare) * share);
           mapped[0].style.marginTop = round2(Math.max(0, top - bottom));
           mapped[0].style.authoredMarginTop = true;
           // The next one starts below the gap of the last line, which `height` lacks.
           bottom = top + height + this.lineGap(paragraphs[paragraphs.length - 1]);
           out.push(...mapped);
         }
-        if (column === 1 && out.length > 0) {
+        if (index === 1 && out.length > 0) {
           const style = fontOf(out[0].inlines.find((i) => !i.style.image)?.style ?? {});
-          const behind = pictures.map((picture) => floatInline({ ...picture, behind: true }, out[0].style.marginTop, style));
+          const behind = pictures.map((picture) => floatInline({ ...picture, x: picture.x - cellLeft, behind: true }, out[0].style.marginTop, style));
           out[0].inlines = [...behind, ...out[0].inlines];
         }
         return out;
@@ -1988,13 +1990,77 @@ function textColumns(texts: readonly HwpShape[]): HwpShape[][] {
   return columns;
 }
 
-/** The table a group with text boxes becomes: a cell for each column of them. */
-function groupTable(group: HwpShape, columns: HwpShape[][]): HwpTable {
-  const starts = columns.map((column, i) => (i === 0 ? 0 : Math.min(...column.map((box) => box.offset?.[0] ?? 0))));
-  return oneRowTable(group, starts.map((start, i) => ({
-    width: (starts[i + 1] ?? Math.max(group.width, start + 1)) - start,
-    paragraphs: [], padding: [0, 0, 0, 0] as [number, number, number, number], verticalAlign: 'top' as const,
-  })));
+/**
+ * The text boxes of a group by row, from the top. All of them are one row,
+ * unless a box stands under (or over) several columns of others: it would make
+ * one column of them, and stack what is side by side.
+ */
+function textRows(texts: readonly HwpShape[]): HwpShape[][] {
+  const top = (box: HwpShape) => box.offset?.[1] ?? 0;
+  const rows: HwpShape[][] = [];
+  let band: HwpShape[] = [];
+  let bottom = -Infinity;
+  const endBand = (): void => {
+    const row = rows[rows.length - 1];
+    const columns = (boxes: HwpShape[]) => textColumns(boxes).length;
+    if (row && columns([...row, ...band]) >= Math.max(columns(row), columns(band))) row.push(...band);
+    else if (band.length > 0) rows.push(band);
+    band = [];
+  };
+  for (const box of [...texts].sort((a, b) => top(a) - top(b))) {
+    if (top(box) >= bottom) endBand();
+    band.push(box);
+    bottom = Math.max(bottom, top(box) + box.height);
+  }
+  endBand();
+  return rows;
+}
+
+/** A cell of the table of a group: its text boxes, its place in the group (HWPUNIT) and in the grid. */
+interface GroupCell {
+  boxes: HwpShape[];
+  left: number; top: number; width: number; height: number;
+  row: number; col: number; colSpan: number;
+}
+
+/**
+ * The cells a group with text boxes becomes: one for each column of them in
+ * each row, from the top left. None if a table cannot hold them: it would
+ * drop those past its last column.
+ */
+function textCells(group: HwpShape, texts: readonly HwpShape[]): GroupCell[] | undefined {
+  if (texts.length === 0) return undefined;
+  const rows = textRows(texts);
+  const edge = (axis: 0 | 1, boxes: HwpShape[], i: number) => (i === 0 ? 0 : Math.min(...boxes.map((box) => box.offset?.[axis] ?? 0)));
+  const tops = rows.map((row, i) => edge(1, row, i));
+  const columns = rows.map(textColumns);
+  // Where a second box starts left of the group, the first column does too, or it had no width.
+  const before = columns.some((row) => row.some((boxes, i) => i > 0 && edge(0, boxes, i) <= 0));
+  const start = before ? Math.min(...texts.map((box) => box.offset?.[0] ?? 0)) : 0;
+  const lefts = columns.map((row) => row.reduce<number[]>((out, boxes, i) => [...out, i === 0 ? start : Math.max(out[i - 1] + 1, edge(0, boxes, i))], []));
+  const grid = [...new Set(lefts.flat())].sort((a, b) => a - b);
+  if (grid.length > MAX_TABLE_COLUMNS) return undefined;
+  const right = Math.max(group.width, grid[grid.length - 1] + 1);
+  const bottom = Math.max(group.height, tops[tops.length - 1] + 1);
+  return columns.flatMap((row, r) => row.map((boxes, c) => {
+    const [left, end] = [lefts[r][c], lefts[r][c + 1]];
+    const col = grid.indexOf(left);
+    return {
+      boxes, left, top: tops[r], width: (end ?? right) - left, height: (tops[r + 1] ?? bottom) - tops[r],
+      row: r, col, colSpan: (end === undefined ? grid.length : grid.indexOf(end)) - col,
+    };
+  }));
+}
+
+/** The table a group with text boxes becomes. */
+function groupTable(group: HwpShape, cells: GroupCell[]): HwpTable {
+  return {
+    ...oneRowTable(group, []),
+    rowCount: cells[cells.length - 1].row + 1, colCount: Math.max(...cells.map((cell) => cell.col + cell.colSpan)),
+    cells: cells.map(({ row, col, colSpan, width, height }) => ({
+      row, col, colSpan, rowSpan: 1, width, height, paragraphs: [], padding: [0, 0, 0, 0], verticalAlign: 'top',
+    })),
+  };
 }
 
 /**

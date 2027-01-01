@@ -35,7 +35,7 @@ import { decimalLead, hasRtlText, lineLevels, orderLine } from './bidi-line.js';
 import { centerLines, columnWidth, flowColumns, type FlowedColumns, type TextColumns } from './flow-lines.js';
 import { canBreakBefore, canSplitWord, lastOpening, HANGING, type CjkBreaks } from './line-break.js';
 import { boxedSpans, measureDrawnText, type VerticalGlyphs } from './drawn-text.js';
-import { authoredSpacing, hangulPieces, isFixedSpace, isMalgun, withHangulWidth, withWordWidths } from './word-widths.js';
+import { authoredSpacing, hangulPieces, isFixedSpace, isMalgun, isSizeUnitEdge, withHangulWidth, withWordWidths } from './word-widths.js';
 
 const scriptFaces = ({ eaFontFamily: ea, csFontFamily: cs }: ResolvedFont): string =>
   ea || cs ? `|${ea ?? ''}|${cs ?? ''}` : '';
@@ -975,6 +975,8 @@ const FACE_SLACK = 0.02;
  */
 const ROUNDING_SLACK = 0.05;
 const MALGUN_SLACK = 0.26;
+/** Text that a tab ends at the edge adds up to the line's width, give or take the error of the sum. */
+const SUM_SLACK = 0.01;
 
 /**
  * Layout a single block into wrapped lines.
@@ -1372,7 +1374,7 @@ export function layoutBlock(
         displayHeight = seg.image.height * scale;
       }
       // Wrap to next line if the scaled image won't fit next to existing runs.
-      if (lineWidth + displayWidth > effectiveWidth && lineHasContent()) {
+      if (lineWidth + displayWidth > effectiveWidth + SUM_SLACK && lineHasContent()) {
         flushLine();
       }
       currentRuns.push({
@@ -1410,7 +1412,7 @@ export function layoutBlock(
     const visibleWidth = unitWidth - hanging;
     const heldWidth = visibleWidth - (hangs ? hangingWidth(segments[end]) : 0)
       - (fit ? tracking(segments[inked], end === segments.length - 1) : 0);
-    const edge = effectiveWidth + (!fit ? 0 : isMalgun(segments[inked].inline.style.fontFamily) ? MALGUN_SLACK : ROUNDING_SLACK);
+    const edge = effectiveWidth + (!fit ? SUM_SLACK : isMalgun(segments[inked].inline.style.fontFamily) ? MALGUN_SLACK : ROUNDING_SLACK);
     // A unit wider than a whole line falls back to breaking anywhere.
     const breakAnywhere = heldWidth > effectiveWidth + slack();
     if (lineWidth + heldWidth > edge && lineHasContent() && !(fit && breakAnywhere && breakLatin)) {
@@ -1988,7 +1990,8 @@ function joinSplitWords(
       && isText(run)
       && trimmedLength(prev.text) === prev.text.length
       && prev.inline.style.eaFontFamily === run.inline.style.eaFontFamily
-      && !(refit && (isFixedSpace(prev.text) || isFixedSpace(run.text)))
+      && !(refit && (isFixedSpace(prev.text) || isFixedSpace(run.text)
+        || isSizeUnitEdge(run.inline.text, run.charStart)))
     ) {
       prev.text += run.text;
       prev.charEnd = run.charEnd;

@@ -619,10 +619,12 @@ were laid out (`HwpParagraph.laidOut`, a hint that may be stale).
 - **Group.** The box of a member is its own size put through its rendering
   matrix (`memberBox`): the size stored with it is the one from before the group
   was resized. Pictures go where they are in the group. With text boxes the
-  group is a table of one row with the pictures and frames behind the text.
+  group is a table, mostly of one row, with the pictures and frames behind the
+  text.
   Boxes that overlap from left to right share a column (`textColumns`), the
   others have one of their own, so that a flow chart of two columns is no taller
-  than Hangul's. Text boxes and pictures side by
+  than Hangul's. A box under several columns would make one of them, so it
+  starts a row of its own (`textRows`). Text boxes and pictures side by
   side on one line are treated as a group too.
 
 ### Drawing objects
@@ -977,6 +979,9 @@ below is laid out exactly as before.
   style is that of the laid-out run only, never of the document. Digits, and
   small letters that are not bold, nearly fit and are drawn as before, and so is
   a word with Korean in the same run, whose syllables take part of what the letters lack.
+- **The "mm" of a paper size** ("210mm×297mm[백상지") is such a word too, but only its
+  two letters: digits and marks beside it keep their widths. It is cut out as a
+  piece of its own, in lines that break anywhere as well.
 - **So is a tick alone.** `√` has half an em in 돋움 and two thirds in 맑은 고딕,
   and 1 em or more in the painted face, so the tick of a filled box ran over its
   `]`. A run of `√` alone gets a `charScale` for the room it has, 자간 included,
@@ -1006,7 +1011,8 @@ below is laid out exactly as before.
   the TrueType font, one that ended while a syllable of 1 em still fitted for
   the outline one. Of 214 press releases with bold text in it, 43 speak for the
   TrueType font; without a majority it is the outline one. A file without recorded lines, such as our own export, is taken at its word.
-- **`▪`** is 1 em: Hangul takes this bullet from its own font.
+- **`▪`** is 1 em: Hangul takes this bullet from its own font. `￭` (U+FFED), which
+  looks the same, is a halfwidth character and takes half an em.
 - **A fixed-width space** (U+2007) that ends a paragraph hangs past the edge.
 - **A justified line of one word** has no space to widen, so its letters are
   spread (`spreadsLetters`), except on a last line or before a manual break.
@@ -1037,6 +1043,8 @@ below is laid out exactly as before.
 - **자간 of the last character** is left out of the fit. A negative one makes
   the line wider that way, except on the last line of a paragraph. Only the
   author's counts (`authoredSpacing`), not what makes up for a narrow syllable.
+- **Soft hyphen** (U+00AD in the text). Hangul draws it as a hyphen, so it is
+  imported as "-"; every other reader hides it.
 - **Fixed-width space** (고정폭 빈칸: control 31, `hp:fwSpace`). It is U+2007 in
   the model, 0.25 em wide, and justifying does not stretch it.
 - **Trailing spaces** all hang, also where their formatting changes between two

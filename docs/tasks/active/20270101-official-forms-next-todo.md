@@ -4,14 +4,29 @@ Rounds 12 to 21, up to 50 forms each, as in
 [the first ten](20261231-official-forms-500-todo.md). The packages and the
 tools stay outside the repository. Faults of the importer, the layout or the
 export that the rounds show are reproduced with a failing test and fixed here
-(branch `official-forms-next`).
+(first `official-forms-next`, then
+`official-forms-round-15`).
 
 ## Rounds
 
 - [x] Replace the three tax-reduction forms with those in force 2027-01-01
 - [x] Round 12: 56 published, 1 held, the rest dropped with a reason
 - [x] Round 13: 58 published, 1 held, 15 kept for an amendment or dropped
-- [ ] Rounds 14 to 21 (487 new candidates chosen)
+- [x] Round 14: 58 published, 2 kept for an amendment, 17 dropped (4 of them the
+      same joint insurance form under another law)
+- [x] Round 15: 75 published, 2 dropped, 1 kept for an amendment, 1 moved to
+      round 16
+- [x] 26 live forms with old conversion faults (missing drawings, squeezed
+      labels) replaced on the maintainer's word; one of the 27 needed nothing
+- [x] Round 16: 71 published, 7 dropped (issued by an office, 17 pages, a
+      support scheme nobody confirms as open), 1 kept for an amendment of
+      2027-05-01
+- [x] Round 17: 72 published, 6 dropped (reliefs that ended in 2018 to 2020, a
+      chart that does not import, a PDF printed at 4/5 size, 15 pages)
+- [x] Round 18: 75 published, 3 dropped (2 issued by an office, 7 pages)
+- [x] Round 19: 73 published, 5 left out (8 pages, sent between offices, a support
+      scheme that seems over, 2 whose files did not download whole)
+- [ ] Rounds 20 and 21
 
 ## Fixes
 
@@ -28,9 +43,19 @@ export that the rounds show are reproduced with a failing test and fixed here
 - [x] Filled lines end where their last character ends, whatever its letter
       spacing
 - [x] A space in a run of its own is widened once, not twice
-- [ ] "￭" (U+FFED) is drawn too wide
-- [ ] The "m" of 돋움체 is wider than half an em and overlaps its neighbour in
-      paper notes ("210mm×297mm[백상지")
+- [x] A wide text box under several columns of a group has a row of its own, so
+      the flow chart above it keeps its columns (liquor sales licence)
+- [ ] Page-placed pictures of a paragraph that also holds a table stay on the
+      page before when the table moves to the next page (2 forms, set by hand)
+- [x] "￭" (U+FFED) takes half an em, as in the official PDFs, not a whole one
+- [x] The "mm" of a paper size gets glyphs of its own width instead of letters on
+      top of each other ("210mm×297mm[백상지", 546 forms)
+- [x] A soft hyphen in the text prints as the hyphen Hangul draws (the boxes of
+      approval and waste code numbers, 2 forms)
+- [x] A word that a right tab ends at the edge of its line no longer falls to the
+      next one over a rounding error ("(서명 또는 | 인)" in the editor, 2 forms)
+- [x] So does a picture that a right tab ends there; boxes that start left of their
+      group keep their order (both from the review of the branch)
 - [ ] Text lines behind a floating chart fall below it (one form held)
 - [ ] DOCX export: Word keeps an implicit tab stop at a hanging indent, so tabs of
       such a Hangul paragraph stand elsewhere than in the editor
@@ -39,4 +64,8 @@ export that the rounds show are reproduced with a failing test and fixed here
 
 ## Review
 
-Filled in when the pull request is opened.
+- #1420, merged 2027-01-01: the fixes of rounds 12 to 14. Page counts of 689
+  forms were the same before and after. The automated review was rate limited
+  and left no findings.
+- Row for a wide box: 1,044 Hangul files imported before and after, 4 documents
+  differ, only the licence looks different, no page count changes.

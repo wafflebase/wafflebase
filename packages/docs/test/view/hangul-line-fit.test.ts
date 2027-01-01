@@ -640,6 +640,29 @@ describe('BlockStyle.hangulWidths', () => {
       }
     });
 
+    it('narrows the unit of a size alone, whose m is wider than any digit', () => {
+      const metric: TextMeasurer = {
+        measureWidth: (text, font) => advanceWidth([...text].reduce((sum, c) => sum + (c === '가' ? 1 : c === 'm' ? 0.9 : 0.5), 0) * font.size, text, font),
+      };
+      const [line] = lay(['210mm×297mm[가'], 1000, { hangulWidths: true }, { fontFamily: '돋움체' }, metric);
+      const units = line.runs.filter((run) => run.text === 'mm');
+      expect(units).toHaveLength(2);
+      for (const { width, inline } of units) {
+        expect(width).toBeCloseTo(10, 6);
+        expect(inline.style.charScale).toBeCloseTo(0.5 / 0.9, 3);
+      }
+      // The digits keep their glyphs and their place.
+      expect(line.runs[0].text).toBe('210');
+      expect(line.runs[0].inline.style.charScale).toBeUndefined();
+      expect(line.runs[1].x).toBeCloseTo(15, 6);
+      // Also where Latin text breaks between any two letters, and comes in letter by letter.
+      const [broken] = lay(['210mm×297mm[가'], 1000, { hangulWidths: true, breakLatin: true }, { fontFamily: '돋움체' }, metric);
+      expect(broken.runs.map((run) => run.text)).toEqual(line.runs.map((run) => run.text));
+      expect(broken.runs.map((run) => run.x)).toEqual(line.runs.map((run) => run.x));
+      // Not within a word.
+      expect(lay(['5mmol'], 1000, { hangulWidths: true }, { fontFamily: '돋움체' }, metric)[0].runs).toHaveLength(1);
+    });
+
     it('has the ink of a centred line in its middle', () => {
       const b = { ...block(['NGUYEN'], { hangulWidths: true, alignment: 'center' }, { fontFamily: '굴림체' }) };
       const [line] = computeLayout([b], capitals, 100, undefined, undefined, undefined, undefined, DOCS_LAYOUT_OPTIONS).layout.blocks[0].lines;

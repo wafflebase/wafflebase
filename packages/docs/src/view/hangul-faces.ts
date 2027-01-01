@@ -249,9 +249,9 @@ const widths = (groups: Record<string, number>) =>
  * own: Hangul takes what they lack from 한컴바탕.
  */
 const TTF = widths({
-  '\u2023': 0.465, '\u2024\u2027': 0.173, '\uFF62\uFF63\uFF65\u2219': 0.5, '\u2022': 0.462, '\u2013': 0.43, '\u00D7': 0.811,
+  '\u2023': 0.465, '\u2024\u2027': 0.173, '\uFF62\uFF63\uFF65\uFFED\u2219': 0.5, '\u2022': 0.462, '\u2013': 0.43, '\u00D7': 0.811,
 });
-const HFT = widths({ '\u2027\uFF62\uFF63\uFF65': 0.5, '\u00D7': 0.616 });
+const HFT = widths({ '\u2027\uFF62\uFF63\uFF65\uFFED': 0.5, '\u00D7': 0.616 });
 const NARROW_CORNERS = '\u300A\u300B\u300C\u300D\u300E\u300F\u3008\u3009\u3010\u3011\u3014\u3015';
 const SYMBOLS: Record<string, Map<string, number>> = {
   바탕: widths({ '\u25AA': 0.368, '\u2013': 0.5, '\u25A0\u25A1': 0.889, '\u25B2\u25BC': 0.914, '\u2219': 0.264 }),

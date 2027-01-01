@@ -829,6 +829,42 @@ describe('groups', () => {
     expect(floats(blocks[0])[0].style.image).toMatchObject({ width: 80, height: 40, float: { x: 300, y: 20 } });
   });
 
+  it('has a row of its own for a box under several others', async () => {
+    const box = (left: number, top: number, width: number, content: string) => textBox(width, 30, content, { offset: [left * PX, top * PX] });
+    const { blocks } = await map([para([control(group(400, 150, [
+      box(0, 10, 90, 'person'), box(150, 10, 90, 'office'), box(300, 10, 90, 'region'), box(160, 50, 40, 'ask'),
+      box(120, 110, 260, 'bureau'),
+    ]))])]);
+    const [first, second] = blocks[0].tableData!.rows;
+    const texts = (row: typeof first) => row.cells.filter((c) => c.colSpan !== 0).map((c) => c.blocks.map(blockText).join('/'));
+    expect(texts(first)).toEqual(['person', 'office/ask', 'region']);
+    expect(texts(second)).toEqual(['bureau']);
+    // It stands where its box is: the row starts at the top of the box.
+    expect(blocks[0].tableData!.rowHeights).toEqual([110, 40]);
+    expect(second.cells[0].blocks[0].style).toMatchObject({ marginTop: 1, marginLeft: 122 });
+  });
+
+  it('keeps the order of boxes that start left of it', async () => {
+    const box = (left: number, width: number, content: string) => textBox(width, 30, content, { offset: [left * PX, 10 * PX] });
+    const { blocks } = await map([para([control(group(400, 50, [picture(400, 50, undefined, { offset: [0, 0] }), box(-20, 10, 'a'), box(-5, 90, 'b'), box(300, 90, 'c')]))])]);
+    const [row] = blocks[0].tableData!.rows;
+    expect(row.cells.map((c) => [c.colSpan ?? 1, c.blocks.map(blockText).join('/')])).toEqual([[1, '\uFFFCa'], [1, 'b'], [1, 'c']]);
+    expect(floats(row.cells[0].blocks[0])[0].style.image!.float!.x).toBe(20);
+    // Each has the room from its box to the next, so no text is drawn over that of another.
+    const [first, second] = blocks[0].tableData!.columnWidths;
+    expect(second / first).toBeCloseTo(305 / 15, 1);
+    expect(row.cells[1].blocks[0].style.marginLeft).toBe(2);
+  });
+
+  it('keeps the text of more boxes than a table has columns', async () => {
+    const box = (left: number, top: number, width: number, content: string) => textBox(width, 30, content, { offset: [left * PX, top * PX] });
+    const top = Array.from({ length: 257 }, (_, i) => box(i * 10, 0, 9, `top${i}`));
+    const { blocks, report } = await map([para([control(group(2570, 100, [...top, box(0, 50, 2570, 'bottom')]))])]);
+    const all = JSON.stringify(blocks);
+    for (const name of ['top0', 'top255', 'top256', 'bottom']) expect(all, name).toContain(`"${name}"`);
+    expect(report.textBoxesFlattened).toBe(258);
+  });
+
   it('has its text boxes as columns when side by side, over its pictures', async () => {
     const { blocks, report } = await map([para([control(group(400, 100, [
       picture(400, 100, undefined, { offset: [0, 0] }),

@@ -50,6 +50,27 @@ describe('tabs as Word lays them out', () => {
   });
 });
 
+describe('a right stop at the edge of the line', () => {
+  it('keeps all words behind it, whatever their widths add up to', () => {
+    for (let n = 1; n <= 200; n++) {
+      const uneven: TextMeasurer = { measureWidth: (text) => Array.from(text).reduce((sum, c) => sum + (c === ' ' ? 2.1 : 7.3) + n / 97, 0) };
+      const block = para('ab\t(cd ef g)', { wordTabs: undefined, tabStops: [{ pos: 300, align: 'right' }] });
+      const { lines: made } = computeLayout([block], uneven, 290 + n / 7, undefined, undefined, undefined, undefined, DOCS_LAYOUT_OPTIONS).layout.blocks[0];
+      expect(made.length, `width ${n}`).toBe(1);
+    }
+  });
+
+  it('keeps a picture behind it too', () => {
+    for (let n = 1; n <= 200; n++) {
+      const uneven: TextMeasurer = { measureWidth: (text) => Array.from(text).reduce((sum, c) => sum + (c === ' ' ? 2.1 : 7.3) + n / 97, 0) };
+      const block = para('', { wordTabs: undefined, tabStops: [{ pos: 300, align: 'right' }] });
+      block.inlines = [{ text: 'ab\t(cd ef ', style: { fontSize: 7.5 } }, { text: '\uFFFC', style: { image: { src: 'data:,', width: 20, height: 5 } } }];
+      const { lines: made } = computeLayout([block], uneven, 290 + n / 7, undefined, undefined, undefined, undefined, DOCS_LAYOUT_OPTIONS).layout.blocks[0];
+      expect(made.length, `width ${n}`).toBe(1);
+    }
+  });
+});
+
 describe('tab leaders', () => {
   const tab = (x: number, width: number, leader = 'dot') =>
     ({ x, width, tab: true, tabStop: { align: 'left', leader } }) as never;
