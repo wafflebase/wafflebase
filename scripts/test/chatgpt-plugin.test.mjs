@@ -36,10 +36,11 @@ test("the review has exactly five positive and three negative cases", () => {
 
 test("the onboarding skill names only tools the server has", () => {
   const skill = read("plugins/chatgpt/skills/get-started/SKILL.md");
-  const args = new Set(["tab_id"]);
-  const named = [...skill.matchAll(/`([a-z]+(?:_[a-z]+)+)`/g)].map((m) => m[1]);
+  // Backticked words that are arguments or `guide` topics, not tools.
+  const notTools = new Set(["tab_id", "range", "docs", "slides", "boards", "sheets"]);
+  const named = [...skill.matchAll(/`([a-z]+(?:_[a-z]+)*)`/g)].map((m) => m[1]);
   assert.ok(named.length > 0);
-  assert.deepEqual(named.filter((n) => !tools.has(n) && !args.has(n)), []);
+  assert.deepEqual(named.filter((n) => !tools.has(n) && !notTools.has(n)), []);
 });
 
 test("the listing fits the portal's limits", () => {
