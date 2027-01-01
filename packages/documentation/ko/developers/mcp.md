@@ -83,7 +83,6 @@ API 키로는 그 워크스페이스에서 키를 만든 사람이 할 수 있�
 | `create_document` | 빈 스프레드시트, 문서, 프레젠테이션, 노트, 보드, 설문 만들기. 폴더 지정 가능 | 쓰기 |
 | `copy_document` | 문서를 같은 폴더에 "*제목* (copy)"로 복사 | 쓰기 |
 | `create_from_template` | 템플릿으로 문서 만들기. 폴더 지정 가능 | 쓰기 |
-| `forms_publish` | 설문의 현재 질문과 테마를 게시하고 응답자용 URL 반환 | 쓰기 |
 | `sheets_write_range` | 기준 셀부터 시트 탭에 값이나 수식 그리드 쓰기 | 쓰기(덮어씀) |
 | `sheets_format_range` | 범위에 굵게, 글꼴과 크기, 색, 정렬, 숫자 형식, 테두리 설정 | 쓰기(덮어씀) |
 | `sheets_set_dimensions` | 열 너비와 행 높이를 설정하고 머리글 행이나 열 고정 | 쓰기 |
@@ -120,6 +119,7 @@ API 키로는 그 워크스페이스에서 키를 만든 사람이 할 수 있�
 | `sheets_update_chart` | 차트의 종류, 데이터, 위치, 모양 변경 | 쓰기(덮어씀) |
 | `docs_fill_fields` | 에이전트에게 알려 준 답을 서식의 필드에 채우기 | 쓰기(덮어씀) |
 | `docs_export_pdf` | 문서를 PDF로 만들고 사용자에게 전달할 다운로드 링크 받기 | 쓰기 |
+| `forms_publish` | 설문의 현재 질문과 테마를 게시하고 응답자용 URL 반환 | 민감 |
 | `docs_delete_block` | 문서에서 블록 하나 삭제 | 민감 |
 | `slides_delete_slide` | 프레젠테이션에서 슬라이드 하나 삭제 | 민감 |
 | `sheets_delete_tab` | 시트 탭을 셀, 차트, 이미지와 함께 삭제 | 민감 |

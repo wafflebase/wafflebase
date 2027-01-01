@@ -195,8 +195,8 @@ Writes that replace existing content (`overwrites: true`:
 | Tool | Class |
 |---|---|
 | `list_documents`, `search_documents`, `read_document`, `sheets_read_range`, `sheets_list_charts`, `docs_list_blocks`, `slides_list_elements`, `list_chat_channels`, `list_revisions`, `forms_status`, `forms_responses`, `comments_list`, `list_templates`, `slides_list_layouts`, `slides_lint`, `guide`, `board_list_elements`, `render_preview`, `docs_lint`, `docs_list_fields` | Read |
-| `create_document`, `copy_document`, `create_from_template`, `sheets_write_range`†, `sheets_format_range`†, `sheets_set_dimensions`, `sheets_add_tab`, `sheets_rename_tab`, `sheets_add_chart`, `sheets_update_chart`†, `sheets_add_conditional_format`, `sheets_insert_image`, `docs_insert_markdown`, `docs_replace_text`†, `docs_fill_fields`†, `docs_export_pdf`, `notes_append`, `notes_replace_text`†, `slides_add_slide`, `slides_set_text`†, `slides_add_element`, `slides_set_notes`†, `slides_duplicate_slide`, `slides_move_slide`, `slides_build`†, `slides_add_table`, `slides_set_background`†, `slides_set_theme`†, `board_add_stickies`, `board_add_sections`, `board_add_text`, `board_add_shapes`, `board_add_connectors`, `board_update_elements`†, `upload_image`, `comment_add`, `comment_reply`, `comment_resolve`, `snapshot_document`, `forms_publish` | Write († overwrites) |
-| `docs_delete_block`, `slides_delete_slide`, `sheets_delete_tab`, `sheets_delete_chart`, `restore_revision`, `chat_send_message`, `forms_set_definition`, `board_delete_elements` | Sensitive write (`destructiveHint: true` / externally visible) |
+| `create_document`, `copy_document`, `create_from_template`, `sheets_write_range`†, `sheets_format_range`†, `sheets_set_dimensions`, `sheets_add_tab`, `sheets_rename_tab`, `sheets_add_chart`, `sheets_update_chart`†, `sheets_add_conditional_format`, `sheets_insert_image`, `docs_insert_markdown`, `docs_replace_text`†, `docs_fill_fields`†, `docs_export_pdf`, `notes_append`, `notes_replace_text`†, `slides_add_slide`, `slides_set_text`†, `slides_add_element`, `slides_set_notes`†, `slides_duplicate_slide`, `slides_move_slide`, `slides_build`†, `slides_add_table`, `slides_set_background`†, `slides_set_theme`†, `board_add_stickies`, `board_add_sections`, `board_add_text`, `board_add_shapes`, `board_add_connectors`, `board_update_elements`†, `upload_image`, `comment_add`, `comment_reply`, `comment_resolve`, `snapshot_document` | Write († overwrites) |
+| `docs_delete_block`, `slides_delete_slide`, `sheets_delete_tab`, `sheets_delete_chart`, `restore_revision`, `chat_send_message`, `forms_set_definition`, `forms_publish`, `board_delete_elements` | Sensitive write (`destructiveHint: true` / externally visible) |
 
 Authoring tools as built:
 
@@ -260,7 +260,9 @@ Whole-content `PUT /content` is deliberately **not** exposed as a tool.
 The one whole-replace tool is `forms_set_definition`
 (`PUT /forms/:id/definition`, [forms.md](forms/forms.md)): a form has no
 granular edit routes and its definition is small, so it is classed
-Sensitive and tells agents to read first and keep item ids. `read_document`
+Sensitive and tells agents to read first and keep item ids.
+`forms_publish` is Sensitive and `openWorldHint: true`, like
+`chat_send_message`: it opens the form to respondents. `read_document`
 on a form returns the definition (`GET /forms/:id/definition`) and the
 `FormStatus`, whose `respondUrl` the server builds from `FRONTEND_URL`.
 

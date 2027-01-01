@@ -27,7 +27,7 @@ Each Wafflebase tool tells the agent app whether it only reads, writes, or is se
 - Deletes something: a doc block, a slide, or a sheet tab
 - Overwrites content, such as replacing text, cell values, or a form's questions
 - Restores a document to an earlier version
-- Sends something other people see, such as a chat message
+- Sends or publishes something other people see, such as a chat message or a form
 
 How often an app asks also depends on its own settings, so check them in the app.
 
