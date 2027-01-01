@@ -83,7 +83,6 @@ Each tool is marked for the client as read-only, a write, or a sensitive write. 
 | `create_document` | Create an empty sheet, doc, deck, note, board, or form, optionally in a folder | Write |
 | `copy_document` | Copy a document into the same folder as "*title* (copy)" | Write |
 | `create_from_template` | Create a document from a template, optionally in a folder | Write |
-| `forms_publish` | Publish a form's current questions and theme, and return the respondent URL | Write |
 | `sheets_write_range` | Write a grid of values or formulas into a sheet tab from an anchor cell | Write (overwrites) |
 | `sheets_format_range` | Set bold, font and size, colors, alignment, number format, and borders on a range | Write (overwrites) |
 | `sheets_set_dimensions` | Set column widths and row heights, and freeze header rows or columns | Write |
@@ -120,6 +119,7 @@ Each tool is marked for the client as read-only, a write, or a sensitive write. 
 | `sheets_update_chart` | Change a chart's type, data, place, or look | Write (overwrites) |
 | `docs_fill_fields` | Fill a form's fields with the answers you give the agent | Write (overwrites) |
 | `docs_export_pdf` | Make a PDF of a docs document and get a download link for the person | Write |
+| `forms_publish` | Publish a form's current questions and theme, and return the respondent URL | Sensitive |
 | `docs_delete_block` | Delete one block from a doc | Sensitive |
 | `slides_delete_slide` | Delete one slide from a deck | Sensitive |
 | `sheets_delete_tab` | Delete a sheet tab with its cells, charts, and images | Sensitive |

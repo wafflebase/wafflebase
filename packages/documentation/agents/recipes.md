@@ -96,7 +96,7 @@ The agent:
 
 1. Creates a form with `create_document`.
 2. Sets its questions with `forms_set_definition`. Claude and ChatGPT ask you first, because this replaces the whole form.
-3. Publishes it with `forms_publish` and replies with the respondent link.
+3. Publishes it with `forms_publish`, which also asks you first, and replies with the respondent link.
 
 Open the form and check the questions before you send the link. Later, ask "Summarize the responses to the offsite lunch survey". The agent checks the counts with `forms_status`, reads the answers with `forms_responses`, and can write the summary into a doc or post it to a chat channel. See [Publish a form and collect responses](/forms/collect-responses).
 

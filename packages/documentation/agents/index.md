@@ -46,7 +46,7 @@ When the draft is ready, review it like any other document: read it, leave comme
 
 ## Stay in control
 
-An agent acts as you, in one workspace, and starts with read-only access unless you approve **Read and write**. Claude and ChatGPT ask you before running a tool that deletes, overwrites, restores, or sends something. Text inside your documents is treated as data, not instructions, and you can disconnect an agent at any time. See [Permissions and safety](/agents/security).
+An agent acts as you, in one workspace, and starts with read-only access unless you approve **Read and write**. Claude and ChatGPT ask you before running a tool that deletes, overwrites, restores, sends, or publishes something. Text inside your documents is treated as data, not instructions, and you can disconnect an agent at any time. See [Permissions and safety](/agents/security).
 
 ## Next steps
 

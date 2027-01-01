@@ -73,7 +73,7 @@ export interface ToolDef<S extends z.ZodObject = z.ZodObject> {
   title: string;
   description: string;
   class: ToolClass;
-  /** Reaches people outside the document (chat). */
+  /** Reaches people outside the document (chat, a published form). */
   openWorld?: boolean;
   /** A write that replaces existing content rather than adding to it. */
   overwrites?: boolean;
@@ -586,10 +586,13 @@ export const TOOLS: ToolDef[] = [
     },
   }),
 
+  // Opens the form to people outside the document, so it is sensitive and
+  // hosts confirm it, like a chat message.
   tool({
     name: 'forms_publish',
     title: 'Publish form',
-    class: 'write',
+    class: 'sensitive',
+    openWorld: true,
     description:
       "Publish a form's current questions and theme so respondents can " +
       'submit at the returned respondUrl. Re-publishing bumps the version; ' +

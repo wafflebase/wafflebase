@@ -96,7 +96,7 @@ audience: agent
 
 1. `create_document`로 설문을 만듭니다.
 2. `forms_set_definition`으로 질문을 설정합니다. 설문 전체를 교체하는 작업이므로 Claude와 ChatGPT는 먼저 묻습니다.
-3. `forms_publish`로 게시하고 설문지 링크로 답합니다.
+3. `forms_publish`로 게시하고 설문지 링크로 답합니다. 게시하기 전에도 먼저 묻습니다.
 
 링크를 보내기 전에 설문을 열어 질문을 확인하세요. 나중에 "워크숍 점심 설문의 응답을 요약해 줘"라고 요청하세요. 에이전트는 `forms_status`로 응답 수를 확인하고 `forms_responses`로 답변을 읽습니다. 요약은 문서에 쓰거나 채팅 채널에 올릴 수 있습니다. [설문 게시하고 응답 모으기](/ko/forms/collect-responses)를 참고하세요.
 

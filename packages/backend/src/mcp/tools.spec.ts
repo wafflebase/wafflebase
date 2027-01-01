@@ -88,7 +88,6 @@ describe('tool catalog', () => {
     'board_add_stickies',
     'comment_add',
     'snapshot_document',
-    'forms_publish',
     'comment_reply',
     'comment_resolve',
     'sheets_format_range',
@@ -124,6 +123,7 @@ describe('tool catalog', () => {
     'restore_revision',
     'chat_send_message',
     'forms_set_definition',
+    'forms_publish',
     'sheets_delete_tab',
     'sheets_delete_chart',
     'board_delete_elements',
@@ -186,6 +186,7 @@ describe('tool catalog', () => {
       });
     }
     expect(annotationsFor(def('chat_send_message')).openWorldHint).toBe(true);
+    expect(annotationsFor(def('forms_publish')).openWorldHint).toBe(true);
     expect(annotationsFor(def('restore_revision')).openWorldHint).toBe(false);
   });
 

@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "wafflebase",
-  "version": "0.6.27",
-  "description": "Read and edit Wafflebase documents, sheets, slides, notes and boards from ChatGPT through Wafflebase's remote MCP server.",
+  "version": "0.7.5",
+  "description": "Create, read and edit Wafflebase documents, sheets, slides, notes, boards and forms from ChatGPT through Wafflebase's remote MCP server.",
   "author": {
     "name": "Wafflebase",
     "email": "support@wafflebase.io",
@@ -13,7 +13,7 @@
       "interface": {
         "displayName": "Wafflebase",
         "shortDescription": "Docs, sheets & slides",
-        "longDescription": "Wafflebase is an open-source collaborative office suite: spreadsheets, documents, presentations, Markdown notes and an infinite-canvas board, edited together in real time.\n\nConnect one Wafflebase workspace to ChatGPT to:\n- Find and read documents: docs and notes as Markdown, decks as an outline, sheets as cell ranges.\n- Make small, safe edits: insert Markdown into a document, find and replace text, append to a note, write a sheet range, change one slide's text, add board stickies or a comment.\n- Snapshot a document before a large edit and restore a saved revision.\n- Post an update to a workspace chat channel.\n\nEdits are granular, so they merge with people editing at the same time. Sign-in uses Wafflebase's own OAuth 2.1 server; you pick the workspace and the access level on the consent screen (read-only by default) and can disconnect anytime under Settings > Connected apps.\n\nLimitations: formulas written to sheets recalculate when someone next opens the sheet; new comment threads on docs documents need the Wafflebase editor.",
+        "longDescription": "Wafflebase is an open-source collaborative office suite: spreadsheets, documents, presentations, Markdown notes, an infinite-canvas board and forms, edited together in real time.\n\nConnect one Wafflebase workspace to ChatGPT to:\n- Find and read documents: docs and notes as Markdown, decks as an outline, sheets as cell ranges.\n- Create documents, blank or from a template in your workspace or the public gallery.\n- Build slides from a deck's own layouts, then check them with a rendered preview and a layout check.\n- Work in sheets: write ranges, format cells, add charts and conditional formatting, manage tabs.\n- Edit docs, notes and boards in place, fill in form-style documents, and export a doc as a PDF.\n- Set up and publish a form, then read its responses.\n- Reply to and resolve comments, and post an update to a workspace chat channel.\n- Snapshot a document before a large edit and restore a saved revision.\n\nWhat it can do in your name: comments and chat messages show your name; publishing a form opens it to respondents through its link; some tools overwrite or delete content inside a document, such as a slide, a sheet tab or a chart. It cannot delete whole documents.\n\nMost edits are granular, so they merge with people editing at the same time. Restoring a revision and setting a form's questions replace content instead. Sign-in uses Wafflebase's own OAuth 2.1 server; you pick the workspace and the access level on the consent screen (read-only by default) and can disconnect anytime under Settings > Connected apps.\n\nLimitations: formulas written to sheets recalculate when someone next opens the sheet; previews and layout checks are approximate; new comment threads on docs documents need the Wafflebase editor.",
         "developerName": "Wafflebase",
         "category": "Productivity",
         "websiteURL": "https://wafflebase.io",
@@ -22,15 +22,18 @@
         "termsOfServiceURL": "https://wafflebase.io/terms",
         "capabilities": [
           "Read documents",
+          "Create documents",
           "Edit documents",
           "Edit spreadsheets",
-          "Edit slides",
+          "Build and edit slides",
+          "Forms",
+          "Comments",
           "Workspace chat"
         ],
         "defaultPrompt": [
           "Summarize my Meeting Notes doc in Wafflebase",
-          "Add today's lunch, 12000, to my Budget sheet",
-          "List my Wafflebase documents updated this week"
+          "Add a chart of spending by item to my Budget sheet",
+          "Turn my Project Plan doc into a five-slide Wafflebase deck"
         ],
         "composerIcon": "./assets/composer-icon.png",
         "logo": "./assets/logo.png"
@@ -52,22 +55,22 @@
               "expected_behavior": "Reads Budget to find the first empty row below the data, writes the four values there, and notes that the Total formula recalculates when the sheet is next opened."
             },
             {
-              "description": "Append a section to a document",
-              "prompt": "Append a \"Next steps\" section with two bullet points to the end of my \"Project Plan\" doc in Wafflebase.",
-              "tools_triggered": "search_documents, docs_insert_markdown",
-              "expected_behavior": "Inserts a Next steps heading and two bullets at the end of Project Plan without changing the existing blocks, and reports the new block ids."
+              "description": "Create a document from a template",
+              "prompt": "Create a product requirements doc in Wafflebase from the public template, and fill in the Problem section: people read at night and the white background hurts their eyes.",
+              "tools_triggered": "list_templates, create_from_template, read_document, docs_replace_text",
+              "expected_behavior": "Finds the public Product Requirements Doc template, creates a new document from it, replaces the placeholder text under Problem with the given problem, leaves the other sections as they are, and links to the document."
             },
             {
-              "description": "Change a slide title",
-              "prompt": "In my \"Q4 Roadmap\" deck in Wafflebase, change the title on the first slide to \"Q4 Plan\".",
-              "tools_triggered": "search_documents, read_document, slides_list_elements, slides_set_text",
-              "expected_behavior": "Reads the deck outline, finds the title element on slide 1, and replaces its text with Q4 Plan."
+              "description": "Build a slide",
+              "prompt": "Add a slide to the end of my \"Q4 Roadmap\" deck in Wafflebase titled \"The beta opens on January 17\", with three short bullets on what has to be ready. Check how it looks.",
+              "tools_triggered": "search_documents, read_document, slides_list_layouts, slides_build, render_preview",
+              "expected_behavior": "Adds one slide at the end of Q4 Roadmap using a layout of the deck, with that title and three bullets, looks at a rendered preview, fixes any problem it sees, and leaves the existing slides unchanged."
             },
             {
-              "description": "Add to a note",
-              "prompt": "Add \"Jeju Olle Trail\" to my \"Trip Ideas\" note in Wafflebase.",
-              "tools_triggered": "search_documents, notes_append",
-              "expected_behavior": "Appends a Jeju Olle Trail bullet to the end of Trip Ideas and leaves the existing items as they are."
+              "description": "Chart a sheet",
+              "prompt": "Add a bar chart of the amount for each item to my \"Budget\" sheet in Wafflebase.",
+              "tools_triggered": "search_documents, sheets_read_range, sheets_add_chart",
+              "expected_behavior": "Reads Budget to find the item and amount columns, adds one bar chart of the amounts by item beside the data, leaves the Total row out of the chart, and does not change any cells."
             }
           ],
           "negative": [
@@ -90,7 +93,7 @@
         "commerce_description": ""
       },
       "publication": {
-        "release_notes": "First release: remote MCP connector with 23 tools for reading and granular editing of Wafflebase documents, sheets, slides, notes and boards, behind Wafflebase's own OAuth 2.1 sign-in."
+        "release_notes": "ChatGPT can now make finished documents, not only small edits. New since 0.6.27: create documents from templates; build slides from a deck's layouts, with a rendered preview and a layout check; format sheets and add charts and conditional formatting; draw shapes, sections and connectors on boards; set up and publish forms and read their responses; fill in form-style documents and export a doc as a PDF; list, reply to and resolve comments. The MCP server now has 68 tools, up from 23. No tool was removed, and sign-in and the server URL are unchanged."
       }
     }
   }
