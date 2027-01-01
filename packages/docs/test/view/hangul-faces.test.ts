@@ -30,7 +30,7 @@ describe('widths of the faces of Hangul', () => {
     ['맑은 고딕', '\u2026', 0.739], ['맑은 고딕', '\u300A', 0.596], ['돋움체', '\u25AA', 0.5], ['돋움체', '\uFFED', 0.5], ['돋움', '\uFFED', 0.5], ['궁서', '\u25A0', 0.889],
     // What a face has no value for comes from 한컴바탕, or for its outline fonts from their set.
     ['HY신명조', '\u00D7', 0.811], ['HY신명조', '\u2022', 0.462], ['바탕', '\u00D7', 0.811],
-    ['한양신명조', '\u00D7', 0.616], ['한양신명조', '\uFF62', 0.5], ['한양신명조', '\u2022', 1],
+    ['한양신명조', '\u00D7', 0.616], ['한양신명조', '\uFF62', 0.5], ['한양신명조', '\uFFED', 0.5], ['한양신명조', '\u2022', 1],
     // And the rest is an em, or the share of one 함초롬 has.
     ['HY신명조', '\u203B', 1], ['함초롬바탕', '\u25A0', 0.97],
   ])('gives in %s the symbol %s %f em', (symbol, char, em) => {
