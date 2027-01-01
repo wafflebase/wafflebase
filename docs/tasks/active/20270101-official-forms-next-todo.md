@@ -21,7 +21,9 @@ export that the rounds show are reproduced with a failing test and fixed here
 - [x] Round 16: 71 published, 7 dropped (issued by an office, 17 pages, a
       support scheme nobody confirms as open), 1 kept for an amendment of
       2027-05-01
-- [ ] Rounds 17 to 21
+- [x] Round 17: 72 published, 6 dropped (reliefs that ended in 2018 to 2020, a
+      chart that does not import, a PDF printed at 4/5 size, 15 pages)
+- [ ] Rounds 18 to 21
 
 ## Fixes
 
@@ -49,6 +51,8 @@ export that the rounds show are reproduced with a failing test and fixed here
       approval and waste code numbers, 2 forms)
 - [x] A word that a right tab ends at the edge of its line no longer falls to the
       next one over a rounding error ("(서명 또는 | 인)" in the editor, 2 forms)
+- [x] So does a picture that a right tab ends there; boxes that start left of their
+      group keep their order (both from the review of the branch)
 - [ ] Text lines behind a floating chart fall below it (one form held)
 - [ ] DOCX export: Word keeps an implicit tab stop at a hanging indent, so tabs of
       such a Hangul paragraph stand elsewhere than in the editor

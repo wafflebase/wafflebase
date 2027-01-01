@@ -2029,7 +2029,8 @@ function textCells(group: HwpShape, texts: readonly HwpShape[]): GroupCell[] {
   const edge = (axis: 0 | 1, boxes: HwpShape[], i: number) => (i === 0 ? 0 : Math.min(...boxes.map((box) => box.offset?.[axis] ?? 0)));
   const tops = rows.map((row, i) => edge(1, row, i));
   const columns = rows.map(textColumns);
-  const lefts = columns.map((row) => row.map((boxes, i) => edge(0, boxes, i)));
+  // A box may start left of the group: its column still comes after the one before.
+  const lefts = columns.map((row) => row.reduce<number[]>((out, boxes, i) => [...out, i === 0 ? 0 : Math.max(out[i - 1] + 1, edge(0, boxes, i))], []));
   const grid = [...new Set(lefts.flat())].sort((a, b) => a - b);
   const right = Math.max(group.width, grid[grid.length - 1] + 1);
   const bottom = Math.max(group.height, tops[tops.length - 1] + 1);

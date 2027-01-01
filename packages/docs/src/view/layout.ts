@@ -1374,7 +1374,7 @@ export function layoutBlock(
         displayHeight = seg.image.height * scale;
       }
       // Wrap to next line if the scaled image won't fit next to existing runs.
-      if (lineWidth + displayWidth > effectiveWidth && lineHasContent()) {
+      if (lineWidth + displayWidth > effectiveWidth + SUM_SLACK && lineHasContent()) {
         flushLine();
       }
       currentRuns.push({

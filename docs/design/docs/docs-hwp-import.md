@@ -979,6 +979,9 @@ below is laid out exactly as before.
   style is that of the laid-out run only, never of the document. Digits, and
   small letters that are not bold, nearly fit and are drawn as before, and so is
   a word with Korean in the same run, whose syllables take part of what the letters lack.
+- **The "mm" of a paper size** ("210mm×297mm[백상지") is such a word too, but only its
+  two letters: digits and marks beside it keep their widths. It is cut out as a
+  piece of its own, in lines that break anywhere as well.
 - **So is a tick alone.** `√` has half an em in 돋움 and two thirds in 맑은 고딕,
   and 1 em or more in the painted face, so the tick of a filled box ran over its
   `]`. A run of `√` alone gets a `charScale` for the room it has, 자간 included,
@@ -1008,7 +1011,8 @@ below is laid out exactly as before.
   the TrueType font, one that ended while a syllable of 1 em still fitted for
   the outline one. Of 214 press releases with bold text in it, 43 speak for the
   TrueType font; without a majority it is the outline one. A file without recorded lines, such as our own export, is taken at its word.
-- **`▪`** is 1 em: Hangul takes this bullet from its own font.
+- **`▪`** is 1 em: Hangul takes this bullet from its own font. `￭` (U+FFED), which
+  looks the same, is a halfwidth character and takes half an em.
 - **A fixed-width space** (U+2007) that ends a paragraph hangs past the edge.
 - **A justified line of one word** has no space to widen, so its letters are
   spread (`spreadsLetters`), except on a last line or before a manual break.

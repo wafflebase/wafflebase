@@ -844,6 +844,13 @@ describe('groups', () => {
     expect(second.cells[0].blocks[0].style).toMatchObject({ marginTop: 1, marginLeft: 122 });
   });
 
+  it('keeps the order of boxes that start left of it', async () => {
+    const box = (left: number, width: number, content: string) => textBox(width, 30, content, { offset: [left * PX, 10 * PX] });
+    const { blocks } = await map([para([control(group(400, 50, [box(-20, 10, 'a'), box(-5, 90, 'b'), box(300, 90, 'c')]))])]);
+    const [row] = blocks[0].tableData!.rows;
+    expect(row.cells.map((c) => [c.colSpan ?? 1, c.blocks.map(blockText).join('/')])).toEqual([[1, 'a'], [1, 'b'], [1, 'c']]);
+  });
+
   it('has its text boxes as columns when side by side, over its pictures', async () => {
     const { blocks, report } = await map([para([control(group(400, 100, [
       picture(400, 100, undefined, { offset: [0, 0] }),
