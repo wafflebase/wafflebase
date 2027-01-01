@@ -1,0 +1,48 @@
+name: Attach the ChatGPT plugin
+
+# Zips plugins/chatgpt/ and attaches it to the release. The ChatGPT plugin
+# directory takes the ZIP by hand, in the OpenAI portal, and reviews it, so
+# this stops at the ZIP; MAINTAINING.md "Submit the ChatGPT plugin" has the rest.
+
+on:
+  release:
+    types: [published]
+
+permissions: {}
+
+jobs:
+  attach:
+    # As in npm-publish.yml: a release authored by the agent App is refused.
+    if: >-
+      github.event_name != 'release' ||
+      github.event.release.author.login != 'yorkie-agent[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # upload the release asset
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # chatgpt-plugin.test.mjs keeps the version in lockstep on main; this
+      # catches a release cut from a commit where it drifted.
+      - name: Check plugin.json matches the release
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          want="${TAG#v}"
+          have=$(jq -r .version plugins/chatgpt/plugin.json)
+          if [ "$have" != "$want" ]; then
+            echo "::error::plugins/chatgpt/plugin.json is $have but the release is $want"
+            exit 1
+          fi
+
+      - name: Zip and attach
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          zip="$RUNNER_TEMP/wafflebase-chatgpt-plugin.zip"
+          (cd plugins/chatgpt && zip -r "$zip" .)
+          gh release upload "$TAG" "$zip" --clobber

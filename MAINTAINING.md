@@ -36,6 +36,12 @@ Bump the version in all packages that will be published:
 Bump `packages/backend/mcp-registry/server.json` to the same version: the
 MCP Registry workflow refuses a release whose tag does not match it.
 
+Bump `plugins/chatgpt/plugin.json` too, and update what it says when the MCP
+tools changed: the listing, the onboarding skill, and the review cases (exactly
+five positive and three negative). Write `release_notes` against the version
+live in the ChatGPT directory, not the previous release.
+`scripts/test/chatgpt-plugin.test.mjs` fails until the version matches.
+
 Bump `appVersion` in `charts/wafflebase/Chart.yaml` to `vX.Y.Z`, and the tag the
 Kubernetes guide clones (`packages/documentation/developers/self-hosting/kubernetes.md`).
 Nothing else updates them, and the chart runs the images of that tag.
@@ -161,6 +167,7 @@ Creating a GitHub release triggers these workflows:
 | `npm-publish.yml` | `@wafflebase/cli` on npm | version from `packages/cli/package.json` |
 | `docker-publish.yml` | `yorkieteam/wafflebase` and `yorkieteam/wafflebase-web` on Docker Hub | `vX.Y.Z` + `latest` |
 | `mcp-registry-publish.yml` | `io.wafflebase/wafflebase` on the MCP Registry | version from `packages/backend/mcp-registry/server.json` |
+| `chatgpt-plugin-release.yml` | `wafflebase-chatgpt-plugin.zip` on the GitHub release | version from `plugins/chatgpt/plugin.json` |
 
 To publish the MCP Registry entry by hand (the workflow failed, or the key
 rotated), with the key file at `~/.config/wafflebase/mcp-registry-key.pem`:
@@ -185,7 +192,26 @@ npm info @wafflebase/cli
 docker pull yorkieteam/wafflebase:vX.Y.Z
 ```
 
-### 6. Announce
+### 6. Submit the ChatGPT plugin
+
+The ZIP is attached to every release, but it reaches users only after someone
+submits it in the [OpenAI portal](https://platform.openai.com/plugins) and
+OpenAI approves it. Deploy the release to production first: the portal scans
+the live MCP server.
+
+1. Skip this release if a review is still open. A plugin has one active review
+   at a time, and cancelling it to upload a newer ZIP starts over. Also skip it
+   if `plugins/chatgpt/` changed only its version since the last submission.
+2. If the tools changed, press **Rescan** on the MCP tab and settle what it
+   flags. New tools stay hidden from users until they are approved.
+3. Check that the reviewer account signs in and does not expire during the
+   review (`REVIEW_LOGIN_ACCOUNTS`, 31 days at most).
+4. Run the five positive review prompts in ChatGPT with that account.
+5. Press **Upload new version**, choose `wafflebase-chatgpt-plugin.zip` from the
+   release, and submit it. Leave the published version up; the new one replaces
+   it when you publish it after approval.
+
+### 7. Announce
 
 Write release notes on the GitHub release page. `--generate-notes` creates a
 draft from merged PRs — review and edit before publishing if needed.
