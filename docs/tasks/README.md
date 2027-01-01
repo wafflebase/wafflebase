@@ -18,6 +18,7 @@ Track task-specific plan/review and lessons files using the active/archive layou
 
 | Task | Todo | Lessons |
 |---|---|---|
+| slides list indent (2027-01-01) | [20270101-slides-list-indent-todo.md](./active/20270101-slides-list-indent-todo.md) | [20270101-slides-list-indent-lessons.md](./active/20270101-slides-list-indent-lessons.md) |
 | official forms 50 (2026-12-31) | [20261231-official-forms-50-todo.md](./active/20261231-official-forms-50-todo.md) | [20261231-official-forms-50-lessons.md](./active/20261231-official-forms-50-lessons.md) |
 | official forms 500 (2026-12-31) | [20261231-official-forms-500-todo.md](./active/20261231-official-forms-500-todo.md) | [20261231-official-forms-500-lessons.md](./active/20261231-official-forms-500-lessons.md) |
 | release v0.7.3 (2026-12-25) | [20261225-release-v0.7.3-todo.md](./active/20261225-release-v0.7.3-todo.md) | [20261225-release-v0.7.3-lessons.md](./active/20261225-release-v0.7.3-lessons.md) |
@@ -50,4 +51,4 @@ Track task-specific plan/review and lessons files using the active/archive layou
 - Archived task count: 848
 - Archive index: [archive/README.md](./archive/README.md)
 
-Latest active task: official forms 50 (2026-12-31)
+Latest active task: slides list indent (2027-01-01)

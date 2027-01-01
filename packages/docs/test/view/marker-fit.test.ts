@@ -72,11 +72,13 @@ describe('a marker wider than its hanging indent', () => {
     expect(run([b], both.cache).layout.blocks[0].lines[0].runs[0].x).toBe(30);
   });
 
-  it('changes neither Docs nor lists with the built-in indent', () => {
+  it('changes nothing in Docs, nor pushes a list with the built-in indent', () => {
     const wide = { fontSize: 22.5 };
     expect(starts(item('ab', wide), 200, DOCS_LAYOUT_OPTIONS)).toEqual([30]);
     const plain = item('ab', { ...wide, marginLevel: undefined }, { marginLeft: 0, textIndent: 0 });
-    expect(starts(plain)).toEqual(starts(plain, 200, DOCS_LAYOUT_OPTIONS));
+    expect(starts(plain, 200, DOCS_LAYOUT_OPTIONS)).toEqual([36]);
+    // That indent grows to the marker instead (`withListIndentSteps`).
+    expect(starts(plain)).toEqual([72]);
   });
 });
 

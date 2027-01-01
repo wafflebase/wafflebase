@@ -275,10 +275,10 @@ gating matrix.
   baked sizes and paints them as they are until the text is edited (`autofitSaved`).
 - **Determinism.** Shrink scale is a pure function of `(blocks, frame,
   font metrics)`, so all clients agree with nothing persisted.
-- **Built-in list indent not scaled.** `scaleBlocks` scales what is stored on
-  the block (font size, letter spacing, margins, indents, `lineHeightPt`); the
-  built-in 36 px list step stays full-size. Applied identically in renderer and editor (no commit jump) — an
-  aesthetic v1 limitation, not a correctness bug.
+- **Built-in list indent.** `scaleBlocks` scales what is stored on the block
+  (font size, letter spacing, margins, indents, `lineHeightPt`). The built-in
+  list step is worked out from the scaled text (`withListIndentSteps`), so it
+  shrinks along, down to 36 px. Renderer and editor agree (no commit jump).
 - **Absent ⇒ grow.** Existing decks created under the auto-grow feature
   (no `autofit` field) keep growing; `none` must be set explicitly. This
   preserves the just-shipped behavior rather than silently freezing boxes.

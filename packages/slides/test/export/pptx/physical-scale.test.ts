@@ -4,9 +4,10 @@ import { exportPptx } from '../../../src/export/pptx/index.js';
 import { toExportScale, withPaintedDefaults } from '../../../src/export/pptx/physical-scale.js';
 import { importPptx } from '../../../src/import/pptx/index.js';
 import { buildMinimalPptx } from '../../import/pptx/__fixtures__/build-minimal-pptx.js';
-import { DOCS_PX_PER_PT, type SlidesDocument } from '../../../src/model/presentation.js';
+import { deckFontScale, DOCS_PX_PER_PT, type SlidesDocument } from '../../../src/model/presentation.js';
 import type { TextElement } from '../../../src/model/element.js';
-import { DEFAULT_BLOCK_STYLE, DEFAULT_INLINE_STYLE, Theme } from '@wafflebase/docs';
+import { scaleBlocks } from '../../../src/model/autofit.js';
+import { blockTextIndents, DEFAULT_BLOCK_STYLE, DEFAULT_INLINE_STYLE, listMarkerX, Theme, withListIndentSteps } from '@wafflebase/docs';
 
 /**
  * A deck authored in wafflebase has no `meta.pxPerPt`: its points are painted
@@ -87,6 +88,41 @@ describe('PPTX export of a native (no pxPerPt) deck', () => {
     const deck = (await importPptx(await buildMinimalPptx())).document;
     expect(deck.meta.pxPerPt).toBeCloseTo(2, 6);
     expect(toExportScale(deck)).toBe(deck);
+  });
+
+  it('places a list with the built-in indent where the canvas paints it', async () => {
+    for (const pxPerPt of [undefined, 2]) {
+      const deck = await nativeDeck(44);
+      if (pxPerPt) deck.meta.pxPerPt = pxPerPt;
+      const el = deck.slides[0].elements[0] as TextElement;
+      const [block] = el.data.blocks;
+      el.data.blocks = [0, 1].map((listLevel) => ({
+        ...block, id: `l${listLevel}`,
+        inlines: [{ text: 'Hello', style: { fontSize: listLevel ? 18 : 44 } }],
+        type: 'list-item', listKind: 'unordered', listLevel,
+      }));
+      const painted = (d: SlidesDocument) => withListIndentSteps(scaleBlocks(firstText(d).data.blocks, deckFontScale(d.meta)))
+        .map((b) => [listMarkerX(b), blockTextIndents(b).marginLeft]);
+      const before = JSON.stringify(deck);
+      const back = await roundTrip(deck);
+      expect(JSON.stringify(deck)).toBe(before);
+      expect(firstText(back).data.blocks.map((b) => b.marker?.marginLevel)).toEqual([0, 1]);
+      painted(back).forEach(([marker, text], i) => {
+        // Whole px at 96 DPI, 1.5 on the slide, is what the importer keeps.
+        expect(Math.abs(marker - painted(deck)[i][0])).toBeLessThanOrEqual(1.5);
+        expect(Math.abs(text - painted(deck)[i][1])).toBeLessThanOrEqual(1.5);
+      });
+    }
+  });
+
+  it('gives a pasted bullet its margins, and an imported one without any none', async () => {
+    for (const [pxPerPt, marginLevel] of [[undefined, 0], [2, undefined]] as const) {
+      const deck = await nativeDeck(27);
+      if (pxPerPt) deck.meta.pxPerPt = pxPerPt;
+      const [block] = (deck.slides[0].elements[0] as TextElement).data.blocks;
+      Object.assign(block, { type: 'list-item', listKind: 'unordered', listLevel: 0, marker: { char: '•' } });
+      expect(firstText(await roundTrip(deck)).data.blocks[0].marker?.marginLevel).toBe(marginLevel);
+    }
   });
 
   it('does not modify the deck it is given', async () => {

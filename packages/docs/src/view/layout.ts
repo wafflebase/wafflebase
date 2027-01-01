@@ -16,7 +16,7 @@ import {
   type StyleSurface,
 } from '../model/named-styles.js';
 import {
-  emptyLineCaretX, isEmptyListItem, listMarkerText, listMarkerX, markerRoom, withTextIndents,
+  emptyLineCaretX, isEmptyListItem, listIndentStep, listMarkerText, listMarkerX, markerRoom, withListIndentSteps, withTextIndents,
 } from '../model/list-geometry.js';
 import { listMarkerFont } from './list-marker.js';
 import { countsInCell, formatListNumber, isListNumbering, normalizeListStart, toRoman } from '../model/list-numbering.js';
@@ -591,7 +591,8 @@ export interface LayoutOptions {
   bidi?: boolean;
   /**
    * Start the first line of a list item after its marker when the authored
-   * indent has no room for it, as PowerPoint does. Slides-only.
+   * indent has no room for it, as PowerPoint does, and grow the built-in
+   * indent of a list to its text (`withListIndentSteps`). Slides-only.
    */
   fitMarkers?: boolean;
   /**
@@ -697,6 +698,7 @@ export function computeLayout(
   docStyles?: DocStyles,
   opts?: LayoutOptions,
 ): { layout: DocumentLayout; cache: LayoutCache } {
+  if (opts?.fitMarkers) blocks = withListIndentSteps(blocks);
   const columns = opts?.columns && opts.columns.count > 1 && !opts.reverseLines ? opts.columns : undefined;
   const widths = typeof contentWidth === 'number' ? undefined : contentWidth;
   const boxWidth = typeof contentWidth === 'number' ? contentWidth : contentWidth[0] ?? 0;
@@ -809,6 +811,8 @@ export function computeLayout(
       lines = [{ runs: [], y: 0, height: HR_HEIGHT, width: availableWidth }];
     } else if (canUseCache && !dirtyBlockIds!.has(block.id) && cache!.blocks.get(block.id)?.width === availableWidth
       && (cache!.blocks.get(block.id)!.lines[0]?.markerShift ?? 0) === pushed
+      // The step is that of the whole list.
+      && listIndentStep(cache!.blocks.get(block.id)!.block) === listIndentStep(block)
       && labelsHold(block, cache!.blocks.get(block.id)!.lines, opts?.noteLabels)) {
       lines = cache!.blocks.get(block.id)!.lines;
     } else {

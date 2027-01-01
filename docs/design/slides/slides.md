@@ -557,9 +557,12 @@ Measured against PowerPoint for the web's PDF export (13 decks, 174 slides).
 - **Bullets.** `BlockMarker.char` is `<a:buChar>`. `BlockMarker.marginLevel`
   says the block's own margins place the list (marker at `marL + indent`, text
   at `marL`) and which list level they were authored for, so a later indent
-  still moves the item one step. Without it a list keeps the built-in indent,
-  which is why existing decks do not move. The rule lives in docs'
-  `model/list-geometry.ts`, shared by layout, painters, caret and exporters.
+  still moves the item one step. Without it a list, such as one made in the
+  app, has the built-in indent: 2.4 em a level, at least the 36 px of Docs, as a
+  marker is as large as its text. `computeLayout` works it out after all scaling
+  (`withListIndentSteps`, under `fitMarkers`), one step for each run of list
+  items, so items of mixed sizes line up. It is never stored. The rule lives in docs' `model/list-geometry.ts`, shared by layout,
+  painters, caret and exporters.
 - **Bullet size and room.** An authored `●`, `○` or `■` its font lacks is taken
   from Arial or Roboto, 0.6 em wide, before the full-width Noto Sans KR
   (`view/list-marker.ts`); every Latin font that has them is that wide. Korean

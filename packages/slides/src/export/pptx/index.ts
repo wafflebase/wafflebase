@@ -94,7 +94,7 @@ import { embedFonts } from './embedded-fonts.js';
 import type { ElementXmlCtx } from './group.js';
 import type { MediaSize } from './picture.js';
 import { imageNaturalSize } from '@wafflebase/core/image-size';
-import { exportTextScale, toExportScale, withPaintedDefaults } from './physical-scale.js';
+import { exportTextScale, toExportScale, withPaintedDefaults, withPaintedListIndents } from './physical-scale.js';
 
 // ---------------------------------------------------------------------------
 // Public interface
@@ -214,9 +214,9 @@ export async function exportPptx(
   input: SlidesDocument,
   opts: ExportPptxOptions = {},
 ): Promise<Uint8Array> {
-  // Write the page at its physical scale, spelling out the font and insets
-  // wafflebase paints with — see `toExportScale` and `withPaintedDefaults`.
-  const deck = toExportScale(withPaintedDefaults(input));
+  // Write the page at its physical scale, spelling out the font, insets
+  // and list indents wafflebase paints with — see `physical-scale.ts`.
+  const deck = toExportScale(withPaintedListIndents(withPaintedDefaults(input)));
   // Chart text is not in a text body, so it is scaled as it is written.
   const textScale = exportTextScale(input);
   const writer = new PptxWriter();
