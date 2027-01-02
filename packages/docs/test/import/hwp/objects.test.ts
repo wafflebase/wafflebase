@@ -1,12 +1,15 @@
 import { describe, it, expect } from 'vitest';
-import type { Block, Inline } from '../../../src/model/types.js';
+import { resolvePageSetup, type Block, type Inline } from '../../../src/model/types.js';
 import type {
   HwpBorder, HwpBorderFill, HwpControl, HwpObjectPosition, HwpPageDef, HwpParagraph, HwpPicture, HwpShape, HwpTable,
 } from '../../../src/import/hwp/ir.js';
 import { memberBox } from '../../../src/import/hwp/drawing.js';
 import { recordFit } from '../../../src/import/hwp/recorded-lines.js';
 import { computeLayout, DOCS_LAYOUT_OPTIONS } from '../../../src/view/layout.js';
+import { floatsOnPage } from '../../../src/view/floats.js';
+import { paginateLayout } from '../../../src/view/pagination.js';
 import { computeCellLineLayouts } from '../../../src/view/table-geometry.js';
+import { stubMeasurer } from '../../view/_stub-measurer.js';
 import { PNG_BYTES, bin, blockText, cell, charShape, control, makeDoc, para, paraShape, run, section, text } from './map-fixtures.js';
 
 /** 75 HWP units are 1 px. */
@@ -127,6 +130,47 @@ describe('floating pictures', () => {
     // 900 px of text area, less the 60 above it and its own 820.
     expect(await top(true)).toBe(20);
     expect(await top(false)).toBe(40);
+  });
+});
+
+describe('pictures of a paragraph with only a table', () => {
+  const box = (rows: number, rowHeight: number): HwpTable => ({
+    kind: 'table', rowCount: rows, colCount: 1, placement: 'inline', width: 600 * PX, height: rows * rowHeight * PX, pageBreak: 'cell',
+    cells: Array.from({ length: rows }, (_, row) => ({ ...cell(row, 0, 'x'), width: 600 * PX, height: rowHeight * PX })),
+  });
+  const arrow = picture(9, 9, at({ vertRelTo: 'paper', horzRelTo: 'paper', vertOffset: 300 * PX, horzOffset: 200 * PX, wrap: 'front' }));
+
+  /** The page and height each picture prints on, and the pages of its table. */
+  const pagesOf = async (paragraphs: HwpParagraph[]) => {
+    const { doc } = await run(
+      makeDoc({ binData: new Map([['1', bin(PNG_BYTES)]]), sections: [section(paragraphs, { pageDef: A4 })] }), { imageUploader: async () => 'u' });
+    const setup = resolvePageSetup(doc.pageSetup);
+    const { layout } = computeLayout(doc.blocks, stubMeasurer(), 624, undefined, undefined, undefined, undefined, DOCS_LAYOUT_OPTIONS);
+    const { pages } = paginateLayout(layout, setup);
+    const last = layout.blocks.map((b) => !!b.layoutTable).lastIndexOf(true);
+    return {
+      pictures: pages.flatMap((page, i) => floatsOnPage(page, layout.blocks).map(({ y }) => [i, y])),
+      table: pages.flatMap((page, i) => (page.lines.some((l) => l.blockIndex === last) ? [i] : [])),
+    };
+  };
+
+  it('go to the next page with it', async () => {
+    const own = para([control(box(2, 300)), control(arrow)]);
+    expect(await pagesOf([para([control(box(1, 800))]), own])).toEqual({ pictures: [[1, 300]], table: [1] });
+    expect(await pagesOf([para([text('a')]), own])).toEqual({ pictures: [[0, 300]], table: [0] });
+  });
+
+  it('are where the line of the paragraph is, below a table with text above and below', async () => {
+    const floating: HwpTable = { ...box(5, 300), placement: 'floating', position: at() };
+    for (const own of [para([control(floating), control(arrow)]), para([control(arrow), control(floating)], { laidOut: laidOut(600) })]) {
+      expect(await pagesOf([para([text('a')]), own])).toEqual({ pictures: [[1, 300]], table: [0, 1] });
+    }
+  });
+
+  it('stay at the top of that table when they are placed from the paragraph', async () => {
+    const floating: HwpTable = { ...box(5, 300), placement: 'floating', position: at() };
+    const own = para([control(floating), control(picture(9, 9, at({ vertOffset: 20 * PX, wrap: 'front' })))]);
+    expect((await pagesOf([own])).pictures).toEqual([[0, 96 + 20]]);
   });
 });
 

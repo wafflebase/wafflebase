@@ -760,6 +760,19 @@ describe('symbol characters', () => {
     expect(blockText(doc.blocks[0])).toBe('1\u20DE 20\u20DE \u{F02C5}');
   });
 
+  it('decodes the heavy arrows, the quotation marks and the Wingdings arrows', async () => {
+    const { doc } = await run(makeDoc({ sections: [section([para([text('\u{F0039}\u{F003B} 본인이\u{F0852}√\u{F0853}표시 \uF0E0\uF0E1\uF0E2')])])] }));
+    expect(blockText(doc.blocks[0])).toBe('\u2B05\u2B07 본인이“√”표시 \u{1F86A}\u{1F869}\u{1F86B}');
+    expect(doc.blocks[0].inlines.map((i) => i.style.fontFamily === 'Noto Sans Symbols 2')).toEqual([true, false, true]);
+  });
+
+  it('joins the tens and the units of a number where one is of the other shape, or comes first', async () => {
+    const numbers = '\u{F028A}\u{F02C6} \u{F02CC}\u{F02BF} \u{F02C5}\u{F02BA}\u{F02C3} \u{F02C3}\u{F02BA}';
+    const { doc } = await run(makeDoc({ sections: [section([para([text(numbers)])])] }));
+    // The tens say which shape; units before tens are no pair when units follow them, or when they are a number alone.
+    expect(blockText(doc.blocks[0])).toBe('\u3253 69\u20DE \u{F02C5}10\u20DE 19\u20DE10\u20DE');
+  });
+
   it('joins the tens and the units of a boxed number', async () => {
     const numbers = '\u{F02BA}\u{F02C3} \u{F02BB}\u{F02C4} \u{F02C2}\u{F02CC}';
     const { doc } = await run(makeDoc({ sections: [section([para([text(numbers)])])] }));

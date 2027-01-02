@@ -739,7 +739,7 @@ class HwpMapper {
       const p = paras[i];
       const next = paras[i + 1];
       const blocks = this.mapParagraph(p, ctx, ctx.tableDepth > 0 && i === paras.length - 1, next);
-      const { beside: own, bottom, clears, clearsTo, textBelow } = this.objectsOf;
+      const { beside: own, bottom, clears, clearsTo, textBelow, picturesBelow } = this.objectsOf;
       beside = Math.max(beside, own);
       if (beside > 0 && !this.makeRoomBeside(p, blocks, beside, ctx.width) && own === 0) beside = 0;
       const last = blocks[blocks.length - 1];
@@ -765,7 +765,7 @@ class HwpMapper {
       }
       cleared = last?.type === 'table' && clears && p.laidOut ? p : undefined;
       clearedBy = textBelow;
-      out.push(...blocks);
+      out.push(...blocks, ...(picturesBelow ? [picturesBelow] : []));
       // Its line is below its tables when the file has it further down than they are high, and the next right after.
       if (clears && last?.type === 'table' && textBelow === -Infinity && next && startsBeside(p, next, clearsTo)
         && lineBelow(paras[i - 1], p, clearsTo + hwpUnitToPx(this.ir.paraShapes[p.paraShapeId]?.spacingBefore ?? 0))) {
@@ -837,9 +837,11 @@ class HwpMapper {
    * frame in it goes, and what is free between its text and a table that starts
    * at `tableTop`. `clears`: its last table lets no text beside it, and
    * `textBelow` is how far below its lowest table its text ends. The lowest that
-   * clears goes down to `clearsTo`.
+   * clears goes down to `clearsTo`. `picturesBelow` comes right after its blocks.
    */
-  private objectsOf = { beside: 0, bottom: 0, above: 0, tableTop: 0, clears: false, clearsTo: 0, textBelow: 0 };
+  private objectsOf = {
+    beside: 0, bottom: 0, above: 0, tableTop: 0, clears: false, clearsTo: 0, textBelow: 0, picturesBelow: undefined as Block | undefined,
+  };
 
   /** Height (px) of an empty paragraph, and how far down in it its text goes, which lines set close overlap. */
   private emptyLine(p: HwpParagraph): { height: number; text: number } {
@@ -1114,6 +1116,8 @@ class HwpMapper {
     let textBelow = Infinity;
     let freeAbove = 0;
     let tableTop = 0;
+    /** The line of the pictures that are on the page its tables end on. */
+    let picturesBelow: Block | undefined;
     /** Blocks placed after the paragraph (captions, text boxes, hanging tables). */
     const after: Block[] = [];
     let current: Inline[] = [];
@@ -1357,8 +1361,17 @@ class HwpMapper {
         flush(true);
         out[out.length - 1].inlines = inlines;
       } else {
-        // Only tables are left of the paragraph: a line next to nothing holds them.
-        out.splice(start, 0, pictureBlock(undefined, ctx.width, over.map((o) => this.floating(o, top))));
+        // Only tables are left of the paragraph: a line next to nothing holds them, on the page of the first table.
+        // Those placed from the page are on that of the paragraph's line, which is below a table it makes room for.
+        const below = ctx.body && clears ? over.filter((o) => o.fromPage) : [];
+        const above = over.filter((o) => !below.includes(o));
+        const holding = (o: PlacedPicture[]) => pictureBlock(undefined, ctx.width, o.map((picture) => this.floating(picture, top)));
+        if (above.length > 0) {
+          const line = holding(above);
+          line.style.keepNext = true;
+          out.splice(start, 0, line);
+        }
+        if (below.length > 0) picturesBelow = holding(below);
       }
     };
 
@@ -1515,7 +1528,7 @@ class HwpMapper {
     const record = p.lines?.map((line) => line.start) ?? p.laidOut?.count;
     if (last && emittedText && record && out.length === start + 1) fitToRecord(last, record, ctx.width, this.recordFit);
     placeCollected();
-    this.objectsOf = { beside, bottom: frameBottom, above: freeAbove, tableTop, clears, clearsTo, textBelow };
+    this.objectsOf = { beside, bottom: frameBottom, above: freeAbove, tableTop, clears, clearsTo, textBelow, picturesBelow };
     out.push(...after);
     return out;
   }

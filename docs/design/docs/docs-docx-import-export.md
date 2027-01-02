@@ -448,7 +448,8 @@ Each header and footer counts on its own.
 `isSafeUrl` accepts them; internal anchors stay plain text. Images are
 identified by their bytes, under the policy the Hangul importer uses
 (`toDisplayable`). WMF, EMF, BMP and TIFF go through the caller's
-`convertImage` (the web app shares the Hangul importer's); what cannot be shown
+`convertImage` (the web app shares the Hangul importer's), and an uncompressed
+BMP through `bmpToPng` where there is none (the CLI); what cannot be shown
 is skipped and reported through `onImageSkipped` rather than failing the
 import. A failed upload of a supported image still fails it, so it can be
 retried.

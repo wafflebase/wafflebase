@@ -40,8 +40,9 @@ export interface HwpImportOptions {
   onProgress?: (done: number, total: number) => void;
   /**
    * Re-encode images the editor cannot show directly (BMP, TIFF) to PNG.
-   * The browser passes an OffscreenCanvas-based converter; Node omits it and
-   * such images are skipped (and counted in the report).
+   * The browser passes an OffscreenCanvas-based converter. Where it is left
+   * out (Node) or returns nothing, an uncompressed BMP is still converted; the
+   * others are skipped (and counted in the report).
    */
   convertImage?: ImageConverter;
   /** Override individual safety limits (tests, CLI flags). */

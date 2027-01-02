@@ -4,7 +4,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
 import { DOMParser } from '@xmldom/xmldom';
 import { Resvg } from '@resvg/resvg-js';
-import { drawingSvg, HwpImporter } from '@wafflebase/docs';
+import { bmpToPng, drawingSvg, HwpImporter } from '@wafflebase/docs';
 import type { DocsDocument } from '../../yorkie/yorkie.types';
 import { renumberBlocks, stringifyContent } from './content-json';
 import { collectExternalRefs, refKey } from './provenance';
@@ -29,7 +29,7 @@ const MAX_DRAWING_PNG = 64 * 1024;
 
 /**
  * A simple drawing of the form, as an arrow between two boxes, as PNG. Any
- * other picture a browser would convert is left out with a notice.
+ * other picture a browser would convert is left out with a notice, but for a BMP.
  */
 function drawPng(bytes: Uint8Array, mime: string): Buffer | undefined {
   const drawing = drawingSvg(bytes, mime);
@@ -39,7 +39,7 @@ function drawPng(bytes: Uint8Array, mime: string): Buffer | undefined {
   return png.byteLength <= MAX_DRAWING_PNG ? png : undefined;
 }
 
-/** `drawn` has the refs (`refKey`) of the pictures made from drawings. */
+/** `drawn` has the refs (`refKey`) of the pictures converted to PNG. */
 export async function importForm(bytes: Uint8Array): Promise<{
   document: DocsDocument;
   notices: string[];
@@ -54,14 +54,12 @@ export async function importForm(bytes: Uint8Array): Promise<{
     // bytes, and `assets` in provenance.json accounts for each of them.
     imageUploader: async (blob) =>
       dataUri(blob.type, Buffer.from(await blob.arrayBuffer())),
-    convertImage: (image, mime) => {
-      const png = drawPng(image, mime);
-      if (!png) return Promise.resolve(undefined);
-      drawn.add(refKey(dataUri('image/png', png)));
-      return Promise.resolve({
-        bytes: new Uint8Array(png),
-        mime: 'image/png',
-      });
+    convertImage: async (image, mime) => {
+      const png =
+        mime === 'image/bmp' ? await bmpToPng(image) : drawPng(image, mime);
+      if (!png) return undefined;
+      drawn.add(refKey(dataUri('image/png', Buffer.from(png))));
+      return { bytes: new Uint8Array(png), mime: 'image/png' };
     },
   });
   return {
@@ -85,7 +83,7 @@ export function assetSkeletons(
       author: '',
       retrievedAt,
       ...(drawn.has(ref) && {
-        modifications: 'A drawing of the form, converted to PNG',
+        modifications: 'A picture of the form, converted to PNG',
       }),
     }),
   );

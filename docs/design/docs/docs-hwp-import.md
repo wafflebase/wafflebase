@@ -479,7 +479,8 @@ Checked by rendering samples side by side with rhwp's SVG export:
   table are kept as stored, not guessed, and not reported.
   U+F012B, the seal mark of forms ("인" in a circle), becomes ㊞, and so does
   U+F00E1, the same in a square, and U+F0099. U+F0095, before a postal code, is
-  ㉾. U+F0035 and U+F0036 are ↑ and ↓. U+F02CE–U+F02D6, 1–9 in white on a black
+  ㉾. U+F0035 and U+F0036 are ↑ and ↓, U+F0039 and U+F003B the heavier ⬅ and ⬇,
+  U+F0852 and U+F0853 “ and ”. U+F02CE–U+F02D6, 1–9 in white on a black
   square, become ❶–❾, the nearest Unicode has. U+F02FC becomes ►.
   U+F02B0–U+F02C4 are the numbers 0–20 in a box (rhwp `boxed_pua_number`).
   Unicode has them only as digits with U+20DE, which no font of ours joins, so
@@ -489,6 +490,9 @@ Checked by rendering samples side by side with rhwp's SVG export:
   character, U+F0289–U+F0291 and U+F0292–U+F029B, and become ⑩–㊿. Some files
   have U+A289–U+A29B for them; only a pair of those is read so. Unicode has no
   51 and on: they are digits with U+20DD, drawn in a circle like the boxed ones.
+  Two digits in a box are U+F02BA–U+F02C2 and U+F02C3–U+F02CC. In a pair the tens
+  have the shape, and the units may come first (one form prints U+F028A U+F02C6
+  as ㉓ and U+F02CC U+F02BF as a boxed 69).
 - **Tab stops.** A paragraph with a tab gets Hangul's stops, every 40 pt from the
   cell's or column's inner left edge, and those of its tab definition (HWP5
   `TAB_DEF`, HWPX `hh:tabPr`; places are stored doubled, like margins). The
@@ -501,7 +505,7 @@ Checked by rendering samples side by side with rhwp's SVG export:
   not 1 em (1.332, from Hangul's own `LineSeg` records), so the pitch is scaled
   for it, and so are the height of the last line of a text box and its baseline
   (1.089 em down). The last line of a table cell still counts 1 em.
-- **Dingbat arrows** (`➔` and its like, typed or decoded). No Korean face has
+- **Dingbat arrows** (`➔`, `⬅` and their like, typed or decoded). No Korean face has
   them. Hangul takes them from a symbol font, 1 em wide, and our chains found
   them in a fixed-pitch one, half as large. They get a run of their own in
   `Noto Sans Symbols 2`.
@@ -573,6 +577,12 @@ were laid out (`HwpParagraph.laidOut`, a hint that may be stale).
 - **Pictures of one paragraph.** The lowest one is the line of a paragraph no
   higher than it, and the others float from there, so they keep their places
   whether they overlap or not.
+- **Pictures of a paragraph with only a table.** A line of next to no height
+  before the table has them, and is kept with its first row. Those placed from
+  the page are on the page of the paragraph's line. Below a table with text above
+  and below (자리차지) that is the page the table ends on, so their line comes
+  after it: the arrowheads of two procedure charts were printed on the page
+  before.
 - **A picture in a cell placed from the paper.** A float counts its x from the
   text of its cell, and Hangul from the paper. Where the cell is, only the
   layout knows (centred and nested tables, shares of a width), so the paragraph
@@ -1101,8 +1111,10 @@ count converted to text.
   backend `/images` accepts png/jpeg/gif/webp only (10 MB cap).
 - Sniff magic bytes (ignore the declared extension). PNG/JPEG/GIF pass
   through; BMP (and TIFF if cheap) are re-encoded to PNG on an
-  `OffscreenCanvas` in the browser (CLI: keep as `data:` URL only if the
-  type is allowed, otherwise drop + report).
+  `OffscreenCanvas` in the browser. Without one (CLI, form store) `bmpToPng`
+  (`bmp-png.ts`) converts an uncompressed BMP of at most 16 M pixels with the
+  bitmap decoder of the metafiles; RLE and TIFF are dropped and reported. None
+  of the 26 BMPs in 2,066 form files is compressed.
 - WMF/EMF (charts and clip art in government documents) go to the same
   `convertImage` hook as `image/wmf` / `image/emf`. The browser converter
   plays them back with our own GDI subset (`import/hwp/metafile/`, ported

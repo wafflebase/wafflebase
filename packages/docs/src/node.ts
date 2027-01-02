@@ -360,6 +360,8 @@ export type {
 // Simple metafiles (lines, arrows, plain shapes) as SVG, for a host whose
 // `convertImage` has an SVG rasterizer but no canvas.
 export { drawingSvg, type DrawingSvg } from './import/hwp/metafile/svg.js';
+// The importers use this themselves for a BMP their `convertImage` leaves out.
+export { bmpToPng } from './import/hwp/bmp-png.js';
 
 // HWPX export — used by `wafflebase docs export`. No DOM and no Canvas.
 export { HwpxExporter, HwpxExportReport } from './export/hwpx/index.js';
