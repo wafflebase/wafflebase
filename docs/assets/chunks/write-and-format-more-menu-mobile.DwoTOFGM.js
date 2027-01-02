@@ -1,0 +1,1 @@
+const s="/docs/images/notes/write-and-format-text-style.png",o="/docs/images/notes/write-and-format-show-authors.png",t="/docs/images/notes/write-and-format-more-menu-mobile.png";export{s as _,o as a,t as b};

@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<!--
+  A static page, not an app route: GitHub Pages serves this file for
+  /support with HTTP 200, which App Store review and crawlers need. An SPA
+  route there is answered by 404.html. Linked from the homepage footer and
+  the login page (SITE_PAGES in src/app/home/site-pages.ts).
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <!-- The brand faces, as BRAND_FONTS_HREF in src/lib/brand-fonts.ts loads
+         them on the other brand surfaces (DESIGN.md, Typography). -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&amp;family=Inter:wght@400;600&amp;family=JetBrains+Mono:wght@400&amp;display=swap"
+    />
+    <style>
+      :root {
+        --bg: #faf9f6;
+        --paper: #ffffff;
+        --ink: #1c1b19;
+        --sub: #5f5b55;
+        --rule: #e7e4de;
+        --accent: #8a4a12;
+        /* @wafflebase/core tokens: --font-display, --font-body, --font-code. */
+        --font-display: "Fraunces", ui-serif, Georgia, serif;
+        --font-body: "Inter", ui-sans-serif, system-ui, sans-serif;
+        --font-code: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #161615;
+          --paper: #1f1f1d;
+          --ink: #f5f4f1;
+          --sub: #a8a49c;
+          --rule: #2e2d2a;
+          --accent: #e08a3a;
+        }
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font: 400 16px/1.6 var(--font-body);
+        -webkit-text-size-adjust: 100%;
+      }
+      header, main, footer { max-width: 760px; margin: 0 auto; padding: 0 20px; }
+      header {
+        display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center;
+        justify-content: space-between; padding-top: 20px; padding-bottom: 20px;
+        border-bottom: 1px solid var(--rule);
+      }
+      header nav { display: flex; gap: 16px; font-size: 14px; }
+      .brand {
+        display: inline-flex; align-items: center; gap: 10px;
+        font: 500 19px/1 var(--font-display); letter-spacing: -0.025em;
+        font-variation-settings: "opsz" 144;
+        color: var(--ink); text-decoration: none;
+      }
+      .brand img { width: 26px; height: 26px; }
+      main { padding-top: 32px; padding-bottom: 48px; }
+      h1 {
+        font: 600 28px/1.2 var(--font-display); letter-spacing: -0.02em;
+        margin: 0 0 8px;
+      }
+      h2 { font: 600 19px/1.3 var(--font-display); margin: 36px 0 8px; }
+      h3 { font-size: 16px; font-weight: 600; margin: 24px 0 4px; }
+      code { font: 400 0.9em var(--font-code); }
+      p, li { overflow-wrap: anywhere; }
+      ul { padding-left: 22px; }
+      li { margin: 4px 0; }
+      a { color: var(--accent); }
+      header nav a, footer a { color: var(--sub); text-decoration: none; }
+      header nav a:hover, footer a:hover { color: var(--ink); }
+      .meta { color: var(--sub); font: 400 12px var(--font-code); margin: 0 0 24px; }
+      .note {
+        background: var(--paper); border: 1px solid var(--rule);
+        border-radius: 10px; padding: 14px 18px; margin: 20px 0;
+      }
+      footer {
+        display: flex; flex-wrap: wrap; gap: 8px 20px; padding-top: 20px;
+        padding-bottom: 32px; border-top: 1px solid var(--rule);
+        color: var(--sub); font: 400 12px var(--font-code);
+      }
+    </style>
+    <title>Support — Wafflebase</title>
+    <meta name="description" content="How to get help with Wafflebase, delete your account, and use the iOS app." />
+    <link rel="canonical" href="https://wafflebase.io/support" />
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="/"><img src="/icon.svg" alt="" />Wafflebase</a>
+      <nav aria-label="Site">
+        <a href="/privacy">Privacy</a>
+        <a href="/terms">Terms</a>
+        <a href="/support">Support</a>
+      </nav>
+    </header>
+    <main>
+      <h1>Support</h1>
+      <p class="meta">Help with Wafflebase on the web, iOS and desktop</p>
+
+      <h2 id="get-help">Get help</h2>
+      <ul>
+        <li><strong>Documentation</strong>: guides for spreadsheets, documents,
+          slides, notes, boards, the REST API and the CLI are at
+          <a href="/docs/">wafflebase.io/docs</a>. Common problems are covered in
+          <a href="/docs/start/troubleshooting">Troubleshooting</a>.</li>
+        <li><strong>Report a bug or request a feature</strong>: open an issue on
+          <a href="https://github.com/wafflebase/wafflebase/issues">GitHub</a>.
+          Please include what you did, what you expected, and your device and app
+          version. Do not post private content or personal information in a public
+          issue.</li>
+        <li><strong>Community</strong>: ask questions on
+          <a href="https://discord.gg/m8cfeyPcGr">Discord</a>.</li>
+        <li><strong>Email</strong>: for account, privacy or security matters,
+          write to <a href="mailto:support@wafflebase.io">support@wafflebase.io</a>.</li>
+      </ul>
+
+      <h2 id="report-or-block">Report content or block a user</h2>
+      <p>
+        Wafflebase has no tolerance for objectionable content or abusive users
+        (see the <a href="/terms#acceptable-use">Terms of Use</a>).
+      </p>
+      <ul>
+        <li><strong>Report a message</strong>: in chat or a direct message, hover
+          the message and choose <strong>⋯</strong> &rsaquo; <strong>Report
+          message</strong>. On a phone, press and hold the message. Pick a reason,
+          add a note if you like, and choose <strong>Report</strong>. The message
+          is hidden for you right away.</li>
+        <li><strong>Report a comment</strong>: in a document's comment, choose
+          <strong>⋯</strong> &rsaquo; <strong>Report</strong>.</li>
+        <li><strong>Block a user</strong>: on one of their messages, choose
+          <strong>⋯</strong> &rsaquo; <strong>Block</strong>. Their messages and
+          comments are hidden for you, and neither of you can send the other a
+          direct message.</li>
+        <li><strong>Unblock</strong>: open your account <strong>Settings</strong>
+          (<a href="/settings">wafflebase.io/settings</a>) &rsaquo;
+          <strong>Blocked users</strong>.</li>
+      </ul>
+      <p>
+        Moderators review every report within 24 hours and remove reported
+        messages that break the <a href="/terms#reporting-and-blocking">terms</a>.
+        For a reported comment, they contact the owners of its workspace, who can
+        remove its author from the workspace. The person you report is not told
+        who reported them. For an urgent report, such as a
+        threat to someone's safety, also email
+        <a href="mailto:support@wafflebase.io">support@wafflebase.io</a>.
+      </p>
+
+      <h2 id="delete-your-account">Delete your account</h2>
+      <p>
+        On the web or in the app, open your account <strong>Settings</strong>
+        (<a href="/settings">wafflebase.io/settings</a>), then choose
+        <strong>Delete account</strong>. The app lists what will
+        be deleted and asks you to type your email address to confirm. If you are
+        the only owner of a workspace that other people belong to, transfer
+        ownership or remove the other members first. Details are in the
+        <a href="/privacy#deleting-your-account">Privacy Policy</a>.
+      </p>
+
+      <h2 id="ios-app">iOS app</h2>
+      <ul>
+        <li><strong>Sign in</strong> with the same account you use on
+          wafflebase.io. Your
+          workspaces and documents are the same on every device.</li>
+        <li><strong>Notifications</strong>: after you sign in, the app asks
+          whether to send push notifications, for example when someone mentions
+          you or replies to you. Change this any time
+          in iOS <strong>Settings</strong> &rsaquo; <strong>Notifications</strong>
+          &rsaquo; <strong>Wafflebase</strong>. Signing out stops notifications to
+          that device.</li>
+        <li><strong>Self-hosted servers</strong>: use <strong>Change server</strong>
+          to connect the app to a Wafflebase server run by your organization. For
+          help with that server, contact its operator.</li>
+        <li><strong>Something not working?</strong> Check your connection and
+          reopen the app. If a problem persists, sign out and back in, and report
+          it on GitHub or by email.</li>
+      </ul>
+      <p>
+        Full guide:
+        <a href="/docs/start/ios">Use the iPhone and iPad app</a>, covering
+        sign-in, changing servers, notifications, and deleting your account.
+      </p>
+
+      <h2 id="policies">Policies</h2>
+      <p>
+        <a href="/privacy">Privacy Policy</a> &middot;
+        <a href="/terms">Terms of Use</a>
+      </p>
+    </main>
+    <footer>
+      <span>Wafflebase</span>
+      <a href="/">Home</a>
+      <a href="/docs/">Docs</a>
+      <a href="https://github.com/wafflebase/wafflebase">GitHub</a>
+    </footer>
+  </body>
+</html>

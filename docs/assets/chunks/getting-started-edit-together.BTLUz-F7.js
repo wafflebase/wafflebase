@@ -1,0 +1,1 @@
+const t="/docs/images/start/getting-started-contact-list.png",s="/docs/images/start/getting-started-share-dialog.png",a="/docs/images/start/getting-started-edit-together.png";export{t as _,s as a,a as b};

@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<!--
+  A static page, not an app route: GitHub Pages serves this file for
+  /privacy with HTTP 200, which App Store review and crawlers need. An SPA
+  route there is answered by 404.html. Linked from the homepage footer and
+  the login page (SITE_PAGES in src/app/home/site-pages.ts).
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <!-- The brand faces, as BRAND_FONTS_HREF in src/lib/brand-fonts.ts loads
+         them on the other brand surfaces (DESIGN.md, Typography). -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&amp;family=Inter:wght@400;600&amp;family=JetBrains+Mono:wght@400&amp;display=swap"
+    />
+    <style>
+      :root {
+        --bg: #faf9f6;
+        --paper: #ffffff;
+        --ink: #1c1b19;
+        --sub: #5f5b55;
+        --rule: #e7e4de;
+        --accent: #8a4a12;
+        /* @wafflebase/core tokens: --font-display, --font-body, --font-code. */
+        --font-display: "Fraunces", ui-serif, Georgia, serif;
+        --font-body: "Inter", ui-sans-serif, system-ui, sans-serif;
+        --font-code: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #161615;
+          --paper: #1f1f1d;
+          --ink: #f5f4f1;
+          --sub: #a8a49c;
+          --rule: #2e2d2a;
+          --accent: #e08a3a;
+        }
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font: 400 16px/1.6 var(--font-body);
+        -webkit-text-size-adjust: 100%;
+      }
+      header, main, footer { max-width: 760px; margin: 0 auto; padding: 0 20px; }
+      header {
+        display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center;
+        justify-content: space-between; padding-top: 20px; padding-bottom: 20px;
+        border-bottom: 1px solid var(--rule);
+      }
+      header nav { display: flex; gap: 16px; font-size: 14px; }
+      .brand {
+        display: inline-flex; align-items: center; gap: 10px;
+        font: 500 19px/1 var(--font-display); letter-spacing: -0.025em;
+        font-variation-settings: "opsz" 144;
+        color: var(--ink); text-decoration: none;
+      }
+      .brand img { width: 26px; height: 26px; }
+      main { padding-top: 32px; padding-bottom: 48px; }
+      h1 {
+        font: 600 28px/1.2 var(--font-display); letter-spacing: -0.02em;
+        margin: 0 0 8px;
+      }
+      h2 { font: 600 19px/1.3 var(--font-display); margin: 36px 0 8px; }
+      h3 { font-size: 16px; font-weight: 600; margin: 24px 0 4px; }
+      code { font: 400 0.9em var(--font-code); }
+      p, li { overflow-wrap: anywhere; }
+      ul { padding-left: 22px; }
+      li { margin: 4px 0; }
+      a { color: var(--accent); }
+      header nav a, footer a { color: var(--sub); text-decoration: none; }
+      header nav a:hover, footer a:hover { color: var(--ink); }
+      .meta { color: var(--sub); font: 400 12px var(--font-code); margin: 0 0 24px; }
+      .note {
+        background: var(--paper); border: 1px solid var(--rule);
+        border-radius: 10px; padding: 14px 18px; margin: 20px 0;
+      }
+      footer {
+        display: flex; flex-wrap: wrap; gap: 8px 20px; padding-top: 20px;
+        padding-bottom: 32px; border-top: 1px solid var(--rule);
+        color: var(--sub); font: 400 12px var(--font-code);
+      }
+    </style>
+    <title>Privacy Policy — Wafflebase</title>
+    <meta name="description" content="How the Wafflebase service collects, uses and protects your information." />
+    <link rel="canonical" href="https://wafflebase.io/privacy" />
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="/"><img src="/icon.svg" alt="" />Wafflebase</a>
+      <nav aria-label="Site">
+        <a href="/privacy">Privacy</a>
+        <a href="/terms">Terms</a>
+        <a href="/support">Support</a>
+      </nav>
+    </header>
+    <main>
+      <h1>Privacy Policy</h1>
+      <p class="meta">Effective December 3, 2026</p>
+
+      <p>
+        This policy explains what information the Wafflebase service at
+        <a href="https://wafflebase.io/">wafflebase.io</a> and the Wafflebase apps
+        for iOS and desktop (together, the "Service") collect, how it is used, and
+        the choices you have. The Service is operated by Youngteac Hong, the
+        maintainer of the open-source Wafflebase project ("we", "us").
+      </p>
+
+      <div class="note">
+        <strong>Self-hosted Wafflebase.</strong> Wafflebase is open-source software
+        that anyone can run on their own servers. This policy covers only the
+        Service we operate at wafflebase.io. If you use a Wafflebase server run by
+        someone else (for example, your employer, or a server you chose with
+        "Change server" in the app), that server's operator decides what is
+        collected and is responsible for it.
+      </div>
+
+      <h2 id="information-we-collect">Information we collect</h2>
+
+      <h3>Account information</h3>
+      <p>
+        You sign in with GitHub, Google or Apple. We never see your password for
+        those services. From the provider we receive and store:
+      </p>
+      <ul>
+        <li>your name or username (GitHub login, Google display name, or the name
+          Apple shares the first time you sign in);</li>
+        <li>your email address, which the provider must have verified;</li>
+        <li>a link to your profile picture (GitHub and Google);</li>
+        <li>for Sign in with Apple, Apple's stable identifier for your account and
+          a refresh token, stored encrypted, which we use only to revoke the
+          Service's access when you delete your account.</li>
+      </ul>
+      <p>
+        If you choose Apple's "Hide My Email", we receive and store only the
+        private relay address Apple creates for you.
+      </p>
+
+      <h3>Content you create</h3>
+      <p>
+        We store what you put into the Service so we can show it to you and to the
+        people you share it with: workspaces and their members and invitations;
+        spreadsheets, documents, presentations, notes, boards and folders; comments
+        and chat messages, reactions and mentions; uploaded files, images and PDFs;
+        share links, templates you publish, webhooks, API keys (stored hashed) and
+        connections to your own data sources (database, BigQuery or storage
+        credentials you enter are stored encrypted). Document contents and comments
+        are synchronized in real time through a Yorkie collaboration server; other
+        records are kept in our database; uploaded files and images are kept in
+        object storage. Images inserted into documents are served from an
+        unguessable address that does not require signing in, so anyone who has
+        that address can view the image.
+      </p>
+      <p>
+        When you import a Miro board, the Miro access token you provide is used for
+        that import and is not stored.
+      </p>
+
+      <h3>Notifications</h3>
+      <p>
+        We store in-app notifications (for example, a mention or a comment reply),
+        including a short excerpt of the text that triggered them. If you allow
+        push notifications in the iOS app, we store your device's Apple Push
+        Notification service (APNs) token, the platform and when the device was
+        last seen. Push notifications are delivered through Apple and can include
+        the actor's name, the document name and a short excerpt of the comment or
+        message. A device token is deleted when you sign out on that device, when
+        you switch the app to another server, when Apple reports it is no longer
+        valid, and when you delete your account. You can also turn notifications
+        off in iOS Settings at any time.
+      </p>
+
+      <h3 id="reports-and-blocks">Reports and blocks</h3>
+      <p>
+        When you report a chat message, direct message or comment, we store a
+        moderation record of it: a copy of its text as it was when you reported
+        it (including the text of a direct message), the reason you chose and any
+        note you added, your user ID, the user ID of its author, where it was
+        posted (workspace, channel or document) and when. When you block someone,
+        we store your user ID, theirs and when.
+      </p>
+      <p>
+        The record is shared with the Service's moderators, who see the text,
+        reason, note and both users, and use them only to review the report and
+        act on it. The owners of the workspace are notified that something was
+        reported, with the reason, and can open the message or comment itself if
+        they could already read it; they are not told who reported it. The author
+        is never told who reported them, or who blocked them.
+      </p>
+
+      <h3>Share link view analytics</h3>
+      <p>
+        When someone opens a document through a share link, we record view events
+        so the document's workspace can see how the link is used: the document and
+        link, a random visitor identifier stored in the viewer's browser, the
+        signed-in user (if any), the event (open, heartbeat, tab change, close), the
+        part of the document viewed, the browser family (for example "Safari"; not
+        the full user agent) and the time. We do not record IP addresses or
+        referrers in these events.
+      </p>
+
+      <h3>Website analytics</h3>
+      <p>
+        The wafflebase.io website uses Google Analytics to count page views. Before
+        a page view is sent, share-link and invitation tokens are removed from the
+        address. Google processes this data under its own
+        <a href="https://policies.google.com/privacy">privacy policy</a>. The
+        homepage, sign-in page and these pages load fonts from Google Fonts, which
+        receives your IP address when the fonts are downloaded.
+      </p>
+
+      <h3>Error reports</h3>
+      <p>
+        We use Sentry to receive reports when something breaks in the app or on our
+        servers. Reports contain technical details such as the error, the page and
+        the browser or device type, and some performance timing. They are sent
+        without default personal data (no IP address or user identity is
+        attached), secret tokens in addresses are removed, and no screen or session
+        recordings are captured.
+      </p>
+
+      <h3>Cookies and local storage</h3>
+      <p>
+        We use only the cookies needed to keep you signed in: a session cookie
+        (valid for one hour) and a refresh cookie (valid for seven days), both
+        <code>httpOnly</code> so page scripts cannot read them, and short-lived
+        cookies that protect the sign-in flow. Your browser's local storage keeps
+        preferences such as the theme and the random visitor identifier described
+        above. Google Analytics sets its own cookies on wafflebase.io.
+      </p>
+
+      <h2 id="how-we-use-information">How we use information</h2>
+      <ul>
+        <li>to provide the Service: sign you in, store and sync your content, show
+          it to the people you share it with, and send the notifications you
+          asked for;</li>
+        <li>to show workspace owners share link analytics;</li>
+        <li>to keep the Service secure, prevent abuse, review reported content
+          and fix errors;</li>
+        <li>to understand, in aggregate, how the website is used.</li>
+      </ul>
+      <p>
+        We do not sell your information, use it for advertising, or use your
+        content to train AI models. The Service does not send your content to
+        third-party AI services.
+      </p>
+
+      <h2 id="who-we-share-it-with">Who we share it with</h2>
+      <p>We share information only as needed to run the Service:</p>
+      <ul>
+        <li><strong>People you collaborate with.</strong> Members of your
+          workspaces, and anyone with a share link you create, can see the content
+          shared with them, together with your name and profile picture.</li>
+        <li><strong>Moderators and workspace owners</strong>, when you report
+          content, as described in
+          <a href="/privacy#reports-and-blocks">Reports and blocks</a>.</li>
+        <li><strong>Sign-in providers</strong> (GitHub, Google, Apple), when you
+          sign in, and Apple when we revoke Sign in with Apple access.</li>
+        <li><strong>Apple Push Notification service</strong>, to deliver push
+          notifications.</li>
+        <li><strong>Infrastructure providers</strong> that host our servers,
+          database, collaboration server and file storage on our behalf.</li>
+        <li><strong>Sentry</strong> (error reports), <strong>Google
+          Analytics</strong> (website page views) and <strong>Google
+          Fonts</strong> (web fonts).</li>
+        <li><strong>Services you connect yourself</strong>, such as a webhook
+          endpoint, your own database or storage, or Miro, which receive what you
+          configure them to receive.</li>
+        <li><strong>Legal reasons</strong>, if we are required to by law or to
+          protect the rights and safety of users and the Service.</li>
+      </ul>
+
+      <h2 id="how-long-we-keep-it">How long we keep it</h2>
+      <ul>
+        <li>Your account and content are kept until you delete them or delete your
+          account.</li>
+        <li>Documents moved to the trash stay there until someone restores them or
+          deletes them permanently; there is no automatic purge.</li>
+        <li>Notifications are kept until the account or workspace they belong to is
+          deleted.</li>
+        <li>Webhook delivery logs are deleted after 30 days.</li>
+        <li>Moderation records of reports are kept after the reported message or
+          comment is deleted, so a decision can be reviewed later. A record is
+          deleted when the account that filed it or the workspace it belongs to
+          is deleted; if the reported author deletes their account, the record
+          stays without their user ID. There is no other automatic purge.</li>
+        <li>A block is kept until you unblock the person, or either account is
+          deleted.</li>
+        <li>Share link view events are kept for as long as the Service offers share
+          link analytics.</li>
+      </ul>
+
+      <h2 id="deleting-your-account">Deleting your account</h2>
+      <p>
+        You can delete your account at any time, on the web or in the app: open
+        your account <strong>Settings</strong>
+        (<a href="https://wafflebase.io/settings">wafflebase.io/settings</a>) and
+        choose <strong>Delete account</strong>. Before you confirm, the app lists what
+        will be deleted. When you delete your account:
+      </p>
+      <ul>
+        <li>Your profile (name, email, picture), workspace memberships, API keys,
+          notifications, push device tokens, reactions and preferences are
+          deleted, and your cookies are cleared.</li>
+        <li>Workspaces where you are the only member are deleted with everything in
+          them, including their documents, chat and uploaded files.</li>
+        <li>In workspaces shared with other people, the documents, folders and chat
+          messages you contributed stay with that workspace, no longer attributed
+          to you. If you are the only owner of a workspace that has other members,
+          you need to hand over ownership (or remove the members) first.</li>
+        <li>If you signed in with Apple, we ask Apple to revoke the Service's
+          access to your Apple ID.</li>
+      </ul>
+      <p>
+        Copies of document contents kept by the real-time collaboration server
+        may not be removed immediately. If you want us to remove remaining data,
+        or have any other request about your data (access, correction, deletion),
+        contact us at the address below and we will respond within 30 days.
+      </p>
+
+      <h2 id="security">Security</h2>
+      <p>
+        Connections to the Service use HTTPS. Sign-in sessions use
+        <code>httpOnly</code> cookies; API keys are stored hashed; data source
+        credentials and Apple tokens are stored encrypted. No system is perfectly
+        secure, so please tell us at the address below if you find a problem.
+      </p>
+
+      <h2 id="children">Children</h2>
+      <p>
+        The Service is not directed to children under 13, and we do not knowingly
+        collect information from them. If you believe a child under 13 has given
+        us information, contact us and we will delete it.
+      </p>
+
+      <h2 id="international-users">International users</h2>
+      <p>
+        Your information may be processed in countries other than the one you live
+        in, including where our infrastructure providers operate. Depending on
+        where you live, you may have rights to access, correct, delete or object
+        to the use of your information; contact us to use them.
+      </p>
+
+      <h2 id="changes-to-this-policy">Changes to this policy</h2>
+      <p>
+        We may update this policy as the Service changes. We will change the
+        effective date above and, for significant changes, give notice in the
+        Service. The project's history of this page is public on
+        <a href="https://github.com/wafflebase/wafflebase/commits/main/packages/frontend/public/privacy.html">GitHub</a>.
+      </p>
+
+      <h2 id="contact">Contact</h2>
+      <p>
+        Questions or requests about privacy:
+        <a href="mailto:support@wafflebase.io">support@wafflebase.io</a>.
+        See also the <a href="/support">Support</a> page.
+      </p>
+    </main>
+    <footer>
+      <span>Wafflebase</span>
+      <a href="/">Home</a>
+      <a href="/docs/">Docs</a>
+      <a href="https://github.com/wafflebase/wafflebase">GitHub</a>
+    </footer>
+  </body>
+</html>

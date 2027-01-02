@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <!-- No maximum-scale / user-scalable=no: pinch zoom must stay available
+         (WCAG 1.4.4). Double-tap zoom, which used to steal a sheet cell's
+         double-tap-to-edit, is turned off by `touch-action: manipulation` in
+         the base layer of src/index.css, and every editor surface that runs
+         its own pinch or pan declares `touch-action: none` on itself.
+         The iOS app is the exception, below. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <!-- Inside the iOS app (the shell's marker is set before any page script)
+         the page is the app's frame, which never zooms: a pinch belongs to
+         the document, and WebKit's zoom on focusing a field under 16px goes
+         with it. WKWebView honours maximum-scale; Safari ignores it for a
+         pinch, but other browsers do not, so it stays out of the tag above.
+         Settings > Text size replaces the zoom (src/lib/text-size.ts, whose
+         key and steps this mirrors: applied here so no frame is laid out at
+         the wrong size). -->
+    <script type="text/javascript">
+      (function () {
+        var shell = window.__WAFFLEBASE_DESKTOP__;
+        if (shell && shell.platform === "ios") {
+          var meta = document.querySelector('meta[name="viewport"]');
+          meta.content += ", maximum-scale=1, user-scalable=no";
+        }
+        try {
+          var size = Number(localStorage.getItem("wb-text-size"));
+          if ([115, 130, 150, 175, 200].indexOf(size) !== -1) {
+            document.documentElement.style.fontSize = size + "%";
+          }
+        } catch (e) {
+          // Blocked storage: the default size.
+        }
+      })();
+    </script>
+    <title>Templates — Wafflebase</title>
+    <link rel="canonical" href="https://wafflebase.io/templates" />
+    <meta
+      name="description"
+      content="Free templates and Korean official forms (공공서식) to fill in online and save as PDF. 공공서식을 브라우저에서 작성하고 PDF로 저장하세요."
+    />
+    <!-- The app's own background token per scheme (tokens.css --background). -->
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#09090b" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Wafflebase" />
+    <meta property="og:title" content="Templates — Wafflebase" />
+    <meta
+      property="og:description"
+      content="Free templates and Korean official forms (공공서식) to fill in online and save as PDF. 공공서식을 브라우저에서 작성하고 PDF로 저장하세요."
+    />
+    <!-- og:url, og:image and the twitter card type need this deployment's
+         absolute origin: `socialCard()` in vite.config.ts fills them in from
+         VITE_FRONTEND_URL at build time. -->
+    <meta property="og:url" content="https://wafflebase.io/templates" />
+    <meta property="og:image" content="https://wafflebase.io/og-image.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Wafflebase — office for your team and its agents. Open source, on servers you own." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://wafflebase.io/og-image.png" />
+    <meta name="twitter:image:alt" content="Wafflebase — office for your team and its agents. Open source, on servers you own." />
+    <meta name="twitter:title" content="Templates — Wafflebase" />
+    <meta
+      name="twitter:description"
+      content="Free templates and Korean official forms (공공서식) to fill in online and save as PDF. 공공서식을 브라우저에서 작성하고 PDF로 저장하세요."
+    />
+    <!-- No font stylesheet here on purpose: the brand faces load only on the
+         brand routes, from script (src/lib/brand-fonts.ts), so no route waits
+         on a third-party stylesheet before first paint. -->
+    <!-- Pre-paint theme: the mode class and the color theme applied before the
+         bundle loads, so a dark or colored sidebar does not flash from the
+         light Maple default. src/components/theme-provider.tsx stays the
+         source of truth once React mounts; this mirrors its keys and
+         validation. It cannot import, so the id list is hardcoded and
+         tests/index-html-theme.test.ts keeps it equal to COLOR_THEME_IDS. -->
+    <script type="text/javascript">
+      (function () {
+        // Storage can throw (private mode, blocked storage, a sandboxed
+        // iframe); a blocked read must still let the system mode apply.
+        function read(key) {
+          try {
+            return localStorage.getItem(key);
+          } catch (e) {
+            return null;
+          }
+        }
+        try {
+          var root = document.documentElement;
+          var urlMode = new URLSearchParams(window.location.search).get("theme");
+          var mode =
+            urlMode === "light" || urlMode === "dark"
+              ? urlMode
+              : read("vite-ui-theme");
+          if (mode !== "light" && mode !== "dark") {
+            mode = window.matchMedia("(prefers-color-scheme: dark)").matches
+              ? "dark"
+              : "light";
+          }
+          root.classList.add(mode);
+          // Embeds always render Maple (no attribute).
+          if (window.self !== window.top) return;
+          var colorThemeIds = ["maple", "plum", "blueberry", "lagoon", "matcha", "mint", "honey", "cinnamon", "strawberry", "lavender", "espresso", "earl-grey", "midnight"];
+          var colorTheme = read("wb-color-theme");
+          if (colorTheme !== "maple" && colorThemeIds.indexOf(colorTheme) !== -1) {
+            root.setAttribute("data-color-theme", colorTheme);
+          }
+        } catch (e) {
+          // Anything else (no matchMedia): the provider applies the theme on
+          // mount, as it did before this script existed.
+        }
+      })();
+    </script>
+    <!-- The pour loop: the one definition, for the boot splash below and
+         every in-app WaffleLogo motion="pour" (src/components/waffle-mark.ts,
+         WAFFLE_POUR_PERIOD_MS). It lives here, not in index.css, because the
+         splash animates before any stylesheet loads. Rows of pockets light
+         top to bottom; `--waffle-phase` puts every mark on one wave.
+         Under prefers-reduced-motion the mark holds still and the label
+         carries the state: a fade once is fine, a pulse forever is not. The splash's
+         colors are tokens.css's background, muted-foreground and wb-syrup
+         per scheme, written out because tokens.css has not loaded yet. -->
+    <style>
+      .waffle-pour .waffle-pocket {
+        animation: waffle-pour 1600ms ease-in-out infinite;
+        animation-delay: calc(
+          var(--waffle-row) * 130ms + var(--waffle-phase, 0ms)
+        );
+      }
+      @keyframes waffle-pour {
+        0%,
+        100% {
+          opacity: 0.2;
+        }
+        28% {
+          opacity: 1;
+        }
+        62% {
+          opacity: 0.2;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .waffle-pour .waffle-pocket {
+          animation: none;
+        }
+      }
+      .boot-splash {
+        display: flex;
+        flex: 1;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 16px;
+        /* index.css's min-h-app: #root is inset by the safe area. */
+        min-height: calc(
+          100svh - env(safe-area-inset-top, 0px) -
+            env(safe-area-inset-bottom, 0px)
+        );
+        background: #ffffff;
+        color: #71717a;
+        fill: #b8651a;
+        font: 14px/20px ui-sans-serif, system-ui, -apple-system, sans-serif;
+      }
+      .boot-splash p {
+        margin: 0;
+      }
+      .dark .boot-splash {
+        background: #09090b;
+        color: #9f9fa9;
+        fill: #e08a3a;
+      }
+      /* The iOS app's launch: the shell draws the launch screen natively
+         (packages/desktop, LaunchScreen.storyboard) behind a clear webview,
+         so this page draws no logo of its own and stays see-through while
+         it loads: no background and #root invisible (the script after #root
+         sets .launch-ios). src/lib/launch-overlay.ts then crossfades the
+         first screen in over the lockup: #root and a backdrop in the page's
+         background fade in together (.launch-leaving), with body still
+         clear, so no frame shows the background without the screen, and
+         the classes drop once both are opaque. The backdrop's padding is
+         also the probe that tells it the safe-area insets have resolved. */
+      .launch-ios,
+      .launch-ios body {
+        background: transparent;
+      }
+      .launch-ios #root {
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 250ms ease-out;
+      }
+      .launch-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: -1;
+        opacity: 0;
+        pointer-events: none;
+        padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+          env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+        background: var(--background, #ffffff);
+        transition: opacity 250ms ease-out;
+      }
+      .dark .launch-backdrop {
+        background: var(--background, #09090b);
+      }
+      .launch-leaving #root,
+      .launch-leaving .launch-backdrop {
+        opacity: 1;
+      }
+      .launch-leaving #root {
+        pointer-events: auto;
+      }
+      .launch-status {
+        position: fixed;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .launch-ios #root,
+        .launch-backdrop {
+          transition-duration: 100ms;
+        }
+      }
+    </style>
+    <!-- Start Single Page Apps for GitHub Pages -->
+    <script type="text/javascript">
+      // Single Page Apps for GitHub Pages
+      // MIT License
+      // https://github.com/rafgraph/spa-github-pages
+      // This script checks to see if a redirect is present in the query string,
+      // converts it back into the correct url and adds it to the
+      // browser's history using window.history.replaceState(...),
+      // which won't cause the browser to attempt to load the new url.
+      // When the single page app is loaded further down in this file,
+      // the correct url will be waiting in the browser's history for
+      // the single page app to route accordingly.
+      (function (l) {
+        if (l.search[1] === "/") {
+          var decoded = l.search
+            .slice(1)
+            .split("&")
+            .map(function (s) {
+              return s.replace(/~and~/g, "&");
+            })
+            .join("?");
+          window.history.replaceState(
+            null,
+            null,
+            l.pathname.slice(0, -1) + decoded + l.hash
+          );
+        }
+      })(window.location);
+    </script>
+    <!-- End Single Page Apps for GitHub Pages -->
+    <script async src="https://www.googletagmanager.com/gtag/js?id=G-1Q13HY79ST"></script>
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      function gtag(){dataLayer.push(arguments);}
+      gtag('js', new Date());
+      gtag('config', 'G-1Q13HY79ST', { send_page_view: false });
+    </script>
+    <script type="module" crossorigin src="/assets/index-DXdAZC2s.js"></script>
+    <link rel="modulepreload" crossorigin href="/assets/vendor-react-BjTZa6RI.js">
+    <link rel="modulepreload" crossorigin href="/assets/vendor-app-D52M2Xgk.js">
+    <link rel="modulepreload" crossorigin href="/assets/vendor-ui-Dy7ZSVlq.js">
+    <link rel="stylesheet" crossorigin href="/assets/index-fqveURo7.css">
+  </head>
+  <body>
+    <!-- Boot splash: the Facet mark pouring, shown from first paint until
+         React's first render replaces #root's children. It mirrors
+         src/components/loader.tsx (40px mark, 16px gap, 14px muted label) so
+         the Loader that takes over looks like the same screen;
+         tests/index-html-splash.test.ts pins the pockets and the period.
+         In the iOS app the script below removes it instead: the shell's
+         native launch screen shows through until the first screen. -->
+    <div id="root">
+      <div class="boot-splash" role="status" aria-live="polite">
+        <svg class="waffle-pour" width="40" height="40" viewBox="0 0 32 32" aria-hidden="true">
+          <rect x="13.20" y="3.30" width="5.6" height="5.6" rx="1" transform="rotate(45 16.00 6.10)" class="waffle-pocket" style="--waffle-row: 0" />
+          <rect x="8.25" y="8.25" width="5.6" height="5.6" rx="1" transform="rotate(45 11.05 11.05)" class="waffle-pocket" style="--waffle-row: 1" />
+          <rect x="3.30" y="13.20" width="5.6" height="5.6" rx="1" transform="rotate(45 6.10 16.00)" class="waffle-pocket" style="--waffle-row: 2" />
+          <rect x="18.15" y="8.25" width="5.6" height="5.6" rx="1" transform="rotate(45 20.95 11.05)" class="waffle-pocket" style="--waffle-row: 1" />
+          <rect x="13.20" y="13.20" width="5.6" height="5.6" rx="1" transform="rotate(45 16.00 16.00)" class="waffle-pocket" style="--waffle-row: 2" />
+          <rect x="8.25" y="18.15" width="5.6" height="5.6" rx="1" transform="rotate(45 11.05 20.95)" class="waffle-pocket" style="--waffle-row: 3" />
+          <rect x="23.10" y="13.20" width="5.6" height="5.6" rx="1" transform="rotate(45 25.90 16.00)" class="waffle-pocket" style="--waffle-row: 2" />
+          <rect x="18.15" y="18.15" width="5.6" height="5.6" rx="1" transform="rotate(45 20.95 20.95)" class="waffle-pocket" style="--waffle-row: 3" />
+          <rect x="13.20" y="23.10" width="5.6" height="5.6" rx="1" transform="rotate(45 16.00 25.90)" class="waffle-pocket" style="--waffle-row: 4" />
+        </svg>
+        <p>Loading…</p>
+      </div>
+      <main><h1>Templates</h1><p>Free templates and Korean official forms (공공서식) to fill in online and save as PDF. 공공서식을 브라우저에서 작성하고 PDF로 저장하세요.</p><ul><li><a href="/t/770ba3b0-3a7e-4d8e-8911-71d4a120a961">습지주변관리지역에서의 행위승인(협의) 신청서</a></li><li><a href="/t/8e2d05ca-289d-47aa-b2c5-0288a99e4f49">상수원보호구역 행위허가신청서</a></li><li><a href="/t/a5f19d6d-52e4-4744-a100-3846f58980a7">수상레저사업 변경등록 신청서</a></li><li><a href="/t/2efe061d-146c-4903-9f4d-58caef8a4813">국제톤수증서(국제톤수확인서) 변경발급신청서</a></li><li><a href="/t/a9f76e4c-9faf-48db-b3e8-b4125c43fe49">한시어업허가 신청서</a></li><li><a href="/t/79e05a24-d89b-4bf2-8fc1-96c25e7d0160">석유판매업(용제판매소) 등록신청서</a></li><li><a href="/t/f34c67ea-5a83-4460-9f3d-4a156d62cc8d">소하천 원상회복 의무 면제신청서</a></li><li><a href="/t/0e2b87c0-abba-4626-8076-c49a8099545a">선박구조 등 변경허가 신청서</a></li><li><a href="/t/e79a0faf-781d-424f-8d84-4c7831d8c529">도면승인(변경) 신청서(선박안전법)</a></li><li><a href="/t/a04630ba-25a6-46bc-90d4-6016beae9d57">선박등록 말소확인서 발급신청서</a></li><li><a href="/t/f801b2b9-bf83-4c4a-9d34-bf634d159d4b">영역서 발급신청서(선박국적증서)</a></li><li><a href="/t/799d6202-4245-40df-8c80-d517506aeb17">신상정보 등록 면제 신청서</a></li><li><a href="/t/468d144d-42d7-4e65-8e11-a1a37f6e1362">양육책임 이행 관련 심의 청구서(선원 재해보상)</a></li><li><a href="/t/5cfbfffb-e4ad-4c69-932e-1228c471ce9d">염전개발 허가(변경허가) 신청서</a></li><li><a href="/t/c4475f18-a400-4e8d-8d1c-3c221ca9111d">과징금 신청서(납부기한 연장, 분할 납부)(산업안전보건법)</a></li><li><a href="/t/c3f0c6a0-409f-4ba7-8e7c-198925545d23">안전인증 면제신청서</a></li><li><a href="/t/b569cb87-0f7d-4825-b326-0da0b707fb24">미곡등수입허가 신청서</a></li><li><a href="/t/86a39f63-0ef4-4127-8966-76f8b6824104">보상금(치료) 신청서(수난구호 종사자)</a></li><li><a href="/t/8133e945-9d66-45ea-b585-d7dee159cc26">수난구호비용 청구서</a></li><li><a href="/t/a804ccec-e993-4609-91c3-3d24093474de">자연휴양림 승인신청서(조성계획, 조성계획변경)</a></li><li><a href="/t/771167aa-c9d5-4f59-9d12-2da80dd27e6b">토석채취변경신고서</a></li><li><a href="/t/b40d0e56-834d-4577-a192-12075631c097">제조등금지물질 승인신청서(제조, 수입, 사용)</a></li><li><a href="/t/0dd22ad8-a0e2-445a-adc5-e574b6eb5a40">재심 청구서(식물신품종 보호)</a></li><li><a href="/t/12616aeb-a174-4977-b37b-b5d8090d5c16">품종보호 서류 신청서(등본ㆍ초본의 열람ㆍ복사)</a></li><li><a href="/t/ced18904-6b0a-4601-bd89-a6f0203835a2">자료(열람, 복사) 신청서(식물신품종 보호)</a></li><li><a href="/t/f8a6c644-9b96-46dc-86f6-28d854a1665d">조정신청서(품종보호권 침해분쟁)</a></li><li><a href="/t/ad0226e2-71e0-4f59-9264-a1f456917aa4">성능위주설계 신고서</a></li><li><a href="/t/e6305a22-d782-4463-b2a6-c61168414a56">성능위주설계 변경 신고서</a></li><li><a href="/t/968a9be1-eeea-4132-8aad-62032311551d">석유수출입업 신청서(등록, 조건부 등록)</a></li><li><a href="/t/ea035a9d-dea8-40d8-a679-673fcce8ba0a">석유수출입업 변경등록신청서</a></li><li><a href="/t/aa4bbd58-1737-4273-86c6-b74faaf2a488">석유판매업(일반대리점ㆍ용제대리점) 신청서(등록, 조건부 등록)</a></li><li><a href="/t/bc276876-d450-4f9d-83b1-832b06b3ea02">승무정원완화허가신청서</a></li><li><a href="/t/fe961577-ac46-4128-8f78-1c91fa1404fb">안전관리규정심사 신청서(액화석유가스)</a></li><li><a href="/t/91830432-2ebc-4df9-898a-03545fd8c23a">액화석유가스 변경신고서(충전ㆍ집단공급ㆍ판매ㆍ저장소)</a></li><li><a href="/t/7fe48849-fb87-4c82-880b-7581e2578651">국제톤수증서(국제톤수확인서) 발급신청서</a></li><li><a href="/t/07db9f55-d2b0-44d8-893c-fd6b23086621">조정신청서(산업기술 유출 분쟁)</a></li><li><a href="/t/bbce34c0-4ec5-433f-944f-12db5de95500">유해ㆍ위험작업 도급승인 신청서</a></li><li><a href="/t/eb7a3d5e-5599-4985-ada2-34094ca1bf5f">유해ㆍ위험작업 도급승인 연장신청서</a></li><li><a href="/t/8fe04d8a-42fb-4d83-a6d0-2b414aeb5681">유해ㆍ위험작업 도급승인 변경신청서</a></li><li><a href="/t/c1b75826-db59-4546-8bae-169aeb507b47">제조ㆍ사용 허가신청서(산업안전보건법 허가대상물질)</a></li><li><a href="/t/f05cdf83-89bc-435c-8f13-2c23c5102a2d">보증보험가입 신고서(산업안전보건법)</a></li><li><a href="/t/2297e8fe-afa9-47db-bb1d-51f0970628c0">보증보험금 지급사유 발생확인신청서</a></li><li><a href="/t/16e1aca1-e50c-488f-bbbb-9df2387bbaba">친환경벌채 지원신청서</a></li><li><a href="/t/b6defbe0-2b6e-4a57-b312-97277c4424b6">정원 등록말소(취소)신청서</a></li><li><a href="/t/8254021a-0d45-4c81-9e9b-795b763069e4">산림보호원 지원신청서(신규고용, 재고용)</a></li><li><a href="/t/ba3f9030-e3d3-4c9e-97bd-3895a997001d">산림욕장등 승인신청서(조성계획, 조성계획변경)</a></li><li><a href="/t/64f7a8e3-b83e-4074-a373-a1d8b95774a0">관리선 사용지정(사용승인)사항 변경신청서</a></li><li><a href="/t/fe3d75ff-a5a2-41df-a9f3-5fd64299f1a1">관리선 사용지정(사용승인) 신청서</a></li><li><a href="/t/df151ff1-66a2-4fbb-8557-6c6abaf7d9cd">어업허가 유예신청서</a></li><li><a href="/t/c71ca9a4-aba4-4f53-b61f-68b1a13f49fa">어업면허 유효기간 연장허가 신청서</a></li><li><a href="/t/8063db67-3cea-46e9-bc30-30650c4d01e7">어구ㆍ시설물의 철거기간 연장승인 신청서</a></li><li><a href="/t/07ff6462-f416-4206-9925-e550c12c0e8a">어구ㆍ시설물의 철거의무 면제신청서</a></li><li><a href="/t/1cb01717-4e8e-4572-b8e1-2d0df2df6bc5">포획ㆍ채취금지의 해제허가신청서</a></li><li><a href="/t/365e6c38-59ca-4815-abf9-1e44af577e3b">수산자원보호구역 행위허가신청서</a></li><li><a href="/t/0e84a644-e19f-48e3-a5f4-c39224b22b60">수산종자 생산ㆍ방류 승인신청서</a></li><li><a href="/t/66d64fcf-7d36-4685-8772-e43a9fad904c">소방공사감리자 변경신고서</a></li><li><a href="/t/513ba546-0fb4-4562-8dc1-bc62428b0e6a">책임기술자ㆍ참여기술자 등록(변경) 신청서</a></li><li><a href="/t/cb8d4ebb-e703-4327-b41d-f9cbd6bef422">부품안전인증 면제신청서(승강기안전부품)</a></li><li><a href="/t/63e0f67c-8739-4bf3-9ddf-182aab34287d">승강기안전인증 면제신청서</a></li><li><a href="/t/25790d1b-ec55-4fa6-8868-76a1023d61bd">마약 등 명칭 사용 표시ㆍ광고 변경비용 지원신청서</a></li><li><a href="/t/992df4bc-269b-464a-8ab7-f49744ebdbf1">2중 이상 자망 사용승인신청서</a></li><li><a href="/t/6d44e367-1582-4ad7-bc37-ff78b5f0aec2">국제적 멸종위기종 사육시설 권리ㆍ의무 승계신고서</a></li><li><a href="/t/4d4db75d-e8a2-4fe6-b95f-1f26c94fa702">국제적 멸종위기종 사육시설 신고서(폐쇄ㆍ운영 중지)</a></li><li><a href="/t/b8c6d04f-0b37-453f-b624-6d1a9f318231">자동차소음 변경인증신청서</a></li><li><a href="/t/0da02f6e-885d-46b0-8d79-da545bc5c796">석유판매업(부생연료유판매소) 신청서(등록, 조건부 등록)</a></li><li><a href="/t/0bee11f7-64a3-4972-ae21-19a38c010c7e">정보 공개 청구서(인간대상연구, 인체유래물연구)</a></li><li><a href="/t/e371f0b2-98e7-4afd-b97f-f28d34809b09">정보 제공ㆍ열람청구서(살생물처리제품)</a></li><li><a href="/t/7070108e-b762-420a-83f2-6ba74c688eba">석면해체작업감리인 신청서(등록, 변경등록)</a></li><li><a href="/t/f1a47091-6bdb-4c0f-84e2-7c76eacd58e2">석면건축물 이행계획 승인 신청서</a></li><li><a href="/t/b57d9bc5-bd4c-4e7c-a7d8-9eea17ed6bee">수목원 등록(변경등록)신청서</a></li><li><a href="/t/4945a8ed-5c67-4c4a-8e36-9f9b23464e4e">수산자원 이식승인신청서(국내반입ㆍ국외반출)</a></li><li><a href="/t/4f9ddaf2-0db4-43bf-a785-9e119f3cb847">수수료 반환청구서(수산생물 검역)</a></li><li><a href="/t/5fdb7ff9-b02b-4ca7-80ca-02cbe21bdc24">수입허가 신청서(수입금지 수산생물)</a></li><li><a href="/t/10ee1b86-f35d-44b9-8576-6ef86b11e7a4">관리선 사용 신청서(지정ㆍ승인)</a></li><li><a href="/t/e27c7abe-ae21-4d7b-abe7-8f5c66180ef4">양식창업 지원 신청서</a></li><li><a href="/t/afe300cb-4d80-42a1-b4f6-9941fcddae05">양식업 허가 유효기간 연장신청서</a></li><li><a href="/t/e2eeec40-ab8d-4e36-8033-a934ef2411b6">양식업 변경허가 신청서</a></li><li><a href="/t/83a2699f-23b8-44e0-9c1e-99ccc0aa3fc1">석유대체연료 판매업(대리점) 신청서(등록, 조건부 등록)</a></li><li><a href="/t/94389667-20c5-4732-8613-d0d2bf152f42">원천징수특례적용을 위한 경정청구서</a></li><li><a href="/t/446edb4a-7754-4b37-90fd-bb194013b1ca">벤처기업 주식매수선택권 신고서(취소, 철회)</a></li><li><a href="/t/7c7b694a-af93-44ef-9a63-f828ca47c7f7">사업자 단위 과세의 사업장별 부가가치세 과세표준 및 납부세액(환급세액) 신고명세서</a></li><li><a href="/t/66b04ef5-0ef5-4fbb-8cb8-b9e0790140ab">특정수혈부작용 발생 신고서</a></li><li><a href="/t/5eb0a35a-575c-4e64-b189-a00727fe8625">보충역 편입처분 취소 신청서</a></li><li><a href="/t/0cf72040-acf9-4389-9e08-d3b0c841f1e7">기능특기자 신상변동 신고서</a></li><li><a href="/t/1781fb8c-0bc6-4204-bef4-8345171068b7">운송약관 신고서(변경신고서)(해상여객운송사업)</a></li><li><a href="/t/5d7263b3-7a29-4dd3-b87f-91fb0fcbce8f">등록(갱신)신청서(해운중개업ㆍ해운대리점업ㆍ선박대여업ㆍ선박관리업)</a></li><li><a href="/t/e5b92450-1d8f-4b37-a8c9-b52124a300e6">등록사항 변경신청서(해운중개업ㆍ해운대리점업ㆍ선박대여업ㆍ선박관리업)</a></li><li><a href="/t/ab90ed8d-cc70-4f58-87e1-fc265288e73f">도로의 유지ㆍ관리 허가 신청서</a></li><li><a href="/t/3dd52996-a98b-4e12-ae9a-d2bd41c05f2d">환매조건부채권매매거래 원천세액환급신청서</a></li><li><a href="/t/bfe0cf12-7b07-480c-ac03-be13dec934ad">제한세율 적용을 위한 경정청구서</a></li><li><a href="/t/6e9ff1a3-598d-4474-932e-a86f86651310">부동산 매각의뢰신청서</a></li><li><a href="/t/75e40871-e91f-4bd0-b7f0-ed8dadf8dbc2">해양보호생물 허가신청서(포획ㆍ채취ㆍ이식ㆍ가공ㆍ유통ㆍ보관)</a></li><li><a href="/t/e54ce4e3-0002-49f4-9300-06871f9594c2">토지매도청구서(항만법)</a></li><li><a href="/t/c7481fe9-e539-41a6-9a60-fe8f3367fb06">항만시설관리권 등록부 열람신청서</a></li><li><a href="/t/a8ee921a-6d29-4ad0-af9d-1b92eff7f736">변리사 등록사항 변경ㆍ등록취소ㆍ개업ㆍ휴업ㆍ폐업 신고서(신청서)</a></li><li><a href="/t/f8de556d-7f85-466d-825d-b351d989bfc9">해상여객운송사업 승계신고서</a></li><li><a href="/t/cacf44cb-50af-44f0-b298-f62cf2efd16c">사업계획 변경신고서(변경인가신청서)(해상여객운송사업)</a></li><li><a href="/t/dc0e1e97-3de8-4b35-a4dd-6eda8374db4b">해상여객운송사업 면허신청서</a></li><li><a href="/t/2d153512-8bbc-48b5-9826-230aa695d004">내항여객운송사업 운임ㆍ요금 신고서(변경신고서)</a></li><li><a href="/t/27ff36bd-a872-4522-9915-f0db88fcb55a">해상여객운송사업 휴업ㆍ폐업 신고서(내항정기여객운송사업 휴업 허가신청서)</a></li></ul></main>
+    </div>
+    <script type="text/javascript">
+      (function () {
+        var splash = document.querySelector("#root > .boot-splash");
+        var mark = splash && splash.querySelector(".waffle-pour");
+        if (!mark) return;
+        // Join the document-clock wave, as pourPhase() in src/components/waffle-mark.ts does, so
+        // the Loader that replaces this splash continues the same pour.
+        function joinWave() {
+          if (window.performance) {
+            mark.style.setProperty(
+              "--waffle-phase",
+              -Math.round(performance.now() % 1600) + "ms"
+            );
+          }
+        }
+        // In the iOS app the shell's native launch screen shows through
+        // this page while it loads (see the .launch-ios style), so the
+        // splash goes: #root stays empty and invisible until React's first
+        // screen crossfades in. A visually hidden status stands in for it,
+        // the one "Loading" a screen reader hears, with #root hidden from
+        // it meanwhile. The shell defines this marker before any page script
+        // runs. src/lib/launch-overlay.ts takes it from here, keyed on the
+        // .launch-ios class this sets.
+        // `launchScreen` says the shell draws its launch screen behind the
+        // webview; an older iOS app does not, and this page deploys apart
+        // from it, so there the boot splash stays.
+        var shell = window.__WAFFLEBASE_DESKTOP__;
+        if (shell && shell.platform === "ios" && shell.launchScreen === true) {
+          var root = document.getElementById("root");
+          root.removeChild(splash);
+          root.setAttribute("aria-hidden", "true");
+          var backdrop = document.createElement("div");
+          backdrop.id = "launch-backdrop";
+          backdrop.className = "launch-backdrop";
+          var status = document.createElement("div");
+          status.id = "launch-status";
+          status.className = "launch-status";
+          status.setAttribute("role", "status");
+          status.textContent = "Loading Wafflebase";
+          document.body.appendChild(backdrop);
+          document.body.appendChild(status);
+          var html = document.documentElement;
+          html.classList.add("launch-ios");
+          // Only the bundle ends the launch, so a bundle that never runs (a
+          // chunk gone after a deploy, a throw before main.tsx starts the
+          // launch) would leave the app on the launch screen for good. After
+          // the module's own bound (LAUNCH_OVERLAY_TIMEOUT_MS), put the boot
+          // splash back as a browser has it. startLaunchOverlay() cancels
+          // this once the module takes over.
+          window.__WAFFLEBASE_LAUNCH_WATCHDOG__ = setTimeout(function () {
+            if (
+              !html.classList.contains("launch-ios") ||
+              html.classList.contains("launch-leaving")
+            ) {
+              return;
+            }
+            html.classList.remove("launch-ios");
+            backdrop.remove();
+            status.remove();
+            root.removeAttribute("aria-hidden");
+            if (!root.firstElementChild) {
+              root.appendChild(splash);
+              joinWave();
+            }
+          }, 10000);
+          return;
+        }
+        joinWave();
+      })();
+    </script>
+  </body>
+</html>
