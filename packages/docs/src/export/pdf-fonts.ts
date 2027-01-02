@@ -1,6 +1,7 @@
 import type { Document, Block, Inline } from '../model/types.js';
 import { formatListNumber } from '../model/list-numbering.js';
 import { blockListsOf } from '../model/footnotes.js';
+import { isFromHangul } from '../model/hangul-origin.js';
 import { isSerifFamily } from '../view/fonts.js';
 import { LATIN_SPECIAL_CHARS, NEEDS_CJK_FONT, splitMixedScript } from './pdf-script.js';
 
@@ -54,19 +55,13 @@ export interface FontUsage {
   chars?: Set<string>;
 }
 
-function usesHangulWidths(blocks: Block[]): boolean {
-  // `false` too says that it was: its lines break by the faces of such a PDF.
-  return blocks.some((block) => block.style?.hangulWidths !== undefined
-    || block.tableData?.rows.some((row) => row.cells.some((cell) => usesHangulWidths(cell.blocks ?? []))));
-}
-
 export function scanFontsUsed(doc: Document, resolver?: PdfFontResolver): FontUsage {
   const usage: FontUsage = {
     needsKR: false, needsKRSerif: false,
     needsLatinSerif: false, needsBold: false, needsItalic: false,
     customFamilies: new Map(),
   };
-  if (blockListsOf(doc).some(usesHangulWidths)) {
+  if (isFromHangul(doc)) {
     usage.hangul = true;
     usage.chars = new Set();
   }

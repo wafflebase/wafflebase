@@ -118,6 +118,20 @@ const DarkTheme: DocTheme = {
 };
 
 /**
+ * White paper in the dark editor: what is drawn on the page is as in the light
+ * theme, and what is around it (canvas, shadow, rulers) stays dark.
+ */
+const DarkThemeWhitePaper: DocTheme = {
+  ...LightTheme,
+  pageShadowColor: DarkTheme.pageShadowColor,
+  pageShadowBlur: DarkTheme.pageShadowBlur,
+  canvasBackground: DarkTheme.canvasBackground,
+  rulerMarginBackground: DarkTheme.rulerMarginBackground,
+  rulerContentBackground: DarkTheme.rulerContentBackground,
+  rulerTickColor: DarkTheme.rulerTickColor,
+};
+
+/**
  * Current active theme. Mutable so that setThemeMode() can switch it
  * without requiring every consumer to hold a reference.
  */
@@ -158,6 +172,21 @@ export function getThemeMode(): ThemeMode {
 export function setThemeMode(mode: ThemeMode): void {
   activeMode = mode === 'dark' ? 'dark' : 'light';
   activeTheme = activeMode === 'dark' ? DarkTheme : LightTheme;
+}
+
+/**
+ * Run `paint` with the page white whatever the mode is, and put the theme back.
+ * The theme is shared by every mounted editor (slides too), so the paper of one
+ * document must not outlast its own frame. `paint` must be synchronous.
+ */
+export function withWhitePaper<T>(paint: () => T): T {
+  const previous = activeTheme;
+  if (activeMode === 'dark') activeTheme = DarkThemeWhitePaper;
+  try {
+    return paint();
+  } finally {
+    activeTheme = previous;
+  }
 }
 
 /**

@@ -17,6 +17,7 @@ import { computeLayout, DOCS_LAYOUT_OPTIONS, caretOffsetX, clearMeasureCache, di
 import { REGION_KEYS } from '../model/page-regions.js';
 import { contentWidths, ownMarginChange, textWidth } from './section-setup.js';
 import { footnoteIds, footnoteLabels, inHiddenFootnote } from '../model/footnotes.js';
+import { isFromHangul } from '../model/hangul-origin.js';
 import { noteParts, placeAllInNote, placeInNote } from './footnote-edit.js';
 import { layoutForPage, layoutRegions, pushPageMargins, regionOnPage, type RegionLayouts } from './header-footer-layout.js';
 import { isOverText } from './floats.js';
@@ -38,7 +39,7 @@ import {
   rulersVisible,
   type DocZoom,
 } from './scale.js';
-import { Theme, setThemeMode, getThemeMode, lineContentBottom, type ThemeMode } from './theme.js';
+import { Theme, setThemeMode, getThemeMode, lineContentBottom, withWhitePaper, type ThemeMode } from './theme.js';
 import { defaultColorResolver, resolveColorAtPosition } from '../model/color.js';
 import { type PeerCursor, resolvePositionPixel } from './peer-cursor.js';
 import { computeTableMergeContext, type TableMergeContext } from './table-merge-context.js';
@@ -1746,6 +1747,12 @@ export function initialize(
   });
 
   /**
+   * A document from Hangul keeps its white page in dark mode: its text, fills
+   * and pictures carry colors made for one (black text is stored as black).
+   */
+  let whitePaper = false;
+
+  /**
    * Compute layout helper.
    *
    * `keepDirty` asks for a measuring pass that leaves the incremental state
@@ -1764,6 +1771,7 @@ export function initialize(
    * `undefined` and forces its own full pass.
    */
   const recomputeLayout = (opts?: { keepDirty?: boolean }) => {
+    whitePaper = isFromHangul(doc.document);
     const priorDirty = dirtyBlockIds;
     const reflow = viewMode === 'reflow';
     const pageSetup = reflow
@@ -1777,7 +1785,7 @@ export function initialize(
     // resolve the light Google-Docs greys by simply not passing it. See
     // `resolveStyleInline`'s comment for why this must never move into the
     // resolver itself.
-    const layoutOpts: LayoutOptions = { ...DOCS_LAYOUT_OPTIONS, surface: getThemeMode() };
+    const layoutOpts: LayoutOptions = { ...DOCS_LAYOUT_OPTIONS, surface: whitePaper ? 'light' : getThemeMode() };
     const bodyOpts: LayoutOptions = { ...layoutOpts, noteLabels: footnoteLabels(doc.document) };
     const result = computeLayout(
       reflow ? capIndents(doc.document.blocks, contentWidth) : doc.document.blocks,
@@ -2166,7 +2174,9 @@ export function initialize(
   };
 
   // Paint helper — repaints using cached layout (no recomputation)
-  const paint = (): void => {
+  const paint = (): void => (whitePaper ? withWhitePaper(paintFrame) : paintFrame());
+
+  const paintFrame = (): void => {
     const { width: viewportWidth, height } = viewportSize();
     const reflow = !!paginatedLayout.continuous;
     // The software keyboard (or anything else) took height from an editor

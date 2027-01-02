@@ -183,6 +183,13 @@ omission rather than by remembering to opt out. `inlineDark` is `Pick<>`-limited
 to color keys: a dark-surface metric would change the painted glyphs without
 changing the measured line, and page count would stop agreeing with the screen.
 
+**A document from Hangul keeps a white page.** Its text, cell fills and pictures
+carry colors made for white paper (black text is stored as `#000000`, 1.48:1 on
+`#2b2b2b`), so in dark mode the editor lays it out for the light surface and
+paints only the surroundings dark (`isFromHangul`, `withWhitePaper`). The theme
+is a global that slides read too, so it is switched for the one frame and put
+back.
+
 **Leading is uniform 1.15, matching Google Docs.** An earlier revision of this
 document argued the opposite — that a constant multiplier was wrong because
 "held at 1.5, a 26 pt Title gets a 52 px line box around 34.7 px of glyph and
