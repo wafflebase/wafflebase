@@ -2,7 +2,7 @@
 
 Design doc: [template-catalog-scaling.md](../../design/template-catalog-scaling.md)
 PR: [#1205](https://github.com/wafflebase/wafflebase/pull/1205)
-Status: **Design + PR1/PR2/PR4 in review (#1205); PR3, PR5–PR7 next**
+Status: **Design + PR1/PR2/PR4 in review (#1205); PR7 done apart; PR3, PR5–PR6 next**
 
 ## Decisions taken (defaults, revisit in review)
 
@@ -28,7 +28,7 @@ Status: **Design + PR1/PR2/PR4 in review (#1205); PR3, PR5–PR7 next**
 - [x] Phase 2: offline thumbnail renderers for sheet/doc/board, then delete `register:templates` (script, package.json entries, backend Playwright devDependency) — `docs-thumbnail.ts` closed it; `register-templates.ts`, its spec and `seed-routing.ts` deleted
 - [x] PR5 `near-duplicate.spec` + `.claude/skills/template-author/` (rubric, reviewer prompt) — shipped in Track B (20261221-template-track-b)
 - [ ] PR6 Browse v2: pg_trgm + Korean fixture, multi-filter, collections, URL-synced chips, locale default, 2-col mobile (Before → After)
-- [ ] PR7 SEO prerender (`/templates`, `/t/:id`, sitemap) in `publish-ghpage`
+- [x] PR7 SEO prerender (`/templates`, `/t/:id`, sitemap) in `publish-ghpage`
 - [ ] Verify Hangul fallback in `themes/font-stack.ts` (blocks ko slides seeds)
 - [ ] Catalog batches (≤12 per PR) toward 92 structures
 

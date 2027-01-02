@@ -57,6 +57,7 @@ function fixture(t) {
       n,
       manifest = [`assets/app-${n}.js`, `docs/assets/doc-${n}.js`],
       name = `2026010${n}T000000Z.txt`,
+      pages = [],
     ) {
       const site = path.join(dir, `site-${clones++}`);
       if (git(origin, "for-each-ref", "refs/heads/gh-pages")) {
@@ -70,6 +71,7 @@ function fixture(t) {
       write(site, "index.html", `build ${n}\n`);
       write(site, `assets/app-${n}.js`, `app ${n}\n`);
       write(site, `docs/assets/doc-${n}.js`, `doc ${n}\n`);
+      for (const id of pages) write(site, `t/${id}.html`, `${id}\n`);
       write(site, `.manifests/${name}`, manifest.map((f) => `${f}\n`).join(""));
       git(site, "add", "-A");
       git(site, "commit", "-q", "-m", `deploy ${n}`);
@@ -82,6 +84,12 @@ function fixture(t) {
         env,
         encoding: "utf8",
       });
+    },
+    /** The template pages of the build in the checkout. */
+    build(...ids) {
+      const dist = path.join(checkout, "packages/frontend/dist");
+      rmSync(dist, { recursive: true, force: true });
+      for (const id of ids) write(dist, `t/${id}.html`, `${id}\n`);
     },
     tip: () => git(origin, "rev-parse", "gh-pages"),
     commits: () => Number(git(origin, "rev-list", "--count", "gh-pages")),
@@ -166,4 +174,36 @@ test("a deploy that lands mid-run is not overwritten", (t) => {
   assert.notEqual(stale.status, 0);
   assert.match(stale.stderr, /stale info/);
   assert.equal(f.tip(), landed);
+});
+
+test("the page of a withdrawn template goes, the others stay", (t) => {
+  const f = fixture(t);
+  const pages = () => f.files().filter((file) => file.startsWith("t/"));
+  f.deploy(1, undefined, undefined, ["a", "b"]);
+  f.build("b", "c");
+  f.deploy(2, undefined, undefined, ["b", "c"]);
+  assert.equal(f.cleanup().status, 0);
+  assert.deepEqual(pages(), ["t/b.html", "t/c.html"]);
+  // A build without template pages says nothing about the published ones.
+  f.build();
+  f.deploy(3);
+  assert.equal(f.cleanup().status, 0);
+  assert.deepEqual(pages(), ["t/b.html", "t/c.html"]);
+});
+
+test("rebuilds of one commit take one place among the builds kept", (t) => {
+  const f = fixture(t);
+  f.deploy(1);
+  f.deploy(2);
+  for (const day of [3, 4, 5]) {
+    f.deploy(2, undefined, `2026010${day}T000000Z.txt`);
+    const run = f.cleanup();
+    assert.equal(run.status, 0, run.stderr);
+  }
+  const files = f.files();
+  assert.ok(files.includes("assets/app-1.js"));
+  assert.deepEqual(
+    files.filter((file) => file.startsWith(".manifests/")).sort(),
+    [".manifests/20260101T000000Z.txt", ".manifests/20260105T000000Z.txt"],
+  );
 });

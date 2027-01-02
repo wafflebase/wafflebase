@@ -16,15 +16,16 @@ export type PageHead = {
   description: string;
 };
 
-const attr = (s: string) =>
+/** Escapes text for HTML, in an attribute or between tags. */
+export const attr = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 
 /**
  * Replaces one tag's `content`. Throws when the tag is missing, so an
  * index.html edit that renames a tag fails the build instead of shipping a
- * comparison page with the homepage's title.
+ * page with the homepage's title.
  */
-function setContent(html: string, key: string, value: string): string {
+export function setContent(html: string, key: string, value: string): string {
   const re = new RegExp(
     `(<meta\\s+(?:name|property)="${key}"\\s+content=")[^"]*(")`,
   );
@@ -73,6 +74,17 @@ export function withPageHead(
     );
   }
   return out;
+}
+
+/** Writes `file` under `outDir`, and throws when its name leads out of it. */
+export function writePage(outDir: string, file: string, text: string): void {
+  const target = path.resolve(outDir, file);
+  const rel = path.relative(outDir, target);
+  if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) {
+    throw new Error(`${file} resolves outside ${outDir}`);
+  }
+  mkdirSync(path.dirname(target), { recursive: true });
+  writeFileSync(target, text);
 }
 
 /** Every comparison entry: where it is written and what its head says. */
@@ -129,13 +141,7 @@ export function comparePages(): Plugin {
       }
       const html = String(index.source);
       for (const { file, head } of comparePageEntries()) {
-        const target = path.resolve(outDir, file);
-        const rel = path.relative(outDir, target);
-        if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) {
-          throw new Error(`compare-pages: ${file} resolves outside ${outDir}`);
-        }
-        mkdirSync(path.dirname(target), { recursive: true });
-        writeFileSync(target, withPageHead(html, head, frontendUrl));
+        writePage(outDir, file, withPageHead(html, head, frontendUrl));
       }
     },
   };
