@@ -16,15 +16,16 @@ export type PageHead = {
   description: string;
 };
 
-const attr = (s: string) =>
+/** Escapes text for HTML, in an attribute or between tags. */
+export const attr = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 
 /**
  * Replaces one tag's `content`. Throws when the tag is missing, so an
  * index.html edit that renames a tag fails the build instead of shipping a
- * comparison page with the homepage's title.
+ * page with the homepage's title.
  */
-function setContent(html: string, key: string, value: string): string {
+export function setContent(html: string, key: string, value: string): string {
   const re = new RegExp(
     `(<meta\\s+(?:name|property)="${key}"\\s+content=")[^"]*(")`,
   );

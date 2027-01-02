@@ -21,6 +21,10 @@ on:
     workflows: ["CI"]
     types: [completed]
     branches: [main]
+  # The template pages and the sitemap are a copy of the public gallery taken at
+  # build time; this keeps them a day old at most. 18:23 UTC is 03:23 in Korea.
+  schedule:
+    - cron: "23 18 * * *"
   workflow_dispatch:
 
 # One deploy for a burst of merges, newest wins. Cancelling is safe: `keep_files:
@@ -40,8 +44,10 @@ jobs:
     # `contents: write` for the two pushes to `gh-pages`: the Deploy step and
     # the cleanup step. The site is served from that branch, so no `pages` or
     # `id-token` scope is needed.
+    # `actions: read` finds the commit a scheduled run builds.
     permissions:
       contents: write
+      actions: read
     # See docker-publish.yml for why all four clauses are needed — in particular
     # `event == 'push'`, without which a fork PR opened from a branch called
     # `main` (most forks' default) would satisfy the trigger's `branches` filter.
@@ -53,13 +59,28 @@ jobs:
         github.event.workflow_run.head_repository.full_name == github.repository
       )
     steps:
+      - name: Find the newest commit that passed CI
+        id: green
+        # A scheduled run has no CI run to wait on, and main's tip may be red or
+        # still running.
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          SHA=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // empty')
+          if [ -z "$SHA" ]; then
+            echo "::error::No successful CI run on main to build from"
+            exit 1
+          fi
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+
       - name: Checkout
         uses: actions/checkout@v4
         with:
           # The commit CI verified, not main's tip, which may already have moved
           # to something whose CI has not reported. Two commits of history so the
           # affected-paths check below can diff against the first parent.
-          ref: ${{ github.event.workflow_run.head_sha || github.ref }}
+          ref: ${{ github.event.workflow_run.head_sha || steps.green.outputs.sha || github.ref }}
           fetch-depth: 2
 
       - name: Is the published site affected?
@@ -79,7 +100,7 @@ jobs:
         run: |
           if [ "$EVENT_NAME" != "workflow_run" ]; then
             echo "deploy=true" >> "$GITHUB_OUTPUT"
-            echo "Manual dispatch — deploying."
+            echo "Manual or scheduled run — deploying."
             exit 0
           fi
           SHA="$HEAD_SHA"
@@ -183,6 +204,10 @@ jobs:
           # change both together.
           VITE_FRONTEND_URL: ${{ vars.VITE_FRONTEND_URL || 'https://wafflebase.io' }}
           VITE_BACKEND_API_URL: ${{ vars.VITE_BACKEND_API_URL }}
+          # Pages for the public gallery, a sitemap and robots.txt, from that
+          # API (packages/frontend/template-pages/plugin.ts). The build fails
+          # when the API does.
+          PRERENDER_TEMPLATES: "true"
           # Optional: the share-link host (`shareLinkUrl()` in
           # packages/frontend/src/api/share-links.ts). Unset keeps
           # `<VITE_BACKEND_API_URL>/s/<token>`.
@@ -375,6 +400,19 @@ jobs:
           if [ -s /tmp/stale-assets.txt ]; then
             echo "Pruning $(wc -l < /tmp/stale-assets.txt) asset(s) older than $KEEP_COUNT deployments"
             tr '\n' '\0' < /tmp/stale-assets.txt | xargs -0 git rm -q --
+          fi
+
+          # A template page outlives its listing under `keep_files`, and would
+          # lose its scripts to the pruning above. Keep the ones just built.
+          BUILT=../packages/frontend/dist/t
+          if [ -d "$BUILT" ]; then
+            git ls-files -- t | LC_ALL=C sort > /tmp/tracked-pages.txt
+            find "$BUILT" -type f -name '*.html' | sed 's#.*/#t/#' | LC_ALL=C sort > /tmp/built-pages.txt
+            LC_ALL=C comm -23 /tmp/tracked-pages.txt /tmp/built-pages.txt > /tmp/stale-pages.txt
+            if [ -s /tmp/stale-pages.txt ]; then
+              echo "Removing $(wc -l < /tmp/stale-pages.txt) page(s) of withdrawn templates"
+              tr '\n' '\0' < /tmp/stale-pages.txt | xargs -0 git rm -q --
+            fi
           fi
 
           for f in "${MANIFESTS[@]:$KEEP_COUNT}"; do

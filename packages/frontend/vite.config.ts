@@ -18,6 +18,7 @@ import { serviceWorker } from "./service-worker/plugin";
 import { sameOrigin } from "./same-origin/plugin";
 import { socialCard } from "./social-card/plugin";
 import { comparePages } from "./compare-pages/plugin";
+import { templatePages } from "./template-pages/plugin";
 
 /** The pinned `emojibase-data` version; see `emojibaseAssets`. */
 const emojibaseVersion = (
@@ -473,6 +474,7 @@ export default defineConfig({
     sameOrigin(),
     // A 200 HTML entry per comparison page (compare-pages/plugin.ts).
     comparePages(),
+    templatePages(),
     antlr4tsAssertShim(),
     pdfjsAssets(),
     emojibaseAssets(),

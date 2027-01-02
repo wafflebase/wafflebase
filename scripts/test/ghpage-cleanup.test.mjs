@@ -57,6 +57,7 @@ function fixture(t) {
       n,
       manifest = [`assets/app-${n}.js`, `docs/assets/doc-${n}.js`],
       name = `2026010${n}T000000Z.txt`,
+      pages = [],
     ) {
       const site = path.join(dir, `site-${clones++}`);
       if (git(origin, "for-each-ref", "refs/heads/gh-pages")) {
@@ -70,6 +71,7 @@ function fixture(t) {
       write(site, "index.html", `build ${n}\n`);
       write(site, `assets/app-${n}.js`, `app ${n}\n`);
       write(site, `docs/assets/doc-${n}.js`, `doc ${n}\n`);
+      for (const id of pages) write(site, `t/${id}.html`, `${id}\n`);
       write(site, `.manifests/${name}`, manifest.map((f) => `${f}\n`).join(""));
       git(site, "add", "-A");
       git(site, "commit", "-q", "-m", `deploy ${n}`);
@@ -82,6 +84,12 @@ function fixture(t) {
         env,
         encoding: "utf8",
       });
+    },
+    /** The template pages of the build in the checkout. */
+    build(...ids) {
+      const dist = path.join(checkout, "packages/frontend/dist");
+      rmSync(dist, { recursive: true, force: true });
+      for (const id of ids) write(dist, `t/${id}.html`, `${id}\n`);
     },
     tip: () => git(origin, "rev-parse", "gh-pages"),
     commits: () => Number(git(origin, "rev-list", "--count", "gh-pages")),
@@ -166,4 +174,19 @@ test("a deploy that lands mid-run is not overwritten", (t) => {
   assert.notEqual(stale.status, 0);
   assert.match(stale.stderr, /stale info/);
   assert.equal(f.tip(), landed);
+});
+
+test("the page of a withdrawn template goes, the others stay", (t) => {
+  const f = fixture(t);
+  const pages = () => f.files().filter((file) => file.startsWith("t/"));
+  f.deploy(1, undefined, undefined, ["a", "b"]);
+  f.build("b", "c");
+  f.deploy(2, undefined, undefined, ["b", "c"]);
+  assert.equal(f.cleanup().status, 0);
+  assert.deepEqual(pages(), ["t/b.html", "t/c.html"]);
+  // A build without template pages says nothing about the published ones.
+  f.build();
+  f.deploy(3);
+  assert.equal(f.cleanup().status, 0);
+  assert.deepEqual(pages(), ["t/b.html", "t/c.html"]);
 });

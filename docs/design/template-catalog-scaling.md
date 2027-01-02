@@ -904,11 +904,9 @@ database.
 
 #### SEO
 
-The frontend is a static SPA on GitHub Pages (`publish-ghpage.yml:291`); deep
-links work through the spa-github-pages `404.html` redirect, so `/templates`
-and `/t/:id` **answer HTTP 404** to crawlers, and unfurlers (Slack,
-KakaoTalk, X) and Naver see only the generic tags in `index.html:21-31`. That
-is actively harmful today.
+The frontend is a static SPA on GitHub Pages, which answers a path without a
+file with `404.html`: a person is bounced into the app, a crawler or a link
+preview gets a 404 and the generic tags. So the deploy writes the files.
 
 | Option | Verdict |
 |---|---|
@@ -917,15 +915,29 @@ is actively harmful today.
 | C. Move hosting to an SSR/edge platform | Out of proportion |
 | D. Dynamic rendering for bots | Cloaking risk; rejected |
 
-A post-build script pages through the public listings and writes
-`dist/templates/index.html`, `dist/templates/category/<c>/index.html`,
-`dist/t/<id>/index.html`, `sitemap.xml` and `robots.txt` — each a copy of
-`index.html` with its own title, description, canonical, `og:image`
-(`/images/:thumbnailId`), `<html lang>` from `locale`, JSON-LD, and static
-card markup that `createRoot` replaces. Pages serves `dir/index.html` with a
-200. The files join the deploy's prune manifest; a daily `schedule:` trigger
-keeps them fresh. Residual: a taken-down listing's static metadata can linger
-≤24 h until Phase 2 fires a `repository_dispatch` on takedown.
+**As implemented** (`packages/frontend/template-pages/plugin.ts`, beside
+`comparePages()`). With `PRERENDER_TEMPLATES=true`, which only
+`publish-ghpage.yml` sets, the build pages through `GET /templates?scope=public`
+and writes:
+
+| File | Content |
+|---|---|
+| `t/<id>.html` | `index.html` with the listing's title, description, canonical link, thumbnail as `og:image`, `lang`, and its text in `#root` under the boot splash |
+| `templates.html` | The same for the gallery, with links to the 100 newest listings |
+| `sitemap.xml`, `robots.txt` | The homepage, gallery, comparisons and every listing |
+
+They are files, not directories, so `/t/<id>` answers 200 without a redirect to
+a trailing slash. The text is hidden below the splash until React replaces both,
+so a visitor sees no flash.
+
+- **An API failure fails the build** after four tries. Skipping the pages would
+  leave copies of an older `index.html`, whose scripts the cleanup step prunes.
+- **A daily scheduled run** rebuilds the newest commit that passed CI, so a new
+  listing waits a day at most.
+- **A withdrawn listing** keeps its page until the next deploy, when the cleanup
+  step removes it.
+
+Not done: category pages, JSON-LD, and a rebuild on takedown.
 
 ### 5. Openly licensed import and provenance
 
