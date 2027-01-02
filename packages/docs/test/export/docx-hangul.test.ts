@@ -24,12 +24,75 @@ function table(cell: Block[], height: number, style: Partial<BlockStyle> = {}, d
 
 const cellOf = (block: Block) => block.tableData!.rows[0].cells[0];
 const PX = 96 / 72;
+/** The pitch of a paragraph, exact or least. */
+const pitchOf = ({ style }: Block) => (style.lineHeightPt ?? style.minLineHeightPt)!;
+
+/** `word/<part>.xml` of the file `blocks` come out as. */
+async function partOf(blocks: Block[], part = 'document'): Promise<string> {
+  const blob = await DocxExporter.export({ blocks });
+  return (await JSZip.loadAsync(await blob.arrayBuffer())).file(`word/${part}.xml`)?.async('string') ?? '';
+}
 
 describe('hangulForWord', () => {
   it('gives lines the pitch Hangul has, whatever font Word sets them in', () => {
     const [block] = hangulForWord({ blocks: [para('가나다')] }).blocks;
     // 돋움체 has a single line of 1.15 em here.
-    expect(block.style.lineHeightPt).toBeCloseTo(16, 0);
+    expect(pitchOf(block)).toBeCloseTo(16, 0);
+  });
+
+  it('lets a line grow with its text where the pitch is no lower than the line Word has for the face', () => {
+    const exact = (style: Partial<BlockStyle>, inline: InlineStyle = {}, text = '가나 (A4) ㎡ ①') =>
+      hangulForWord({ blocks: [para(text, style, inline)] }).blocks[0].style.lineHeightPt !== undefined;
+    const pitch = (pt: number) => ({ minLineHeightPt: pt, lineHeight: 1 / 1.15 });
+    // 1.30 em for the faces of Windows, 1.73 for 맑은 고딕.
+    expect(exact(pitch(13))).toBe(false);
+    expect(exact(pitch(12.9))).toBe(true);
+    expect(exact(pitch(17), { fontFamily: '맑은 고딕' })).toBe(true);
+    expect(exact(pitch(17.5), { fontFamily: '맑은 고딕' })).toBe(false);
+    // Word puts a face of its own in place of one it does not have.
+    expect(exact(pitch(17), { fontFamily: '나눔고딕' })).toBe(true);
+    // Hangul in a run of a Latin face is set in Noto Sans KR.
+    expect(exact(pitch(16), { fontFamily: 'Arial' }, 'A4')).toBe(false);
+    expect(exact(pitch(16), { fontFamily: 'Arial' }, '가')).toBe(true);
+    // No Korean face has these, so Word takes them from a face we do not know.
+    expect(exact(pitch(16), {}, '➔ 가')).toBe(true);
+    // Sizes are written in half points: 10.3 as 10.5, and 0.1 as none, which is the 11 pt of the style.
+    expect(exact(pitch(13.5), { fontSize: 10.3 })).toBe(true);
+    expect(exact({}, { fontSize: 0.1 }, '')).toBe(true);
+    // The paragraph mark is part of the last line.
+    expect(exact({ ...pitch(16), markFontSize: 14 })).toBe(true);
+    // Text pasted from elsewhere into a cell of Hangul's.
+    expect(cellOf(hangulForWord({ blocks: [table([para('가', { hangulWidths: undefined })], 60)] }).blocks[0]).blocks[0].style.lineHeightPt).toBeGreaterThan(0);
+  });
+
+  it('writes the size of the text to the mark of a line that may grow', async () => {
+    const mark = /<w:pPr>.*?w:line="160" w:lineRule="atLeast"\/><w:rPr><w:rFonts w:ascii="돋움체"[^>]*\/><w:sz w:val="10"\/><w:szCs w:val="10"\/><\/w:rPr><\/w:pPr>/;
+    // 11 pt of Arial, the style of the file, would be higher than 8 pt.
+    expect(await partOf([para('가나다', {}, { fontSize: 5 })])).toMatch(mark);
+  });
+
+  it('writes the stops a tab has before the hanging indent, where Word would go on to that', async () => {
+    const tabs = async (style: Partial<BlockStyle>, text = '가\t나') =>
+      [...(await partOf([para(text, { marginLeft: 200, textIndent: -200, ...style })])).matchAll(/<w:tab w:val="(\w+)" w:pos="(\d+)"\/>/g)].map(([, align, pos]) => `${align} ${pos}`);
+    // Every 40 pt.
+    expect(await tabs({ defaultTab: 160 / 3 })).toEqual(['left 800', 'left 1600', 'left 2400']);
+    expect(await tabs({ defaultTab: 160 / 3, tabStops: [{ pos: 60, align: 'left' }] })).toEqual(['left 900', 'left 1600', 'left 2400']);
+    // A stop of the author's past the indent is the next one.
+    expect(await tabs({ defaultTab: 160 / 3, tabStops: [{ pos: 300, align: 'right' }] })).toEqual(['right 4500']);
+    expect(await tabs({ defaultTab: 160 / 3 }, '가나')).toEqual([]);
+    expect(await tabs({ defaultTab: 160 / 3, hangulWidths: false })).toEqual([]);
+  });
+
+  it('turns the stop at the hanging indent off where nothing else needs it', async () => {
+    const hanging = (hangulWidths: boolean) => para('가\t나', { marginLeft: 200, textIndent: -200, defaultTab: 160 / 3, hangulWidths });
+    const off = '<w:compat><w:noTabHangInd/></w:compat>';
+    expect(await partOf([table([hanging(true)], 40)], 'settings')).toContain(off);
+    expect(await partOf([hanging(true), hanging(false)], 'settings')).not.toContain('noTabHangInd');
+    const ownStop = hanging(false);
+    ownStop.style.tabStops = [{ pos: 200, align: 'left' }];
+    expect(await partOf([hanging(true), ownStop], 'settings')).toContain(off);
+    expect(await partOf([hanging(true), { ...para('다'), type: 'list-item', listKind: 'unordered' }], 'settings')).not.toContain('noTabHangInd');
+    expect(await partOf([para('가\t나', { defaultTab: 160 / 3 })], 'settings')).not.toContain('noTabHangInd');
   });
 
   it('leaves a picture the room it needs', () => {
@@ -47,7 +110,7 @@ describe('hangulForWord', () => {
     // Not lower than the text itself.
     expect(low.blocks[0].style.lineHeightPt).toBeGreaterThanOrEqual(9.5);
     const high = cellOf(hangulForWord({ blocks: [table([para('가나다')], 60)] }).blocks[0]);
-    expect(high.blocks[0].style.lineHeightPt).toBeCloseTo(16, 0);
+    expect(pitchOf(high.blocks[0])).toBeCloseTo(16, 0);
     expect(high.style.paddingY).toBe(2);
   });
 
@@ -56,8 +119,8 @@ describe('hangulForWord', () => {
     // Two lines in Hangul: one pitch and the size of the text.
     const height = (16 + 10) * PX + 4 + 1;
     const cell = cellOf(hangulForWord({ blocks: [table(blocks, height)] }).blocks[0]);
-    expect(2 * cell.blocks[0].style.lineHeightPt! * PX).toBeLessThanOrEqual(height - 4);
-    expect(cell.blocks[0].style.lineHeightPt).toBeGreaterThan(12);
+    expect(2 * pitchOf(cell.blocks[0]) * PX).toBeLessThanOrEqual(height - 4);
+    expect(pitchOf(cell.blocks[0])).toBeGreaterThan(12);
   });
 
   it('keeps an indent wider than its cell inside it', () => {
@@ -101,7 +164,7 @@ describe('hangulForWord', () => {
 
   it('keeps the least height the lines of a paragraph ask for', () => {
     const [block] = hangulForWord({ blocks: [para('가나다', { minLineHeightPt: 20 })] }).blocks;
-    expect(block.style.lineHeightPt).toBe(20);
+    expect(pitchOf(block)).toBe(20);
   });
 
   it('counts the lines of a word wider than its cell', () => {

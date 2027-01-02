@@ -12,12 +12,15 @@ import type { Block, BlockStyle, Document, Inline, PageSetup, TableCell, TableDa
 import { DEFAULT_CELL_STYLE, DEFAULT_INLINE_STYLE, getEffectiveDimensions, resolvePageSetup } from '../model/types.js';
 import { normalizeCellPadding, normalizeFontSize, normalizeLineHeightPt } from '../model/numeric-attrs.js';
 import { normalizeRowHeight } from '../model/row-height.js';
+import { DEFAULT_TAB_PX, MAX_TAB_STOPS, readDefaultTab, readTabStops } from '../model/tab-stops.js';
+import { pointsToHalfPoints, pxToTwips } from '../import/units.js';
 import { inLineImage, textEms } from '../import/docx-estimate.js';
 import { cellPaddingY } from '../view/table-geometry.js';
 import { fitIndents } from '../view/table-layout.js';
 import { rowBorderRoom } from '../view/word-rows.js';
 import { docsSingleLineMetrics } from '../view/font-metrics.js';
 import { contentWidths, nextSetup, textWidth } from '../view/section-setup.js';
+import { eastAsianFamily } from './docx-style-map.js';
 import { REGION_KEYS, regionSide, type RegionKey } from '../model/page-regions.js';
 
 const PX_PER_PT = 96 / 72;
@@ -50,6 +53,66 @@ function pitchOf(block: Block): number {
   const text = tallest(block);
   const { above, below } = docsSingleLineMetrics(text.style.fontFamily, block.style.namedFontLines);
   return Math.max(normalizeLineHeightPt(block.style.minLineHeightPt) ?? 0, Math.max(1, (above + below) * block.style.lineHeight) * sizeOf(text));
+}
+
+/** Korean faces every Word has, and the Latin ones of our documents; any other may be replaced. */
+const WORD_FACES = /^(?:(?:굴림|돋움|바탕|궁서)체?|(?:gulim|dotum|batang|gungsuh)(?:che)?|맑은 고딕|malgun gothic|arial|times new roman)$/i;
+
+/** The face with the highest line Word puts in place of one that is missing. */
+const HIGHEST_STAND_IN = '맑은 고딕';
+
+/** What is in KS X 1001, and so in every Korean face. Word takes the rest from a face of its choice. */
+let koreanSet: Set<string> | undefined;
+function inKoreanFaces(char: string): boolean {
+  if (!koreanSet) {
+    const bytes: number[] = [];
+    for (let row = 0xa1; row < 0xff; row++) for (let cell = 0xa1; cell < 0xff; cell++) bytes.push(row, cell);
+    koreanSet = new Set(new TextDecoder('euc-kr').decode(new Uint8Array(bytes)));
+    koreanSet.delete('\uFFFD');
+  }
+  return /[\s!-~가-힣]/.test(char) || koreanSet.has(char);
+}
+
+const wordLine = (family: string | undefined): number => {
+  const { above, below } = docsSingleLineMetrics(family, true);
+  const line = above + below;
+  return family === undefined || WORD_FACES.test(family) ? line : Math.max(line, wordLine(HIGHEST_STAND_IN));
+};
+
+/** The highest line, in pt, the faces of `block` ask for in Word; `undefined` where that is not known. */
+function ownLine({ inlines, style: { markFontSize } }: Block): number | undefined {
+  let most = 0;
+  // The paragraph mark, written in the face of the text, counts as well.
+  const mark = normalizeFontSize(markFontSize) ?? 0;
+  for (const inline of inlines) {
+    const { fontFamily } = inline.style;
+    if (![...inline.text].every(inKoreanFaces)) return undefined;
+    const line = Math.max(wordLine(fontFamily), /[^\s!-~]/.test(inline.text) ? wordLine(eastAsianFamily(fontFamily)) : 0);
+    // As the file has it; what rounds to no size at all gets that of the style.
+    const size = pointsToHalfPoints(Math.max(sizeOf(inline), mark)) / 2;
+    if (size === 0) return undefined;
+    most = Math.max(most, line * size);
+  }
+  return most;
+}
+
+const twips = (pt: number) => Math.round(pt * 20);
+
+/**
+ * Give the paragraphs of Hangul's among `blocks` a least pitch for an exact one
+ * where Word's own line is no higher: as high, and it grows with larger text
+ * where an exact one cuts that off.
+ */
+function letLinesGrow(blocks: readonly Block[]): void {
+  for (const block of blocks) {
+    const { style } = block;
+    // The marker of a list may come from any face.
+    if (style?.hangulWidths === undefined || style.lineHeightPt === undefined || block.type === 'list-item') continue;
+    const own = ownLine(block);
+    if (own === undefined || twips(own) > twips(style.lineHeightPt)) continue;
+    style.minLineHeightPt = style.lineHeightPt;
+    delete style.lineHeightPt;
+  }
 }
 
 /** Roughly how many lines `block` takes in a column of `width` px. */
@@ -98,9 +161,34 @@ function setSpacing(style: BlockStyle, side: 'Top' | 'Bottom', value: number): v
   style[`authoredMargin${side}`] = true;
 }
 
+const hangsWithTab = ({ inlines, style }: Block): boolean =>
+  !!style && style.textIndent < 0 && inlines.some(({ text }) => text.includes('\t'));
+
+/** Whether the tabs of `block` pass its hanging indent by, as in Hangul (`tabRuler`). */
+export const passesHangingIndent = (block: Block): boolean => hangsWithTab(block) && block.style.hangulWidths === true;
+
+/** Whether they stop there, as in Word, with no stop of its own in that place. */
+export const needsHangingStop = (block: Block): boolean => hangsWithTab(block) && !block.style.hangulWidths
+  && !readTabStops(block.style.tabStops)?.some(({ pos }) => pxToTwips(pos) === pxToTwips(block.style.marginLeft));
+
+/**
+ * The stops of `block` with those Hangul has every so far before the hanging
+ * indent: Word passes them by for the one it has there, unless they are written.
+ */
+function stopsBeforeIndent({ style }: Block): BlockStyle['tabStops'] {
+  const stops = readTabStops(style.tabStops) ?? [];
+  const step = readDefaultTab(style.defaultTab) ?? DEFAULT_TAB_PX;
+  const last = stops[stops.length - 1]?.pos ?? 0;
+  for (let pos = (Math.floor(last / step) + 1) * step; pos < style.marginLeft && stops.length < MAX_TAB_STOPS; pos += step) {
+    stops.push({ pos, align: 'left' });
+  }
+  return stops;
+}
+
 /** `block` with lines of its own pitch whatever font Word has for it. */
 function wordParagraph(block: Block): Block {
   const style = { ...block.style };
+  if (passesHangingIndent(block)) style.tabStops = stopsBeforeIndent(block);
   const pitch = pitchOf(block);
   // An exact pitch would cut a picture off.
   if (block.inlines.some(inLineImage)) {
@@ -187,6 +275,7 @@ function wordTable(data: TableData, width: number): TableData {
       // Word takes the line above a row from the height of the row.
       const { missing, needed } = fitCell(blocks, inner, height, 2 * paddingY, rowBorderRoom(data, r));
       if ((cell.rowSpan ?? 1) <= 1) heights[r] = Math.max(heights[r], needed);
+      letLinesGrow(blocks);
       return { ...cell, blocks, ...(missing > 0 && { style: { ...cell.style, paddingY: Math.max(0, paddingY - missing / 2) } }) };
     }),
   }));
@@ -297,6 +386,7 @@ export function hangulForWord(doc: Document): Document {
   const widths = contentWidths(doc.blocks, setup);
   const blocks = hangulBlocksForWord(doc.blocks, (i) => (typeof widths === 'number' ? widths : widths[i]));
   const lack = makeRoomUnderPages(blocks, setup);
+  letLinesGrow(blocks);
   const region = (key: RegionKey) => {
     const own = doc[key];
     if (!own) return undefined;
@@ -312,6 +402,7 @@ export function hangulForWord(doc: Document): Document {
       if (isParagraph(last)) setSpacing(last.style, 'Bottom', 0);
       from = Math.max(0, Math.min(from, margin - blocksHeight(inside, width)));
     }
+    letLinesGrow(inside);
     return { [key]: { ...own, blocks: inside, marginFromEdge: from } };
   };
   return {
@@ -322,7 +413,11 @@ export function hangulForWord(doc: Document): Document {
     ...(doc.footnotes && {
       footnotes: {
         ...doc.footnotes,
-        notes: doc.footnotes.notes.map((note) => ({ ...note, blocks: hangulBlocksForWord(note.blocks, width) })),
+        notes: doc.footnotes.notes.map((note) => {
+          const inside = hangulBlocksForWord(note.blocks, width);
+          letLinesGrow(inside);
+          return { ...note, blocks: inside };
+        }),
       },
     }),
   };

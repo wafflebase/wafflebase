@@ -20,7 +20,7 @@ import { cellPaddingY } from '../view/table-geometry.js';
 import { CONTENT_TYPES, ROOT_RELS, STYLES, SETTINGS, DOC_RELS, LOW_LINE, TABLE_SPACER, TABLE_SPACER_TWIPS } from './docx-templates.js';
 import { externalHref } from '../import/docx-links.js';
 import { blockTextIndents, listMarkerX } from '../model/list-geometry.js';
-import { hangulForWord } from './docx-hangul.js';
+import { hangulForWord, passesHangingIndent, needsHangingStop } from './docx-hangul.js';
 import { DocxLists } from './docx-lists.js';
 import { stripIllegalXml } from './hwpx/xml.js';
 import { hasEvenPageRegions, regionReferencesXml } from './docx-regions.js';
@@ -249,9 +249,13 @@ export class DocxExporter {
       halfEmSpaces: firstStyle(allBlocks, (style) => style.halfEmSpaces || undefined),
       shrinkSpaces: firstStyle(allBlocks, (style) => style.shrinkSpaces || undefined),
     };
+    // A setting of the whole file, and the text of a list stands at that stop.
+    const hasBlock = (is: (block: Block) => boolean) => firstStyle(allBlocks, (_, block) => is(block) || undefined) === true;
+    const noHangingStop = hasBlock(passesHangingIndent)
+      && !hasBlock((block) => block.type === 'list-item' || needsHangingStop(block));
     const evenPages = hasEvenPageRegions(doc);
-    if (defaultTab !== undefined || evenPages || spacing.halfEmSpaces || spacing.shrinkSpaces) {
-      zip.file('word/settings.xml', SETTINGS(defaultTab === undefined ? undefined : pxToTwips(defaultTab), evenPages, spacing));
+    if (defaultTab !== undefined || evenPages || noHangingStop || spacing.halfEmSpaces || spacing.shrinkSpaces) {
+      zip.file('word/settings.xml', SETTINGS(defaultTab === undefined ? undefined : pxToTwips(defaultTab), evenPages, { ...spacing, noHangingStop }));
       hfContentTypes.push('  <Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/>');
       docRels.push(`  <Relationship Id="${nextDocRId()}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/>`);
     }
@@ -410,7 +414,14 @@ ${bodyXml}
     const empty = block.inlines.every((inline) => inline.text === '');
     const fontSize = normalizeFontSize(block.style.markFontSize ?? (empty ? first?.style.fontSize : undefined));
     if (block.type !== 'list-item') {
-      const style = { ...(empty && first?.style), fontSize };
+      // A line of a least pitch is as high as its mark, which is 11 pt Arial where nothing says so.
+      const { minLineHeightPt, hangulWidths } = block.style;
+      const text = !empty && minLineHeightPt && hangulWidths !== undefined
+        ? [...block.inlines].reverse().find((inline) => inline.text !== '' && !inline.style.image)?.style : undefined;
+      const style = {
+        ...(empty && first?.style), ...(text && { fontFamily: text.fontFamily }),
+        fontSize: fontSize ?? normalizeFontSize(text?.fontSize),
+      };
       return Object.values(style).some(Boolean) ? buildRunPropertiesXml(style) : '';
     }
     // Like the editor, Word draws a marker in the style of the text unless it has its own.
@@ -826,10 +837,10 @@ const isTable = (block: Block | undefined) => block?.type === 'table' && !!block
 const followsTable = (blocks: readonly Block[], i: number) => isTable(blocks[i]) && isTable(blocks[i - 1]);
 
 /** The first that `read` finds in the styles of `blocks`, for what Word has once for the whole file. */
-function firstStyle<T>(blocks: readonly Block[], read: (style: BlockStyle) => T | undefined): T | undefined {
-  for (const { style, tableData } of blocks) {
-    const cells = tableData?.rows.flatMap((row) => row.cells.flatMap((cell) => cell.blocks)) ?? [];
-    const found = read(style) ?? firstStyle(cells, read);
+function firstStyle<T>(blocks: readonly Block[], read: (style: BlockStyle, block: Block) => T | undefined): T | undefined {
+  for (const block of blocks) {
+    const cells = block.tableData?.rows.flatMap((row) => row.cells.flatMap((cell) => cell.blocks)) ?? [];
+    const found = read(block.style, block) ?? firstStyle(cells, read);
     if (found !== undefined) return found;
   }
   return undefined;

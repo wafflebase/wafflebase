@@ -96,6 +96,11 @@ export function buildCellBordersXml(style: CellStyle): string {
   return parts.length > 0 ? `<w:tcBorders>${parts.join('')}</w:tcBorders>` : '';
 }
 
+/** The face Word has for the Hangul of a run: its own if that has any, also when we have none of that name. */
+export function eastAsianFamily(fontFamily: string | undefined): string {
+  return fontFamily && hasHangul(fontFamily) ? fontFamily : DEFAULT_EAST_ASIAN_FAMILY;
+}
+
 /**
  * Build <w:rPr>...</w:rPr> XML from InlineStyle.
  * Returns empty string if no properties to set.
@@ -113,10 +118,7 @@ export function buildRunPropertiesXml(style: InlineStyle): string {
   // separately keeps Latin runs unchanged while making Hangul render
   // with Noto Sans KR in Word.
   const ascii = style.fontFamily ?? DEFAULT_LATIN_FAMILY;
-  // A face with Hangul stays there also when we have none of that name.
-  const eastAsia = style.fontFamily && hasHangul(style.fontFamily)
-    ? style.fontFamily
-    : DEFAULT_EAST_ASIAN_FAMILY;
+  const eastAsia = eastAsianFamily(style.fontFamily);
   const asciiAttr = escapeXmlAttr(ascii);
   const eastAsiaAttr = escapeXmlAttr(eastAsia);
   parts.push(
