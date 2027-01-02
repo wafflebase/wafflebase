@@ -154,3 +154,57 @@ describe('prepareForm: blanks', () => {
     ]);
   });
 });
+
+describe('prepareForm: what the measure does not bear out', () => {
+  const DATE = '       년            월            일';
+  const two = (): Document => doc(right('moves', DATE), right('stays', DATE));
+  /** `measure`, with `off` applied to what it says of a form that was changed. */
+  const spoiled = (form: Document, off: (is: ReturnType<typeof measure>, changed: Document) => ReturnType<typeof measure>): typeof measure => {
+    const before = new Set(form.blocks.flatMap((block) => [block, ...(block.tableData?.rows.flatMap((r) => r.cells.flatMap((c) => c.blocks)) ?? [])]).map((block) => JSON.stringify(block)));
+    return (changed, blocks) => {
+      const is = measure(changed, blocks);
+      const same = changed.blocks.every((block) => before.has(JSON.stringify(block)));
+      // The form itself, and the one with a letter for each text, by which the widths are found.
+      const probe = [...is.lines.values()].every((lines) => (lines[0]?.edges.length ?? 0) <= 2);
+      return same || probe ? is : off(is, changed);
+    };
+  };
+
+  it('takes back an edit that moves a printed word, and no other', () => {
+    const form = two();
+    const { document, modifications } = prepareForm(form, spoiled(form, (is, changed) => {
+      if (!textOf(changed, 'moves').includes('\t')) return is;
+      const lines = is.lines.get('moves')!.map((l) => ({ ...l, edges: l.edges.map((x) => x + 2) }));
+      return { ...is, lines: new Map([...is.lines, ['moves', lines]]) };
+    }));
+    expect(textOf(document, 'moves')).toBe(DATE);
+    expect(textOf(document, 'stays')).toContain('\t');
+    expect(modifications).toEqual([expect.stringMatching(/: stays\.$/)]);
+  });
+
+  it('takes back what makes a row higher, the likeliest cause first', () => {
+    const blank = styled(para('b', [{ text: '', style: TIGHT }]), { lineHeight: 2.4 });
+    const form = row(blank, { height: 45 });
+    form.blocks.unshift(right('d', DATE));
+    const { document } = prepareForm(form, spoiled(form, (is, changed) => (
+      find(changed, 'b').style.lineHeight === 2.4 ? is : { ...is, rowHeights: is.rowHeights.map((height) => height + 1) }
+    )));
+    expect(find(document, 'b')).toEqual(blank);
+    expect(textOf(document, 'd')).toContain('\t');
+  });
+
+  it('changes nothing where the form would get another page', () => {
+    const form = two();
+    const more = spoiled(form, (is) => ({ ...is, pages: is.pages + 1 }));
+    expect(prepareForm(form, more)).toEqual({ document: form, modifications: [] });
+  });
+
+  it('gives each added line an id of its own', () => {
+    const label = (id: string): Block => styled(para(id, [{ text: '사업자등록번호(법인등록번호)', style: TIGHT }]), { lineHeight: 2.4 });
+    const form = doc(table('t', [[cell(label('l')), cell(label('la')), cell(para('o', ''))]], [0.3, 0.3, 0.4]));
+    form.blocks[0].tableData!.rowHeights = [45];
+    const ids = prepareForm(form, measure).document.blocks[0].tableData!.rows[0].cells.flatMap((c) => c.blocks.map(({ id }) => id));
+    expect(ids).toHaveLength(5);
+    expect(new Set(ids).size).toBe(5);
+  });
+});

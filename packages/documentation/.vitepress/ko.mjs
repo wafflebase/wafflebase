@@ -84,6 +84,7 @@ export const KO_LABELS = {
   "Insert and edit tables": "표 삽입하고 편집하기",
   "Add and edit images": "이미지 추가하고 편집하기",
   "Set up pages, headers, and footers": "페이지, 머리글, 바닥글 설정하기",
+  "Fill in an official form": "공공서식 작성하기",
   "Find text and check spelling": "텍스트 찾고 맞춤법 검사하기",
   "Paste from other apps": "다른 앱에서 붙여넣기",
 

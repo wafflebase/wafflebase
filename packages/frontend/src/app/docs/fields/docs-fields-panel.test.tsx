@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -66,6 +66,7 @@ const TEXT: Record<string, (string | { gap: string })[]> = {
   count1: [blank],
   item2: [blank],
   count2: [blank],
+  day: [blank, "Y", blank, "M", blank, "D"],
   phone: ["Tel", blank],
   mail: ["Mail", blank],
 };
@@ -93,6 +94,7 @@ const LIST = {
       { id: "item", label: "Item" },
       { id: "count", label: "Count" },
     ], rows: [row(1), row(2)] },
+    { id: "day", label: "Day", type: "date", slots: [{ y: at("day", 0), m: at("day", 1), d: at("day", 2) }] },
     { id: "phone", label: "Phone", type: "text", slots: [at("phone")] },
     { id: "mail", label: "Mail", type: "text", slots: [at("mail")] },
     { id: "sign", label: "Signature", type: "text", personOnly: true, help: "Sign by hand", slots: [] },
@@ -167,7 +169,7 @@ describe("DocsFieldsPanel", () => {
     expect(within(applicant).getByText("As on your ID")).toBeTruthy();
     // Three required, and one of phone and mail.
     expect(screen.getByRole("status").textContent).toBe("4 required fields left");
-    expect(screen.getByText("0 of 7 filled")).toBeTruthy();
+    expect(screen.getByText("0 of 8 filled")).toBeTruthy();
     expect(screen.getAllByText("At least one of: Phone, Mail")).toHaveLength(2);
   });
 
@@ -207,8 +209,11 @@ describe("DocsFieldsPanel", () => {
     expect(mail.getAttribute("aria-invalid")).toBe("true");
     expect(mail.getAttribute("aria-describedby")).toContain(alert.id);
     expect(text("mail")).not.toContain("Very");
+    // In sight, with what is wrong, until it is mended or left.
+    expect(document.activeElement).toBe(mail);
 
     await user.click(screen.getByRole("button", { name: "Write it anyway" }));
+    expect(document.activeElement).toBe(mail);
     await waitFor(() => expect(text("mail")).toContain("Very long name"));
     expect(screen.queryByRole("alert")).toBeNull();
   });
@@ -239,6 +244,7 @@ describe("DocsFieldsPanel", () => {
     await waitFor(() => expect(text("kind")).toMatch(/^\[ \]New \[\S\]Renewal$/));
     await user.click(screen.getByRole("button", { name: "Clear" }));
     await waitFor(() => expect(text("kind")).toBe("[ ]New [ ]Renewal"));
+    expect(document.activeElement?.getAttribute("role")).toBe("radio");
 
     await user.click(screen.getByRole("checkbox", { name: "Copy" }));
     await user.click(screen.getByRole("checkbox", { name: "Photo" }));
@@ -258,9 +264,38 @@ describe("DocsFieldsPanel", () => {
     expect(text("item1")).toContain("Pen");
 
     await user.click(within(items).getByRole("button", { name: "Add row" }));
+    expect(document.activeElement).toBe(within(items).getAllByRole("textbox", { name: "Item" })[1]);
     await user.type(within(items).getAllByRole("textbox", { name: "Count" })[1], "3{Enter}");
     await waitFor(() => expect(text("count2")).toContain("3"));
     expect(within(items).queryByRole("button", { name: "Add row" })).toBeNull();
+  });
+
+  it("writes the last of two answers given while the first is written", async () => {
+    const user = userEvent.setup();
+    const { text } = open();
+    const name = await input("Name");
+    await user.type(name, "Kim");
+    fireEvent.keyDown(name, { key: "Enter" });
+    fireEvent.change(name, { target: { value: "Kim Lee" } });
+    fireEvent.blur(name);
+    await waitFor(() => expect(text("name")).toMatch(/^Name *Kim Lee *\(seal\)$/));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("does not take a date typed in part for an empty one", async () => {
+    const { text } = open({ before: (store) => {
+      store.insertText("day", 44, "31");
+      store.insertText("day", 23, "12");
+      store.insertText("day", 2, "2026");
+    } });
+    const day = (await screen.findByLabelText(/^Day/)) as HTMLInputElement;
+    const was = text("day");
+    expect(day.value).toBe("2026-12-31");
+    Object.defineProperty(day, "validity", { value: { badInput: true } });
+    fireEvent.change(day, { target: { value: "" } });
+    fireEvent.blur(day);
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(text("day")).toBe(was);
   });
 
   it("is walked through and closed with the keyboard", async () => {
@@ -304,11 +339,14 @@ describe("DocsFieldsPanel", () => {
       before: (store) => {
         store.insertText("name", 6, "Lee");
         store.insertText("rrn", 5, RRN);
+        store.insertText("item1", 2, "Pen");
       },
     });
     const name = await screen.findByRole("button", { name: /^Name/ });
     expect(container.querySelector("input, textarea, [role=radio], [role=checkbox]")).toBeNull();
     expect(screen.getByText("Lee")).toBeTruthy();
+    expect(screen.getByText("Item: Pen")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Form fields" })).toBeTruthy();
     expect(container.textContent).not.toContain(RRN);
     await userEvent.click(name);
     expect(marked()).toMatchObject([{ blockId: "name" }]);

@@ -46,7 +46,7 @@ export function answerText(field: PersonField): string {
       typeof part === "string"
         ? part
         : (field.columns ?? [])
-            .flatMap(({ id }) => (part[id] ? [part[id]] : []))
+            .flatMap(({ id, label }) => (part[id] ? [`${label}: ${part[id]}`] : []))
             .join(" · "),
     )
     .join(field.type === "rows" ? "\n" : ", ");

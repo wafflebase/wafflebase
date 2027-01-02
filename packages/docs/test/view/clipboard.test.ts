@@ -206,6 +206,8 @@ describe('clipboard JSON serialization', () => {
     expect(good.style.lineHeightPt).toBe(18);
     expect(good.style.breakCjk).toBe(true);
     expect(good.style.hangulWidths).toBe(true);
+    // Not the same as absent: as wide as in the PDF.
+    expect(deserializeBlocks(item({ hangulWidths: false }, {}))[0].style.hangulWidths).toBe(false);
     expect(good.style.spaceSqueeze).toBe(75);
     expect(good.style.minLineHeightPt).toBe(MAX_LINE_HEIGHT_PT);
     expect(good.marker).toEqual({ char: '→', marginLevel: 1 });

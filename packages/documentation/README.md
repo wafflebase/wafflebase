@@ -73,6 +73,7 @@ Every page also exists in Korean under [`ko/`](ko/index.md), served at `/docs/ko
 | [Insert and edit tables](docs-editor/tables.md) | Insert a table in a doc, add and delete rows and columns, merge cells, color cell backgrounds, and resize columns. |
 | [Add and edit images](docs-editor/images.md) | Upload, paste, drag, or link an image into a doc, then resize, copy, or delete it. |
 | [Set up pages, headers, and footers](docs-editor/page-layout.md) | Set a doc's paper size, orientation, and margins, insert page breaks and horizontal lines, and add headers, footers, footnotes, and page numbers. |
+| [Fill in an official form](docs-editor/fill-in-a-form.md) | Fill in the blanks of an official Korean form from a list beside the page. |
 | [Find text and check spelling](docs-editor/find-and-spelling.md) | Find and replace text in a doc and fix misspelled words from the right-click menu. |
 | [Paste from other apps](docs-editor/paste-from-other-apps.md) | Paste text, tables, and images into a doc from web pages, spreadsheets, Markdown, and other documents, with or without formatting. |
 | [Keyboard shortcuts](docs-editor/keyboard-shortcuts.md) | Every keyboard shortcut in the Docs editor, for Mac and for Windows and Linux. |

@@ -15,3 +15,19 @@
   a hook returns as its clean-up. Use braces.
 - Comparing hashes of layouts flags differences of 1e-14 px: on a mismatch,
   compare the numbers before looking for a cause.
+- A hook that decides a feature for every document (previews) must survive a
+  page newer than its server: a route that is not there yet answers 404.
+
+## Self review
+
+- Round 1: blocked on previews of every doc hanging on the new endpoint, and on
+  the untested take-back of `prepareForm`. Mended both (404 is "no form"; tests
+  that fail without each guard), and of the smaller ones: a list that is not
+  valid answers 500, `hangulWidths: false` in the clipboard, ids of added lines,
+  the share link's preview guard, missing tests, a user guide page.
+- Not taken: `picturesBelow` lost in a nested call (`isEmpty` lets only
+  paragraphs of text there, which hold no picture); the width in
+  `scrollToPosition` (the same measure as the three others in `editor.ts`).
+- UI check (`harden`, `clarify`, 393 px, keyboard alone): nothing blocking.
+  Mended a refused answer left behind unseen, focus lost by buttons that go
+  away, a date typed in part clearing the blank, and a viewer's "Fill in form".

@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Get,
   Headers,
+  InternalServerErrorException,
   Logger,
   NotFoundException,
   Param,
@@ -154,9 +155,11 @@ export class DocumentFileController {
    * Where the answers of a form go, for filling it in the editor
    * (docs/design/docs/docs-fillable-forms.md), or null for a document that is
    * no form. Whoever may read the document may read it: it describes the form
-   * and holds no answer. One that is not valid is logged and not served.
+   * and holds no answer. One that is not valid is an error and not null: the
+   * editor keeps pictures of its page only of what is known to be no form.
    */
   @Get('documents/:id/field-list')
+  @Throttle(THUMBNAIL_THROTTLE)
   async getFieldList(
     @Param('id') id: string,
     @Query('token') token: string | undefined,
@@ -174,8 +177,11 @@ export class DocumentFileController {
     try {
       return { fieldList: parseFieldList(stored) };
     } catch (e) {
+      // The list holds no answers, so its error is safe to log.
       this.logger.error(`invalid field list on ${id}: ${e}`);
-      return { fieldList: null };
+      throw new InternalServerErrorException(
+        'The field list stored with this document is not valid',
+      );
     }
   }
 

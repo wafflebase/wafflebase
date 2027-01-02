@@ -1,4 +1,4 @@
-import { useId, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
 import { isImeKeyEvent, matchesCombo } from "@wafflebase/core/keymap";
 import type { FieldValue, PersonField } from "@wafflebase/docs";
 import { Button } from "@/components/ui/button";
@@ -39,6 +39,12 @@ export function FieldAnswer(props: FieldAnswerProps) {
     default:
       return <TextAnswer {...props} />;
   }
+}
+
+/** To the input that `from` belongs to, for a button that goes away when pressed. */
+function focusInput(from: HTMLElement) {
+  const cell = from.closest("[data-column]")?.querySelector("input");
+  (cell ?? from.closest("[data-field]")?.querySelector<HTMLElement>("[data-field-input]"))?.focus();
 }
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -94,6 +100,14 @@ function AnswerInput({
 }) {
   const errorId = useId();
   const noteId = useId();
+  /** A date typed in part reads as empty, which would clear the blank. */
+  const commit = async (input: HTMLElement) => {
+    if (kind === "date" && (input as HTMLInputElement).validity.badInput) {
+      answer.refuse("BAD_VALUE");
+      return false;
+    }
+    return answer.commit();
+  };
   const shared = {
     value: answer.value ?? "",
     "aria-labelledby": labelledBy,
@@ -107,16 +121,17 @@ function AnswerInput({
     autoComplete: "off",
     // Some browsers check spelling on a server of theirs.
     spellCheck: secret ? false : undefined,
-    onBlur: answer.commit,
-    onKeyDown: (e: KeyboardEvent) => {
+    onBlur: (e: FocusEvent<HTMLElement>) => void commit(e.currentTarget),
+    onKeyDown: async (e: KeyboardEvent) => {
       if (isImeKeyEvent(e.nativeEvent)) return;
       if (matchesCombo(e, { key: "Escape" }) && answer.dirty) {
         e.preventDefault();
         answer.revert();
       } else if (kind !== "multiline" && matchesCombo(e, { key: "Enter" })) {
         e.preventDefault();
-        answer.commit();
-        onNext(e.currentTarget as HTMLElement);
+        const input = e.currentTarget as HTMLElement;
+        // One that is refused stays in sight, and so does a person who went elsewhere.
+        if ((await commit(input)) && document.activeElement === input) onNext(input);
       }
     },
   };
@@ -187,7 +202,10 @@ function SmallButton({
       variant="outline"
       size="sm"
       className="h-7 px-2 text-xs"
-      onClick={onClick}
+      onClick={(e) => {
+        focusInput(e.currentTarget);
+        onClick();
+      }}
     >
       {children}
     </Button>
@@ -207,7 +225,7 @@ function ChoiceAnswer({ field, labelId, describedBy, write }: FieldAnswerProps) 
   const chosen = answer.value ?? [];
   const pick = (next: string[]) => {
     answer.change(next.length > 0 ? next : null);
-    answer.commit();
+    void answer.commit();
   };
   const described =
     [describedBy, answer.error && errorId].filter(Boolean).join(" ") || undefined;
@@ -269,7 +287,10 @@ function ChoiceAnswer({ field, labelId, describedBy, write }: FieldAnswerProps) 
               "h-6 px-1.5 text-xs text-muted-foreground pointer-coarse:h-11",
               chosen.length === 0 && "invisible",
             )}
-            onClick={() => pick([])}
+            onClick={(e) => {
+              focusInput(e.currentTarget);
+              pick([]);
+            }}
           >
             {t.clear}
           </Button>
@@ -301,6 +322,10 @@ function RowsAnswer({ field, labelId, describedBy, write, readNow, onNext }: Fie
   const most = field.maxRows ?? 0;
   const [added, setAdded] = useState(0);
   const shown = Math.min(most, Math.max(rows.length, added, 1));
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (added > 0) list.current?.querySelector<HTMLElement>(`[data-row="${added - 1}"] input`)?.focus();
+  }, [added]);
 
   /** Only this cell has to be as it was: others may be filling in the rest. */
   const writeCell =
@@ -328,7 +353,7 @@ function RowsAnswer({ field, labelId, describedBy, write, readNow, onNext }: Fie
   };
 
   return (
-    <div data-field-rows="" role="group" aria-labelledby={labelId} aria-describedby={describedBy} className="flex flex-col items-start gap-3">
+    <div ref={list} data-field-rows="" role="group" aria-labelledby={labelId} aria-describedby={describedBy} className="flex flex-col items-start gap-3">
       {Array.from({ length: shown }, (_, row) => (
         <fieldset key={row} className="flex w-full min-w-0 flex-col gap-2">
           <legend className="mb-1 text-xs font-medium text-muted-foreground">{t.row(row + 1)}</legend>

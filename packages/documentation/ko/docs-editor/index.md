@@ -45,6 +45,7 @@ audience: editor
 ## 검토하고 마무리하기 {#review-and-finish}
 
 - [텍스트 찾고 맞춤법 검사하기](/ko/docs-editor/find-and-spelling): 텍스트를 찾아 바꾸고 맞춤법이 틀린 단어를 고칩니다
+- [공공서식 작성하기](/ko/docs-editor/fill-in-a-form): 페이지 옆 목록에서 서식의 빈칸을 채웁니다
 - [댓글 달고 멘션하기](/ko/collaborate/comments): 텍스트를 선택하고 `⌘+Option+M` / `Ctrl+Alt+M`을 눌러 스레드를 시작합니다
 - [버전 기록 사용하기](/ko/collaborate/version-history): 이전 버전을 확인하고 복원합니다
 - [파일 가져오고 내보내기](/ko/files/import-export): Word 또는 한글(.hwp, .hwpx) 파일을 열거나, 헤더의 **내보내기**(다운로드 아이콘) 메뉴에서 Word (.docx), 한글 (.hwpx), PDF (.pdf), Markdown (.md), 일반 텍스트 (.txt)로 다운로드합니다

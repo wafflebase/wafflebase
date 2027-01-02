@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ForbiddenException,
   GoneException,
+  InternalServerErrorException,
   Logger,
   NotFoundException,
   UnauthorizedException,
@@ -425,6 +426,7 @@ describe('DocumentFileController.getFieldList', () => {
         id: 'name',
         label: 'Name',
         type: 'text',
+        help: 'As on your ID',
         slots: [{ line: 'name', gap: 0 }],
       },
     ],
@@ -478,21 +480,36 @@ describe('DocumentFileController.getFieldList', () => {
     expect(documentService.fieldList).not.toHaveBeenCalled();
   });
 
-  it('answers null for a document that is no form, and for a broken list', async () => {
-    const silent = jest
-      .spyOn(Logger.prototype, 'error')
-      .mockImplementation(() => undefined);
+  it('answers null for a document that is no form', async () => {
     for (const [type, stored] of [
       ['doc', null],
       ['sheet', LIST],
-      ['doc', { version: 2 }],
     ] as const) {
       const { ctrl } = open(type, stored);
       expect(await ctrl.getFieldList('d1', undefined, memberReq)).toEqual({
         fieldList: null,
       });
     }
+  });
+
+  it('fails for a list that is not valid, which is a form all the same', async () => {
+    const silent = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+    const { ctrl } = open('doc', { version: 2 });
+    await expect(
+      ctrl.getFieldList('d1', undefined, memberReq),
+    ).rejects.toBeInstanceOf(InternalServerErrorException);
     expect(silent).toHaveBeenCalledTimes(1);
     silent.mockRestore();
+  });
+
+  it('answers 404 for a document that is not there', async () => {
+    const ctrl = makeController({
+      documentService: { document: jest.fn().mockResolvedValue(null) },
+    });
+    await expect(
+      ctrl.getFieldList('d1', undefined, memberReq),
+    ).rejects.toBeInstanceOf(NotFoundException);
   });
 });

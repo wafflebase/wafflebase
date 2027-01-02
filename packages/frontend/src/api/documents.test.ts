@@ -18,6 +18,7 @@ import {
   discardDocument,
   restoreDocument,
   fetchTrash,
+  fetchFieldList,
   BulkCopyError,
 } from "./documents";
 
@@ -133,6 +134,36 @@ describe("id encoding in document routes", () => {
   it("refuses a dot-segment id rather than sending a walked-up request", async () => {
     await expect(fetchDocument("..")).rejects.toThrow("Invalid path segment");
     expect(mockFetch).not.toHaveBeenCalled();
+  });
+});
+
+describe("fetchFieldList", () => {
+  const list = { version: 1 };
+  beforeEach(() => {
+    mockFetch.mockReset();
+  });
+
+  it("reads the list with the session, in the document's own segment", async () => {
+    mockFetch.mockResolvedValue(okJson({ fieldList: list }));
+    expect(await fetchFieldList("a/b")).toEqual(list);
+    expect(String(mockFetch.mock.calls[0][0])).toMatch(/\/documents\/a%2Fb\/field-list$/);
+  });
+
+  it("reads it through a share link without the session's own fetch", async () => {
+    const plain = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(okJson({ fieldList: null }));
+    expect(await fetchFieldList("d1", "t&1")).toBeNull();
+    expect(String(plain.mock.calls[0][0])).toMatch(/\/documents\/d1\/field-list\?token=t%261$/);
+    expect(mockFetch).not.toHaveBeenCalled();
+    plain.mockRestore();
+  });
+
+  it("is null on a server without the route, and throws on any other failure", async () => {
+    mockFetch.mockResolvedValueOnce({ ok: false, status: 404, json: async () => ({}) } as Response);
+    expect(await fetchFieldList("d1")).toBeNull();
+    mockFetch.mockResolvedValueOnce({ ok: false, status: 500, json: async () => ({}) } as Response);
+    await expect(fetchFieldList("d1")).rejects.toThrow();
   });
 });
 

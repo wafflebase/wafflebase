@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import {
   IconCheck,
   IconChevronDown,
@@ -58,12 +58,16 @@ export function DocsFieldsPanel({
     if (fields[next]) focusField(fields[next].id);
   };
 
+  const title = readOnly ? t.readOnlyTitle : t.title;
+  const close = () => {
+    onClose();
+    editor?.focus();
+  };
   const handleKeyDown = (e: KeyboardEvent<HTMLElement>) => {
     if (e.defaultPrevented || isImeKeyEvent(e.nativeEvent)) return;
     if (matchesCombo(e, { key: "Escape" })) {
       e.preventDefault();
-      onClose();
-      editor?.focus();
+      close();
       return;
     }
     const up = matchesCombo(e, { key: "ArrowUp", alt: true });
@@ -83,18 +87,18 @@ export function DocsFieldsPanel({
       ref={panel}
       tabIndex={-1}
       className={cn(SIDE_PANEL_CLASS, "outline-none")}
-      aria-label={t.title}
+      aria-label={title}
       onKeyDown={handleKeyDown}
     >
       <header className="flex items-center gap-2 border-b px-4 py-3 pointer-coarse:py-0.5 pointer-coarse:pr-1">
-        <h2 className="mr-auto text-sm font-semibold">{t.title}</h2>
+        <h2 className="mr-auto text-sm font-semibold">{title}</h2>
         <PanelButton label={withShortcut(t.previous, "Alt+ArrowUp")} onClick={() => step(-1)} disabled={!fields}>
           <IconChevronUp size={16} aria-hidden="true" />
         </PanelButton>
         <PanelButton label={withShortcut(t.next, "Alt+ArrowDown")} onClick={() => step(1)} disabled={!fields}>
           <IconChevronDown size={16} aria-hidden="true" />
         </PanelButton>
-        <PanelButton label={t.close} onClick={onClose}>
+        <PanelButton label={t.close} onClick={(e) => (e.detail === 0 ? close() : onClose())}>
           <IconX size={16} aria-hidden="true" />
         </PanelButton>
       </header>
@@ -175,7 +179,7 @@ function PanelButton({
   ...props
 }: {
   label: string;
-  onClick: () => void;
+  onClick: (e: MouseEvent) => void;
   disabled?: boolean;
   children: ReactNode;
 }) {

@@ -273,6 +273,8 @@ function sanitizeBlockStyle(value: unknown): BlockStyle {
   for (const flag of BLOCK_STYLE_FLAGS) {
     if (value[flag] === true) style[flag] = true;
   }
+  // The one flag whose `false` says something (see `parseBlockStyleAttrs`).
+  if (value.hangulWidths === false) style.hangulWidths = false;
   // Authored-spacing markers ride the internal docs→docs payload too. Without
   // them, copying a paragraph whose leading was deliberately set to 1.5 (or a
   // Word-imported heading with `w:before="0"`) and pasting it elsewhere would

@@ -29,13 +29,16 @@ export function LazyDocsFieldsPanel(props: ComponentProps<typeof DocsFieldsPanel
  */
 export function DocsFieldsToggle({
   pressed,
+  readOnly = false,
   onPressedChange,
 }: {
   pressed: boolean;
+  readOnly?: boolean;
   onPressedChange: (pressed: boolean) => void;
 }) {
   const placement = useHeaderPlacement();
-  const { title } = docsFieldsMessages();
+  const t = docsFieldsMessages();
+  const title = readOnly ? t.readOnlyTitle : t.title;
   if (placement === "menu") return null;
   return (
     <Tooltip>

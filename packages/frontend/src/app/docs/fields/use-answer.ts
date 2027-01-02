@@ -39,14 +39,18 @@ export function useAnswer<T extends string | string[]>(
     setError(null);
     show(null);
   };
-  const send = async (allowOverflow: boolean) => {
+  /** Resolves to whether nothing is left to put right here. */
+  const send = async (allowOverflow: boolean): Promise<boolean> => {
     const sent = draft.current;
-    if (!sent) return;
+    if (!sent) return true;
     if (writing.current) {
       again.current = true;
-      return;
+      return true;
     }
-    if (same(sent.value, sent.was)) return revert();
+    if (same(sent.value, sent.was)) {
+      revert();
+      return true;
+    }
     writing.current = true;
     const problem = await write(sent.value, sent.was, allowOverflow);
     writing.current = false;
@@ -57,22 +61,25 @@ export function useAnswer<T extends string | string[]>(
       if (!problem && draft.current) {
         draft.current = { ...draft.current, was: sent.value };
       }
-      if (waiting) void send(false);
-      return;
+      return waiting ? send(false) : true;
     }
     refused.current = Boolean(problem);
     setError(problem ?? null);
     if (!problem) show(null);
+    return !problem;
   };
   /** Write the change; one that was refused waits until it is changed again. */
-  const commit = () => {
-    if (!refused.current) void send(false);
+  const commit = async () => (refused.current ? false : send(false));
+  /** Keep the input as it is, with what is wrong with it. */
+  const refuse = (problem: AnswerError) => {
+    refused.current = true;
+    setError(problem);
   };
 
   // A panel that closes takes its inputs away without a blur.
   const last = useRef(commit);
   last.current = commit;
-  useEffect(() => () => last.current(), []);
+  useEffect(() => () => void last.current(), []);
 
   return {
     value: draft.current ? draft.current.value : current,
@@ -80,6 +87,7 @@ export function useAnswer<T extends string | string[]>(
     error,
     change,
     commit,
+    refuse,
     revert,
     writeAnyway: () => void send(true),
     /** Put this answer over the one that came in meanwhile. */

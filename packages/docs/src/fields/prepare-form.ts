@@ -89,6 +89,7 @@ export function prepareForm(
   const widths = innerWidths(doc, ids, measure);
 
   const edits = new Map<string, Edit>();
+  const added = new Set<string>();
   for (const place of places) {
     const { block } = place;
     const { rows, exactHeight } = index.get(block.id)!;
@@ -96,9 +97,10 @@ export function prepareForm(
     const edit = prepare(place, before.lines.get(block.id) ?? [], {
       width: widths.get(block.id) ?? 0,
       height: exactHeight ? 0 : height ?? 0,
-      newId: unusedId(index, `${block.id}a`),
+      newId: unusedId(index, added, `${block.id}a`),
     });
     if (edit) edits.set(block.id, edit);
+    if (edit?.added) added.add(edit.added.id);
   }
 
   while (edits.size > 0) {
@@ -147,8 +149,8 @@ function paragraphs(blocks: Block[], cell?: TableCell): Place[] {
 
 const holdsObject = ({ image, pageNumber, footnote }: InlineStyle): boolean => !!image || !!pageNumber || footnote !== undefined;
 
-function unusedId(index: BlockIndex, id: string): string {
-  while (index.get(id)) id += 'a';
+function unusedId(index: BlockIndex, added: ReadonlySet<string>, id: string): string {
+  while (index.get(id) || added.has(id)) id += 'a';
   return id;
 }
 

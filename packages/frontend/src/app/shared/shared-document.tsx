@@ -456,6 +456,7 @@ function SharedDocsLayout({
           {fieldList && (
             <DocsFieldsToggle
               pressed={fieldsOpen}
+              readOnly={readOnly}
               onPressedChange={(open) => {
                 setFieldsOpen(open);
                 if (open) setCommentsPanelOpen(false);
@@ -492,6 +493,7 @@ function SharedDocsLayout({
             <DocsView
               onEditorReady={setEditor}
               readOnly={readOnly}
+              updatePreview={fieldList === null}
               zoom={zoom}
               commentsPanelOpen={commentsPanelOpen}
               onCommentsPanelOpenChange={openComments}

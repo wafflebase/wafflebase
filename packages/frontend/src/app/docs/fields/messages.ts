@@ -8,6 +8,7 @@ export type AnswerError = FillErrorCode | "CHANGED_MEANWHILE" | "FAILED";
 export const docsFieldsMessages = defineMessages({
   en: {
     title: "Fill in form",
+    readOnlyTitle: "Form fields",
     close: "Close form panel",
     missing: (n: number) => (n === 1 ? "1 required field left" : `${n} required fields left`),
     complete: "Nothing required is missing",
@@ -49,6 +50,7 @@ export const docsFieldsMessages = defineMessages({
   },
   ko: {
     title: "양식 채우기",
+    readOnlyTitle: "양식 항목",
     close: "양식 채우기 닫기",
     missing: (n: number) => `필수 항목 ${n}개 남음`,
     complete: "필수 항목을 모두 채웠습니다",

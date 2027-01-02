@@ -70,6 +70,8 @@ export async function fetchFieldList(
         credentials: "include",
       })
     : await fetchWithAuth(url);
+  // A server older than this page has no such route, and nothing to say on forms.
+  if (response.status === 404) return null;
   await assertOk(response, documentsApiMessages().loadDocumentFailed);
   return (await response.json()).fieldList;
 }
