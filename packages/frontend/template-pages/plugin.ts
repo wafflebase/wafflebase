@@ -1,7 +1,6 @@
-import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { loadEnv, type Plugin } from "vite";
-import { attr, comparePageEntries, setContent, withPageHead } from "../compare-pages/plugin";
+import { attr, comparePageEntries, setContent, withPageHead, writePage } from "../compare-pages/plugin";
 
 /** What a page needs of a public listing (`GET /templates`). */
 export type Listing = {
@@ -184,9 +183,8 @@ export function templatePages(): Plugin {
         throw new Error("template-pages: the bundle has no index.html asset to copy the pages from");
       }
       const listings = await fetchListings(api);
-      mkdirSync(path.join(outDir, "t"), { recursive: true });
       for (const [file, text] of templateFiles(String(index.source), listings, site, api)) {
-        writeFileSync(path.join(outDir, file), text);
+        writePage(outDir, file, text);
       }
       this.info(`wrote ${listings.length} template pages`);
     },

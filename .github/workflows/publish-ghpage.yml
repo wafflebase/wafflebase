@@ -72,7 +72,12 @@ jobs:
             echo "::error::No successful CI run on main to build from"
             exit 1
           fi
-          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          # A commit that was pushed off main keeps its green run.
+          STATUS=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$SHA" --jq .status)
+          case "$STATUS" in
+            identical|behind) echo "sha=$SHA" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::$SHA is not on main ($STATUS)"; exit 1 ;;
+          esac
 
       - name: Checkout
         uses: actions/checkout@v4

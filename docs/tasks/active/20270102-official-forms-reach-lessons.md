@@ -12,3 +12,6 @@
 - Round 1: blocked on test adequacy (no test of the thumbnail id check); added.
   Also fixed from its minor findings: daily rebuilds used up the kept builds, and
   the retries were shorter than the rate window of the API.
+- Round 2: blocked on security: page files were written without the containment
+  check of `comparePages()`, and the scheduled run did not check that its commit is
+  still on main. Both fixed.

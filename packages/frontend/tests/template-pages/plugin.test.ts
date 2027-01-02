@@ -1,7 +1,9 @@
 // @vitest-environment dom-free
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { writePage } from "../../compare-pages/plugin";
 import { SOCIAL_CARD_MARKER, socialCardTags } from "../../social-card/plugin";
 import { fetchListings, templateFiles, type Listing } from "../../template-pages/plugin";
 
@@ -93,4 +95,15 @@ describe("fetchListings", () => {
       fetchListings(API, async () => reply({ items: [{ id: "../x", title: "x" }] }), wait),
     ).rejects.toThrow(/unexpected listing id/);
   });
+});
+
+it("writes pages in the build only", () => {
+  const dir = mkdtempSync(join(tmpdir(), "template-pages-"));
+  try {
+    writePage(dir, "t/a.html", "page");
+    expect(readFileSync(join(dir, "t/a.html"), "utf8")).toBe("page");
+    expect(() => writePage(dir, "t/../../a.html", "page")).toThrow(/outside/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

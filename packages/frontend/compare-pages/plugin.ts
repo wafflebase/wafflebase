@@ -76,6 +76,17 @@ export function withPageHead(
   return out;
 }
 
+/** Writes `file` under `outDir`, and throws when its name leads out of it. */
+export function writePage(outDir: string, file: string, text: string): void {
+  const target = path.resolve(outDir, file);
+  const rel = path.relative(outDir, target);
+  if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) {
+    throw new Error(`${file} resolves outside ${outDir}`);
+  }
+  mkdirSync(path.dirname(target), { recursive: true });
+  writeFileSync(target, text);
+}
+
 /** Every comparison entry: where it is written and what its head says. */
 export function comparePageEntries(): { file: string; head: PageHead }[] {
   return [
@@ -130,13 +141,7 @@ export function comparePages(): Plugin {
       }
       const html = String(index.source);
       for (const { file, head } of comparePageEntries()) {
-        const target = path.resolve(outDir, file);
-        const rel = path.relative(outDir, target);
-        if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) {
-          throw new Error(`compare-pages: ${file} resolves outside ${outDir}`);
-        }
-        mkdirSync(path.dirname(target), { recursive: true });
-        writeFileSync(target, withPageHead(html, head, frontendUrl));
+        writePage(outDir, file, withPageHead(html, head, frontendUrl));
       }
     },
   };
