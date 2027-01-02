@@ -190,3 +190,20 @@ test("the page of a withdrawn template goes, the others stay", (t) => {
   assert.equal(f.cleanup().status, 0);
   assert.deepEqual(pages(), ["t/b.html", "t/c.html"]);
 });
+
+test("rebuilds of one commit take one place among the builds kept", (t) => {
+  const f = fixture(t);
+  f.deploy(1);
+  f.deploy(2);
+  for (const day of [3, 4, 5]) {
+    f.deploy(2, undefined, `2026010${day}T000000Z.txt`);
+    const run = f.cleanup();
+    assert.equal(run.status, 0, run.stderr);
+  }
+  const files = f.files();
+  assert.ok(files.includes("assets/app-1.js"));
+  assert.deepEqual(
+    files.filter((file) => file.startsWith(".manifests/")).sort(),
+    [".manifests/20260101T000000Z.txt", ".manifests/20260105T000000Z.txt"],
+  );
+});

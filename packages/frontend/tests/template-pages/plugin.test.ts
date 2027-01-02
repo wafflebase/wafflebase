@@ -54,6 +54,14 @@ describe("templateFiles", () => {
     expect(other).toContain('<html lang="en">');
   });
 
+  it("does not put a thumbnail id that is not a file name in an address", () => {
+    for (const thumbnailId of ["../admin.webp", 'a.webp" onerror="x', "https://evil.example/a.webp"]) {
+      const other = templateFiles(html, [{ ...form, thumbnailId }], SITE, API).get(`t/${form.id}.html`)!;
+      expect(content(other, "og:image")).toBe("https://wafflebase.io/og-image.png");
+      expect(other).not.toContain("<img");
+    }
+  });
+
   it("links the gallery and names every page in the sitemap", () => {
     expect(files.get("templates.html")).toContain(`<a href="/t/${form.id}">${title}</a>`);
     const map = files.get("sitemap.xml")!;

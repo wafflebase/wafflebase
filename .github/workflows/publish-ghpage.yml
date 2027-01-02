@@ -373,6 +373,19 @@ jobs:
             exit 0
           fi
 
+          # The daily run often rebuilds the same commit. A build equal to the one
+          # after it must not use up a place, or three quiet days would drop the
+          # assets of every older build.
+          DISTINCT=("${MANIFESTS[0]}")
+          for f in "${MANIFESTS[@]:1}"; do
+            if cmp -s "${DISTINCT[${#DISTINCT[@]}-1]}" "$f"; then
+              git rm -q "$f"
+            else
+              DISTINCT+=("$f")
+            fi
+          done
+          MANIFESTS=("${DISTINCT[@]}")
+
           # Deleting by set makes a bad manifest catastrophic rather than a
           # no-op, so refuse rather than empty the site. Non-empty is not
           # enough: a manifest covering only one of the trees would prune the
@@ -405,7 +418,7 @@ jobs:
           # A template page outlives its listing under `keep_files`, and would
           # lose its scripts to the pruning above. Keep the ones just built.
           BUILT=../packages/frontend/dist/t
-          if [ -d "$BUILT" ]; then
+          if [ -n "$(find "$BUILT" -type f -name '*.html' 2>/dev/null | head -1)" ]; then
             git ls-files -- t | LC_ALL=C sort > /tmp/tracked-pages.txt
             find "$BUILT" -type f -name '*.html' | sed 's#.*/#t/#' | LC_ALL=C sort > /tmp/built-pages.txt
             LC_ALL=C comm -23 /tmp/tracked-pages.txt /tmp/built-pages.txt > /tmp/stale-pages.txt

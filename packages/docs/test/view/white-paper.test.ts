@@ -82,6 +82,7 @@ describe('the page of a Hangul document in dark mode', () => {
     const table = createTableBlock(1, 1);
     table.tableData!.rows[0].cells[0].blocks = [para('cell', { hangulWidths: false })];
     open([para('before'), table]);
+    expect(fills).toContain('#ffffff');
     expect(fills).not.toContain(DARK_PAGE);
   });
 

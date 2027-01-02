@@ -41,7 +41,8 @@ async function getJson(url: string, get: Fetch, wait: (ms: number) => Promise<vo
       return await res.json();
     } catch (error) {
       if (attempt === ATTEMPTS) throw new Error(`template-pages: GET ${url} failed`, { cause: error });
-      await wait(attempt * 5000);
+      // 10, 20 and 40 s: together longer than the API's one-minute rate window.
+      await wait(10_000 * 2 ** (attempt - 1));
     }
   }
 }

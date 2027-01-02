@@ -8,3 +8,7 @@
   its own removal, or it stays up without its scripts.
 
 ## Self-review rounds
+
+- Round 1: blocked on test adequacy (no test of the thumbnail id check); added.
+  Also fixed from its minor findings: daily rebuilds used up the kept builds, and
+  the retries were shorter than the rate window of the API.
