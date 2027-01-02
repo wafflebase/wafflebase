@@ -1,4 +1,4 @@
-import { useContext, useEffect, useLayoutEffect, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { QueryClientContext } from "@tanstack/react-query";
 import { fetchMeOptional } from "@/api/auth";
 import { captureThumbnailCanvas } from "@/lib/thumbnail-capture";
@@ -88,6 +88,8 @@ async function digestBlob(blob: Blob): Promise<string | null> {
 export function createAutoCapture(
   documentId: string,
   deps: AutoCaptureDeps = defaultDeps,
+  /** While true edits are noted and no picture is taken. */
+  held: () => boolean = () => false,
 ) {
   let dirty = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -111,7 +113,7 @@ export function createAutoCapture(
 
   const flush = (): Promise<void> => {
     clear();
-    if (!dirty) return chain;
+    if (!dirty || held()) return chain;
     dirty = false;
     const captured = deps.capture(documentId).catch(() => null);
     // Uploads run one after another, so a slow earlier one can never land
@@ -124,11 +126,19 @@ export function createAutoCapture(
     return chain;
   };
 
+  const schedule = () => {
+    clear();
+    timer = setTimeout(() => void flush(), CAPTURE_IDLE_MS);
+  };
+
   return {
     noteChange() {
       dirty = true;
-      clear();
-      timer = setTimeout(() => void flush(), CAPTURE_IDLE_MS);
+      schedule();
+    },
+    /** No longer held: the edits noted meanwhile are due. */
+    resume() {
+      if (dirty) schedule();
     },
     flush,
     dispose: flush,
@@ -157,7 +167,13 @@ export function useThumbnailAutoCapture(
   {
     doc,
     enabled,
-  }: { doc: ChangeFeed | null | undefined; enabled: boolean },
+    hold = false,
+  }: {
+    doc: ChangeFeed | null | undefined;
+    enabled: boolean;
+    /** Whether a picture may be taken is not known yet: note edits, take none. */
+    hold?: boolean;
+  },
 ): void {
   // Read from context rather than `useQueryClient()`, which throws without a
   // provider: an editor mounted bare (its own unit tests) simply stays off.
@@ -184,11 +200,14 @@ export function useThumbnailAutoCapture(
       cancelled = true;
     };
   }, [queryClient, enabled]);
+  const held = useRef(hold);
+  const current = useRef<ReturnType<typeof createAutoCapture> | null>(null);
   const active = enabled && signedIn && !!documentId && !!doc;
 
   useLayoutEffect(() => {
     if (!active || !documentId || !doc) return;
-    const capture = createAutoCapture(documentId);
+    const capture = createAutoCapture(documentId, defaultDeps, () => held.current);
+    current.current = capture;
     const unsubscribe = doc.subscribe((event) => {
       if (event.type === "local-change") capture.noteChange();
     });
@@ -200,6 +219,13 @@ export function useThumbnailAutoCapture(
       unsubscribe();
       document.removeEventListener("visibilitychange", onVisibility);
       void capture.dispose();
+      current.current = null;
     };
   }, [active, documentId, doc]);
+
+  // After the cleanup above, which so drops what was noted of a form.
+  useLayoutEffect(() => {
+    held.current = hold;
+    if (!hold) current.current?.resume();
+  }, [hold]);
 }

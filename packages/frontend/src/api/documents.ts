@@ -1,7 +1,8 @@
 import { documentsApiMessages } from "./documents.messages";
 import type { Document, DocumentType } from "@/types/documents";
+import type { FieldList } from "@wafflebase/docs";
 import { fetchWithAuth } from "./auth";
-import { assertOk } from "./http-error";
+import { assertOk, HttpError } from "./http-error";
 import { seg } from "./url";
 
 /**
@@ -52,6 +53,34 @@ export async function fetchDocument(id: string): Promise<Document> {
     throw new Error(documentsApiMessages().documentNotFound);
   }
   return document;
+}
+
+/**
+ * Where the answers of a form go, or null for a document that is no form.
+ * `token` is the share link it is read through, if any.
+ */
+export async function fetchFieldList(
+  id: string,
+  token?: string
+): Promise<FieldList | null> {
+  const url = `${import.meta.env.VITE_BACKEND_API_URL}/documents/${seg(id)}/field-list`;
+  // A visitor's 401 is not a session that ended, so it must not log them out.
+  const response = token
+    ? await fetch(`${url}?token=${encodeURIComponent(token)}`, {
+        credentials: "include",
+      })
+    : await fetchWithAuth(url);
+  // A server older than this page has no such route, and nothing to say on
+  // forms. Any other 404 is not word that the document is no form.
+  try {
+    await assertOk(response, documentsApiMessages().loadDocumentFailed);
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 404 && error.message.startsWith("Cannot GET")) {
+      return null;
+    }
+    throw error;
+  }
+  return (await response.json()).fieldList;
 }
 
 /**

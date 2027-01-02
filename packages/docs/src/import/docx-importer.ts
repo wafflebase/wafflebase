@@ -57,7 +57,8 @@ const CONVERTIBLE_EXT = new Set(['wmf', 'emf', 'bmp', 'tif', 'tiff']);
 export interface DocxImportOptions {
   /**
    * Re-encode an image the editor cannot show (WMF, EMF, BMP, TIFF) as one it
-   * can. Without it, or when it returns nothing, the image is skipped.
+   * can. Without it, or when it returns nothing, the image is skipped, but for
+   * a BMP, which has a decoder of its own.
    */
   convertImage?: ImageConverter;
   /** Called once per image left out because its format cannot be shown. */
@@ -298,7 +299,7 @@ export class DocxImporter {
       zip.forEach((path, file) => {
         if (file.dir || !path.startsWith('word/media/')) return;
         const ext = (path.split('.').pop() || '').toLowerCase();
-        if (EXT_TO_IMAGE_MIME.has(ext) || (options.convertImage && CONVERTIBLE_EXT.has(ext))) total += 1;
+        if (EXT_TO_IMAGE_MIME.has(ext) || ext === 'bmp' || (options.convertImage && CONVERTIBLE_EXT.has(ext))) total += 1;
       });
       emit(0, total);
       // Pictures left out never reach the uploader; do not end short of them.

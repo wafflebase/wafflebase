@@ -85,8 +85,8 @@ Image inlines from the .docx are encoded as `data:` URLs and embedded
 directly in the imported document JSON. No external image upload
 endpoint is involved (yet) — the entire document is self-contained.
 
-WMF, EMF, BMP and TIFF images can't be shown and the CLI has no canvas to
-convert them, so they are left out. The stdout JSON then adds
+WMF, EMF, TIFF and compressed BMP images can't be shown and the CLI has no
+canvas to convert them, so they are left out. The stdout JSON then adds
 `"format": "docx"` and `notices` with the count under `unsupportedImages`,
 and stderr gets the same line unless `--quiet`.
 
@@ -109,8 +109,8 @@ Without `--quiet`, the same counters go to stderr as one line
 (`Imported hwp5 with notices: equations=2, shapes=1`). Equations become
 text placeholders; drawing shapes, OLE objects and charts are dropped;
 multi-column sections become one column; even/odd-only headers and
-footers are dropped. BMP/TIFF images are skipped in the CLI (no canvas to
-convert them) and counted under `unsupportedImages`.
+footers are dropped. TIFF and compressed BMP images are skipped in the CLI
+(no canvas to convert them) and counted under `unsupportedImages`.
 
 ## Errors
 

@@ -272,6 +272,8 @@ export class DocCanvas {
     /** Red wavy underlines for misspelled words. View-local; the canvas
      *  is spell-naive — it just strokes the rects it is given. */
     spellErrorRects?: ReadonlyArray<LineRect>,
+    /** Boxes around the blanks of the form field being filled in. */
+    fieldMarks?: ReadonlyArray<LineRect>,
   ): void {
     const dpr = window.devicePixelRatio || 1;
     const logicalWidth = this.canvas.width / dpr;
@@ -522,6 +524,18 @@ export class DocCanvas {
           this.ctx.fillRect(rect.x, rect.y + textHeight - 1, rect.width, 1);
         }
       }
+
+      if (fieldMarks?.length) this.ctx.save();
+      for (const rect of fieldMarks ?? []) {
+        if (rect.y + rect.height <= pageY || rect.y >= pageY + page.height) continue;
+        const box = [rect.x, rect.y, rect.width, rect.textHeight ?? rect.height] as const;
+        this.ctx.fillStyle = Theme.selectionColor;
+        this.ctx.fillRect(...box);
+        this.ctx.strokeStyle = Theme.objectSelectionColor;
+        this.ctx.lineWidth = 1;
+        this.ctx.strokeRect(...box);
+      }
+      if (fieldMarks?.length) this.ctx.restore();
 
       // Draw red wavy underlines for spell errors on this page.
       if (spellErrorRects?.length) {

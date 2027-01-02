@@ -448,7 +448,8 @@ Each header and footer counts on its own.
 `isSafeUrl` accepts them; internal anchors stay plain text. Images are
 identified by their bytes, under the policy the Hangul importer uses
 (`toDisplayable`). WMF, EMF, BMP and TIFF go through the caller's
-`convertImage` (the web app shares the Hangul importer's); what cannot be shown
+`convertImage` (the web app shares the Hangul importer's), and an uncompressed
+BMP through `bmpToPng` where there is none (the CLI); what cannot be shown
 is skipped and reported through `onImageSkipped` rather than failing the
 import. A failed upload of a supported image still fails it, so it can be
 retried.
@@ -831,10 +832,25 @@ in `cellLayout: 'hwp'` tables and the tables themselves are changed; every
 other document is written as it is. A form fills its page to the last
 millimetre, so a row that is a little too high is a page more.
 
-- **Line pitch**: `w:line` `exact`, since Hangul's pitch goes by the size of the
-  text and Word's by the face it finds. A line with a picture in it gets
-  `atLeast`, which does not cut it off. If a reader makes the text larger in
-  Word, the pitch has to be changed too.
+- **Line pitch**: Hangul's goes by the size of the text, Word's by the face it
+  finds. Where the pitch is no lower than the line Word has for the faces of the
+  paragraph (`letLinesGrow`: 1.30 em for 돋움 and the other Windows faces, 1.73
+  for 맑은 고딕 and for any face Word may have to replace), `w:line` is `atLeast`:
+  the same height, and the line grows with larger text. So is a line with a
+  picture in it, which an exact pitch would cut off. Elsewhere it stays
+  `exact`, as Word would make the line higher: pitches under 130 %, lines lowered
+  for their cell, and text with characters outside KS X 1001 (`➔`), which Word
+  takes from a face we do not know. Text made larger there is cut off until the
+  pitch is changed too. About half of the paragraphs of the official forms may
+  grow. The paragraph mark counts for the height of an `atLeast` line, so it is
+  written in the face and size of the text, not left at the 11 pt Arial of the
+  style. This rests on the line heights above; it was not opened in Word.
+- **Tabs of a hanging paragraph**: Word stops at the hanging indent, Hangul does
+  not. The default stops before the indent are written out (`stopsBeforeIndent`),
+  since Word passes them by for it, and `w:noTabHangInd` turns the stop off. That
+  setting goes for the whole file, so a document with a list, or with such a
+  paragraph that is not Hangul's and has no stop of its own at the indent, does
+  without. Our importer does not read it.
 - **Cells**: Hangul leaves out the space under the last line, Word counts it and
   takes the line above the row from its height as well. Where the row has no
   room for that, the lines of the last paragraph give it up, down to 0.95 of the

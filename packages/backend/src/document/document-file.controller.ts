@@ -4,6 +4,8 @@ import {
   ForbiddenException,
   Get,
   Headers,
+  InternalServerErrorException,
+  Logger,
   NotFoundException,
   Param,
   Query,
@@ -12,6 +14,7 @@ import {
   UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
+import { parseFieldList, type FieldList } from '@wafflebase/docs';
 import type { Response } from 'express';
 import { Throttle } from '@nestjs/throttler';
 import { OptionalJwtAuthGuard } from 'src/auth/optional-jwt-auth.guard';
@@ -38,6 +41,8 @@ import {
 @Controller()
 @UseGuards(OptionalJwtAuthGuard)
 export class DocumentFileController {
+  private readonly logger = new Logger(DocumentFileController.name);
+
   constructor(
     private readonly documentService: DocumentService,
     private readonly workspaceService: WorkspaceService,
@@ -144,6 +149,48 @@ export class DocumentFileController {
     res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.end(Buffer.from(body));
+  }
+
+  /**
+   * Where the answers of a form go, for filling it in the editor
+   * (docs/design/docs/docs-fillable-forms.md), or null for a document that is
+   * no form. Whoever may read the document may read it: it describes the form
+   * and holds no answer. One that is not valid is an error and not null: the
+   * editor keeps pictures of its page only of what is known to be no form.
+   */
+  @Get('documents/:id/field-list')
+  @Throttle(THUMBNAIL_THROTTLE)
+  async getFieldList(
+    @Param('id') id: string,
+    @Query('token') token: string | undefined,
+    @Req() req: { user?: { id: number | string } },
+  ): Promise<{ fieldList: FieldList | null }> {
+    if (req.user?.id === undefined && !token) throw new UnauthorizedException();
+    const doc = await this.documentService.document({ id });
+    if (!doc) {
+      throw new NotFoundException('Document not found');
+    }
+    try {
+      await this.assertCanRead(doc.workspaceId, id, req.user?.id, token);
+    } catch (e) {
+      // Not 403, which would tell that the document exists.
+      if (e instanceof ForbiddenException) {
+        throw new NotFoundException('Document not found');
+      }
+      throw e;
+    }
+    const stored =
+      doc.type === 'doc' ? await this.documentService.fieldList(id) : null;
+    if (stored === null) return { fieldList: null };
+    try {
+      return { fieldList: parseFieldList(stored) };
+    } catch (e) {
+      // The list holds no answers, so its error is safe to log.
+      this.logger.error(`invalid field list on ${id}: ${e}`);
+      throw new InternalServerErrorException(
+        'The field list stored with this document is not valid',
+      );
+    }
   }
 
   /**

@@ -26,6 +26,7 @@ import { paginateLayout, getTotalHeight, findPageForPosition, getPageXOffset, ge
 import { CanvasTextMeasurer } from './canvas-measurer.js';
 import type { TextMeasurer } from './measurer.js';
 import type { DocPosition, DocRange, HeaderFooter } from '../model/types.js';
+import type { TextRange } from '../fields/person-fill.js';
 import { findMarkerAt, type CommentMarker, type HighlightRect } from './comment-markers.js';
 import { Ruler, RULER_SIZE } from './ruler/index.js';
 import {
@@ -65,6 +66,10 @@ import {
   type ImageHandle,
   type ImageRect,
 } from './image-selection-overlay.js';
+
+/** In px. A blank with nothing to box, or next to nothing, is marked this wide. */
+const EMPTY_FIELD_MARK_WIDTH = 24;
+const MIN_FIELD_MARK_WIDTH = 3;
 
 /**
  * Public API returned by initialize().
@@ -335,6 +340,11 @@ export interface EditorAPI {
    * marker drawn last wins.
    */
   getCommentMarkerAt(clientX: number, clientY: number): string | null;
+  /**
+   * Box these ranges, which are the blanks of the form field being filled in.
+   * An empty one shows too. Pass an empty array to clear.
+   */
+  setFieldMarks(ranges: TextRange[]): void;
   /**
    * Attach a live SpellSession whose errors are drawn as red wavy
    * underlines on the next render. Pass `null` to detach.
@@ -1585,6 +1595,7 @@ export function initialize(
   let commentMarkers: CommentMarker[] = [];
   // Cache of rects from the last render(). Read by getCommentMarkerAt.
   let commentMarkerRects: HighlightRect[] = [];
+  let fieldMarks: TextRange[] = [];
   // View-local spell state. Never serialized to the CRDT.
   let spellSession: SpellSession | null = null;
   // Cache of spell-error rects from the last render(). Read by the
@@ -2440,6 +2451,15 @@ export function initialize(
       }
     }
 
+    const fieldMarkRects = fieldMarks.filter(({ blockId }) => isBlockVisible(blockId)).flatMap(({ blockId, start, end }) => {
+      const anchor = { blockId, offset: start };
+      const rects = computeSelectionRects({ anchor, focus: { blockId, offset: end } }, paginatedLayout, layout, measurer, logicalCanvasWidth)
+        .filter(({ width }) => width >= MIN_FIELD_MARK_WIDTH);
+      if (rects.length > 0) return rects;
+      const at = resolvePositionPixel(anchor, 'forward', paginatedLayout, layout, measurer, logicalCanvasWidth);
+      return at ? [{ x: at.x, y: at.y, width: EMPTY_FIELD_MARK_WIDTH, height: at.height }] : [];
+    });
+
     // Compute spell-error rectangles (view-local; never persisted).
     let spellErrorRects: LineRect[] = [];
     if (spellSession) {
@@ -2587,6 +2607,7 @@ export function initialize(
       dragImageRun,
       commentMarkerRects,
       spellErrorRects,
+      fieldMarkRects,
     );
 
     // Draw drag guideline if active. Guideline coords are in unscaled
@@ -4041,8 +4062,14 @@ export function initialize(
       const reduceMotion =
         typeof window !== 'undefined' &&
         window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      // Sideways only when it is out of sight: a page wider than the window.
+      const targetLeft = pixel.x * scaleFactor;
+      const width = (container.parentElement ?? container).getBoundingClientRect().width;
+      const inSight = targetLeft >= container.scrollLeft
+        && targetLeft + EMPTY_FIELD_MARK_WIDTH <= container.scrollLeft + width;
       container.scrollTo({
         top: Math.max(0, targetTop),
+        ...(inSight ? {} : { left: Math.max(0, targetLeft - width / 3) }),
         behavior: reduceMotion ? 'auto' : 'smooth',
       });
     },
@@ -4743,6 +4770,10 @@ export function initialize(
         anchor: { blockId: m.anchor.blockId, offset: m.anchor.offset },
         focus: { blockId: m.focus.blockId, offset: m.focus.offset },
       }));
+      render();
+    },
+    setFieldMarks: (ranges: TextRange[]) => {
+      fieldMarks = ranges;
       render();
     },
     getCommentMarkerAt: (clientX: number, clientY: number) => {

@@ -35,10 +35,39 @@ export function planFill(
   list: FieldList,
   values: Record<string, FieldValue>,
   options: FillOptions,
-  measure: (doc: Document, blocks: ReadonlySet<string>) => FillMeasure,
+  measure: Measure,
+): FillOutcome {
+  return plan(doc, list, values, options, measure, false);
+}
+
+/**
+ * `planFill` for what a person typed themselves: it takes the person-only
+ * fields and identity numbers too. Not in the node entry, so that no server,
+ * and so no agent, can call it. Keep it out of there, and do not make it an
+ * option of `planFill`.
+ */
+export function planPersonFill(
+  doc: Document,
+  list: FieldList,
+  values: Record<string, FieldValue>,
+  options: FillOptions,
+  measure: Measure,
+): FillOutcome {
+  return plan(doc, list, values, options, measure, true);
+}
+
+type Measure = (doc: Document, blocks: ReadonlySet<string>) => FillMeasure;
+
+function plan(
+  doc: Document,
+  list: FieldList,
+  values: Record<string, FieldValue>,
+  options: FillOptions,
+  measure: Measure,
+  byPerson: boolean,
 ): FillOutcome {
   const reader = new FieldReader(doc, list);
-  const { writes, errors } = collectWrites(list, values, options, reader);
+  const { writes, errors } = collectWrites(list, values, options, reader, byPerson);
   if (errors.length > 0) return { ok: false, errors };
 
   const fixed: { slot: SlotPlace; span: FillSpan }[] = [];
@@ -99,6 +128,7 @@ function collectWrites(
   values: Record<string, FieldValue>,
   options: FillOptions,
   reader: FieldReader,
+  byPerson: boolean,
 ): { writes: { field: Field; write: SlotWrite }[]; errors: FillError[] } {
   const fields = new Map(list.fields.map((field) => [field.id, field]));
   const errors: FillError[] = [];
@@ -111,7 +141,7 @@ function collectWrites(
       errors.push({ field: named, code: 'UNKNOWN_FIELD', message: 'The document has no such field; list its fields first.' });
       return undefined;
     }
-    if (field.personOnly) {
+    if (field.personOnly && !byPerson) {
       errors.push({
         field: id,
         code: 'PERSON_ONLY',
@@ -149,7 +179,8 @@ function collectWrites(
     }
     const field = usable(id);
     if (!field) continue;
-    const checked = checkValue(field, value, reader);
+    // A person may write an identity number anywhere, as they may in the page.
+    const checked = checkValue(byPerson ? { ...field, corporateNumber: true } : field, value, reader);
     if ('error' in checked) {
       errors.push(checked.error);
       continue;

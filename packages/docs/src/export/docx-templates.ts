@@ -110,10 +110,11 @@ export const DOC_RELS = (extras: string) => `<?xml version="1.0" encoding="UTF-8
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
 ${extras}</Relationships>`;
 
-/** How the text of a document that came from Word is spaced; see `BlockStyle`. */
-export type SpacingFlags = Pick<BlockStyle, 'halfEmSpaces' | 'shrinkSpaces'>;
+/** How the text of a document that came from Word is spaced (see `BlockStyle`), and whether a hanging indent is no tab stop. */
+export type SpacingFlags = Pick<BlockStyle, 'halfEmSpaces' | 'shrinkSpaces'> & { noHangingStop?: boolean };
 
-const COMPAT = ({ halfEmSpaces, shrinkSpaces }: SpacingFlags) => (halfEmSpaces || shrinkSpaces ? `<w:compat>${
+const COMPAT = ({ halfEmSpaces, shrinkSpaces, noHangingStop }: SpacingFlags) => (halfEmSpaces || shrinkSpaces || noHangingStop ? `<w:compat>${
+  noHangingStop ? '<w:noTabHangInd/>' : ''}${
   halfEmSpaces ? '<w:balanceSingleByteDoubleByteWidth/>' : ''}${
   shrinkSpaces ? '<w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/>' : ''}</w:compat>` : '');
 

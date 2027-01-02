@@ -18,6 +18,7 @@ import {
   discardDocument,
   restoreDocument,
   fetchTrash,
+  fetchFieldList,
   BulkCopyError,
 } from "./documents";
 
@@ -133,6 +134,41 @@ describe("id encoding in document routes", () => {
   it("refuses a dot-segment id rather than sending a walked-up request", async () => {
     await expect(fetchDocument("..")).rejects.toThrow("Invalid path segment");
     expect(mockFetch).not.toHaveBeenCalled();
+  });
+});
+
+describe("fetchFieldList", () => {
+  const list = { version: 1 };
+  beforeEach(() => {
+    mockFetch.mockReset();
+  });
+
+  it("reads the list with the session, in the document's own segment", async () => {
+    mockFetch.mockResolvedValue(okJson({ fieldList: list }));
+    expect(await fetchFieldList("a/b")).toEqual(list);
+    expect(String(mockFetch.mock.calls[0][0])).toMatch(/\/documents\/a%2Fb\/field-list$/);
+  });
+
+  it("reads it through a share link without the session's own fetch", async () => {
+    const plain = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(okJson({ fieldList: null }));
+    expect(await fetchFieldList("d1", "t&1")).toBeNull();
+    expect(String(plain.mock.calls[0][0])).toMatch(/\/documents\/d1\/field-list\?token=t%261$/);
+    expect(mockFetch).not.toHaveBeenCalled();
+    plain.mockRestore();
+  });
+
+  it("is null on a server without the route, and throws on any other failure", async () => {
+    const answer = (status: number, message: string) =>
+      mockFetch.mockResolvedValueOnce(new Response(JSON.stringify({ message }), { status }));
+    answer(404, "Cannot GET /documents/d1/field-list");
+    expect(await fetchFieldList("d1")).toBeNull();
+    // Not word that it is no form, so no picture is to be taken of it.
+    answer(404, "Document not found");
+    await expect(fetchFieldList("d1")).rejects.toThrow("Document not found");
+    answer(500, "The field list stored with this document is not valid");
+    await expect(fetchFieldList("d1")).rejects.toThrow();
   });
 });
 

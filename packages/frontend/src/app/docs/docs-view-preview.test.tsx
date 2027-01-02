@@ -25,6 +25,10 @@ vi.mock('@/components/theme-provider', () => ({
   useTheme: () => ({ resolvedTheme: 'light' }),
 }));
 vi.mock('@/api/auth', () => ({ fetchMeOptional: async () => null }));
+const autoCapture = vi.hoisted(() => vi.fn());
+vi.mock('@/hooks/use-thumbnail-auto-capture', () => ({
+  useThumbnailAutoCapture: autoCapture,
+}));
 vi.mock('./yorkie-doc-store', () => ({
   YorkieDocStore: class {
     constructor() {
@@ -235,4 +239,30 @@ describe('DocsView under a revision preview', () => {
       expect(fakeComments.beginCompose).toHaveBeenCalledTimes(calls);
     },
   );
+});
+
+describe('the picture of the page in the documents list', () => {
+  const mount = (props: { updatePreview?: boolean }) =>
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <TooltipProvider>
+            <DocsView documentId="d1" {...props} />
+          </TooltipProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+  it('is kept current, but not where it is turned off, as for a form', () => {
+    mount({});
+    expect(autoCapture).toHaveBeenLastCalledWith(
+      'd1',
+      expect.objectContaining({ enabled: true }),
+    );
+    mount({ updatePreview: false });
+    expect(autoCapture).toHaveBeenLastCalledWith(
+      'd1',
+      expect.objectContaining({ enabled: false }),
+    );
+  });
 });

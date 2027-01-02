@@ -395,6 +395,10 @@ const sidebar: DefaultTheme.SidebarMulti = {
           link: "/docs-editor/page-layout"
         },
         {
+          text: "Fill in an official form",
+          link: "/docs-editor/fill-in-a-form"
+        },
+        {
           text: "Find text and check spelling",
           link: "/docs-editor/find-and-spelling"
         },

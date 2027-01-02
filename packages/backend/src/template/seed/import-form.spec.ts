@@ -75,6 +75,36 @@ describe('importForm', () => {
     expect(problems([{ ...assets[0], ...complete }])).toEqual([]);
   });
 
+  it('keeps a BMP of the form as PNG, and lists it', async () => {
+    const bmp = Buffer.alloc(54 + 4);
+    bmp.write('BM');
+    bmp.writeUInt32LE(54, 10);
+    bmp.writeUInt32LE(40, 14);
+    bmp.writeInt32LE(1, 18);
+    bmp.writeInt32LE(1, 22);
+    bmp.writeUInt16LE(1, 26);
+    bmp.writeUInt16LE(24, 28);
+    const form = await importForm(
+      new Uint8Array(
+        buildHwp3({
+          images: [{ name: 'a.bmp', bytes: [...bmp] }],
+          paragraphs: [
+            {
+              items: [{ picture: { name: 'a.bmp', width: 350, height: 350 } }],
+            },
+          ],
+        }),
+      ),
+    );
+    expect(picturesOf(form)).toEqual([
+      expect.stringMatching(/^data:image\/png;base64,iVBOR/),
+    ]);
+    expect(form.notices).toEqual([]);
+    expect(
+      assetSkeletons(form.document, form.drawn, '')[0].modifications,
+    ).toContain('converted to PNG');
+  });
+
   it('leaves out a drawing it can not draw, with a notice', async () => {
     const form = await imported(ARC);
     expect(picturesOf(form)).toEqual([]);

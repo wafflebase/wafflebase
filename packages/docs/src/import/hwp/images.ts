@@ -7,12 +7,15 @@
  * - PNG / JPEG / GIF / WEBP: the browser shows them; upload as-is.
  * - BMP / TIFF / WMF / EMF: re-encode through the injected `convertImage`
  *   (browser OffscreenCanvas; WMF/EMF via the metafile rasterizer in
- *   `./metafile/`); without one, skip and count `unsupportedImages`.
+ *   `./metafile/`). Without one, or without an answer from it, a BMP goes
+ *   through the decoder of our own (`./bmp-png.ts`); skip the others and
+ *   count `unsupportedImages`.
  * - EPS / PostScript / OLE / anything else: never decoded, skipped and
  *   counted `unsupportedImages`.
  */
 import type { ImageUploader } from '../docx-importer.js';
 import type { ImageConverter } from './hwp-to-document.js';
+import { bmpToPng } from './bmp-png.js';
 import type { HwpBinData } from './ir.js';
 import { DEFAULT_HWP_LIMITS, type HwpLimits } from './limits.js';
 import type { HwpImportReport } from './report.js';
@@ -218,14 +221,18 @@ export async function toDisplayable(
   const sourceKind = sniffImage(bytes);
   if (DISPLAYABLE_MIME[sourceKind]) return { bytes, kind: sourceKind, sourceKind };
   const sourceMime = CONVERTIBLE_MIME[sourceKind];
-  if (!sourceMime || !convertImage) return undefined;
+  if (!sourceMime) return undefined;
   // Metafiles have their own raster cap; a bitmap is decoded at whatever
   // size its header claims, so it must be known and affordable first.
   if (sourceKind === 'bmp' || sourceKind === 'tiff') {
     const size = imagePixelSize(bytes, sourceKind);
     if (!size || size.width * size.height > maxDecodePixels) return undefined;
   }
-  const converted = await convertImage(bytes, sourceMime);
+  let converted = await convertImage?.(bytes, sourceMime);
+  if (!converted && sourceKind === 'bmp') {
+    const png = await bmpToPng(bytes, maxDecodePixels);
+    converted = png && { bytes: png, mime: 'image/png' };
+  }
   // Re-sniff the converter's output rather than trusting its `mime`.
   const kind = converted ? sniffImage(converted.bytes) : 'unknown';
   return converted && DISPLAYABLE_MIME[kind] ? { bytes: converted.bytes, kind, sourceKind } : undefined;

@@ -2,7 +2,10 @@ import {
   BadRequestException,
   ForbiddenException,
   GoneException,
+  InternalServerErrorException,
+  Logger,
   NotFoundException,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { DocumentFileController } from './document-file.controller';
 
@@ -403,5 +406,110 @@ describe('DocumentFileController.getDocumentThumbnail', () => {
         makeRes() as never,
       ),
     ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+});
+
+describe('DocumentFileController.getFieldList', () => {
+  const LIST = {
+    version: 1,
+    source: {
+      name: 'Request',
+      law: 'Rule 1',
+      revised: '2024-09-13',
+      url: 'https://example.com/form',
+      checkedAt: '2026-12-31',
+    },
+    pages: 1,
+    lines: { name: { block: 'b', parts: [{ gap: '' }], fontSize: 10 } },
+    fields: [
+      {
+        id: 'name',
+        label: 'Name',
+        type: 'text',
+        help: 'As on your ID',
+        slots: [{ line: 'name', gap: 0 }],
+      },
+    ],
+  };
+  const open = (type: string, stored: unknown, over = {}) => {
+    const documentService = {
+      document: jest
+        .fn()
+        .mockResolvedValue({ id: 'd1', workspaceId: 'w', type }),
+      fieldList: jest.fn().mockResolvedValue(stored),
+    };
+    return {
+      documentService,
+      ctrl: makeController({ documentService, ...over }),
+    };
+  };
+
+  it('gives a member the list, slots and help included', async () => {
+    const { ctrl } = open('doc', LIST);
+    expect(await ctrl.getFieldList('d1', undefined, memberReq)).toEqual({
+      fieldList: LIST,
+    });
+  });
+
+  it('gives it to a share link of this document only', async () => {
+    const shareLinkService = {
+      findByToken: jest.fn((token: string) =>
+        Promise.resolve({ documentId: token === 'good' ? 'd1' : 'd2' }),
+      ),
+    };
+    const { ctrl } = open('doc', LIST, { shareLinkService });
+    expect(await ctrl.getFieldList('d1', 'good', anonReq)).toEqual({
+      fieldList: LIST,
+    });
+    await expect(
+      ctrl.getFieldList('d1', 'other', anonReq),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('refuses a caller without a session or a token, and one who is no member', async () => {
+    const workspaceService = {
+      assertMember: jest.fn().mockRejectedValue(new ForbiddenException()),
+    };
+    const { ctrl, documentService } = open('doc', LIST, { workspaceService });
+    await expect(
+      ctrl.getFieldList('d1', undefined, anonReq),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+    await expect(
+      ctrl.getFieldList('d1', undefined, memberReq),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(documentService.fieldList).not.toHaveBeenCalled();
+  });
+
+  it('answers null for a document that is no form', async () => {
+    for (const [type, stored] of [
+      ['doc', null],
+      ['sheet', LIST],
+    ] as const) {
+      const { ctrl } = open(type, stored);
+      expect(await ctrl.getFieldList('d1', undefined, memberReq)).toEqual({
+        fieldList: null,
+      });
+    }
+  });
+
+  it('fails for a list that is not valid, which is a form all the same', async () => {
+    const silent = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+    const { ctrl } = open('doc', { version: 2 });
+    await expect(
+      ctrl.getFieldList('d1', undefined, memberReq),
+    ).rejects.toBeInstanceOf(InternalServerErrorException);
+    expect(silent).toHaveBeenCalledTimes(1);
+    silent.mockRestore();
+  });
+
+  it('answers 404 for a document that is not there', async () => {
+    const ctrl = makeController({
+      documentService: { document: jest.fn().mockResolvedValue(null) },
+    });
+    await expect(
+      ctrl.getFieldList('d1', undefined, memberReq),
+    ).rejects.toBeInstanceOf(NotFoundException);
   });
 });

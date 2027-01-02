@@ -55,7 +55,8 @@ export interface FontUsage {
 }
 
 function usesHangulWidths(blocks: Block[]): boolean {
-  return blocks.some((block) => block.style?.hangulWidths
+  // `false` too says that it was: its lines break by the faces of such a PDF.
+  return blocks.some((block) => block.style?.hangulWidths !== undefined
     || block.tableData?.rows.some((row) => row.cells.some((cell) => usesHangulWidths(cell.blocks ?? []))));
 }
 

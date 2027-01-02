@@ -97,9 +97,9 @@ wafflebase docs import revision.docx --replace <doc-id> --yes
 
 새 문서를 만들면 `{ "id", "title" }`을, 교체하면 `{ "id", "replaced": true }`를 출력합니다. `-`를 넘기면 표준 입력에서 파일을 읽습니다. 터미널에서는 `--replace`가 덮어쓰기 전에 확인을 요청합니다. 스크립트에서는 `--yes`를 붙이지 않으면 `CONFIRMATION_REQ`로 실패합니다. `--dry-run`은 확인을 요청하지 않습니다.
 
-이 명령은 한글 `.hwp`와 `.hwpx` 파일도 받으며, 파일 내용을 보고 가져오기 방식을 고릅니다. 한글 파일을 가져오면 출력에 `format`(`hwpx`, `hwp5`, `hwp3`)과 `notices`가 추가됩니다. `notices`는 변환하지 못한 콘텐츠를 나타내는 `{ "kind", "count" }` 목록입니다. `--quiet`를 붙이지 않으면 같은 개수를 표준 오류에도 출력합니다. 암호가 걸린 파일은 `ENCRYPTED_HWP`로, 읽을 수 없는 파일은 `INVALID_HWP`로 실패합니다. 명령줄에서는 BMP와 TIFF 이미지가 빠집니다.
+이 명령은 한글 `.hwp`와 `.hwpx` 파일도 받으며, 파일 내용을 보고 가져오기 방식을 고릅니다. 한글 파일을 가져오면 출력에 `format`(`hwpx`, `hwp5`, `hwp3`)과 `notices`가 추가됩니다. `notices`는 변환하지 못한 콘텐츠를 나타내는 `{ "kind", "count" }` 목록입니다. `--quiet`를 붙이지 않으면 같은 개수를 표준 오류에도 출력합니다. 암호가 걸린 파일은 `ENCRYPTED_HWP`로, 읽을 수 없는 파일은 `INVALID_HWP`로 실패합니다. 명령줄에서는 TIFF 이미지와, 압축되었거나 1,600만 픽셀을 넘는 BMP 이미지가 빠집니다.
 
-Word 파일을 가져올 때는 편집기가 표시할 수 없는 형식의 이미지가 빠진 경우에만 같은 두 필드가 추가되고 `format`은 `docx`가 됩니다. 명령줄에서 빠지는 형식은 WMF, EMF, BMP, TIFF입니다. 가져올 때 무엇을 유지하는지는 [한글 문서](/ko/files/import-export#hangul-documents)를 참고하세요.
+Word 파일을 가져올 때는 편집기가 표시할 수 없는 형식의 이미지가 빠진 경우에만 같은 두 필드가 추가되고 `format`은 `docx`가 됩니다. 명령줄에서 빠지는 형식은 WMF, EMF, TIFF와 위와 같은 BMP입니다. 가져올 때 무엇을 유지하는지는 [한글 문서](/ko/files/import-export#hangul-documents)를 참고하세요.
 
 ## JSON으로 문서 콘텐츠 교체하기 {#replace-a-doc-s-content-from-json}
 

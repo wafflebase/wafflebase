@@ -63,6 +63,9 @@ const WINGDINGS: Record<number, string> = {
   0xac: '\u2736', // ✶
   0xad: '\u2734', // ✴
   0xae: '\u2739', // ✹
+  0xe0: '\u{1F86A}', // wide-headed rightwards light barb arrow
+  0xe1: '\u{1F869}', // the same upwards
+  0xe2: '\u{1F86B}', // the same downwards
   0xe7: '\u{1F878}', // wide-headed leftwards arrow
   0xe8: '\u2794', // ➔
   0xe9: '\u{1F879}', // wide-headed upwards arrow
@@ -123,7 +126,9 @@ for (let i = 0; i < 26; i++) {
 const HANCOM_PLANE15: Record<number, string> = {
   0xf0035: '\u2191', // ↑
   0xf0036: '\u2193', // ↓
-  0xf003b: '\u2193', // ↓
+  // Two of a heavier set.
+  0xf0039: '\u2B05', // ⬅
+  0xf003b: '\u2B07', // ⬇
   0xf00da: '\u25B8', // ▸
   // "인" in a circle in Hangul's own PDFs (rhwp issue 8201); its nearest is the ideograph.
   0xf012b: '\u329E', // ㊞
@@ -147,6 +152,8 @@ const HANCOM_PLANE15: Record<number, string> = {
   0xf081a: '\u2500', // ─
   0xf081b: '\u2502', // │
   0xf0827: '\u2550', // ═
+  0xf0852: '\u201C', // “
+  0xf0853: '\u201D', // ”
   0xf0854: '\u300E', // 『
   0xf0855: '\u300F', // 』
 };
@@ -163,15 +170,20 @@ for (let i = 0; i <= 9; i++) HANCOM_PLANE15[0xf0288 + i] = circled(i);
 /**
  * Two digits of a number in a circle, which Hangul's character overlap stores
  * as a tens character (U+F0289–U+F0291) and a units one (U+F0292–U+F029B)
- * (rhwp `pua_overlap_digit`). Some files have U+A289–U+A29B for them.
+ * (rhwp `pua_overlap_digit`). Some files have U+A289–U+A29B for them. The tens
+ * have the shape: a file of the corpus has the units of a square (see below)
+ * behind them, where its PDF has ㉓.
  */
-const CIRCLED_PAIR = /([\u{f0289}-\u{f0291}])([\u{f0292}-\u{f029b}])|([\uA289-\uA291])([\uA292-\uA29B])/gu;
+const CIRCLED_PAIR = /([\u{f0289}-\u{f0291}])([\u{f0292}-\u{f029b}\u{f02c3}-\u{f02cc}])|([\uA289-\uA291])([\uA292-\uA29B])/gu;
 
 /**
  * The same for a square: tens U+F02BA–U+F02C2 and units U+F02C3–U+F02CC. A
- * file of the corpus has U+F02BA U+F02C3 where its PDF has one square 10.
+ * file of the corpus has U+F02BA U+F02C3 where its PDF has one square 10, and
+ * the units first in U+F02CC U+F02BF, a square 69: they are drawn over each
+ * other, so their order does not show. Not with a unit of 0 or 1, which alone is
+ * the number 19 or 20.
  */
-const SQUARED_PAIR = /([\u{f02ba}-\u{f02c2}])([\u{f02c3}-\u{f02cc}])/gu;
+const SQUARED_PAIR = /([\u{f02ba}-\u{f02c2}])([\u{f02c3}-\u{f02cc}])|([\u{f02c5}-\u{f02cc}])([\u{f02ba}-\u{f02c2}])(?![\u{f02c3}-\u{f02cc}])/gu;
 
 /** `n` in a circle; Unicode has 0–50, the others are digits the painters draw a circle around. */
 function circled(n: number): string {
@@ -217,9 +229,11 @@ const PUA_GLOBAL_RE = /[\uf020-\uf0ff\u{f0000}-\u{fffff}]/gu;
 export function mapSymbolChars(text: string, table: SymbolTable): string {
   const joined = text.replace(CIRCLED_PAIR, (pair) => {
     const [tens, units] = Array.from(pair, (ch) => ch.codePointAt(0)! & 0xff);
-    return circled((tens - 0x88) * 10 + units - 0x92);
-  }).replace(SQUARED_PAIR, (_, tens: string, units: string) =>
-    `${(tens.codePointAt(0)! - 0xf02b9) * 10 + units.codePointAt(0)! - 0xf02c3}\u20DE`);
+    return circled((tens - 0x88) * 10 + units - (units < 0xc3 ? 0x92 : 0xc3));
+  }).replace(SQUARED_PAIR, (pair) => {
+    const [tens, units] = Array.from(pair, (ch) => ch.codePointAt(0)!).sort((a, b) => a - b);
+    return `${(tens - 0xf02b9) * 10 + units - 0xf02c3}\u20DE`;
+  });
   if (!PUA_RE.test(joined)) return joined;
   return joined.replace(PUA_GLOBAL_RE, (ch) => {
     const cp = ch.codePointAt(0)!;
@@ -231,10 +245,10 @@ export function mapSymbolChars(text: string, table: SymbolTable): string {
 }
 
 /**
- * Dingbat and supplemental arrows. No Korean face has them, so Hangul draws
+ * Dingbat, heavy and supplemental arrows. No Korean face has them, so Hangul draws
  * them from a symbol font, 1 em wide; web faces have none or half as wide.
  */
-const SYMBOL_ARROWS = /([\u2794\u2798-\u27AF\u27B1-\u27BE\u{1F800}-\u{1F8FF}]+)/u;
+const SYMBOL_ARROWS = /([\u2794\u2798-\u27AF\u27B1-\u27BE\u2B05-\u2B07\u{1F800}-\u{1F8FF}]+)/u;
 
 /** `text` cut into what the run's own face draws and what the symbol font does. */
 export function symbolRuns(text: string): Array<{ text: string; symbol: boolean }> {

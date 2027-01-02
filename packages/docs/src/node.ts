@@ -305,6 +305,8 @@ export { missingOneOf, readFieldStates } from './fields/field-states.js';
 export { planFill } from './fields/plan-fill.js';
 export type { FillMeasure } from './fields/fill-measure.js';
 export { applyFillEdits } from './fields/fill-edits.js';
+export { prepareForm } from './fields/prepare-form.js';
+export type { PreparedForm } from './fields/prepare-form.js';
 
 // PDF/DOCX export — used by the Docs CLI for `wafflebase docs export`.
 // PdfExporter and DocxExporter take a TextMeasurer / ImageFetcher rather
@@ -360,6 +362,8 @@ export type {
 // Simple metafiles (lines, arrows, plain shapes) as SVG, for a host whose
 // `convertImage` has an SVG rasterizer but no canvas.
 export { drawingSvg, type DrawingSvg } from './import/hwp/metafile/svg.js';
+// The importers use this themselves for a BMP their `convertImage` leaves out.
+export { bmpToPng } from './import/hwp/bmp-png.js';
 
 // HWPX export — used by `wafflebase docs export`. No DOM and no Canvas.
 export { HwpxExporter, HwpxExportReport } from './export/hwpx/index.js';

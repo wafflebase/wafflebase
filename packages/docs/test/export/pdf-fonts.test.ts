@@ -98,6 +98,13 @@ describe('scanFontsUsed', () => {
     expect(result.customFamilies.size).toBe(0);
   });
 
+  it('takes a document for one from Hangul by either value of `hangulWidths`', () => {
+    for (const [hangulWidths, hangul] of [[true, true], [false, true], [undefined, undefined]] as const) {
+      const doc = { blocks: [{ id: 'p', type: 'paragraph', inlines: [{ text: '가', style: {} }], style: { hangulWidths } }] };
+      expect(scanFontsUsed(doc as unknown as Document).hangul).toBe(hangul);
+    }
+  });
+
   it('walks tables and headers/footers', () => {
     const doc: Document = {
       blocks: [],

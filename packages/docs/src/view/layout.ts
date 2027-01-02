@@ -35,7 +35,7 @@ import { decimalLead, hasRtlText, lineLevels, orderLine } from './bidi-line.js';
 import { centerLines, columnWidth, flowColumns, type FlowedColumns, type TextColumns } from './flow-lines.js';
 import { canBreakBefore, canSplitWord, lastOpening, HANGING, type CjkBreaks } from './line-break.js';
 import { boxedSpans, measureDrawnText, type VerticalGlyphs } from './drawn-text.js';
-import { authoredSpacing, hangulPieces, isFixedSpace, isMalgun, isSizeUnitEdge, withHangulWidth, withWordWidths } from './word-widths.js';
+import { authoredSpacing, hangulPieces, isFixedSpace, isMalgun, isSizeUnitEdge, withHangulWidth, withPdfWidth, withWordWidths } from './word-widths.js';
 
 const scriptFaces = ({ eaFontFamily: ea, csFontFamily: cs }: ResolvedFont): string =>
   ea || cs ? `|${ea ?? ''}|${cs ?? ''}` : '';
@@ -1008,6 +1008,10 @@ export function layoutBlock(
   const fit = block.style.hangulWidths
     ? (inline: Inline, text: string) => withHangulWidth(inline, text, advance)
     : undefined;
+  // `false`, not absent: as wide as in the PDF, and in nothing else Hangul's way.
+  const shape = fit ?? (block.style.hangulWidths === false
+    ? (inline: Inline, text: string) => withPdfWidth(inline, text, advance)
+    : undefined);
   // Splice in view-local IME composing text for this block, if any, so it
   // reflows like real text without being written to the document model.
   // `composingIndex` is the index of the injected inline within `inlines`;
@@ -1025,7 +1029,7 @@ export function layoutBlock(
   const ruler = tabRuler(block);
   const breakLatin = block.style.breakLatin && !block.style.keepWords;
   const segments = measureSegments(
-    inlines, measurer, cjkBreaks(block, breakCjkBySyllable), vertical, ruler !== undefined, hyphenDigits, fit,
+    inlines, measurer, cjkBreaks(block, breakCjkBySyllable), vertical, ruler !== undefined, hyphenDigits, shape, fit !== undefined,
     breakLatin, noteLabels,
   );
 
@@ -1093,7 +1097,7 @@ export function layoutBlock(
   };
 
   const pushLine = () => {
-    let width = joinSplitWords(currentRuns, lineStartX, measurer, fit && ((run) => fit(inlines[run.inlineIndex], run.text))) ?? lineWidth;
+    let width = joinSplitWords(currentRuns, lineStartX, measurer, shape && ((run) => shape(inlines[run.inlineIndex], run.text)), fit !== undefined) ?? lineWidth;
     if (squeezed > 0) width = squeezeRuns(currentRuns, inlines, width, effectiveWidth, lineStartX, squeezed);
     if (ruler) width = settleTabs(currentRuns, lineStartX, effectiveWidth, ruler);
     lines.push({ runs: currentRuns, y: 0, height: 0, width, ...(shrunk && { shrunk: true as const }) });
@@ -1798,6 +1802,8 @@ function measureSegments(
   tabs: boolean,
   hyphenDigits: boolean,
   fit?: (inline: Inline, text: string) => Inline,
+  /** Whether `fit` takes words in `hangulPieces`. */
+  inPieces?: boolean,
   breakLatin?: boolean,
   noteLabels?: ReadonlyMap<string, string>,
 ): MeasuredSegment[] {
@@ -1865,7 +1871,7 @@ function measureSegments(
     // word) and around `\n` (each newline becomes its own zero-width word).
     let words = splitWords(text, inlineStart, inlineStart + inline.text.length, breakCjk, hyphenDigits, breakLatin);
     if (tabs) words = words.flatMap((word) => word.split(/(\t)/).filter((part) => part !== ''));
-    if (fit) words = words.flatMap(hangulPieces);
+    if (inPieces) words = words.flatMap(hangulPieces);
     let charPos = start;
 
     for (const word of words) {
@@ -1980,6 +1986,7 @@ function joinSplitWords(
   startX: number,
   measurer: TextMeasurer,
   refit?: (run: LayoutRun) => Inline,
+  inPieces?: boolean,
 ): number | undefined {
   const isText = (run: LayoutRun) => run.imageHeight === undefined && !run.floating && run.label === undefined && run.text !== '\n' && !run.tab;
   const joined: LayoutRun[] = [];
@@ -1994,7 +2001,7 @@ function joinSplitWords(
       && isText(run)
       && trimmedLength(prev.text) === prev.text.length
       && prev.inline.style.eaFontFamily === run.inline.style.eaFontFamily
-      && !(refit && (isFixedSpace(prev.text) || isFixedSpace(run.text)
+      && !(inPieces && (isFixedSpace(prev.text) || isFixedSpace(run.text)
         || isSizeUnitEdge(run.inline.text, run.charStart)))
     ) {
       prev.text += run.text;

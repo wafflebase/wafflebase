@@ -256,6 +256,39 @@ describe("useThumbnailAutoCapture", () => {
     expect(makeRenditions).toHaveBeenCalledWith(canvas);
   });
 
+  it.each([
+    ["takes the picture of edits made before it was known to be allowed", true, 1],
+    ["drops them when it turns out not to be", false, 0],
+  ])("%s", async (_name, allowed, calls) => {
+    const { doc, emit } = feed();
+    const { rerender, unmount } = renderHook(
+      (props: { enabled: boolean; hold: boolean }) =>
+        useThumbnailAutoCapture("doc-1", { doc, ...props }),
+      { wrapper: wrapper({ id: 1 }), initialProps: { enabled: true, hold: true } },
+    );
+    await signIn();
+    act(() => emit("local-change"));
+    vi.advanceTimersByTime(CAPTURE_IDLE_MS);
+    expect(captureThumbnailCanvas).not.toHaveBeenCalled();
+    rerender({ enabled: allowed, hold: false });
+    vi.advanceTimersByTime(CAPTURE_IDLE_MS);
+    expect(captureThumbnailCanvas).toHaveBeenCalledTimes(calls);
+    unmount();
+    expect(captureThumbnailCanvas).toHaveBeenCalledTimes(calls);
+  });
+
+  it("takes none when the editor closes before it is known", async () => {
+    const { doc, emit } = feed();
+    const { unmount } = renderHook(
+      () => useThumbnailAutoCapture("doc-1", { doc, enabled: true, hold: true }),
+      { wrapper: wrapper({ id: 1 }) },
+    );
+    await signIn();
+    act(() => emit("local-change"));
+    unmount();
+    expect(captureThumbnailCanvas).not.toHaveBeenCalled();
+  });
+
   it("stays off for a read-only viewer", async () => {
     const { doc, emit } = feed();
     const { unmount } = renderHook(
