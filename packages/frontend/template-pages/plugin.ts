@@ -62,6 +62,10 @@ export async function fetchListings(
       nextCursor?: string | null;
     };
     if (!Array.isArray(body.items)) throw new Error("template-pages: the listing page has no items");
+    // A cursor is given only where more follow. When its listing is withdrawn
+    // meanwhile the walk breaks off here, and the pages of all the listings it
+    // did not reach would be removed from the site.
+    if (cursor && body.items.length === 0) throw new Error("template-pages: the gallery changed while it was read");
     for (const item of body.items) {
       if (!LISTING_ID.test(item.id)) throw new Error(`template-pages: unexpected listing id ${item.id}`);
       listings.set(item.id, item);

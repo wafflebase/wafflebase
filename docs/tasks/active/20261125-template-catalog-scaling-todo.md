@@ -2,7 +2,7 @@
 
 Design doc: [template-catalog-scaling.md](../../design/template-catalog-scaling.md)
 PR: [#1205](https://github.com/wafflebase/wafflebase/pull/1205)
-Status: **Design + PR1/PR2/PR4 in review (#1205); PR3, PR5–PR7 next**
+Status: **Design + PR1/PR2/PR4 in review (#1205); PR7 done apart; PR3, PR5–PR6 next**
 
 ## Decisions taken (defaults, revisit in review)
 

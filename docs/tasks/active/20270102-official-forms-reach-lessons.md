@@ -15,3 +15,7 @@
 - Round 2: blocked on security: page files were written without the containment
   check of `comparePages()`, and the scheduled run did not check that its commit is
   still on main. Both fixed.
+- Round 3 (the last): blocked on a listing walk that could end early and so remove
+  live pages (fixed: it throws), and on tests of the plugin hook and the scheduled
+  commit (added). It also repeated round 2's finding on the scheduled commit,
+  which was already fixed. These fixes have had no further round.

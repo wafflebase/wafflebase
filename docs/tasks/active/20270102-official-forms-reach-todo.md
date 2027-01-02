@@ -11,6 +11,7 @@ dark mode: their text is stored as `#000000` and the page was `#2b2b2b`
 - [x] Keep the switch to the document's own frame: slides read the same theme
 - [x] Tests through the real editor; the design doc
 - [x] Compare a published form before and after in a browser
+
 Not in scope: DOCX imports have the same literal black
 (`docs/design/docs/docs-named-styles.md`), and gallery thumbnails have a light
 margin baked into the picture.
@@ -24,5 +25,5 @@ sitemap, so no form could be found by search or show its own link preview.
 - [x] A daily rebuild; pages of withdrawn listings removed
 - [x] Tests for the pages, the API walk and the cleanup step
 - [x] A real build against the live API, served as GitHub Pages does
-- [ ] Self-review, PR
+- [x] Self-review (three rounds)
 - [ ] After the deploy: register the sitemap with Google and Naver (maintainer)

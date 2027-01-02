@@ -1,11 +1,11 @@
 // @vitest-environment dom-free
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { writePage } from "../../compare-pages/plugin";
 import { SOCIAL_CARD_MARKER, socialCardTags } from "../../social-card/plugin";
-import { fetchListings, templateFiles, type Listing } from "../../template-pages/plugin";
+import { fetchListings, templateFiles, templatePages, type Listing } from "../../template-pages/plugin";
 
 const SITE = "https://wafflebase.io/";
 const API = "https://api.example.com";
@@ -88,6 +88,14 @@ describe("fetchListings", () => {
     expect(get.mock.calls[2][0]).toContain(`cursor=${form.id}`);
   });
 
+  it("throws when a page after the first is empty, rather than return a part", async () => {
+    const get = vi
+      .fn()
+      .mockResolvedValueOnce(reply({ items: [form], nextCursor: form.id }))
+      .mockResolvedValueOnce(reply({ items: [], nextCursor: null }));
+    await expect(fetchListings(API, get, wait)).rejects.toThrow(/changed while/);
+  });
+
   it("throws when the API stays down, the gallery is empty or an id is no id", async () => {
     await expect(fetchListings(API, async () => reply({}, 500), wait)).rejects.toThrow(/failed/);
     await expect(fetchListings(API, async () => reply({ items: [] }), wait)).rejects.toThrow(/no public/);
@@ -97,7 +105,7 @@ describe("fetchListings", () => {
   });
 });
 
-it("writes pages in the build only", () => {
+it("refuses a page outside the build", () => {
   const dir = mkdtempSync(join(tmpdir(), "template-pages-"));
   try {
     writePage(dir, "t/a.html", "page");
@@ -106,4 +114,56 @@ it("writes pages in the build only", () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+describe("templatePages", () => {
+  const dir = mkdtempSync(join(tmpdir(), "template-pages-hook-"));
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  /** Runs the plugin's hooks as a build in `dir` does. */
+  async function build(bundle: unknown = { "index.html": { type: "asset", source: html } }) {
+    const plugin = templatePages() as unknown as {
+      configResolved(config: unknown): void;
+      writeBundle(this: unknown, options: unknown, bundle: unknown): Promise<void>;
+    };
+    plugin.configResolved({ root: dir, mode: "production", build: { outDir: "dist" } });
+    await plugin.writeBundle.call({ info: () => {} }, {}, bundle);
+  }
+  const deployment = () => {
+    vi.stubEnv("PRERENDER_TEMPLATES", "true");
+    vi.stubEnv("VITE_FRONTEND_URL", SITE);
+    vi.stubEnv("VITE_BACKEND_API_URL", API);
+  };
+
+  it("does nothing, and asks no API, unless the deploy turns it on", async () => {
+    deployment();
+    vi.stubEnv("PRERENDER_TEMPLATES", "");
+    const get = vi.fn();
+    vi.stubGlobal("fetch", get);
+    await build();
+    expect(get).not.toHaveBeenCalled();
+    expect(existsSync(join(dir, "dist"))).toBe(false);
+  });
+
+  it("writes the pages from the deployment's API", async () => {
+    deployment();
+    const get = vi.fn(async () => new Response(JSON.stringify({ items: [form], nextCursor: null })));
+    vi.stubGlobal("fetch", get);
+    await build();
+    expect(String((get.mock.calls[0] as unknown[])[0])).toMatch(/^https:\/\/api\.example\.com\/templates\?scope=public/);
+    for (const file of [`t/${form.id}.html`, "templates.html", "sitemap.xml", "robots.txt"]) {
+      expect(existsSync(join(dir, "dist", file)), file).toBe(true);
+    }
+  });
+
+  it("fails without an address or an index.html", async () => {
+    deployment();
+    await expect(build({})).rejects.toThrow(/no index\.html/);
+    vi.stubEnv("VITE_BACKEND_API_URL", "");
+    await expect(build()).rejects.toThrow(/needs VITE_FRONTEND_URL/);
+  });
 });
