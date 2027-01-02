@@ -141,7 +141,9 @@ describeDb('Workspace bots integration', () => {
     app = moduleRef.createNestApplication();
     app.use(cookieParser());
     applyGlobalBootstrap(app);
-    await app.init();
+    // Listen up front: supertest otherwise opens the server on the first request
+    // and closes it when that one ends, resetting the others still in flight.
+    await app.listen(0, '127.0.0.1');
 
     prisma = moduleRef.get(PrismaService);
     jwtService = moduleRef.get(JwtService);
