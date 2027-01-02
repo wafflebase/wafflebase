@@ -80,7 +80,7 @@ export function parseAnchorHeight(raw: unknown): { anchorHeight?: number } {
   return anchorHeight === undefined ? {} : { anchorHeight };
 }
 
-/** The on/off block-style fields persisted as Tree attributes; absent is off. */
+/** The on/off block-style fields persisted as Tree attributes; absent is off, and only for `hangulWidths` more than `0`. */
 export const BLOCK_STYLE_FLAGS = [
   'breakCjk', 'breakLatin', 'keepWords', 'hangPunct', 'namedFontLines', 'halfEmSpaces', 'shrinkSpaces', 'hangulWidths', 'oneLine', 'wordTabs', 'spacingOverflow', 'hideAtPageTop', 'widowControl', 'keepNext', 'keepLines',
 ] as const;
@@ -274,6 +274,8 @@ export function parseBlockStyleAttrs(
   for (const field of BLOCK_STYLE_FLAGS) {
     if (attrs[field] === '1') partial[field] = true;
   }
+  // The one flag whose `false` says something.
+  if (attrs.hangulWidths === '0') partial.hangulWidths = false;
   return normalizeBlockStyle(partial);
 }
 

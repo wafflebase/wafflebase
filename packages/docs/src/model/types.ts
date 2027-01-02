@@ -250,7 +250,9 @@ export interface BlockStyle {
   /**
    * Characters are as wide as in the faces of Hangul whatever face is painted:
    * a Korean syllable or bracket 1 em (`view/word-widths.ts`). Only the HWP import writes
-   * it; its spaces already have Hangul's width.
+   * it; its spaces already have Hangul's width. `false` is a paragraph of such a
+   * document whose characters keep their own widths, as an official form has for
+   * an answer in Latin letters: those of the faces its PDF is drawn in.
    */
   hangulWidths?: boolean;
   /**

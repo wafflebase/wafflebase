@@ -2,6 +2,7 @@ import type { BlockStyle, Inline, InlineStyle } from '../model/types.js';
 import { boxedSpans, HANGUL_DOT_FACE } from './drawn-text.js';
 import { hangulFaceEm, parseHangulFaces, syllableEm, type HangulFaces } from './hangul-faces.js';
 import { hangulWidth, isSerifFamily } from './fonts.js';
+import { pdfFaceEm } from './pdf-face-widths.js';
 import { Theme } from './theme.js';
 
 const SYLLABLE = /[\uAC00-\uD7A3]/g;
@@ -237,6 +238,9 @@ export const isSizeUnitEdge = (text: string, at: number) => [at, at - 2].some((s
  *   the room beside an opening bracket is before it, where no spacing could
  *   put it.
  *
+ * A character or space whose width in the face of the text is not known is as
+ * wide as in the PDF (`pdfFaceEm`), so that lines end where they do there.
+ *
  * `advance` is as in `withWordWidths`, so all of it comes to nothing where the
  * reader has the font. Returns `inline` itself when nothing changes.
  */
@@ -291,7 +295,7 @@ export function withHangulWidth(
       const isSyllable = char >= '\uAC00' && char <= '\uD7A3';
       const target = isSyllable ? syllable
         : char === FIXED_SPACE ? FIXED_SPACE_EM
-          : known(char) ?? (face && WIDE.test(char) ? 1 : undefined);
+          : known(char) ?? (face && WIDE.test(char) ? 1 : pdfFaceEm(char, fontFamily, style.bold === true));
       const own = isSyllable ? advance('가', style) : advance(char, painted);
       if (!isSyllable) marks = true;
       alone += own;
@@ -307,7 +311,7 @@ export function withHangulWidth(
   }
   const spaces = count(text, SPACE);
   const letter = (lack * em) / Math.max(1, letters);
-  // An unknown face keeps its own space unless the import gave it another.
+  // An unknown face has the space of the PDF unless the import gave it another.
   const solved = !!style.wordSpacing || knowsSpace(fontFamily);
   let space = 0;
   if (solved && spaces > 0) {
@@ -317,6 +321,9 @@ export function withHangulWidth(
       const spaced = assumed + ((style.letterSpacing ?? 0) + (style.wordSpacing ?? 0)) / em;
       space += (spaced / share + trackingEm(spaced / share, share, style) - spaced) * em;
     }
+  } else if (spaces > 0) {
+    const assumed = pdfFaceEm(' ', fontFamily, style.bold === true);
+    if (assumed !== undefined) space = (assumed - advance(' ', style)) * em;
   }
   const tick = letters === 1 && TICK.test(text);
   if (tick || (letters > 1 && LATIN_WORD.test(text))) {
@@ -339,6 +346,53 @@ export function withHangulWidth(
     style: {
       ...style,
       ...(face && { eaFontFamily: face }),
+      letterSpacing: (style.letterSpacing ?? 0) + letter,
+      wordSpacing: (style.wordSpacing ?? 0) + space - letter,
+    },
+  };
+}
+
+/**
+ * `inline` as a piece of it is painted in a paragraph of a Hangul document that
+ * keeps the glyphs' own widths (`hangulWidths: false`): characters and spaces
+ * are as wide as in the faces of the PDF, whatever face is painted. An editor
+ * with a wider space in its 돋움체 otherwise wraps a line of blanks that the PDF
+ * holds. What the painted face lacks becomes spacing, as in `withHangulWidth`;
+ * measured with the faces of the PDF it comes to nothing.
+ */
+export function withPdfWidth(
+  inline: Inline,
+  text: string,
+  advance: (text: string, style: InlineStyle) => number,
+): Inline {
+  const { style } = inline;
+  // As in `withHangulWidth`: more means there were no metrics.
+  if (Math.abs(1 - advance('가', style)) >= MAX_LACK) return inline;
+  const lackOf = (char: string) => {
+    const width = pdfFaceEm(char, style.fontFamily, style.bold === true);
+    return width === undefined ? 0 : width - advance(char, style);
+  };
+  // A number in a box is one character, 1 em wide in either.
+  const boxes = boxedSpans(text);
+  let letters = boxes.length;
+  let lack = 0;
+  let at = 0;
+  for (const char of text) {
+    const from = at;
+    at += char.length;
+    if (char === ' ' || char === '\u00A0' || boxes.some(([start, end]) => from >= start && from < end)) continue;
+    // Spacing counts an astral character twice.
+    letters += char.length;
+    lack += lackOf(char);
+  }
+  const em = (style.fontSize ?? Theme.defaultFontSize) * (style.charScale ?? 1);
+  const letter = (lack * em) / Math.max(1, letters);
+  const space = count(text, SPACE) > 0 ? lackOf(' ') * em : 0;
+  if (Math.abs(letter) < 0.001 && Math.abs(space) < 0.001) return inline;
+  return {
+    ...inline,
+    style: {
+      ...style,
       letterSpacing: (style.letterSpacing ?? 0) + letter,
       wordSpacing: (style.wordSpacing ?? 0) + space - letter,
     },

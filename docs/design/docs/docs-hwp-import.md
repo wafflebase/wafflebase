@@ -1086,6 +1086,26 @@ List paragraphs carry `marker.marginLevel`, so their margins are Hangul's own:
 the marker at the left margin and the text right after it, not the editor's
 36 px a level. The right margin of a paragraph is `marginRight`.
 
+**The editor and the PDF break alike.** The editor paints web faces and the PDF
+is laid out in Noto Sans/Serif KR (`PdfFaceMeasurer`), so whatever `hangulWidths`
+does not give a width was as wide as each of them has it. Two rules make the
+editor follow the PDF; measured with the PDF's faces both come to nothing:
+
+- `hangulWidths: false` is not the same as absent. Official forms set it on a
+  paragraph for an answer in Latin letters, which keeps the glyphs' own widths.
+  Those are the PDF's (`withPdfWidth`, with the advances in
+  `view/pdf-face-widths.ts`), and the difference becomes spacing. Nothing else
+  of Hangul's way applies to it. The Tree attribute `0` reads back as `false`.
+- With `hangulWidths`, a character or space of a face that no table knows has
+  the PDF's width too.
+
+Before, a space of 돋움체 was 0.5 em in the editor and 0.224 em in the PDF, and
+"(서명 또는 인)" after a long blank fell to the next line. Of 516 filled forms
+(70,988 lines) 276 paragraphs broke elsewhere than in the PDF, and now 2. What is
+left: the PDF kerns Latin words in a `false` paragraph and the editor's face
+kerns its own way (a few hundredths of an em a word), and a line that is full to
+0.05 px can go either way.
+
 Not covered: Hangul rounds each advance and so accepts lines that are up to
 0.3 px longer than their characters add up to. Allowing every line that much
 was tried: it fixed a line in one form and moved lines in four others.

@@ -213,24 +213,26 @@ const FIXED_PITCH = /^(?:바탕체|돋움체|굴림체|궁서체|BatangChe|Dotum
 
 const QUOTES = '\u2018\u2019\u201C\u201D\u00B7';
 
+const ASCII_AND_QUOTES_CHARS = Array.from({ length: 94 }, (_, i) => String.fromCharCode(0x21 + i)).join('') + QUOTES;
+
 const parsed = new Map<string, Map<string, number>>();
+
+/** The advances in em that `row` lists for `chars` in turn, written as in `ASCII_AND_QUOTES`. */
+export function parseWidths(row: string, chars: string): Map<string, number> {
+  const widths = new Map<string, number>();
+  let at = 0;
+  for (const entry of row.split(' ')) {
+    const [width, times = '1'] = entry.split('x');
+    for (let i = 0; i < Number(times); i++, at++) if (width !== '-') widths.set(chars[at], Number(width) / 1000);
+  }
+  return widths;
+}
 
 function asciiWidths(face: string): Map<string, number> | undefined {
   const name = Object.prototype.hasOwnProperty.call(ALIASES, face) ? ALIASES[face] : face;
   if (!Object.prototype.hasOwnProperty.call(ASCII_AND_QUOTES, name)) return undefined;
   let widths = parsed.get(name);
-  if (!widths) {
-    widths = new Map();
-    let code = 0x21;
-    for (const entry of ASCII_AND_QUOTES[name].split(' ')) {
-      const [width, times = '1'] = entry.split('x');
-      for (let i = 0; i < Number(times); i++, code++) {
-        const char = code <= 0x7e ? String.fromCharCode(code) : QUOTES[code - 0x7f];
-        if (width !== '-') widths.set(char, Number(width) / 1000);
-      }
-    }
-    parsed.set(name, widths);
-  }
+  if (!widths) parsed.set(name, widths = parseWidths(ASCII_AND_QUOTES[name], ASCII_AND_QUOTES_CHARS));
   return widths;
 }
 
