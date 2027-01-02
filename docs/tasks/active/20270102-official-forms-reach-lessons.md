@@ -2,6 +2,9 @@
 
 - Inverting only the text color is not enough for a form: its grey cells, blue
   notes and pictures are made for white paper too. The page has to change.
+- White paper in a dark window can glare. Look at brightness as well as contrast,
+  and tone the page as a whole: changing only its background leaves white cells
+  and pictures behind.
 - The docs theme is one global for every mounted editor. A per-document choice
   has to be put back after the frame, not stored in the global.
 - A deploy with `keep_files` never deletes, so a page written per record needs

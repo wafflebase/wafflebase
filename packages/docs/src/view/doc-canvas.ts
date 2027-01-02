@@ -749,6 +749,15 @@ export class DocCanvas {
       }
       paintLayer(floats, false, bodyDimmed);
 
+      // Over the whole page, so white fills and pictures soften with the paper.
+      if (Theme.pageTint) {
+        this.ctx.save();
+        this.ctx.globalCompositeOperation = 'multiply';
+        this.ctx.fillStyle = Theme.pageTint;
+        this.ctx.fillRect(pageX, pageY, page.width, page.height);
+        this.ctx.restore();
+      }
+
       // Draw peer cursors on this page (after clip restore so labels aren't clipped)
       if (peerCursors) {
         const pageTop = pageY + margins.top;

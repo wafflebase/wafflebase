@@ -11,14 +11,25 @@ const DARK_PAGE = '#2b2b2b';
 const DARK_CANVAS = '#1e1e1e';
 
 let fills: string[] = [];
+/** The colors multiplied over what was painted before. */
+let tints: string[] = [];
 let texts: Map<string, string>;
 const editors: EditorAPI[] = [];
 
 /** A context that records the colors of the rectangles and texts painted. */
 function recordCanvas(): void {
   const state: Record<string, unknown> = {};
+  const saved: Record<string, unknown>[] = [];
   const calls: Record<string, (...args: never[]) => unknown> = {
-    fillRect: () => { fills.push(String(state.fillStyle)); },
+    fillRect: () => {
+      fills.push(String(state.fillStyle));
+      if (state.globalCompositeOperation === 'multiply') tints.push(String(state.fillStyle));
+    },
+    save: () => { saved.push({ ...state }); },
+    restore: () => {
+      for (const key of Object.keys(state)) delete state[key];
+      Object.assign(state, saved.pop());
+    },
     fillText: (text: string) => { texts.set(text.trim(), String(state.fillStyle)); },
     measureText: (text: string) => ({ width: text.length * 6, actualBoundingBoxAscent: 8, actualBoundingBoxDescent: 2 }),
   };
@@ -47,6 +58,7 @@ function open(blocks: Block[]): { editor: EditorAPI; store: MemDocStore } {
   const editor = initialize(container, store, 'dark');
   editors.push(editor);
   fills = [];
+  tints = [];
   texts = new Map();
   editor.render();
   return { editor, store };
@@ -78,6 +90,16 @@ describe('the page of a Hangul document in dark mode', () => {
     expect(typed).toBe(getTheme().defaultColor);
   });
 
+  it('is toned down once per page, which a light page is not', () => {
+    const { editor } = open([para('form', { hangulWidths: true })]);
+    expect(tints).toEqual(['#dddad4']);
+    tints = [];
+    editor.setTheme('light');
+    editor.render();
+    expect(fills).toContain('#ffffff');
+    expect(tints).toEqual([]);
+  });
+
   it('is white where only a table cell is from Hangul', () => {
     const table = createTableBlock(1, 1);
     table.tableData!.rows[0].cells[0].blocks = [para('cell', { hangulWidths: false })];
@@ -96,6 +118,7 @@ describe('the page of a Hangul document in dark mode', () => {
 it('leaves the page of any other document dark', () => {
   open([para('plain')]);
   expect(fills).toContain(DARK_PAGE);
+  expect(tints).toEqual([]);
   expect(texts.get('plain')).toBe(getTheme().defaultColor);
 });
 

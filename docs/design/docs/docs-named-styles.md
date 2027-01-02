@@ -188,7 +188,9 @@ carry colors made for white paper (black text is stored as `#000000`, 1.48:1 on
 `#2b2b2b`), so in dark mode the editor lays it out for the light surface and
 paints only the surroundings dark (`isFromHangul`, `withWhitePaper`). The theme
 is a global that slides read too, so it is switched for the one frame and put
-back.
+back. Pure white glares in a dark window, so the finished page is multiplied by
+`pageTint` (`#dddad4`): white fills and pictures soften with the paper, and black
+text keeps 15:1.
 
 **Leading is uniform 1.15, matching Google Docs.** An earlier revision of this
 document argued the opposite — that a constant multiplier was wrong because

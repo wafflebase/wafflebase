@@ -40,6 +40,8 @@ export interface DocTheme {
   pageShadowOffsetX: number;
   pageShadowOffsetY: number;
   pageBackground: string;
+  /** Multiplied over a finished page, so that its white does not glare. */
+  pageTint?: string;
   canvasBackground: string;
 
   /** Ruler */
@@ -123,6 +125,7 @@ const DarkTheme: DocTheme = {
  */
 const DarkThemeWhitePaper: DocTheme = {
   ...LightTheme,
+  pageTint: '#dddad4',
   pageShadowColor: DarkTheme.pageShadowColor,
   pageShadowBlur: DarkTheme.pageShadowBlur,
   canvasBackground: DarkTheme.canvasBackground,
