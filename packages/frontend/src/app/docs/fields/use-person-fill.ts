@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useDocument } from "@yorkie-js/react";
 import {
   loadPersonFill,
@@ -6,6 +6,7 @@ import {
   type FieldList,
   type FieldValue,
   type PersonField,
+  type PersonFillMerge,
 } from "@wafflebase/docs";
 import type { YorkieDocsRoot } from "@/types/docs-document";
 import type { AnswerError } from "./messages";
@@ -108,23 +109,47 @@ export function usePersonFill(editor: EditorAPI | null, list: FieldList) {
     [editor, fields],
   );
 
+  // Leaving the page takes the editor away in a passive effect, so in a layout
+  // one there is still time to write, if nothing is waited for.
+  const leaving = useRef(false);
+  const [waiting] = useState(() => new Set<() => void>());
+  useLayoutEffect(() => {
+    leaving.current = false;
+    return () => {
+      leaving.current = true;
+      for (const finish of [...waiting]) finish();
+    };
+  }, [waiting]);
+
   const write = useCallback(
     async (
       id: string,
-      value: FieldValue | null,
+      value: FieldValue | null | PersonFillMerge,
       was: FieldValue | null,
       allowOverflow: boolean,
     ): Promise<AnswerError | undefined> => {
       if (!engine || !editor || editor.isDisposed()) return "FAILED";
+      let finished = false;
+      const fill = (wait: boolean) =>
+        engine.fillByPerson(editor.getStore(), list, id, value, {
+          was,
+          allowOverflow,
+          wait,
+          stopped: () => finished || editor.isDisposed(),
+        });
+      const finish = () => {
+        finished = true;
+        void fill(false);
+      };
+      if (!leaving.current) waiting.add(finish);
       try {
-        const outcome = await engine.fillByPerson(
-          editor.getStore(),
-          list,
-          id,
-          value,
-          { was, allowOverflow },
-        );
-        if (editor.isDisposed()) return outcome.ok ? undefined : outcome.code;
+        const outcome = await fill(!leaving.current);
+        const problem = outcome.ok
+          ? undefined
+          : outcome.code === "STOPPED"
+            ? "FAILED"
+            : outcome.code;
+        if (editor.isDisposed()) return problem;
         if (outcome.ok) {
           editor.getDoc().refresh();
           // The caret may have stood behind the end of a line now shorter.
@@ -139,14 +164,16 @@ export function usePersonFill(editor: EditorAPI | null, list: FieldList) {
           return undefined;
         }
         read();
-        return outcome.code;
+        return problem;
       } catch {
         // Not reported: an error could repeat what was typed.
         return "FAILED";
+      } finally {
+        waiting.delete(finish);
       }
     },
-    [engine, editor, list, read],
+    [engine, editor, list, read, waiting],
   );
 
-  return { fields, failed, selected, select, write, read };
+  return { fields, failed, selected, select, write };
 }

@@ -1091,6 +1091,8 @@ class HwpMapper {
     if (p.inlines.length === 0 && isRule(this.ir.borderFills[ps.borderFillId ?? -1])) {
       const { marginTop, marginBottom, authoredMarginTop, authoredMarginBottom } = blockStyle;
       const rule = ruleBlock('horizontal-rule');
+      // Those of the paragraph before are in the document already.
+      this.objectsOf.picturesBelow = undefined;
       Object.assign(rule.style, { marginTop, marginBottom }, authoredMarginTop && { authoredMarginTop }, authoredMarginBottom && { authoredMarginBottom });
       return [...out, rule];
     }

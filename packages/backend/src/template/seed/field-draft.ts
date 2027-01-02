@@ -21,9 +21,11 @@ const text = (block: Block): string =>
 
 /**
  * `[  ]`, `□`, `(    )`, `____`, and the blanks around 년 월 일. A tab stop
- * (`prepareForm`) stands before the blank of a date and ends one in brackets.
+ * (`prepareForm`) stands before the blank of a date and ends one in brackets; an
+ * imported date may have tabs alone, which are the blanks then.
  */
-const DATE = /([^\S\t]*|_+)년\t?([^\S\t]+|\s*_+)월\t?([^\S\t]+|\s*_+)일/dg;
+const DATE =
+  /(\t+|[^\S\t]*|_+)년\t?([^\S\t]+|\s*_+|\t+)월\t?([^\S\t]+|\s*_+|\t+)일/dg;
 const BOX = /[[［(]([ \u2007]+\t?)[\]］)]|(□)|(_{2,})/dg;
 
 interface Gap {

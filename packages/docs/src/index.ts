@@ -330,7 +330,7 @@ export type { PdfFontKey, PdfFontsOptions, FontUsage } from './export/pdf-fonts.
 
 // Filling in a form by hand; loaded when its panel opens.
 export const loadPersonFill = (): Promise<typeof import('./fields/person-fill.js')> => import('./fields/person-fill.js');
-export type { PersonField, PersonFillOutcome, TextRange } from './fields/person-fill.js';
+export type { PersonField, PersonFillMerge, PersonFillOutcome, TextRange } from './fields/person-fill.js';
 export type { FieldList, FieldProblemCode, FieldValue, FillErrorCode } from './model/fields.js';
 export { WAFFLEDOCS_MIME, deserializeClipboard } from './view/clipboard.js';
 export { withFontFace } from './model/font-face.js';

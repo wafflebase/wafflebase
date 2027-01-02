@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createTableBlock,
@@ -101,7 +102,13 @@ const LIST = {
   ],
 } as unknown as FieldList;
 
-function open({ readOnly = false, before }: { readOnly?: boolean; before?: (store: MemDocStore) => void } = {}) {
+/** As the docs view beside the panel: its editor goes in a passive effect. */
+function Page({ onLeave }: { onLeave: () => void }) {
+  useEffect(() => onLeave, [onLeave]);
+  return null;
+}
+
+function open({ readOnly = false, before, onLeave = () => {} }: { readOnly?: boolean; onLeave?: () => void; before?: (store: MemDocStore) => void } = {}) {
   const store = new MemDocStore();
   const lines = Object.entries(TEXT).map(([id, parts]) =>
     line(id, parts.map((part) => (typeof part === "string" ? part : part.gap)).join("")),
@@ -124,7 +131,10 @@ function open({ readOnly = false, before }: { readOnly?: boolean; before?: (stor
   };
   const onClose = vi.fn();
   const view = render(
-    <DocsFieldsPanel editor={editor as unknown as EditorAPI} list={LIST} readOnly={readOnly} onClose={onClose} />,
+    <>
+      <Page onLeave={onLeave} />
+      <DocsFieldsPanel editor={editor as unknown as EditorAPI} list={LIST} readOnly={readOnly} onClose={onClose} />
+    </>,
   );
   const text = (id: string) =>
     getBlockText(
@@ -314,6 +324,82 @@ describe("DocsFieldsPanel", () => {
     unmount();
     await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 50))));
     expect(text("day")).toBe(was);
+  });
+
+  describe("while the faces of the letters are loading", () => {
+    const fonts = { status: "loading", ready: Promise.resolve() as Promise<unknown> };
+    let arrive = () => {};
+    beforeEach(() => {
+      fonts.ready = new Promise<void>((resolve) => {
+        arrive = resolve;
+      });
+      Object.defineProperty(document, "fonts", { configurable: true, value: fonts });
+    });
+    afterEach(() => {
+      Reflect.deleteProperty(document, "fonts");
+    });
+    const type = (field: HTMLElement, value: string) => {
+      fireEvent.change(field, { target: { value } });
+      fireEvent.blur(field);
+    };
+
+    it("takes two cells of a row at once", async () => {
+      const { text } = open();
+      type(await screen.findByRole("textbox", { name: "Item" }), "Pen");
+      type(screen.getByRole("textbox", { name: "Count" }), "2");
+      arrive();
+      await waitFor(() => expect(text("count1")).toContain("2"));
+      expect(text("item1")).toContain("Pen");
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    it("takes a longer answer after one that ended in a space", async () => {
+      const { text } = open();
+      const name = await input("Name");
+      type(name, "Kim ");
+      type(name, "Kim Lee");
+      arrive();
+      await waitFor(() => expect(text("name")).toContain("Kim Lee"));
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    it("does not write a date that was typed over in part", async () => {
+      const { text } = open();
+      const day = (await screen.findByLabelText(/^Day/)) as HTMLInputElement;
+      type(day, "2026-12-31");
+      fireEvent.keyDown(day, { key: "Enter" });
+      Object.defineProperty(day, "validity", { value: { badInput: true } });
+      fireEvent.change(day, { target: { value: "" } });
+      arrive();
+      await waitFor(() => expect(text("day")).toContain("2026"));
+      await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 50))));
+      expect(text("day")).toContain("2026");
+    });
+
+    it("writes all before the editor is gone when the page is left", async () => {
+      const page = { leave: () => {} };
+      const onLeave = () => page.leave();
+      const { text, unmount, editor } = open({ onLeave });
+      let left: string[] = [];
+      page.leave = () => {
+        editor.isDisposed = () => true;
+        left = ["name", "phone", "mail"].map(text);
+      };
+      type(await input("Name"), "Kim");
+      const phone = await input("Phone");
+      type(phone, "010");
+      fireEvent.change(phone, { target: { value: "010-1" } });
+      fireEvent.change(await input("Mail"), { target: { value: "a@b.c" } });
+      unmount();
+      expect(left).toEqual([
+        expect.stringContaining("Kim"),
+        expect.stringContaining("010-1"),
+        expect.stringContaining("a@b.c"),
+      ]);
+      arrive();
+      await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 20))));
+      expect(["name", "phone", "mail"].map(text)).toEqual(left);
+    });
   });
 
   it("is walked through and closed with the keyboard", async () => {

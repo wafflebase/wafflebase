@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { AnswerError } from "./messages";
 import type { WriteAnswer } from "./use-person-fill";
 
@@ -15,17 +15,21 @@ const same = (a: unknown, b: unknown) =>
 export function useAnswer<T extends string | string[]>(
   current: T | null,
   write: WriteAnswer<T>,
+  /** An answer as the document has it once it is written. */
+  stored: (value: T) => T = (value) => value,
 ) {
   // The ref is the truth: leaving an input by Enter commits twice, by the key
   // and by the blur, before a render.
   const draft = useRef<Draft<T> | null>(null);
   const writing = useRef<Promise<boolean> | null>(null);
+  const inFlight = useRef<Draft<T> | null>(null);
   const again = useRef(false);
   const refused = useRef(false);
   /** What is in the input can not be read, so its value is no answer. */
   const unreadable = useRef(false);
   const [error, setError] = useState<AnswerError | null>(null);
   const [, render] = useState(0);
+  const written = ({ value }: Draft<T>) => (value === null ? null : stored(value));
   const show = (next: Draft<T> | null) => {
     draft.current = next;
     render((n) => n + 1);
@@ -59,6 +63,7 @@ export function useAnswer<T extends string | string[]>(
     return writing.current;
   };
   const deliver = async (sent: Draft<T>, allowOverflow: boolean): Promise<boolean> => {
+    inFlight.current = sent;
     const problem = await write(sent.value, sent.was, allowOverflow);
     writing.current = null;
     const waiting = again.current;
@@ -66,9 +71,9 @@ export function useAnswer<T extends string | string[]>(
     if (draft.current !== sent) {
       // Changed while it was written: that starts from what is there now.
       if (!problem && draft.current) {
-        draft.current = { ...draft.current, was: sent.value };
+        draft.current = { ...draft.current, was: written(sent) };
       }
-      return waiting ? send(false) : draft.current === null;
+      return waiting && !unreadable.current ? send(false) : draft.current === null;
     }
     refused.current = Boolean(problem);
     setError(problem ?? null);
@@ -89,13 +94,20 @@ export function useAnswer<T extends string | string[]>(
     return refused.current ? false : send(false);
   };
 
-  // A panel that closes takes its inputs away without a blur.
+  // A panel that closes takes its inputs away without a blur. In a layout
+  // effect, as the editor is gone by the passive ones when the page is left.
   const leave = () => {
-    if (!unreadable.current) void commit();
+    if (unreadable.current || refused.current) return;
+    const next = draft.current;
+    if (!writing.current) void send(false);
+    // What is being written is finished by `usePersonFill`; this came after it.
+    else if (next && inFlight.current && next !== inFlight.current) {
+      void write(next.value, written(inFlight.current), false);
+    }
   };
   const last = useRef(leave);
   last.current = leave;
-  useEffect(() => () => last.current(), []);
+  useLayoutEffect(() => () => last.current(), []);
 
   return {
     value: draft.current ? draft.current.value : current,

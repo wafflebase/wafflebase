@@ -41,3 +41,7 @@
   failed field list asked for again each minute, a table's id taken for a free
   one, and a test of the header button. A carried finding on the 404 describes
   the code before round 2. What is left is in the PR as known limits.
+- CodeRabbit, 19 findings: 18 mended. The one that mattered: an answer being
+  typed was lost when the page was left, since the editor is disposed before the
+  panel's passive cleanup. The test of closing the panel had passed, as it had no
+  editor that goes first. Left: the long word in the todo.

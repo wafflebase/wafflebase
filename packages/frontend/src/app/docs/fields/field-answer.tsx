@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
 import { isImeKeyEvent, matchesCombo } from "@wafflebase/core/keymap";
-import type { FieldValue, PersonField } from "@wafflebase/docs";
+import type { FieldValue, PersonField, PersonFillMerge } from "@wafflebase/docs";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -20,12 +20,10 @@ interface FieldAnswerProps {
   /** Ids of its help, if any. */
   describedBy?: string;
   write: (
-    value: FieldValue | null,
+    value: FieldValue | null | PersonFillMerge,
     was: FieldValue | null,
     allowOverflow: boolean,
   ) => ReturnType<WriteAnswer<string>>;
-  /** The field as the document has it at this moment. */
-  readNow: () => PersonField | undefined;
   onNext: (from: HTMLElement) => void;
 }
 
@@ -47,12 +45,20 @@ function focusInput(from: HTMLElement) {
   (cell ?? from.closest("[data-field]")?.querySelector<HTMLElement>("[data-field-input]"))?.focus();
 }
 
+/** Text as the engine puts it in the document. */
+const asStored = (typed: string) =>
+  typed.replace(/\r\n?/g, "\n").normalize("NFC").trim();
+
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 function TextAnswer({ field, labelId, describedBy, write, onNext }: FieldAnswerProps) {
   const t = docsFieldsMessages();
   const current = typeof field.value === "string" ? field.value : null;
-  const answer = useAnswer<string>(current, write);
+  const answer = useAnswer<string>(
+    current,
+    write,
+    field.type === "digits" ? (typed) => typed.replace(/\D/g, "") : asStored,
+  );
   // A date that a person began in the page, or wrote their own way.
   const odd = field.type === "date" && current !== null && !ISO_DAY.test(current);
   return (
@@ -311,7 +317,7 @@ function fromOptions(value: string[] | null, field: PersonField): FieldValue | n
   return value && !field.multiple && value.length === 1 ? value[0] : value;
 }
 
-function RowsAnswer({ field, labelId, describedBy, write, readNow, onNext }: FieldAnswerProps) {
+function RowsAnswer({ field, labelId, describedBy, write, onNext }: FieldAnswerProps) {
   const t = docsFieldsMessages();
   const rows = (field.value ?? []) as Rows;
   const columns = field.columns ?? [];
@@ -326,17 +332,20 @@ function RowsAnswer({ field, labelId, describedBy, write, readNow, onNext }: Fie
   /** Only this cell has to be as it was: others may be filling in the rest. */
   const writeCell =
     (row: number, column: string): WriteAnswer<string> =>
-    async (next, was, allowOverflow) => {
-      const now = readNow();
-      if (!now || now.problem) return "FIELD_BROKEN";
-      const all = ((now.value ?? []) as Rows).map((cells) => ({ ...cells }));
-      if ((all[row]?.[column] ?? null) !== was) return "CHANGED_MEANWHILE";
-      while (all.length <= row) all.push({});
-      if (next === null) delete all[row][column];
-      else all[row][column] = next;
-      while (all.length > 0 && Object.keys(all[all.length - 1]).length === 0) all.pop();
-      return write(all.length > 0 ? all : null, now.value, allowOverflow);
-    };
+    (next, was, allowOverflow) =>
+      write(
+        (now) => {
+          const all = ((now ?? []) as Rows).map((cells) => ({ ...cells }));
+          if ((all[row]?.[column] ?? null) !== was) return undefined;
+          while (all.length <= row) all.push({});
+          if (next === null) delete all[row][column];
+          else all[row][column] = next;
+          while (all.length > 0 && Object.keys(all[all.length - 1]).length === 0) all.pop();
+          return all.length > 0 ? all : null;
+        },
+        null,
+        allowOverflow,
+      );
 
   /** Enter goes through the cells before it leaves for the next field. */
   const nextCell = (from: HTMLElement) => {
@@ -393,7 +402,7 @@ function Cell({
   onNext: (from: HTMLElement) => void;
 }) {
   const labelId = useId();
-  const answer = useAnswer<string>(value, write);
+  const answer = useAnswer<string>(value, write, asStored);
   return (
     <div {...at} className="flex flex-col gap-1">
       <span id={labelId} className="text-xs">

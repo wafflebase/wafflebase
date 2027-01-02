@@ -38,7 +38,7 @@ export function DocsFieldsPanel({
 }: DocsFieldsPanelProps) {
   const t = docsFieldsMessages();
   const panel = useRef<HTMLElement>(null);
-  const { fields, failed, selected, select, write, read } = usePersonFill(editor, list);
+  const { fields, failed, selected, select, write } = usePersonFill(editor, list);
 
   // So that Tab and the shortcuts start here, and no phone keyboard opens.
   useEffect(() => panel.current?.focus({ preventScroll: true }), []);
@@ -158,7 +158,6 @@ export function DocsFieldsPanel({
                         write={(value, was, allowOverflow) =>
                           write(field.id, value, was, allowOverflow)
                         }
-                        readNow={() => read()?.find(({ id }) => id === field.id)}
                         onNext={() => step(1)}
                       />
                     )}

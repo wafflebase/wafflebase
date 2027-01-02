@@ -28,7 +28,7 @@ that touch different files.
 - [x] Each fault is reproduced by a test that failed first
 - [x] Published forms before and after: 1,737 forms, blank and filled, have the
       same pages, line breaks and fills as on `main`
-- [ ] `pnpm verify:self`, self review, one pull request
+- [x] `pnpm verify:self`, self review, one pull request (#1427)
 
 ## Not in scope
 
@@ -47,3 +47,6 @@ that touch different files.
   their lines, since the split table is cut elsewhere than in Hangul; RLE BMPs
   stay left out.
 - Line breaks: Latin kerning, and lines that are full to 0.05 px.
+- Line breaks: a word longer than its line, of letters of very different widths
+  in a face we do not know, can break one letter apart in editor and PDF: its
+  spacing is an average over the whole word.

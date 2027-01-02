@@ -366,6 +366,8 @@ export function withPdfWidth(
   advance: (text: string, style: InlineStyle) => number,
 ): Inline {
   const { style } = inline;
+  // The widths here are those of the letters as typed.
+  if (style.caps) return inline;
   // As in `withHangulWidth`: more means there were no metrics.
   if (Math.abs(1 - advance('가', style)) >= MAX_LACK) return inline;
   const lackOf = (char: string) => {

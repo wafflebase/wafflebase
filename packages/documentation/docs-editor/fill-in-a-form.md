@@ -13,10 +13,10 @@ Official forms from the template gallery list their blanks beside the page. An a
 
 1. Open a doc made from an official form template.
 2. Click **Fill in form** in the header. The list of blanks opens.
-3. Type or choose an answer, then press `Enter` to go to the next blank. The page scrolls to the blank and marks it.
+3. Type or choose an answer, then press `Enter` to go to the next blank. After a choice or an answer of several lines, press `Alt+↓` instead. The page scrolls to the blank and marks it.
 4. Check the count at the top of the list. Click it to go to a required blank that is still empty.
 
-An answer that is too long for its blank is set in smaller letters. If it still doesn't fit, shorten it or click **Write it anyway**. You can undo each answer like any edit.
+An answer that is too long for its blank is set in smaller letters. If it still doesn't fit, shorten it or click **Write it anyway**, which can make the form grow or add a page. You can undo each answer like any edit.
 
 ## Sign the form
 
@@ -26,7 +26,7 @@ Signatures have no blank to type in. Export the doc as a PDF, print it, and sign
 
 | To do this | Press |
 |---|---|
-| Write the answer and go to the next blank | `Enter` |
+| Write a one-line answer and go to the next blank | `Enter` |
 | Next or previous blank | `Alt+↓` or `Alt+↑` |
 | Undo what you typed, or close the list | `Escape` |
 

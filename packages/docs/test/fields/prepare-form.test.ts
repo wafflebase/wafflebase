@@ -92,9 +92,24 @@ describe('prepareForm: tab stops', () => {
     ['a label of two units', '일      시'],
     ['a line of plain words', '위와 같이    신청합니다'],
     ['a blank too small for its answer', '신청인 (전화번호:     )'],
+    ['a label with an empty tick box', '동의 ☐'],
     ['a paragraph of two lines', `${'위와 같이 신청합니다 '.repeat(20)}       년      월      일`],
   ])('leaves %s alone', (_name, text) => {
     const form = doc(para('p', text));
+    expect(prepareForm(form, measure)).toEqual({ document: form, modifications: [] });
+  });
+
+  it('leaves a label with an empty tick box alone in a high row', () => {
+    const form = row(para('l', '동의 ☐'), { width: 0.1 });
+    expect(textOf(prepareForm(form, measure).document, 'l')).toBe('동의 ☐');
+    expect(prepareForm(form, measure).document.blocks[0].tableData!.rows[0].cells[0].blocks).toHaveLength(1);
+  });
+
+  it('leaves a line alone that is as high as the spaces at its end', () => {
+    const form = doc(para('p', [
+      { text: '신청일       년       월       일  ', style: { fontSize: 10 } },
+      { text: '   ', style: { fontSize: 24 } },
+    ]));
     expect(prepareForm(form, measure)).toEqual({ document: form, modifications: [] });
   });
 

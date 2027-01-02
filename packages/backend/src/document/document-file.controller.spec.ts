@@ -463,7 +463,7 @@ describe('DocumentFileController.getFieldList', () => {
     });
     await expect(
       ctrl.getFieldList('d1', 'other', anonReq),
-    ).rejects.toBeInstanceOf(ForbiddenException);
+    ).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it('refuses a caller without a session or a token, and one who is no member', async () => {
@@ -476,7 +476,7 @@ describe('DocumentFileController.getFieldList', () => {
     ).rejects.toBeInstanceOf(UnauthorizedException);
     await expect(
       ctrl.getFieldList('d1', undefined, memberReq),
-    ).rejects.toBeInstanceOf(ForbiddenException);
+    ).rejects.toBeInstanceOf(NotFoundException);
     expect(documentService.fieldList).not.toHaveBeenCalled();
   });
 

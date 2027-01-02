@@ -154,23 +154,63 @@ describe('writeFillEdits', () => {
 });
 
 describe('an answer in letters whose face is not there yet', () => {
-  it('is measured again when it is, and planned on what the document has then', async () => {
-    const { store, text } = open();
+  /** Fonts that are loading until `arrive`. */
+  const waiting = async (test: (arrive: () => void) => Promise<void>) => {
     let arrive = () => {};
     const fonts = { status: 'loading', ready: new Promise<void>((resolve) => { arrive = resolve; }) };
     vi.stubGlobal('document', { fonts });
     try {
-      const written = fillByPerson(store, form, 'name', '김철수', { was: null, measurer });
-      await Promise.resolve();
-      expect(text('name')).not.toContain('김철수');
-      // Another's answer to the same blank, while the face is on its way.
-      store.insertText('name', 4, '이영희');
-      arrive();
-      expect(await written).toEqual({ ok: false, code: 'CHANGED_MEANWHILE' });
-      expect(await fillByPerson(store, form, 'name', '김철수', { was: '이영희', measurer })).toEqual({ ok: true });
-      expect(text('name')).toContain('김철수');
+      await test(arrive);
     } finally {
       vi.unstubAllGlobals();
     }
-  });
+  };
+
+  it('is measured again when it is, and planned on what the document has then', () => waiting(async (arrive) => {
+    const { store, text } = open();
+    const written = fillByPerson(store, form, 'name', '김철수', { was: null, measurer });
+    await Promise.resolve();
+    expect(text('name')).not.toContain('김철수');
+    // Another's answer to the same blank, while the face is on its way.
+    store.insertText('name', 4, '이영희');
+    arrive();
+    expect(await written).toEqual({ ok: false, code: 'CHANGED_MEANWHILE' });
+    expect(await fillByPerson(store, form, 'name', '김철수', { was: '이영희', measurer })).toEqual({ ok: true });
+    expect(text('name')).toContain('김철수');
+  }));
+
+  it('does not go over another copy of the blank that changed meanwhile', () => waiting(async (arrive) => {
+    const { store, text } = open(doc(para('one', '성명            (인)'), para('two', '성명            (인)')));
+    const parts = ['성명', gap(' '.repeat(12)), '(인)'] as const;
+    const twice = list({ one: line('one', ...parts), two: line('two', ...parts) }, [
+      { id: 'name', label: '성명', type: 'text', slots: [slot('one'), slot('two')] },
+    ]);
+    const written = fillByPerson(store, twice, 'name', '김철수', { was: null, measurer });
+    store.insertText('two', 4, '이영희');
+    arrive();
+    // The first copy is blank still, so the value of the field is now that of the second.
+    expect(await written).toEqual({ ok: false, code: 'CHANGED_MEANWHILE' });
+
+    const over = fillByPerson(store, twice, 'name', '박', { was: '이영희', measurer, wait: false });
+    expect([text('one'), text('two')].every((each) => each.includes('박'))).toBe(true);
+    expect(await over).toEqual({ ok: true });
+    const again = fillByPerson(store, twice, 'name', '최', { was: '박', measurer });
+    store.insertText('two', text('two').indexOf('박') + 1, '정');
+    arrive();
+    expect(await again).toEqual({ ok: false, code: 'CHANGED_MEANWHILE' });
+    expect(text('two')).toContain('박정');
+  }));
+
+  it('is not said to be written when the editor closed, and is written at once when told not to wait', () => waiting(async (arrive) => {
+    const { store, text } = open();
+    let closed = false;
+    const written = fillByPerson(store, form, 'name', '김철수', { was: null, measurer, stopped: () => closed });
+    closed = true;
+    arrive();
+    expect(await written).toEqual({ ok: false, code: 'STOPPED' });
+    expect(text('name')).not.toContain('김철수');
+
+    void fillByPerson(store, form, 'name', '김철수', { was: null, measurer, wait: false });
+    expect(text('name')).toContain('김철수');
+  }));
 });

@@ -64,7 +64,7 @@ const BETWEEN = /^[~∼～☎☏]/;
 const BEFORE_BLANK = /^(?:[년월일시분금제총약만외각第]|[^가-힣])$/;
 /** A place in printed words where an answer or a tick changes their width. */
 const OPEN = new RegExp(`[[(［（][${SPACES}]*[\\])］）]|[□☐]|_{2,}|[:：~∼～☎☏][${SPACES}]*$`);
-const SENTENCE = /[.。]\s*$|다\s*$|^\s*[※*「(]|[[［□]/;
+const SENTENCE = /[.。]\s*$|다\s*$|^\s*[※*「(]|[[［□☐]/;
 
 /**
  * Make the blanks of an imported form ready for answers, without moving its
@@ -390,6 +390,9 @@ function withTabs(block: Block, text: string, edges: number[], width: number): B
   // Spaces at the end of a line would go on to the next one.
   out.push(...chars.slice(at, Math.min(text.length, printed + 2)));
   if (stops.length > MAX_TAB_STOPS) return undefined;
+  // Spaces larger than what is left gave the line its height.
+  const tallest = (inlines: Inline[]): number => Math.max(...inlines.map((inline) => inline.style.fontSize ?? 10));
+  if (tallest(chars) > tallest(out)) return undefined;
   const spare = Math.max(0, stops[stops.length - 1].pos + SPARE_PX - width);
   return {
     ...block,

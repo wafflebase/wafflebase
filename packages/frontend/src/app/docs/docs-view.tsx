@@ -145,9 +145,10 @@ interface DocsViewProps {
   /**
    * Upload a picture of the page for the documents list as it is edited. Off
    * for a form: what is typed there, identity numbers included, would be
-   * readable in it.
+   * readable in it. `"later"` while that is not known: edits count, and the
+   * picture is taken once it is.
    */
-  updatePreview?: boolean;
+  updatePreview?: boolean | "later";
   /**
    * Controlled state for the comments side panel. Provide this from a
    * parent (e.g. DocsLayout) that owns a topbar toggle button. When
@@ -280,7 +281,8 @@ export function DocsView({
   // Keep the documents-list preview current while this document is edited.
   useThumbnailAutoCapture(documentId, {
     doc,
-    enabled: !readOnly && updatePreview,
+    enabled: !readOnly && updatePreview !== false,
+    hold: updatePreview === "later",
   });
   const { resolvedTheme } = useTheme();
 

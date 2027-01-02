@@ -493,7 +493,7 @@ function SharedDocsLayout({
             <DocsView
               onEditorReady={setEditor}
               readOnly={readOnly}
-              updatePreview={fieldList === null}
+              updatePreview={fieldList === undefined ? "later" : fieldList === null}
               zoom={zoom}
               commentsPanelOpen={commentsPanelOpen}
               onCommentsPanelOpenChange={openComments}

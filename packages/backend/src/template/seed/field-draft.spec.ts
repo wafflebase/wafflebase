@@ -64,6 +64,21 @@ describe('draftFields', () => {
     expect(fields.map(({ type }) => type)).toEqual(['date', 'text']);
   });
 
+  it('finds the blanks of a date that has tabs alone, as imported', () => {
+    const { lines, fields } = draftFields(
+      form([cell([para('a', '\t년\t월\t일')])]),
+    );
+    expect(lines.a.parts).toEqual([
+      { gap: '\t' },
+      '년',
+      { gap: '\t' },
+      '월',
+      { gap: '\t' },
+      '일',
+    ]);
+    expect(fields.map(({ type }) => type)).toEqual(['date']);
+  });
+
   it('finds boxes, dates and brackets, and keeps the whole line', () => {
     const boxes = '[  ]열람 [  ]기타(    )';
     const date = '   년   월   일';

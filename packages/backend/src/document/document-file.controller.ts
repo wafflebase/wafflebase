@@ -170,7 +170,15 @@ export class DocumentFileController {
     if (!doc) {
       throw new NotFoundException('Document not found');
     }
-    await this.assertCanRead(doc.workspaceId, id, req.user?.id, token);
+    try {
+      await this.assertCanRead(doc.workspaceId, id, req.user?.id, token);
+    } catch (e) {
+      // Not 403, which would tell that the document exists.
+      if (e instanceof ForbiddenException) {
+        throw new NotFoundException('Document not found');
+      }
+      throw e;
+    }
     const stored =
       doc.type === 'doc' ? await this.documentService.fieldList(id) : null;
     if (stored === null) return { fieldList: null };

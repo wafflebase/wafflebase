@@ -836,7 +836,8 @@ millimetre, so a row that is a little too high is a page more.
   finds. Where the pitch is no lower than the line Word has for the faces of the
   paragraph (`letLinesGrow`: 1.30 em for 돋움 and the other Windows faces, 1.73
   for 맑은 고딕 and for any face Word may have to replace), `w:line` is `atLeast`:
-  the same height, and the line grows with larger text. Elsewhere it stays
+  the same height, and the line grows with larger text. So is a line with a
+  picture in it, which an exact pitch would cut off. Elsewhere it stays
   `exact`, as Word would make the line higher: pitches under 130 %, lines lowered
   for their cell, and text with characters outside KS X 1001 (`➔`), which Word
   takes from a face we do not know. Text made larger there is cut off until the

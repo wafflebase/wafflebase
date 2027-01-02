@@ -76,14 +76,24 @@ function paragraphs(index: BlockIndex, list: FieldList, field: Field): TextRange
 
 export type PersonFillOutcome =
   | { ok: true }
-  | { ok: false; code: FillErrorCode | 'CHANGED_MEANWHILE' };
+  | { ok: false; code: FillErrorCode | 'CHANGED_MEANWHILE' | 'STOPPED' };
+
+/**
+ * The new value of a field from the one it has when it is written, for a part
+ * of it such as one cell. Undefined when that part is no longer as it was.
+ */
+export type PersonFillMerge = (now: FieldValue | null) => FieldValue | null | undefined;
 
 export interface PersonFillOptions {
-  /** What the field held when the person began to edit it: any other answer there now is kept. */
+  /** What the field held when the person began to edit it: any other answer there now is kept. Not for a merge. */
   was: FieldValue | null;
   allowOverflow?: boolean;
   /** For tests; the editor's own otherwise. */
   measurer?: TextMeasurer;
+  /** False writes before this returns, without waiting for faces: the editor is about to close. */
+  wait?: boolean;
+  /** Asked after waiting: whether the store no longer takes writes, or another call made this one. */
+  stopped?: () => boolean;
 }
 
 /** How long to wait for the faces of letters the document did not have yet. */
@@ -97,33 +107,49 @@ export async function fillByPerson(
   store: DocStore,
   list: FieldList,
   id: string,
-  value: FieldValue | null,
-  { was, allowOverflow = false, measurer = new CanvasTextMeasurer() }: PersonFillOptions,
+  value: FieldValue | null | PersonFillMerge,
+  { was, allowOverflow = false, measurer = new CanvasTextMeasurer(), wait = true, stopped }: PersonFillOptions,
 ): Promise<PersonFillOutcome> {
   const plan = () => {
     const doc = store.getDocument();
-    const outcome = planPersonFill(
-      doc, list, value === null ? {} : { [id]: value },
-      { clear: value === null ? [id] : [], overwrite: true, allowOverflow },
+    const field = readPersonFields(doc, list).find((each) => each.id === id);
+    const now = field?.value ?? null;
+    const merged = typeof value === 'function';
+    const next = merged ? value(now) : value;
+    const changed = next === undefined || (!merged && JSON.stringify(now) !== JSON.stringify(was));
+    const outcome = next === undefined ? undefined : planPersonFill(
+      doc, list, next === null ? {} : { [id]: next },
+      { clear: next === null ? [id] : [], overwrite: true, allowOverflow },
       (filled, blocks) => measure(filled, measurer, blocks),
     );
-    return { doc, outcome };
+    // Every copy of a field is written over, and `value` is that of the first.
+    return { doc, outcome, changed, broken: merged && !!field?.problem, copies: merged ? '' : textsOf(doc, field) };
   };
   try {
-    let { doc, outcome } = plan();
+    let planned = plan();
     // Measuring new letters is what makes the browser fetch their faces.
-    if (typeof document !== 'undefined' && document.fonts?.status === 'loading') {
+    if (wait && typeof document !== 'undefined' && document.fonts?.status === 'loading') {
+      const { copies } = planned;
       await Promise.race([document.fonts.ready, new Promise((resolve) => setTimeout(resolve, FONT_WAIT))]);
+      if (stopped?.()) return { ok: false, code: 'STOPPED' };
       disposeMeasureCache(measurer);
-      ({ doc, outcome } = plan());
+      planned = plan();
+      if (planned.copies !== copies) planned.changed = true;
     }
-    if (!outcome.ok) return { ok: false, code: outcome.errors[0].code };
-    const now = readPersonFields(doc, list).find((field) => field.id === id);
-    if (JSON.stringify(now?.value ?? null) !== JSON.stringify(was)) return { ok: false, code: 'CHANGED_MEANWHILE' };
+    const { doc, outcome, changed, broken } = planned;
+    if (broken) return { ok: false, code: 'FIELD_BROKEN' };
+    if (outcome && !outcome.ok) return { ok: false, code: outcome.errors[0].code };
+    if (!outcome || changed) return { ok: false, code: 'CHANGED_MEANWHILE' };
     return writeFillEdits(store, doc, outcome.plan.edits) ? { ok: true } : { ok: false, code: 'FIELD_BROKEN' };
   } finally {
     disposeMeasureCache(measurer);
   }
+}
+
+/** What stands in each blank of the field. */
+function textsOf(doc: Document, field: PersonField | undefined): string {
+  const index = new BlockIndex(doc);
+  return JSON.stringify(field?.places.map(({ blockId, start, end }) => index.get(blockId)?.text.slice(start, end)));
 }
 
 /** As the editor lays the pages out, whatever view they are shown in. */

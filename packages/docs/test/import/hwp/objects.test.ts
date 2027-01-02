@@ -167,6 +167,19 @@ describe('pictures of a paragraph with only a table', () => {
     }
   });
 
+  it('are there once when a rule follows', async () => {
+    const none = { type: 'none', width: 0, color: '#000000' } as const;
+    const floating: HwpTable = { ...box(1, 300), placement: 'floating', position: at() };
+    const { doc } = await run(makeDoc({
+      binData: new Map([['1', bin(PNG_BYTES)]]),
+      borderFills: [{ left: none, right: none, top: none, bottom: { type: 'solid', width: 12, color: '#000000' } }] as never,
+      paraShapes: [paraShape({}), paraShape({ borderFillId: 0 })],
+      sections: [section([para([control(floating), control(arrow)]), para([], { paraShapeId: 1 })], { pageDef: A4 })],
+    }), { imageUploader: async () => 'u' });
+    expect(doc.blocks.filter((b) => b.type === 'horizontal-rule')).toHaveLength(1);
+    expect(doc.blocks.flatMap((b) => b.inlines).filter(({ style }) => style.image)).toHaveLength(1);
+  });
+
   it('stay at the top of that table when they are placed from the paragraph', async () => {
     const floating: HwpTable = { ...box(5, 300), placement: 'floating', position: at() };
     const own = para([control(floating), control(picture(9, 9, at({ vertOffset: 20 * PX, wrap: 'front' })))]);

@@ -46,6 +46,11 @@ describe('a paragraph of a Hangul document with its glyphs at their own widths',
     expect(line.runs.every(({ inline }) => inline.style.letterSpacing === undefined)).toBe(true);
   });
 
+  it('leaves capitals alone, which are not the letters that are stored', () => {
+    const width = (text: string, inline: InlineStyle) => lay(pdf, text, 500, own, inline)[0].width;
+    expect(width('ßß', { caps: 'all' })).toBeCloseTo(width('SSSS', {}), 4);
+  });
+
   it('is told from one that says nothing, also after the document tree', () => {
     const read = (style: Partial<BlockStyle>) => parseBlockStyleAttrs(serializeBlockStyleAttrs(style)).hangulWidths;
     expect([false, true, undefined].map((hangulWidths) => read({ hangulWidths }))).toEqual([false, true, undefined]);
