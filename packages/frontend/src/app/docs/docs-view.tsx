@@ -143,6 +143,12 @@ interface DocsViewProps {
   onJumpHandleReady?: (handle: JumpHandle | null) => void;
   readOnly?: boolean;
   /**
+   * Upload a picture of the page for the documents list as it is edited. Off
+   * for a form: what is typed there, identity numbers included, would be
+   * readable in it.
+   */
+  updatePreview?: boolean;
+  /**
    * Controlled state for the comments side panel. Provide this from a
    * parent (e.g. DocsLayout) that owns a topbar toggle button. When
    * omitted, the panel state is internal and only the keyboard
@@ -211,6 +217,7 @@ export function DocsView({
   onEditorReady,
   onJumpHandleReady,
   readOnly,
+  updatePreview = true,
   commentsPanelOpen,
   onCommentsPanelOpenChange,
   documentId,
@@ -271,7 +278,10 @@ export function DocsView({
   } | null>(null);
   const { doc, loading, error } = useDocument<YorkieDocsRoot>();
   // Keep the documents-list preview current while this document is edited.
-  useThumbnailAutoCapture(documentId, { doc, enabled: !readOnly });
+  useThumbnailAutoCapture(documentId, {
+    doc,
+    enabled: !readOnly && updatePreview,
+  });
   const { resolvedTheme } = useTheme();
 
   const { data: me } = useQuery({

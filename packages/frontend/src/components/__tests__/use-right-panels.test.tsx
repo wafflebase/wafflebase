@@ -49,6 +49,19 @@ describe("useRightPanels", () => {
     expect(open(result)).toEqual({ comments: false, history: true, chat: false });
   });
 
+  it("gives a form's fields the slot to themselves", () => {
+    const { result } = renderHook(() => useRightPanels(false));
+    act(() => result.current.setCommentsOpen(true));
+    act(() => result.current.setFieldsOpen(true));
+    expect(open(result)).toEqual({ comments: false, history: false, chat: false });
+    expect(result.current.fieldsOpen).toBe(true);
+    act(() => result.current.setHistoryOpen(true));
+    expect(result.current.fieldsOpen).toBe(false);
+    act(() => result.current.setFieldsOpen(true));
+    act(() => result.current.setChatOpen(true));
+    expect(result.current.fieldsOpen).toBe(false);
+  });
+
   it("accepts an updater, as useState's setter does", () => {
     const { result } = renderHook(() => useRightPanels(false));
     act(() => result.current.setCommentsOpen((v) => !v));

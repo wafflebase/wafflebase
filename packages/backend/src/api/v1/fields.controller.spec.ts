@@ -7,6 +7,7 @@ import {
 import { Test } from '@nestjs/testing';
 import { ThrottlerModule } from '@nestjs/throttler';
 import yorkie, { Document as YorkieDocument } from '@yorkie-js/sdk';
+import * as docsEntry from '@wafflebase/docs';
 import {
   type Document as DocsDocument,
   DEFAULT_BLOCK_STYLE,
@@ -393,6 +394,39 @@ describe('ApiV1FieldsController', () => {
       expect(body).toMatchObject({ statusCode, code, errors });
       expect(body.message).toContain('Nothing was written');
       expect(attaches).toEqual(['readonly']);
+    });
+
+    it('has no way to fill what only the person may write', async () => {
+      // The real engine, as a server loads it.
+      expect(
+        Object.keys(docsEntry).filter((name) => /person/i.test(name)),
+      ).toEqual([]);
+      const layout = { pages: 1, rowHeights: [], lines: new Map() };
+      renderer.planFill.mockImplementation(
+        (
+          d: DocsDocument,
+          list: FieldList,
+          values: Record<string, FieldValue>,
+          options: FillOptions,
+        ) => Promise.resolve(planFill(d, list, values, options, () => layout)),
+      );
+      const body = await failure(
+        fill({
+          values: { rrn: '900101-1234567' },
+          overwrite: true,
+          byPerson: true,
+          personOnly: true,
+        } as Partial<ApiV1FillFieldsDto>),
+      );
+      expect(body).toMatchObject({ statusCode: 422, code: 'PERSON_ONLY' });
+      expect(JSON.stringify(body)).not.toContain('900101');
+      expect(renderer.planFill).toHaveBeenCalledWith(
+        expect.anything(),
+        LIST,
+        expect.anything(),
+        { clear: [], overwrite: true, allowOverflow: false },
+      );
+      expect(texts()).toEqual(['', '', '']);
     });
 
     it.each<[string, unknown]>([

@@ -88,7 +88,7 @@ export const textOf = (document: Document, id: string): string => getBlockText(f
  * Hangul one em wide, everything else half an em, a space a quarter. Capitals in
  * 굴림체 are wider than its half em, as in the faces that stand in for it.
  */
-const measurer: TextMeasurer = {
+export const measurer: TextMeasurer = {
   measureWidth: (text, font) =>
     advanceWidth([...text].reduce((sum, c) => sum + (c === ' ' ? (font.family.endsWith('체') ? 0.5 : 0.25) : font.family === '굴림체' && /[A-Z]/.test(c) ? 0.75 : c.charCodeAt(0) < 0x1100 ? 0.5 : 1), 0) * font.size, text, font),
 };

@@ -61,6 +61,11 @@ import { UserPresence } from "@/components/user-presence";
 import { createBoardFollowBridge } from "@/app/board/board-follow-bridge";
 import { usePhoneSlides, useSlidesPhoneMode } from "@/app/slides/slides-phone";
 import { useViewAnalytics } from "@/hooks/use-view-analytics";
+import {
+  DocsFieldsToggle,
+  LazyDocsFieldsPanel,
+} from "@/app/docs/fields/docs-fields-slot";
+import { useFieldList } from "@/app/docs/fields/use-field-list";
 import { DocsView, type EditorAPI } from "@/app/docs/docs-view";
 import { SharedNotesLayout } from "@/app/shared/shared-notes-layout";
 import {
@@ -420,6 +425,13 @@ function SharedDocsLayout({
   const readOnly = resolved.role === "viewer";
   const [editor, setEditor] = useState<EditorAPI | null>(null);
   const [commentsPanelOpen, setCommentsPanelOpen] = useState(false);
+  const [fieldsOpen, setFieldsOpen] = useState(false);
+  const fieldList = useFieldList(resolved.documentId, token);
+  // The two panels share a place, as in the owner's editor.
+  const openComments = (open: boolean) => {
+    setCommentsPanelOpen(open);
+    if (open) setFieldsOpen(false);
+  };
   // A share-link visitor's zoom is remembered under the token.
   const zoom = useDocsZoomController(token);
 
@@ -441,6 +453,15 @@ function SharedDocsLayout({
           <SharedHeaderStatus readOnly={readOnly} />
         </div>
         <div className="flex items-center gap-2">
+          {fieldList && (
+            <DocsFieldsToggle
+              pressed={fieldsOpen}
+              onPressedChange={(open) => {
+                setFieldsOpen(open);
+                if (open) setCommentsPanelOpen(false);
+              }}
+            />
+          )}
           {/* A viewer has no formatting toolbar to carry the dropdown. */}
           {readOnly && <ZoomControl controller={zoom} fitLabel={docsFitLabel()} />}
           <button
@@ -454,7 +475,7 @@ function SharedDocsLayout({
                 : sharedMessages().showComments
             }
             aria-pressed={commentsPanelOpen}
-            onClick={() => setCommentsPanelOpen((v) => !v)}
+            onClick={() => openComments(!commentsPanelOpen)}
           >
             <IconMessage size={16} />
           </button>
@@ -466,14 +487,26 @@ function SharedDocsLayout({
         {!readOnly && (
           <DocsFormattingToolbar editor={editor} uploadImage={uploadImage} zoom={zoom} />
         )}
-        <DocsView
-          onEditorReady={setEditor}
-          readOnly={readOnly}
-          zoom={zoom}
-          commentsPanelOpen={commentsPanelOpen}
-          onCommentsPanelOpenChange={setCommentsPanelOpen}
-          uploadImage={uploadImage}
-        />
+        <div className="flex min-h-0 flex-1 overflow-hidden">
+          <div className="relative flex min-h-0 min-w-0 flex-1">
+            <DocsView
+              onEditorReady={setEditor}
+              readOnly={readOnly}
+              zoom={zoom}
+              commentsPanelOpen={commentsPanelOpen}
+              onCommentsPanelOpenChange={openComments}
+              uploadImage={uploadImage}
+            />
+          </div>
+          {fieldsOpen && fieldList && (
+            <LazyDocsFieldsPanel
+              editor={editor}
+              list={fieldList}
+              readOnly={readOnly}
+              onClose={() => setFieldsOpen(false)}
+            />
+          )}
+        </div>
       </div>
     </div>
   );

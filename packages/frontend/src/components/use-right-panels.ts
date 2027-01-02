@@ -8,10 +8,15 @@ import {
 import { PANEL_DOCK_MIN_WIDTH } from "@/lib/breakpoints";
 import { useOnePanelOnMobile } from "./side-panel-layout";
 
-type Panel = "comments" | "history" | "chat";
+type Panel = "comments" | "history" | "chat" | "fields";
 type PanelState = Record<Panel, boolean>;
 
-const CLOSED: PanelState = { comments: false, history: false, chat: false };
+const CLOSED: PanelState = {
+  comments: false,
+  history: false,
+  chat: false,
+  fields: false,
+};
 
 /**
  * Whether the right-hand slot last showed chat, kept in `localStorage` once
@@ -76,20 +81,25 @@ export interface RightPanels {
   setHistoryOpen: Dispatch<SetStateAction<boolean>>;
   chatOpen: boolean;
   setChatOpen: Dispatch<SetStateAction<boolean>>;
+  /** Filling in a form; only docs has it. */
+  fieldsOpen: boolean;
+  setFieldsOpen: Dispatch<SetStateAction<boolean>>;
 }
 
 /**
- * Opening `panel` in `state`. Chat takes the right-hand slot on its own:
- * opening it closes comments and history, and opening either of those closes
- * chat. Comments and history keep their old relationship with each other —
+ * Opening `panel` in `state`. Chat and a form's fields each take the
+ * right-hand slot on their own: opening one closes the others, and opening
+ * any other closes it. Comments and history keep their old relationship with each other —
  * docked side by side where the viewport docks panels, one at a time where
  * they are bottom sheets, which `useOnePanelOnMobile` decides.
  */
 function withPanel(state: PanelState, panel: Panel, open: boolean): PanelState {
   if (state[panel] === open) return state;
   if (!open) return { ...state, [panel]: false };
-  if (panel === "chat") return { ...CLOSED, chat: true };
-  return { ...state, chat: false, [panel]: true };
+  if (panel === "chat" || panel === "fields") {
+    return { ...CLOSED, [panel]: true };
+  }
+  return { ...state, chat: false, fields: false, [panel]: true };
 }
 
 /**
@@ -123,6 +133,7 @@ export function useRightPanels(isMobile: boolean): RightPanels {
       comments: setter("comments"),
       history: setter("history"),
       chat: setter("chat"),
+      fields: setter("fields"),
     };
   });
 
@@ -139,5 +150,7 @@ export function useRightPanels(isMobile: boolean): RightPanels {
     setHistoryOpen: setters.history,
     chatOpen: state.chat,
     setChatOpen: setters.chat,
+    fieldsOpen: state.fields,
+    setFieldsOpen: setters.fields,
   };
 }

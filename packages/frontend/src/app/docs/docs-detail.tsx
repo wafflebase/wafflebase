@@ -28,6 +28,8 @@ import { DocsExportButton } from "./docs-export-button";
 import { DocsFormattingToolbar } from "./docs-formatting-toolbar";
 import { DocsHeaderViewMenu } from "./docs-view-options";
 import { useDocsZoomController } from "./docs-zoom";
+import { DocsFieldsToggle, LazyDocsFieldsPanel } from "./fields/docs-fields-slot";
+import { useFieldList } from "./fields/use-field-list";
 import { LazyHistoryPanel as HistoryPanel } from "@/components/history/history-panel-lazy";
 import { useRightPanels } from "@/components/use-right-panels";
 import { ChatPanelProvider } from "@/components/chat/chat-panel-provider";
@@ -79,7 +81,10 @@ function DocsLayout({ documentId }: { documentId: string }) {
     setHistoryOpen,
     chatOpen,
     setChatOpen,
+    fieldsOpen,
+    setFieldsOpen,
   } = useRightPanels(useIsMobile());
+  const fieldList = useFieldList(documentId);
   const [previewRevisionId, setPreviewRevisionId] = useState<string | null>(
     null,
   );
@@ -239,6 +244,12 @@ function DocsLayout({ documentId }: { documentId: string }) {
           actions={{
             primary: (
               <EditingChrome previewing={previewing}>
+                {fieldList && (
+                  <DocsFieldsToggle
+                    pressed={fieldsOpen}
+                    onPressedChange={setFieldsOpen}
+                  />
+                )}
                 <DocsHeaderViewMenu editor={editor} zoom={zoom} />
               </EditingChrome>
             ),
@@ -326,6 +337,7 @@ function DocsLayout({ documentId }: { documentId: string }) {
                 onJumpHandleReady={setJumpHandle}
                 documentId={documentId}
                 zoom={zoom}
+                updatePreview={!fieldList}
                 workspaceId={documentData?.workspaceId}
                 // Docs is the only editor with a z-indexed panel *inside*
                 // `PreviewSurface`: the comments panel is `z-40` and the
@@ -350,6 +362,13 @@ function DocsLayout({ documentId }: { documentId: string }) {
                 onCommentsPanelOpenChange={setCommentsPanelOpen}
               />
             </PreviewSurface>
+            {fieldsOpen && fieldList && !previewing && (
+              <LazyDocsFieldsPanel
+                editor={editor}
+                list={fieldList}
+                onClose={() => setFieldsOpen(false)}
+              />
+            )}
             {historyOpen && currentUser && (
               <HistoryPanel
                 userId={currentUser.id}

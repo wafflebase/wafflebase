@@ -44,8 +44,7 @@ Code and tools therefore say *fields*, never *form*.
 - Submitting to an agency, signing, or stamping. The person does that.
 - Recognizing fields in any uploaded document. A person checks every field
   list before it ships.
-- A field-authoring UI, and highlighting fields in the editor. Both can come
-  later on the same data.
+- A field-authoring UI. It can come later on the same data.
 - Which forms to offer, and which readers see them. The gallery's own design
   covers language ([template-catalog-scaling.md](../template-catalog-scaling.md) §1).
 - PDF export of slides, sheets or notes through MCP.
@@ -485,6 +484,28 @@ unchanged.
   which only a browser can convert, and those past 50 images, 32 MB or 100
   megapixels together.
 
+### 5. Filling in the editor
+
+A person fills in the form in a side panel of the docs editor: the fields by
+group, each with an input of its kind, and what is still missing. Going to a
+field marks its blank in the page. The button is in the header only when the
+document has a field list (`GET documents/:id/field-list`, for whoever may read
+the document, a share link included). A viewer gets the list without inputs.
+
+- **In the browser, not over the API.** `person-fill.ts` runs the same plan as
+  the fill tool on the editor's own document, measured with the editor's own
+  text, and writes the edits to its store: one undo step, merged with what
+  others type, and nothing sent but the change to the document. It is loaded
+  when the panel opens.
+- **An answer that is already there is shown, and can be changed there.** One
+  that came in while the person was typing is not replaced until they say so.
+- **Person-only fields are open here, and only here.** They go through
+  `planPersonFill`, which the Node entry does not export; `planFill` has no
+  option for it. A viewer's list says only whether they are filled.
+- **No preview picture.** A form is not photographed again for the documents
+  list while it is edited: an identity number can be read at 800 px. It keeps
+  the picture it was copied with.
+
 ### Measured cost
 
 The ten catalogue forms through `/mcp` on a developer Mac (built server, local
@@ -509,7 +530,8 @@ stopped. A container limit should leave about 700 MB for it.
 Resident registration numbers (주민등록번호), foreigner registration and passport
 numbers, account and card numbers, and signatures are `personOnly`. The fill
 tool refuses them even when the person asks, because the value would pass
-through the agent's provider. The person writes them in the editor, or by hand
+through the agent's provider. The person writes them in the editor
+([§5](#5-filling-in-the-editor)), or by hand
 on the printed PDF, which the tool text recommends.
 
 This holds for the fill tool only. `docs_replace_text` and
