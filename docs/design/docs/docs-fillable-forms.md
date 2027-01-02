@@ -270,6 +270,18 @@ A person edits a directory of five small files outside the repository
   boxes and date blanks, then draws each field's id onto a page image. A person
   compares the image with the official PDF, renames, removes the office's own
   cells, and fixes the formatting of blank paragraphs.
+- **Blanks.** A Hangul form places words with runs of spaces, which an answer
+  pushes along. `catalog:import-form` therefore runs `prepareForm`
+  (`packages/docs/src/fields/prepare-form.ts`) on the import: what stands behind
+  a blank gets a tab stop where it is printed now ("년 월 일", "(서명 또는 인)"),
+  a blank gets ordinary letter spacing and line height, and a label that fills
+  its cell gets a line for the answer under it where the row has the height. It
+  measures the result: an edit that moves a printed word by more than 1 px or
+  changes a row's height is dropped, and so is everything when the page count
+  changes. What it is not sure of stays for a person: lines that wrap,
+  underlined blanks, tick boxes, and a signature line that needs cells joined.
+  `breakLatin` stays too: a fill keeps numbers and Latin words whole by itself.
+  The user's own imports do not go through it; a document keeps its own text.
 
 #### When a form is revised
 

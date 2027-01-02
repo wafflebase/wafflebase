@@ -152,9 +152,13 @@ You write a form as a directory of small files, outside the repository:
 1. Check that the revision you have is the one in force, on law.go.kr.
 2. `pnpm backend catalog:import-form <file.hwp> <dir>/<slug>` writes
    `content.json` and the files to complete. Compare the page with the official
-   PDF by eye; drop a form that does not match.
-3. Where a blank would take an answer badly (right-aligned, no paragraph under
-   a label, a stray font), correct `content.json` and say so in
+   PDF by eye; drop a form that does not match. It also makes the blanks ready
+   for answers: tab stops in place of runs of spaces, ordinary letters and
+   lines in the blanks, a line for the answer under a label. It lists in
+   `modifications` what it changed; `--raw` leaves that out. Where
+   `provenance.json` exists already, copy the printed list into it.
+3. Where a blank would still take an answer badly (a signature line over several
+   cells, a stray font), correct `content.json` and say so in
    `modifications`. Never change the form's words or its page count.
 4. `pnpm backend catalog:fields <dir>/<slug>` drafts `fields.json`. Finish it
    by hand: ids, labels, groups, `help` from the form's own instructions,

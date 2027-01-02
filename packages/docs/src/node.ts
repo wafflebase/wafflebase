@@ -305,6 +305,8 @@ export { missingOneOf, readFieldStates } from './fields/field-states.js';
 export { planFill } from './fields/plan-fill.js';
 export type { FillMeasure } from './fields/fill-measure.js';
 export { applyFillEdits } from './fields/fill-edits.js';
+export { prepareForm } from './fields/prepare-form.js';
+export type { PreparedForm } from './fields/prepare-form.js';
 
 // PDF/DOCX export — used by the Docs CLI for `wafflebase docs export`.
 // PdfExporter and DocxExporter take a TextMeasurer / ImageFetcher rather

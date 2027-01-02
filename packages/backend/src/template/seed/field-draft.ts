@@ -19,9 +19,12 @@ type Block = DocsDocument['blocks'][number];
 const text = (block: Block): string =>
   block.inlines.map((inline) => inline.text).join('');
 
-/** `[  ]`, `□`, `(    )`, `____`, and the blanks around 년 월 일. */
-const DATE = /([\s\u2007]*|_+)년([\s\u2007]+|\s*_+)월([\s\u2007]+|\s*_+)일/dg;
-const BOX = /[[［(]([ \u2007]+)[\]］)]|(□)|(_{2,})/dg;
+/**
+ * `[  ]`, `□`, `(    )`, `____`, and the blanks around 년 월 일. A tab stop
+ * (`prepareForm`) stands before the blank of a date and ends one in brackets.
+ */
+const DATE = /([^\S\t]*|_+)년\t?([^\S\t]+|\s*_+)월\t?([^\S\t]+|\s*_+)일/dg;
+const BOX = /[[［(]([ \u2007]+\t?)[\]］)]|(□)|(_{2,})/dg;
 
 interface Gap {
   start: number;

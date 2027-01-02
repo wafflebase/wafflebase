@@ -337,7 +337,7 @@ function DocsLayout({ documentId }: { documentId: string }) {
                 onJumpHandleReady={setJumpHandle}
                 documentId={documentId}
                 zoom={zoom}
-                updatePreview={!fieldList}
+                updatePreview={fieldList === null}
                 workspaceId={documentData?.workspaceId}
                 // Docs is the only editor with a z-indexed panel *inside*
                 // `PreviewSurface`: the comments panel is `z-40` and the
