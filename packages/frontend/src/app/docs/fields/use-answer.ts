@@ -22,6 +22,8 @@ export function useAnswer<T extends string | string[]>(
   const writing = useRef<Promise<boolean> | null>(null);
   const again = useRef(false);
   const refused = useRef(false);
+  /** What is in the input can not be read, so its value is no answer. */
+  const unreadable = useRef(false);
   const [error, setError] = useState<AnswerError | null>(null);
   const [, render] = useState(0);
   const show = (next: Draft<T> | null) => {
@@ -29,13 +31,15 @@ export function useAnswer<T extends string | string[]>(
     render((n) => n + 1);
   };
 
-  const change = (value: T | null) => {
+  const change = (value: T | null, readable = true) => {
     refused.current = false;
+    unreadable.current = !readable;
     setError(null);
     show({ value, was: draft.current ? draft.current.was : current });
   };
   const revert = () => {
     refused.current = false;
+    unreadable.current = false;
     setError(null);
     show(null);
   };
@@ -72,17 +76,26 @@ export function useAnswer<T extends string | string[]>(
     return !problem;
   };
   /** Write the change; one that was refused waits until it is changed again. */
-  const commit = async () => (refused.current ? false : send(false));
-  /** Keep the input as it is, with what is wrong with it. */
-  const refuse = (problem: AnswerError) => {
-    refused.current = true;
-    setError(problem);
+  const commit = async (readable = true) => {
+    if (!readable) {
+      unreadable.current = true;
+      setError("BAD_VALUE");
+      return false;
+    }
+    if (unreadable.current) {
+      unreadable.current = false;
+      setError(null);
+    }
+    return refused.current ? false : send(false);
   };
 
   // A panel that closes takes its inputs away without a blur.
-  const last = useRef(commit);
-  last.current = commit;
-  useEffect(() => () => void last.current(), []);
+  const leave = () => {
+    if (!unreadable.current) void commit();
+  };
+  const last = useRef(leave);
+  last.current = leave;
+  useEffect(() => () => last.current(), []);
 
   return {
     value: draft.current ? draft.current.value : current,
@@ -90,7 +103,6 @@ export function useAnswer<T extends string | string[]>(
     error,
     change,
     commit,
-    refuse,
     revert,
     writeAnyway: () => void send(true),
     /** Put this answer over the one that came in meanwhile. */

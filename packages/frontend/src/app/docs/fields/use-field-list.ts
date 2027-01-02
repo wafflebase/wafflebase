@@ -15,6 +15,8 @@ export function useFieldList(
     queryFn: () => fetchFieldList(documentId, token),
     // Only publishing a form writes it, never an edit.
     staleTime: Infinity,
+    // Previews of the document wait for the answer.
+    refetchInterval: ({ state }) => (state.status === "error" ? 60_000 : false),
   });
   return data;
 }

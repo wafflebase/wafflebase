@@ -295,7 +295,7 @@ describe("DocsFieldsPanel", () => {
   });
 
   it("does not take a date typed in part for an empty one", async () => {
-    const { text } = open({ before: (store) => {
+    const { text, unmount } = open({ before: (store) => {
       store.insertText("day", 44, "31");
       store.insertText("day", 23, "12");
       store.insertText("day", 2, "2026");
@@ -307,6 +307,12 @@ describe("DocsFieldsPanel", () => {
     fireEvent.change(day, { target: { value: "" } });
     fireEvent.blur(day);
     expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(text("day")).toBe(was);
+    // Nor when the panel closes on it.
+    fireEvent.change(day, { target: { value: "2027-01-02" } });
+    fireEvent.change(day, { target: { value: "" } });
+    unmount();
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 50))));
     expect(text("day")).toBe(was);
   });
 

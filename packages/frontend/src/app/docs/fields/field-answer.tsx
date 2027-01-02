@@ -101,13 +101,9 @@ function AnswerInput({
   const errorId = useId();
   const noteId = useId();
   /** A date typed in part reads as empty, which would clear the blank. */
-  const commit = async (input: HTMLElement) => {
-    if (kind === "date" && (input as HTMLInputElement).validity.badInput) {
-      answer.refuse("BAD_VALUE");
-      return false;
-    }
-    return answer.commit();
-  };
+  const readable = (input: HTMLElement) =>
+    kind !== "date" || !(input as HTMLInputElement).validity.badInput;
+  const commit = (input: HTMLElement) => answer.commit(readable(input));
   const shared = {
     value: answer.value ?? "",
     "aria-labelledby": labelledBy,
@@ -135,12 +131,12 @@ function AnswerInput({
       }
     },
   };
-  const change = (value: string) =>
-    answer.change(value.trim() === "" ? null : value);
+  const change = (input: HTMLInputElement | HTMLTextAreaElement) =>
+    answer.change(input.value.trim() === "" ? null : input.value, readable(input));
   return (
     <div className="flex flex-col gap-1">
       {kind === "multiline" ? (
-        <Textarea {...shared} rows={3} onChange={(e) => change(e.target.value)} />
+        <Textarea {...shared} rows={3} onChange={(e) => change(e.target)} />
       ) : (
         <Input
           {...shared}
@@ -149,7 +145,7 @@ function AnswerInput({
           value={kind === "date" && !ISO_DAY.test(shared.value) ? "" : shared.value}
           inputMode={kind === "digits" ? "numeric" : undefined}
           enterKeyHint="next"
-          onChange={(e) => change(e.target.value)}
+          onChange={(e) => change(e.target)}
         />
       )}
       {note && (

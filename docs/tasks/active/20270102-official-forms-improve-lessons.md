@@ -36,3 +36,8 @@
   reported as done, a duplicate id taken for a free one, and tests that were
   missing. Disputed: previews waiting for the field list, the picture of a
   template that is published, and "the code does not exist", which it does.
+- Round 3, the last: mended a date typed in part that emptied its blank when the
+  panel closed (the guard sat in the input and not in the hook that writes), a
+  failed field list asked for again each minute, a table's id taken for a free
+  one, and a test of the header button. A carried finding on the 404 describes
+  the code before round 2. What is left is in the PR as known limits.

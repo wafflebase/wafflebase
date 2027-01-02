@@ -20,6 +20,7 @@ export interface BlockPlace {
 /** Paragraphs of the body by block id, those in nested tables included. */
 export class BlockIndex {
   private readonly places = new Map<string, BlockPlace | null>();
+  private readonly ids = new Set<string>();
   /** Rows of every table that is laid out. */
   readonly rowCount: number;
 
@@ -27,6 +28,7 @@ export class BlockIndex {
     let count = 0;
     const walk = (blocks: Block[], rows: [number, number] | undefined, depth: number, exactHeight: boolean, laidOut = true): void => {
       for (const block of blocks) {
+        this.ids.add(block.id);
         if (!block.tableData) {
           // An id found twice names no place; `null` keeps it unusable.
           const place = { block, text: getBlockText(block), rows, depth, exactHeight };
@@ -50,9 +52,9 @@ export class BlockIndex {
     this.rowCount = count;
   }
 
-  /** Whether a paragraph has this id, or several do. */
+  /** Whether a block, a table included, has this id, or several do. */
   has(id: string): boolean {
-    return this.places.has(id);
+    return this.ids.has(id);
   }
 
   get(id: string): BlockPlace | undefined {
