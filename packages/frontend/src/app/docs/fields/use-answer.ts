@@ -19,7 +19,7 @@ export function useAnswer<T extends string | string[]>(
   // The ref is the truth: leaving an input by Enter commits twice, by the key
   // and by the blur, before a render.
   const draft = useRef<Draft<T> | null>(null);
-  const writing = useRef(false);
+  const writing = useRef<Promise<boolean> | null>(null);
   const again = useRef(false);
   const refused = useRef(false);
   const [error, setError] = useState<AnswerError | null>(null);
@@ -39,21 +39,24 @@ export function useAnswer<T extends string | string[]>(
     setError(null);
     show(null);
   };
-  /** Resolves to whether nothing is left to put right here. */
-  const send = async (allowOverflow: boolean): Promise<boolean> => {
+  /** Resolves to whether all that was typed is written. */
+  const send = (allowOverflow: boolean): Promise<boolean> => {
     const sent = draft.current;
-    if (!sent) return true;
+    if (!sent) return Promise.resolve(true);
     if (writing.current) {
       again.current = true;
-      return true;
+      return writing.current;
     }
     if (same(sent.value, sent.was)) {
       revert();
-      return true;
+      return Promise.resolve(true);
     }
-    writing.current = true;
+    writing.current = deliver(sent, allowOverflow);
+    return writing.current;
+  };
+  const deliver = async (sent: Draft<T>, allowOverflow: boolean): Promise<boolean> => {
     const problem = await write(sent.value, sent.was, allowOverflow);
-    writing.current = false;
+    writing.current = null;
     const waiting = again.current;
     again.current = false;
     if (draft.current !== sent) {
@@ -61,7 +64,7 @@ export function useAnswer<T extends string | string[]>(
       if (!problem && draft.current) {
         draft.current = { ...draft.current, was: sent.value };
       }
-      return waiting ? send(false) : true;
+      return waiting ? send(false) : draft.current === null;
     }
     refused.current = Boolean(problem);
     setError(problem ?? null);

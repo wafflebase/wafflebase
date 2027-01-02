@@ -31,3 +31,8 @@
 - UI check (`harden`, `clarify`, 393 px, keyboard alone): nothing blocking.
   Mended a refused answer left behind unseen, focus lost by buttons that go
   away, a date typed in part clearing the blank, and a viewer's "Fill in form".
+- Round 2: mended a 404 taken for "no form" whatever its reason (only a missing
+  route is), `hangulWidths: false` unseen by the PDF fonts, a queued write
+  reported as done, a duplicate id taken for a free one, and tests that were
+  missing. Disputed: previews waiting for the field list, the picture of a
+  template that is published, and "the code does not exist", which it does.

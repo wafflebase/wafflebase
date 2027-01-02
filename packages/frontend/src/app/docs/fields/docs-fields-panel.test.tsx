@@ -237,6 +237,18 @@ describe("DocsFieldsPanel", () => {
     expect(text("name")).not.toContain("Lee");
   });
 
+  it("puts the answer over the one that came in, when told to", async () => {
+    const user = userEvent.setup();
+    const { store, text } = open();
+    const name = await input("Name");
+    await user.type(name, "Kim");
+    await arrive(() => store.insertText("name", 6, "Lee"));
+    await user.keyboard("{Enter}");
+    await user.click(await screen.findByRole("button", { name: "Use my answer" }));
+    await waitFor(() => expect(text("name")).toMatch(/^Name *Kim *\(seal\)$/));
+    expect(document.activeElement).toBe(name);
+  });
+
   it("marks one choice or several, and takes them back", async () => {
     const user = userEvent.setup();
     const { text } = open();

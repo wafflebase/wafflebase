@@ -113,7 +113,7 @@ export function prepareForm(
     const moved = ([id, { block }]: [string, Edit]): boolean => {
       const was = inkEdges(getBlockText(index.get(id)!.block), before.lines.get(id) ?? []);
       const is = inkEdges(getBlockText(block), after.lines.get(id) ?? []);
-      return !is || !was || is.some((x, i) => Math.abs(x - was[i]) > TOLERANCE_PX);
+      return !is || !was || is.length !== was.length || is.some((x, i) => Math.abs(x - was[i]) > TOLERANCE_PX);
     };
     let wrong = [...edits].filter(moved);
     // Of a row that changed, the likely causes first, so that the other edits stay.
@@ -150,7 +150,7 @@ function paragraphs(blocks: Block[], cell?: TableCell): Place[] {
 const holdsObject = ({ image, pageNumber, footnote }: InlineStyle): boolean => !!image || !!pageNumber || footnote !== undefined;
 
 function unusedId(index: BlockIndex, added: ReadonlySet<string>, id: string): string {
-  while (index.get(id) || added.has(id)) id += 'a';
+  while (index.has(id) || added.has(id)) id += 'a';
   return id;
 }
 

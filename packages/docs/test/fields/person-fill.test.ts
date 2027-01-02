@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as server from '../../src/node.js';
 import { applyFillEdits } from '../../src/fields/fill-edits.js';
 import { fillByPerson, readPersonFields, writeFillEdits } from '../../src/fields/person-fill.js';
@@ -150,5 +150,27 @@ describe('writeFillEdits', () => {
     expect(find(store.getDocument(), 'p').style.keepWords).toBe(true);
     store.undo();
     expect(runs(store.getDocument())).toEqual(runs(document));
+  });
+});
+
+describe('an answer in letters whose face is not there yet', () => {
+  it('is measured again when it is, and planned on what the document has then', async () => {
+    const { store, text } = open();
+    let arrive = () => {};
+    const fonts = { status: 'loading', ready: new Promise<void>((resolve) => { arrive = resolve; }) };
+    vi.stubGlobal('document', { fonts });
+    try {
+      const written = fillByPerson(store, form, 'name', '김철수', { was: null, measurer });
+      await Promise.resolve();
+      expect(text('name')).not.toContain('김철수');
+      // Another's answer to the same blank, while the face is on its way.
+      store.insertText('name', 4, '이영희');
+      arrive();
+      expect(await written).toEqual({ ok: false, code: 'CHANGED_MEANWHILE' });
+      expect(await fillByPerson(store, form, 'name', '김철수', { was: '이영희', measurer })).toEqual({ ok: true });
+      expect(text('name')).toContain('김철수');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

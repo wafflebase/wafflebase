@@ -201,10 +201,12 @@ describe('prepareForm: what the measure does not bear out', () => {
 
   it('gives each added line an id of its own', () => {
     const label = (id: string): Block => styled(para(id, [{ text: '사업자등록번호(법인등록번호)', style: TIGHT }]), { lineHeight: 2.4 });
-    const form = doc(table('t', [[cell(label('l')), cell(label('la')), cell(para('o', ''))]], [0.3, 0.3, 0.4]));
+    const form = doc(table('t', [[cell(label('l')), cell(label('la')), cell(para('o', ''), para('laa', ''), para('laa', ''))]], [0.3, 0.3, 0.4]));
     form.blocks[0].tableData!.rowHeights = [45];
     const ids = prepareForm(form, measure).document.blocks[0].tableData!.rows[0].cells.flatMap((c) => c.blocks.map(({ id }) => id));
-    expect(ids).toHaveLength(5);
-    expect(new Set(ids).size).toBe(5);
+    expect(ids).toHaveLength(7);
+    // `laa` is there twice already, and stays so.
+    expect(new Set(ids).size).toBe(6);
+    expect(ids.filter((id) => id === 'laa')).toHaveLength(2);
   });
 });

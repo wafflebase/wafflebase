@@ -160,9 +160,14 @@ describe("fetchFieldList", () => {
   });
 
   it("is null on a server without the route, and throws on any other failure", async () => {
-    mockFetch.mockResolvedValueOnce({ ok: false, status: 404, json: async () => ({}) } as Response);
+    const answer = (status: number, message: string) =>
+      mockFetch.mockResolvedValueOnce(new Response(JSON.stringify({ message }), { status }));
+    answer(404, "Cannot GET /documents/d1/field-list");
     expect(await fetchFieldList("d1")).toBeNull();
-    mockFetch.mockResolvedValueOnce({ ok: false, status: 500, json: async () => ({}) } as Response);
+    // Not word that it is no form, so no picture is to be taken of it.
+    answer(404, "Document not found");
+    await expect(fetchFieldList("d1")).rejects.toThrow("Document not found");
+    answer(500, "The field list stored with this document is not valid");
     await expect(fetchFieldList("d1")).rejects.toThrow();
   });
 });

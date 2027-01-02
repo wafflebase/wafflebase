@@ -220,7 +220,7 @@ function ChoiceAnswer({ field, labelId, describedBy, write }: FieldAnswerProps) 
   const current = toOptions(field.value);
   // One string for a single choice, as the engine takes and gives it.
   const answer = useAnswer<string[]>(current, (next, was, allowOverflow) =>
-    write(fromOptions(next, field), same(was, current) ? field.value : was, allowOverflow),
+    write(fromOptions(next, field), same(was, current) ? field.value : fromOptions(was, field), allowOverflow),
   );
   const chosen = answer.value ?? [];
   const pick = (next: string[]) => {

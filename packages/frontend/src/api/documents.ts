@@ -2,7 +2,7 @@ import { documentsApiMessages } from "./documents.messages";
 import type { Document, DocumentType } from "@/types/documents";
 import type { FieldList } from "@wafflebase/docs";
 import { fetchWithAuth } from "./auth";
-import { assertOk } from "./http-error";
+import { assertOk, HttpError } from "./http-error";
 import { seg } from "./url";
 
 /**
@@ -70,9 +70,16 @@ export async function fetchFieldList(
         credentials: "include",
       })
     : await fetchWithAuth(url);
-  // A server older than this page has no such route, and nothing to say on forms.
-  if (response.status === 404) return null;
-  await assertOk(response, documentsApiMessages().loadDocumentFailed);
+  // A server older than this page has no such route, and nothing to say on
+  // forms. Any other 404 is not word that the document is no form.
+  try {
+    await assertOk(response, documentsApiMessages().loadDocumentFailed);
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 404 && error.message.startsWith("Cannot GET")) {
+      return null;
+    }
+    throw error;
+  }
   return (await response.json()).fieldList;
 }
 

@@ -50,6 +50,11 @@ export class BlockIndex {
     this.rowCount = count;
   }
 
+  /** Whether a paragraph has this id, or several do. */
+  has(id: string): boolean {
+    return this.places.has(id);
+  }
+
   get(id: string): BlockPlace | undefined {
     return this.places.get(id) ?? undefined;
   }

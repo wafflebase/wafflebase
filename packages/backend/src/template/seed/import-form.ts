@@ -12,6 +12,7 @@ import {
   PdfFonts,
   prepareForm,
   prepareMeasurer,
+  disposeMeasureCache,
 } from '@wafflebase/docs';
 import type { DocsDocument } from '../../yorkie/yorkie.types';
 import { renumberBlocks, stringifyContent } from './content-json';
@@ -89,9 +90,13 @@ export async function prepareBlanks(
   document: DocsDocument,
 ): Promise<{ document: DocsDocument; modifications: string[] }> {
   const measurer = await prepareMeasurer(document, new PdfFonts());
-  return prepareForm(document, (doc, blocks) =>
-    measureDocument(doc, measurer, blocks),
-  );
+  try {
+    return prepareForm(document, (doc, blocks) =>
+      measureDocument(doc, measurer, blocks),
+    );
+  } finally {
+    disposeMeasureCache(measurer);
+  }
 }
 
 /** What `assets` of provenance.json must list for `document`, to complete. */

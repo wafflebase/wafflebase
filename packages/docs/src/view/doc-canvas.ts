@@ -525,6 +525,7 @@ export class DocCanvas {
         }
       }
 
+      if (fieldMarks?.length) this.ctx.save();
       for (const rect of fieldMarks ?? []) {
         if (rect.y + rect.height <= pageY || rect.y >= pageY + page.height) continue;
         const box = [rect.x, rect.y, rect.width, rect.textHeight ?? rect.height] as const;
@@ -534,6 +535,7 @@ export class DocCanvas {
         this.ctx.lineWidth = 1;
         this.ctx.strokeRect(...box);
       }
+      if (fieldMarks?.length) this.ctx.restore();
 
       // Draw red wavy underlines for spell errors on this page.
       if (spellErrorRects?.length) {

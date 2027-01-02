@@ -518,8 +518,10 @@ the document, a share link included). A viewer gets the list without inputs.
   list while it is edited: an identity number can be read at 800 px. It keeps
   the picture it was copied with. Pictures are taken only of a document known
   to be no form: not while the list is loading, nor when it could not be read or
-  is not valid (the endpoint answers 500). A server without the route (404) is
-  the exception, or a page newer than its server would stop every preview.
+  is not valid (the endpoint answers 500). A server without the route
+  (`Cannot GET`) is the exception, or a page newer than its server would stop
+  every preview. Publishing a form as a template still takes a picture: the
+  publisher gives its text to the same people.
 - **An answer that is refused keeps the focus,** with the reason under it, so
   that `Enter` does not leave it behind unseen.
 - **Two answers to one blank at the same moment** merge as text, and can run
